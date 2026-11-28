@@ -1,11 +1,16 @@
 import {
+  getEntityTimelineSetup,
   isEntityNameField,
   resolveEntityListFieldOptions,
   type Entity,
   type EntityRecord,
   type EntityTimelineSetup,
 } from "@/entities/entity";
-import { findNamedField, findRelationTo } from "../match";
+import {
+  findNamedField,
+  findRelationTo,
+  getCalendarArticleGroupField,
+} from "../match";
 import type { PaymentCalendarSources } from "../match";
 import type { PaymentRow } from "./types";
 
@@ -30,12 +35,24 @@ function incomeMovement(entity: Entity, entities: readonly Entity[]) {
   return values;
 }
 
-function planRelationFactory(entity: Entity, sources: PaymentCalendarSources) {
+function planRelationFactory(
+  entity: Entity,
+  sources: PaymentCalendarSources,
+  entities: readonly Entity[],
+  setup: EntityTimelineSetup | null,
+) {
+  const groupField = getCalendarArticleGroupField(
+    entity,
+    sources.article,
+    setup,
+    entities,
+  );
+  const articleField =
+    groupField?.type === "relation"
+      ? groupField
+      : findRelationTo(entity, sources.article, ["Статья", "Статья ДДС"]);
   const links = [
-    [
-      "article",
-      findRelationTo(entity, sources.article, ["Статья", "Статья ДДС"]),
-    ],
+    ["article", articleField],
     ["deal", findRelationTo(entity, sources.deal, ["Сделка"])],
     ["legal", findRelationTo(entity, sources.legal, ["Юрлицо"])],
     [
@@ -83,7 +100,7 @@ export function createPlanRecordFactory(
     setup?.labelField ??
     findNamedField(entity, ["Сумма с НДС", "Сумма", "С НДС"]);
   const nameField = entity.fields.find((field) => isEntityNameField(field));
-  const relations = planRelationFactory(entity, sources);
+  const relations = planRelationFactory(entity, sources, entities, setup);
   return (row) => {
     const { stage } = row;
     const values = incomeMovement(entity, entities);
@@ -116,7 +133,12 @@ export function paymentReceiptPreset(
 ) {
   const values = {
     ...incomeMovement(entity, entities),
-    ...planRelationFactory(entity, sources)(row),
+    ...planRelationFactory(
+      entity,
+      sources,
+      entities,
+      getEntityTimelineSetup(entity),
+    )(row),
   };
   const amount = findNamedField(entity, ["Сумма с НДС", "Сумма", "С НДС"]);
   const dateField = findNamedField(entity, ["Дата"], ["datetime"]);

@@ -1,27 +1,23 @@
 import { useMemo } from "react";
-import {
-  useEntityValueContext,
-  type Entity,
-  type EntityRecord,
-} from "@/entities/entity";
+import type { Entity, EntityRecord } from "@/entities/entity";
 import {
   TimelineGroupRecordsDialog,
   type TimelineCellRow,
 } from "@/pages/entity/ui/TimelineGroupRecordsDialog";
 import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
 import { KIND_LABELS, STATUS_VIEW } from "../model/labels";
-import type { CalendarReceipt, PaymentRow } from "../model/types";
+import type { PaymentRow } from "../model/types";
 import type { OpenRecord } from "./types";
 
-export type GraphCellSelection = { label: string; period: string } & (
-  | { kind: "plan"; rows: PaymentRow[] }
-  | { kind: "fact"; receipts: ReadonlyMap<string, number> }
-);
+export type GraphCellSelection = {
+  label: string;
+  period: string;
+  rows: PaymentRow[];
+};
 
 export function GraphCellDetails({
   selection,
   onClose,
-  receiptsById,
   entity,
   stageEntityId,
   planRecordOf,
@@ -30,17 +26,15 @@ export function GraphCellDetails({
 }: {
   selection: GraphCellSelection;
   onClose: () => void;
-  receiptsById: ReadonlyMap<string, CalendarReceipt>;
   entity: Entity;
   stageEntityId?: string;
   planRecordOf: (row: PaymentRow) => EntityRecord;
   onOpenRecord?: OpenRecord;
   onReceive?: (row: PaymentRow) => void;
 }) {
-  const ctx = useEntityValueContext();
-  const rows = useMemo((): TimelineCellRow[] => {
-    if (selection.kind === "plan") {
-      return selection.rows.map((row) => ({
+  const rows = useMemo(
+    (): TimelineCellRow[] =>
+      selection.rows.map((row) => ({
         record: planRecordOf(row),
         title: [row.stage.contract?.name, row.stage.name, KIND_LABELS[row.kind]]
           .filter(Boolean)
@@ -65,32 +59,16 @@ export function GraphCellDetails({
                 },
               }
             : undefined,
-      }));
-    }
-    const result: TimelineCellRow[] = [];
-    for (const [id, amount] of selection.receipts) {
-      const record = ctx.getRecord(entity.id, id);
-      const receipt = receiptsById.get(id);
-      if (record && receipt)
-        result.push({
-          record,
-          title: receipt.title,
-          period: dateOrDash(receipt.date),
-          amount: moneyOrDash(amount),
-        });
-    }
-    return result;
-  }, [
-    ctx,
-    entity.id,
-    selection,
-    receiptsById,
-    stageEntityId,
-    planRecordOf,
-    onOpenRecord,
-    onReceive,
-    onClose,
-  ]);
+      })),
+    [
+      selection.rows,
+      stageEntityId,
+      planRecordOf,
+      onOpenRecord,
+      onReceive,
+      onClose,
+    ],
+  );
   return (
     <TimelineGroupRecordsDialog
       open
@@ -99,12 +77,8 @@ export function GraphCellDetails({
       }}
       entity={entity}
       cellRows={rows}
-      groupLabel={
-        selection.kind === "plan"
-          ? "Плановые поступления"
-          : "Фактические поступления"
-      }
-      cellLabel={[selection.label, selection.period].join(" · ")}
+      groupLabel={selection.label}
+      cellLabel={`План · ${selection.period}`}
     />
   );
 }

@@ -43,25 +43,19 @@ import { TimelineGroupRecordsDialog } from "@/pages/entity/ui/TimelineGroupRecor
 import { moneyOrDash } from "../../deal-card/model/format";
 import { DdsWalletTimelineSection } from "../../dds/wallet-summary/timeline-section";
 import { resolveDdsWalletSummarySetup } from "../../dds/wallet-summary/model";
-import type { PaymentCalendarSources } from "../match";
+import {
+  getCalendarArticleGroupField,
+  type PaymentCalendarSources,
+} from "../match";
 import {
   buildGraphColumns,
   findGraphColumn,
   type GraphScale,
 } from "../model/graph";
 import { STATUS_COLORS, STATUS_VIEW } from "../model/labels";
-import { groupCalendarPlans } from "../lib/group-calendar-plans";
-import {
-  buildPlanGraph,
-  buildUnallocatedGraphRow,
-  type PlanNode,
-} from "../model/plan-graph";
+import { summarizePlanCell } from "../model/plan-graph";
 import { createPlanRecordFactory } from "../model/plan-records";
-import type {
-  CalendarReceipt,
-  PaymentRow,
-  UnallocatedReceipt,
-} from "../model/types";
+import type { CalendarReceipt, PaymentRow } from "../model/types";
 import { GraphCellDetails, type GraphCellSelection } from "./GraphCellDetails";
 import type { OpenRecord } from "./types";
 
@@ -72,13 +66,12 @@ const LIST_WIDTH = 280;
 const COLUMN_WIDTH = 140;
 const DEFAULT_CELL_COLOR = "#3b82f6";
 const FACT_COLOR = "#10b981";
-const SECTION_COLOR = "#3b82f6";
-const SECTION_TINT = `${SECTION_COLOR}22`;
 const ROW_LABEL_CLASS =
   "text-[11px] font-normal leading-none tracking-normal normal-case";
 const LABEL_STICKY_CLASS =
   "sticky left-0 z-10 flex h-full shrink-0 items-center gap-1.5 border-r border-border pr-2 text-left shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]";
 const EMPTY_GROUPS: TimelineGroup[] = [];
+const EMPTY_RECORD_IDS: readonly string[] = [];
 
 function filtersWithoutField(
   filters: EntityFiltersState,
@@ -96,8 +89,7 @@ type DisplayRow = {
   depth: number;
   expandable: boolean;
   collapsed: boolean;
-  strong?: boolean;
-  /** Background of the whole row (cluster / split colors, plan section). */
+  /** Background of the whole row (cluster / split colors). */
   tint?: string;
   /** Muted row («Без значения»). */
   empty?: boolean;
@@ -147,7 +139,7 @@ function CellValue({
 
 /**
  * Graph of the payment calendar — the DDS graph (same grouping, filters,
- * wallet balances, drill-down) plus a plan-vs-fact block of planned receipts.
+ * wallet balances, drill-down) with both plan and fact on each row.
  */
 export function PaymentGraph({
   entity,
@@ -155,7 +147,7 @@ export function PaymentGraph({
   records,
   rows,
   receiptsById,
-  unallocated,
+  today,
   scale,
   onOpenRecord,
   onReceive,
@@ -167,7 +159,7 @@ export function PaymentGraph({
   records: readonly EntityRecord[];
   rows: readonly PaymentRow[];
   receiptsById: ReadonlyMap<string, CalendarReceipt>;
-  unallocated: readonly UnallocatedReceipt[];
+  today: string;
   scale: GraphScale;
   onOpenRecord?: OpenRecord;
   onReceive?: (row: PaymentRow) => void;
@@ -213,51 +205,63 @@ export function PaymentGraph({
     [entity, filterFields, filters, records, search, valueContext],
   );
 
-  // Plan rows pass through the same DDS filters as virtual ДДС records.
   const planRecordOf = useMemo(
     () => createPlanRecordFactory(entity, sources, setup, entities),
     [entity, sources, setup, entities],
   );
-  const visiblePlanRows = useMemo(
+  const articleGroupField = getCalendarArticleGroupField(
+    entity,
+    sources.article,
+    setup,
+    entities,
+  );
+  const { plansById, planRecords, planArticleIds } = useMemo(() => {
+    const plansById = new Map<string, PaymentRow>();
+    const planRecords: EntityRecord[] = [];
+    const planArticleIds = new Map<string, string[]>();
+    for (const row of rows) {
+      if (!row.dueDate) continue;
+      const record = planRecordOf(row);
+      if (
+        !recordMatchesSearch(valueContext, entity, record, search) ||
+        !recordMatchesFilters(
+          valueContext,
+          entity,
+          record,
+          filterFields,
+          filters,
+        )
+      )
+        continue;
+      plansById.set(record.id, row);
+      planRecords.push(record);
+      if (articleGroupField?.type === "lookup" && row.stage.articleId) {
+        planArticleIds.set(record.id, [row.stage.articleId]);
+      }
+    }
+    return { plansById, planRecords, planArticleIds };
+  }, [
+    rows,
+    planRecordOf,
+    valueContext,
+    entity,
+    search,
+    filterFields,
+    filters,
+    articleGroupField,
+  ]);
+
+  const factRecords = useMemo(
     () =>
-      rows.filter((row) => {
-        if (!row.dueDate) return false;
-        const record = planRecordOf(row);
-        return (
-          recordMatchesSearch(valueContext, entity, record, search) &&
-          recordMatchesFilters(
-            valueContext,
-            entity,
-            record,
-            filterFields,
-            filters,
-          )
-        );
+      filteredRecords.filter((record) => {
+        const receipt = receiptsById.get(record.id);
+        return !receipt || receipt.date <= today;
       }),
-    [rows, planRecordOf, valueContext, entity, search, filterFields, filters],
+    [filteredRecords, receiptsById, today],
   );
-  const visibleReceiptIds = useMemo(
-    () => new Set(filteredRecords.map((record) => record.id)),
-    [filteredRecords],
-  );
-  const visibleFactRows = useMemo(
-    () =>
-      rows.flatMap((row) => {
-        const receipts = row.receipts.filter((share) =>
-          visibleReceiptIds.has(share.receiptId),
-        );
-        return receipts.length ? [{ row, receipts }] : [];
-      }),
-    [rows, visibleReceiptIds],
-  );
-  const visibleUnallocated = useMemo(
-    () => unallocated.filter((item) => visibleReceiptIds.has(item.receipt.id)),
-    [unallocated, visibleReceiptIds],
-  );
-  // Incoming operations are already represented by payment shares and unallocated amounts.
-  const otherDdsRecords = useMemo(
-    () => filteredRecords.filter((record) => !receiptsById.has(record.id)),
-    [filteredRecords, receiptsById],
+  const factIds = useMemo(
+    () => new Set(factRecords.map((record) => record.id)),
+    [factRecords],
   );
 
   const walletSetup = useMemo(
@@ -294,9 +298,15 @@ export function PaymentGraph({
   const groupsValue = useAsyncValue(
     () =>
       setup
-        ? buildTimelineGroups(valueContext, entity, setup, otherDdsRecords)
+        ? buildTimelineGroups(
+            valueContext,
+            entity,
+            setup,
+            [...factRecords, ...planRecords],
+            planArticleIds,
+          )
         : Promise.resolve<TimelineGroup[]>([]),
-    [entity, otherDdsRecords, setup, valueContext],
+    [entity, factRecords, planArticleIds, planRecords, setup, valueContext],
   );
   const groups =
     groupsValue.status === "ready" ? groupsValue.value : EMPTY_GROUPS;
@@ -304,72 +314,16 @@ export function PaymentGraph({
   const columns = useMemo(() => {
     const dates: string[] = [];
     if (setup) {
-      for (const record of otherDdsRecords) {
+      for (const record of factRecords) {
         const range = getEntityTimelineDates(setup, record);
         if (range) dates.push(range.start, range.end);
       }
     }
-    for (const row of visiblePlanRows) {
+    for (const row of plansById.values()) {
       if (row.dueDate) dates.push(row.dueDate);
     }
-    for (const { receipts } of visibleFactRows) {
-      for (const share of receipts) {
-        const date = receiptsById.get(share.receiptId)?.date;
-        if (date) dates.push(date);
-      }
-    }
-    for (const item of visibleUnallocated) dates.push(item.receipt.date);
     return buildGraphColumns(scale, dates, focusDate);
-  }, [
-    scale,
-    focusDate,
-    setup,
-    otherDdsRecords,
-    visiblePlanRows,
-    visibleFactRows,
-    visibleUnallocated,
-    receiptsById,
-  ]);
-
-  const calendarGroups = useMemo(() => {
-    const placed = groupCalendarPlans(
-      valueContext,
-      entity,
-      sources.article,
-      setup,
-      groups,
-      visiblePlanRows,
-      visibleFactRows,
-    );
-    const byGroup = new Map<string, PlanNode>();
-    for (const [key, payments] of placed.byGroup) {
-      if (payments.rows.length || payments.factRows.length) {
-        byGroup.set(
-          key,
-          buildPlanGraph({ ...payments, receiptsById, columns }),
-        );
-      }
-    }
-    return {
-      groups: placed.groups,
-      byGroup,
-      fallback: buildPlanGraph({ ...placed.fallback, receiptsById, columns }),
-    };
-  }, [
-    valueContext,
-    entity,
-    sources.article,
-    setup,
-    groups,
-    visiblePlanRows,
-    visibleFactRows,
-    receiptsById,
-    columns,
-  ]);
-  const unallocatedRow = useMemo(
-    () => buildUnallocatedGraphRow(visibleUnallocated, columns),
-    [visibleUnallocated, columns],
-  );
+  }, [scale, focusDate, setup, factRecords, plansById]);
 
   const showBand = scale === "day" || scale === "week";
   const headerHeight = HEADER_ROW * (showBand ? 3 : 2);
@@ -421,121 +375,115 @@ export function PaymentGraph({
     return text === "—" ? recordTitle(record) : text;
   }
 
-  function groupCellLabel(items: TimelineItem[], column: TimelineSegment) {
-    const inColumn = items.filter((item) => timelineItemInColumn(item, column));
-    if (inColumn.length === 0) return null;
-    const field = setup?.labelField;
-    if (
-      field &&
-      getEntityFieldValueKind(entity, field, valueContext.entities) === "number"
-    ) {
-      let sum = 0;
-      let any = false;
-      for (const item of inColumn) {
+  const labelField = setup?.labelField;
+  const numericLabel =
+    labelField &&
+    getEntityFieldValueKind(entity, labelField, valueContext.entities) ===
+      "number"
+      ? labelField
+      : null;
+
+  function factCellLabel(items: TimelineItem[]) {
+    if (numericLabel) {
+      let sum: number | null = null;
+      for (const { record } of items) {
         const value = getRecordFieldNumber(
           valueContext,
           entity,
-          item.record,
-          field,
+          record,
+          numericLabel,
         );
-        if (value == null) continue;
-        sum += value;
-        any = true;
+        if (value != null) sum = (sum ?? 0) + value;
       }
-      if (!any) return null;
-      const formatted = formatEntityFieldScalarValue(field, String(sum));
+      if (sum == null) return null;
+      const formatted = formatEntityFieldScalarValue(numericLabel, String(sum));
       return formatted === "—" ? null : formatted;
     }
-    if (inColumn.length === 1) return cellLabel(inColumn[0]!.record);
-    return String(inColumn.length);
+    if (items.length === 1) return cellLabel(items[0]!.record);
+    return items.length > 0 ? String(items.length) : null;
   }
 
-  function groupCellColor(items: TimelineItem[], column: TimelineSegment) {
-    const first = items.find((item) => timelineItemInColumn(item, column));
-    return first ? cellColor(first.record) : null;
+  function renderPaymentCell(
+    items: TimelineItem[],
+    column: TimelineSegment,
+    label: string,
+    factColor?: string,
+  ) {
+    const planRows: PaymentRow[] = [];
+    const facts: TimelineItem[] = [];
+    for (const item of items) {
+      if (!timelineItemInColumn(item, column)) continue;
+      const plan = plansById.get(item.record.id);
+      if (plan) planRows.push(plan);
+      else if (factIds.has(item.record.id)) facts.push(item);
+    }
+
+    const plan = summarizePlanCell(planRows);
+    const fact = factCellLabel(facts);
+    if (!plan && !fact) return null;
+    return (
+      <div className="flex size-full">
+        <div className="flex w-1/2 min-w-0 items-stretch border-r border-border/30">
+          {plan ? (
+            <CellValue
+              label={formatEntityDecimalTotal(plan.amount)}
+              color={STATUS_COLORS[plan.status]}
+              title={`План: ${moneyOrDash(plan.amount)} · ${STATUS_VIEW[plan.status].label}`}
+              onClick={() =>
+                setSelection({ rows: planRows, label, period: column.label })
+              }
+            />
+          ) : null}
+        </div>
+        <div className="flex w-1/2 min-w-0 items-stretch">
+          {fact ? (
+            <CellValue
+              label={fact}
+              color={factColor ?? cellColor(facts[0]!.record)}
+              title={`Факт: ${fact}`}
+              onClick={() =>
+                setBrowse({
+                  recordIds: facts.map((item) => item.record.id),
+                  title: label,
+                  cellLabel: fact,
+                })
+              }
+            />
+          ) : null}
+        </div>
+      </div>
+    );
   }
 
   const displayRows: DisplayRow[] = [];
 
-  // --- Plan vs fact block (юрлицо → контрагент → договор → этап) -----------
-  function appendPlanNode(node: PlanNode, depth: number, prefix = "") {
-    const key = prefix + node.key;
-    const expandable = node.children.length > 0;
-    const collapsed = expandable && collapsedKeys.has(key);
-    const open =
-      node.ref && node.kind === "stage"
-        ? () => onOpenRecord?.(sources.stage?.id ?? "", node.ref!.id)
-        : node.ref && node.kind === "contract"
-          ? () =>
-              onOpenRecord?.(
-                node.ref!.entityId ?? sources.contract?.id ?? "",
-                node.ref!.id,
-              )
-          : undefined;
+  function appendRecordRow(item: TimelineItem, depth: number) {
+    const { record } = item;
+    const plan = plansById.get(record.id);
+    if (!plan && !factIds.has(record.id)) return;
+    const label = plan
+      ? [plan.stage.contract?.name, plan.stage.name].filter(Boolean).join(" · ")
+      : recordTitle(record);
+    const recordEntityId = plan ? sources.stage?.id : entity.id;
     displayRows.push({
-      key,
-      label: node.label,
+      key: record.id,
+      label,
       depth,
-      expandable,
-      collapsed,
-      strong: node.kind === "root" || node.kind === "legal",
-      tint: node.kind === "root" ? SECTION_TINT : undefined,
-      onLabelClick: expandable ? () => toggle(setCollapsedKeys, key) : open,
-      renderCell: (column) => {
-        const plan = node.plan[column.key];
-        const fact = node.fact[column.key];
-        if (!plan && !fact) return null;
-        return (
-          <div className="flex size-full">
-            <div className="flex w-1/2 min-w-0 items-stretch border-r border-border/30">
-              {plan ? (
-                <CellValue
-                  label={formatEntityDecimalTotal(plan.amount)}
-                  onClick={() =>
-                    setSelection({
-                      kind: "plan",
-                      rows: plan.rows,
-                      label: node.label,
-                      period: column.label,
-                    })
-                  }
-                  color={STATUS_COLORS[plan.status]}
-                  title={`План: ${moneyOrDash(plan.amount)} · ${STATUS_VIEW[plan.status].label}${plan.rows.length > 1 ? ` · платежей: ${plan.rows.length}` : ""}`}
-                />
-              ) : null}
-            </div>
-            <div className="flex w-1/2 min-w-0 items-stretch">
-              {fact ? (
-                <CellValue
-                  label={formatEntityDecimalTotal(fact.amount)}
-                  onClick={() =>
-                    setSelection({
-                      kind: "fact",
-                      receipts: fact.receipts,
-                      label: node.label,
-                      period: column.label,
-                    })
-                  }
-                  color={FACT_COLOR}
-                  title={`Факт: ${moneyOrDash(fact.amount)}`}
-                />
-              ) : null}
-            </div>
-          </div>
-        );
-      },
+      expandable: false,
+      collapsed: false,
+      onLabelClick: recordEntityId
+        ? () => onOpenRecord?.(recordEntityId, plan?.stage.id ?? record.id)
+        : undefined,
+      renderCell: (column) => renderPaymentCell([item], column, label),
     });
-    if (collapsed) return;
-    for (const childNode of node.children)
-      appendPlanNode(childNode, depth + 1, prefix);
   }
-  if (calendarGroups.fallback.children.length > 0)
-    appendPlanNode(calendarGroups.fallback, 0);
 
-  // --- DDS facts: the same stepped tree as the DDS graph --------------------
   function appendGroup(group: TimelineGroup) {
-    const plan = calendarGroups.byGroup.get(group.key);
-    const hasChildren = group.children.length > 0 || !!plan;
+    if (!setup?.groupField) {
+      for (const item of group.items) appendRecordRow(item, group.depth);
+      return;
+    }
+    const hasChildren = group.children.length > 0;
     const isCollapsed =
       hasChildren &&
       (group.kind === "row"
@@ -548,90 +496,48 @@ export function PaymentGraph({
       (group.kind === "cluster" || group.kind === "split")
         ? `${group.color}22`
         : undefined;
-    const cellTone = empty ? "#94a3b8" : (group.color ?? DEFAULT_CELL_COLOR);
+    const factColor =
+      group.kind === "row"
+        ? undefined
+        : empty
+          ? "#94a3b8"
+          : (group.color ?? DEFAULT_CELL_COLOR);
     const onlyRecord =
       !hasChildren && group.items.length === 1 ? group.items[0]!.record : null;
-    if (setup?.groupField) {
-      displayRows.push({
-        key: `group-${group.key}`,
-        label: group.label,
-        depth: group.depth,
-        expandable: hasChildren,
-        collapsed: isCollapsed,
-        tint,
-        empty,
-        onLabelClick: hasChildren
-          ? () =>
-              toggle(
-                group.kind === "row" ? setExpandedRowKeys : setCollapsedKeys,
-                group.key,
-              )
-          : onlyRecord
-            ? () => onOpenRecord?.(entity.id, onlyRecord.id)
-            : undefined,
-        renderCell: (column) => {
-          const inColumn = group.items.filter((item) =>
-            timelineItemInColumn(item, column),
-          );
-          const label = groupCellLabel(group.items, column);
-          if (!label) return null;
-          const color =
-            group.kind === "row"
-              ? (groupCellColor(group.items, column) ??
-                group.color ??
-                DEFAULT_CELL_COLOR)
-              : cellTone;
-          return (
-            <CellValue
-              label={label}
-              color={color}
-              title={label}
-              onClick={() =>
-                setBrowse({
-                  recordIds: inColumn.map((item) => item.record.id),
-                  title: group.label,
-                  cellLabel: label,
-                })
-              }
-            />
-          );
-        },
-      });
-    }
-    if (isCollapsed) return;
-    if (plan) appendPlanNode(plan, group.depth + 1, group.key + "/");
-    if (hasChildren) {
-      for (const childGroup of group.children) appendGroup(childGroup);
-      return;
-    }
-    // Flat chart (no «Строки»): each record is its own row.
-    if (!setup?.groupField) {
-      for (const item of group.items) {
-        const record = item.record;
-        displayRows.push({
-          key: record.id,
-          label: recordTitle(record),
-          depth: group.depth,
-          expandable: false,
-          collapsed: false,
-          onLabelClick: () => onOpenRecord?.(entity.id, record.id),
-          renderCell: (column) =>
-            timelineItemInColumn(item, column) ? (
-              <CellValue
-                label={cellLabel(record)}
-                color={cellColor(record)}
-                title={`${recordTitle(record)}: ${cellLabel(record)}`}
-                onClick={() => onOpenRecord?.(entity.id, record.id)}
-              />
-            ) : null,
-        });
-      }
+    displayRows.push({
+      key: `group-${group.key}`,
+      label: group.label,
+      depth: group.depth,
+      expandable: hasChildren,
+      collapsed: isCollapsed,
+      tint,
+      empty,
+      onLabelClick: hasChildren
+        ? () =>
+            toggle(
+              group.kind === "row" ? setExpandedRowKeys : setCollapsedKeys,
+              group.key,
+            )
+        : onlyRecord && factIds.has(onlyRecord.id)
+          ? () => onOpenRecord?.(entity.id, onlyRecord.id)
+          : undefined,
+      renderCell: (column) =>
+        renderPaymentCell(group.items, column, group.label, factColor),
+    });
+    if (!isCollapsed) {
+      for (const child of group.children) appendGroup(child);
     }
   }
-  for (const group of calendarGroups.groups) appendGroup(group);
-  if (visibleUnallocated.length > 0) appendPlanNode(unallocatedRow, 0);
+  for (const group of groups) appendGroup(group);
+  if (!setup) {
+    for (const record of planRecords) {
+      const date = plansById.get(record.id)?.dueDate;
+      const day = date ? toDayNumber(date) : null;
+      appendRecordRow({ record, start: day, end: day }, 0);
+    }
+  }
 
-  const todayDay = toDayNumber(todayIsoDate());
+  const todayDay = toDayNumber(today);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -784,7 +690,6 @@ export function PaymentGraph({
                       ? "bg-muted text-muted-foreground"
                       : "bg-card text-foreground",
                     row.onLabelClick && "hover:bg-muted/40",
-                    row.strong && "font-medium",
                   )}
                   style={{
                     width: LIST_WIDTH,
@@ -850,7 +755,6 @@ export function PaymentGraph({
           entity={entity}
           stageEntityId={sources.stage?.id}
           planRecordOf={planRecordOf}
-          receiptsById={receiptsById}
           onOpenRecord={onOpenRecord}
           onReceive={onReceive}
         />
@@ -861,7 +765,8 @@ export function PaymentGraph({
           if (!open) setBrowse(null);
         }}
         entity={entity}
-        recordIds={browse?.recordIds ?? []}
+        recordIds={browse?.recordIds ?? EMPTY_RECORD_IDS}
+        visibleRecords={factRecords}
         groupLabel={browse?.title ?? ""}
         cellLabel={browse?.cellLabel}
       />

@@ -268,7 +268,7 @@ export function PaymentCalendarPage({
               records={ddsRecords}
               rows={calendar!.rows}
               receiptsById={tableProps.receiptsById}
-              unallocated={calendar!.unallocated}
+              today={today}
               onReceive={receive}
               scale={scale}
               onOpenRecord={onOpenRecord}

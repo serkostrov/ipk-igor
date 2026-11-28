@@ -1,4 +1,9 @@
-import { findLegalEntitiesEntity, type Entity } from "@/entities/entity";
+import {
+  findLegalEntitiesEntity,
+  getTimelineRowTargetEntity,
+  type Entity,
+  type EntityTimelineSetup,
+} from "@/entities/entity";
 import {
   isDealsEntity,
   resolveDealCardSources,
@@ -16,6 +21,19 @@ export type PaymentCalendarSources = Pick<
   legal: Entity | null;
   counterparty: Entity | null;
 };
+
+export function getCalendarArticleGroupField(
+  dds: Entity,
+  article: Entity | null,
+  setup: EntityTimelineSetup | null,
+  entities: readonly Entity[],
+) {
+  const field = setup?.groupField ?? null;
+  return article &&
+    getTimelineRowTargetEntity(dds, field, entities)?.id === article.id
+    ? field
+    : null;
+}
 
 function findCounterpartiesEntity(entities: readonly Entity[]): Entity | null {
   return (

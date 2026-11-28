@@ -67,13 +67,11 @@ const MONTHS = [
 ];
 
 async function relatedRowRecord(
-  ctx: EntityValueContext,
-  entity: Entity,
   record: EntityRecord,
-  groupField: EntityField,
+  readRowIds: (record: EntityRecord) => string[],
   target: Entity,
 ): Promise<EntityRecord | null> {
-  const id = getRecordFieldIds(ctx, entity, record, groupField)[0];
+  const id = readRowIds(record)[0];
   if (!id) return null;
   return (await getEntityRecordById(target, id)) ?? null;
 }
@@ -163,37 +161,29 @@ function relatedMatchesAncestors(
 /** All option / relation ids for a nest level (multi-list → several buckets). */
 async function levelValueIds(
   ctx: EntityValueContext,
-  entity: Entity,
   item: TimelineItem,
   level: NestLevel,
-  groupField: EntityField,
+  readRowIds: (record: EntityRecord) => string[],
   target: Entity | null,
 ): Promise<string[]> {
   if (!level.fromRelated) {
-    return getRecordFieldIds(ctx, entity, item.record, level.field);
+    return readRowIds(item.record);
   }
   if (!target) return [];
-  const related = await relatedRowRecord(
-    ctx,
-    entity,
-    item.record,
-    groupField,
-    target,
-  );
+  const related = await relatedRowRecord(item.record, readRowIds, target);
   if (!related) return [];
   return getRecordFieldIds(ctx, target, related, level.field);
 }
 
 async function nestItems(
   ctx: EntityValueContext,
-  entity: Entity,
   setup: EntityTimelineSetup,
   items: TimelineItem[],
   levels: NestLevel[],
   depth: number,
   path: string,
   target: Entity | null,
-  groupField: EntityField,
+  readRowIds: (record: EntityRecord) => string[],
   ancestors: AncestorConstraint[],
 ): Promise<TimelineGroup[]> {
   const [level, ...rest] = levels;
@@ -231,14 +221,7 @@ async function nestItems(
   }
 
   for (const item of items) {
-    const ids = await levelValueIds(
-      ctx,
-      entity,
-      item,
-      level,
-      groupField,
-      target,
-    );
+    const ids = await levelValueIds(ctx, item, level, readRowIds, target);
     const buckets =
       ids.length === 0
         ? ["__none__"]
@@ -294,14 +277,13 @@ async function nestItems(
         ...group,
         children: await nestItems(
           ctx,
-          entity,
           setup,
           group.items,
           rest,
           depth + 1,
           `${group.key}/`,
           target,
-          groupField,
+          readRowIds,
           nextAncestors,
         ),
       };
@@ -438,6 +420,7 @@ export async function buildTimelineGroups(
   entity: Entity,
   setup: EntityTimelineSetup,
   records: readonly EntityRecord[],
+  rowIdsByRecord?: ReadonlyMap<string, string[]>,
 ): Promise<TimelineGroup[]> {
   const items = records
     .map((record) => {
@@ -474,14 +457,15 @@ export async function buildTimelineGroups(
   const levels = buildLevels(ctx, entity, setup);
   return nestItems(
     ctx,
-    entity,
     setup,
     items,
     levels,
     0,
     "",
     target,
-    groupField,
+    (record) =>
+      rowIdsByRecord?.get(record.id) ??
+      getRecordFieldIds(ctx, entity, record, groupField),
     [],
   );
 }

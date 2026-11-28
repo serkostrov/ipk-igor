@@ -1,5 +1,6 @@
 import {
   getEntityRecordTitle,
+  getEntityTimelineSetup,
   getRecordFieldIds,
   resolveEntityFieldSource,
   type Entity,
@@ -19,6 +20,7 @@ import { roundMoney } from "../../deal-card/model/calculations";
 import {
   findNamedField,
   findRelationTo,
+  getCalendarArticleGroupField,
   type PaymentCalendarSources,
 } from "../match";
 import type {
@@ -139,15 +141,21 @@ function readStages(
 
   // Links are found by their target entity (created in the entity settings),
   // names only break ties between several relations to the same entity.
-  const articleMovement = findNamedField(article, MOVEMENT_NAMES);
+  const setup = sources.dds ? getEntityTimelineSetup(sources.dds) : null;
+  const articleMovement =
+    article?.fields.find((field) => field.id === setup?.splitFieldId) ??
+    findNamedField(article, MOVEMENT_NAMES);
+  const articleActivity =
+    article?.fields.find((field) => field.id === setup?.clusterFieldId) ??
+    findNamedField(article, ["Вид деятельности", "Деятельность"]);
   const clientArticles = article
     ? ctx
         .getRecords(article.id)
         .filter(
           (record) =>
-            getEntityRecordTitle(ctx, article, record)
-              .trim()
-              .toLocaleLowerCase("ru") === "поступления от клиентов" &&
+            /^поступлени[ея] от клиентов$/iu.test(
+              getEntityRecordTitle(ctx, article, record).trim(),
+            ) &&
             !/расход|выбыти/iu.test(
               readText(ctx, article, record, articleMovement),
             ),
@@ -155,6 +163,22 @@ function readStages(
     : [];
   const defaultArticleId =
     clientArticles.length === 1 ? clientArticles[0]!.id : null;
+  const clientArticlesByActivity = new Map<string, string | null>();
+  if (article && articleActivity) {
+    for (const record of clientArticles) {
+      for (const activityId of getRecordFieldIds(
+        ctx,
+        article,
+        record,
+        articleActivity,
+      )) {
+        clientArticlesByActivity.set(
+          activityId,
+          clientArticlesByActivity.has(activityId) ? null : record.id,
+        );
+      }
+    }
+  }
   const owners = [entity, contract, deal];
   const articleFields = owners.map((owner) =>
     planArticleField(owner, article, ctx.entities),
@@ -229,7 +253,10 @@ function readStages(
       );
     const activityId = outgoing ? null : inheritedId(activityFields);
     const resolvedArticleId =
-      (outgoing ? null : articleId) ?? (activityId ? null : defaultArticleId);
+      (outgoing ? null : articleId) ??
+      (activityId
+        ? (clientArticlesByActivity.get(activityId) ?? null)
+        : defaultArticleId);
     const number = (target: EntityField | null) =>
       readNumber(ctx, entity, record, target);
     const vatFactor = 1 + (number(columns.rate) ?? 0) / 100;
@@ -289,9 +316,14 @@ export function createDdsOperationReader(
   const { dds: entity, deal, contract, stage, legal, counterparty } = sources;
   const { article } = sources;
   if (!entity) return null;
+  const setup = getEntityTimelineSetup(entity);
   const movement = findNamedField(entity, MOVEMENT_NAMES);
-  const articleMovement = findNamedField(article, MOVEMENT_NAMES);
-  const articleLink = findRelationTo(entity, article, ["Статья"]);
+  const articleMovement =
+    article?.fields.find((field) => field.id === setup?.splitFieldId) ??
+    findNamedField(article, MOVEMENT_NAMES);
+  const articleLink =
+    getCalendarArticleGroupField(entity, article, setup, ctx.entities) ??
+    findRelationTo(entity, article, ["Статья"]);
   const date = findNamedField(entity, ["Дата"]);
   const amount = findNamedField(entity, ["Сумма с НДС", "Сумма", "С НДС"]);
   const links = {
@@ -306,8 +338,8 @@ export function createDdsOperationReader(
   // itself has none.
   const isIncome = (record: EntityRecord) => {
     let text = readText(ctx, entity, record, movement);
-    if (!text && article && articleMovement) {
-      const articleId = firstRelationId(record, articleLink);
+    if (!text && article && articleMovement && articleLink) {
+      const articleId = getRecordFieldIds(ctx, entity, record, articleLink)[0];
       const articleRecord = articleId
         ? ctx.getRecord(article.id, articleId)
         : undefined;

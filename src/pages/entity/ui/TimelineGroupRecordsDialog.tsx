@@ -61,8 +61,16 @@ type TimelineGroupRecordsDialogProps = {
   groupLabel: string;
   cellLabel?: string | null;
 } & (
-  | { recordIds: readonly string[]; cellRows?: never }
-  | { cellRows: readonly TimelineCellRow[]; recordIds?: never }
+  | {
+      recordIds: readonly string[];
+      visibleRecords?: readonly EntityRecord[];
+      cellRows?: never;
+    }
+  | {
+      cellRows: readonly TimelineCellRow[];
+      recordIds?: never;
+      visibleRecords?: never;
+    }
 );
 
 export type TimelineCellRow = {
@@ -104,6 +112,7 @@ export function TimelineGroupRecordsDialog({
   onOpenChange,
   entity,
   recordIds: sourceIds,
+  visibleRecords,
   cellRows,
   groupLabel,
   cellLabel,
@@ -147,15 +156,19 @@ export function TimelineGroupRecordsDialog({
 
   const recordsByIdValue = useAsyncValue(async () => {
     if (!open || suppliedRows) return EMPTY_RECORDS_BY_ID;
+    const records =
+      visibleRecords ??
+      (await retainVisibleEntityRecords(
+        entity,
+        await getEntityRecords(entity),
+      ));
+    const requestedIds = new Set(sourceIds);
     const map = new Map<string, EntityRecord>();
-    for (const record of await retainVisibleEntityRecords(
-      entity,
-      await getEntityRecords(entity),
-    )) {
-      map.set(record.id, record);
+    for (const record of records) {
+      if (requestedIds.has(record.id)) map.set(record.id, record);
     }
     return map;
-  }, [entity, open, suppliedRows]);
+  }, [entity, open, sourceIds, suppliedRows, visibleRecords]);
   // Calendar rows are already scoped by the caller and include virtual plans.
   const recordsById = useMemo(() => {
     if (suppliedRows) {
