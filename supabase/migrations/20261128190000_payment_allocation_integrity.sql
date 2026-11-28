@@ -1,4 +1,4 @@
-create table public.payment_receipt_manual_mode (
+create table if not exists public.payment_receipt_manual_mode (
   dds_record_id text primary key references public.entity_records (id) on delete cascade
 );
 
@@ -14,7 +14,7 @@ grant select on public.payment_receipt_manual_mode to authenticated, service_rol
 
 -- Reuse the server-side role document. Scopes without a server equivalent
 -- are denied here so a client-only restriction cannot become an unrestricted grant.
-create function public.payment_allocation_record_access(p_record_id text, p_action text)
+create or replace function public.payment_allocation_record_access(p_record_id text, p_action text)
 returns boolean
 language sql
 stable
@@ -57,7 +57,7 @@ as $$
                 access.entry ->> 'scope' = 'all'
                 or (
                   coalesce(access.entry ->> 'scope', 'own') = 'own'
-                  and (er.created_by = auth.uid() or er.auth_user_id = auth.uid()
+                  and (er.created_by = auth.uid()::text or er.auth_user_id = auth.uid()
                     or exists (
                       select 1
                       from jsonb_array_elements(e.definition -> 'fields') f
@@ -83,14 +83,14 @@ $$;
 revoke all on function public.payment_allocation_record_access(text, text) from public, anon;
 grant execute on function public.payment_allocation_record_access(text, text) to authenticated;
 
-drop policy "payment_allocations_select" on public.payment_allocations;
+drop policy if exists "payment_allocations_select" on public.payment_allocations;
 create policy "payment_allocations_select" on public.payment_allocations
   for select to authenticated using (
     public.payment_allocation_record_access(dds_record_id, 'read')
       and public.payment_allocation_record_access(stage_id, 'read')
   );
 
-drop policy "payment_allocation_events_select" on public.payment_allocation_events;
+drop policy if exists "payment_allocation_events_select" on public.payment_allocation_events;
 create policy "payment_allocation_events_select" on public.payment_allocation_events
   for select to authenticated using (
     (select public.app_current_user_role_id()) = 'role-system-admin'
@@ -98,6 +98,7 @@ create policy "payment_allocation_events_select" on public.payment_allocation_ev
       and public.payment_allocation_record_access(stage_id, 'read'))
   );
 
+drop policy if exists "payment_receipt_manual_mode_select" on public.payment_receipt_manual_mode;
 create policy "payment_receipt_manual_mode_select" on public.payment_receipt_manual_mode
   for select to authenticated using (public.payment_allocation_record_access(dds_record_id, 'read'));
 
