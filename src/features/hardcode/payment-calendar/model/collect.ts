@@ -111,7 +111,14 @@ function readStages(
   ctx: EntityValueContext,
   sources: PaymentCalendarSources,
 ): CalendarStage[] {
-  const { stage: entity, contract, deal, legal, counterparty } = sources;
+  const {
+    stage: entity,
+    contract,
+    deal,
+    legal,
+    counterparty,
+    article,
+  } = sources;
   if (!entity) return [];
   const field = (names: readonly string[]) => findNamedField(entity, names);
   const columns = {
@@ -132,10 +139,25 @@ function readStages(
 
   // Links are found by their target entity (created in the entity settings),
   // names only break ties between several relations to the same entity.
-  const articleMovement = findNamedField(sources.article, MOVEMENT_NAMES);
+  const articleMovement = findNamedField(article, MOVEMENT_NAMES);
+  const clientArticles = article
+    ? ctx
+        .getRecords(article.id)
+        .filter(
+          (record) =>
+            getEntityRecordTitle(ctx, article, record)
+              .trim()
+              .toLocaleLowerCase("ru") === "поступления от клиентов" &&
+            !/расход|выбыти/iu.test(
+              readText(ctx, article, record, articleMovement),
+            ),
+        )
+    : [];
+  const defaultArticleId =
+    clientArticles.length === 1 ? clientArticles[0]!.id : null;
   const owners = [entity, contract, deal];
   const articleFields = owners.map((owner) =>
-    planArticleField(owner, sources.article, ctx.entities),
+    planArticleField(owner, article, ctx.entities),
   );
   const activityFields = owners.map((owner) =>
     findNamedField(
@@ -197,7 +219,6 @@ function readStages(
     }
 
     const articleId = inheritedId(articleFields);
-    const article = sources.article;
     const articleRecord =
       article && articleId ? ctx.getRecord(article.id, articleId) : null;
     const outgoing =
@@ -206,6 +227,9 @@ function readStages(
       /расход|выбыти/iu.test(
         readText(ctx, article, articleRecord, articleMovement),
       );
+    const activityId = outgoing ? null : inheritedId(activityFields);
+    const resolvedArticleId =
+      (outgoing ? null : articleId) ?? (activityId ? null : defaultArticleId);
     const number = (target: EntityField | null) =>
       readNumber(ctx, entity, record, target);
     const vatFactor = 1 + (number(columns.rate) ?? 0) / 100;
@@ -219,8 +243,8 @@ function readStages(
       id: record.id,
       name: getEntityRecordTitle(ctx, entity, record),
       contract: contractRef,
-      articleId: outgoing ? null : articleId,
-      activityId: outgoing ? null : inheritedId(activityFields),
+      articleId: resolvedArticleId,
+      activityId,
       dealId: dealRef?.id ?? null,
       legal: inherited(links.legal),
       counterparty: inherited(links.counterparty),
@@ -300,7 +324,7 @@ export function createDdsOperationReader(
     return {
       income: isIncome(record),
       date: extractIsoDate(readRaw(record, date)),
-      amount: sum == null ? null : Math.abs(sum),
+      amount: sum,
       dealId: firstRelationId(record, links.deal),
       contractId: firstRelationId(record, links.contract),
       stageId: firstRelationId(record, links.stage),
@@ -322,7 +346,13 @@ function readReceipts(
   const receipts: CalendarReceipt[] = [];
   for (const record of ctx.getRecords(entity.id)) {
     const draft = read(record);
-    if (!draft.income || !draft.date || draft.amount == null) continue;
+    if (
+      !draft.income ||
+      !draft.date ||
+      draft.amount == null ||
+      draft.amount <= 0
+    )
+      continue;
     receipts.push({
       id: record.id,
       title: getEntityRecordTitle(ctx, entity, record),

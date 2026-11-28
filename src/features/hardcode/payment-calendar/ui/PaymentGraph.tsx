@@ -7,6 +7,7 @@ import {
   toDayNumber,
 } from "@/shared/lib/business-days";
 import { cn } from "@/shared/lib/cn";
+import { DatePicker } from "@/shared/ui/date-picker";
 import {
   formatEntityDecimalTotal,
   formatEntityFieldScalarValue,
@@ -180,7 +181,8 @@ export function PaymentGraph({
     () => new Set<string>(),
   );
   const scrollRef = useRef<HTMLDivElement>(null);
-  const scrolledScale = useRef<GraphScale | null>(null);
+  const scrolledWindow = useRef<string | null>(null);
+  const [focusDate, setFocusDate] = useState(todayIsoDate);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<EntityFiltersState>({});
   const [selection, setSelection] = useState<GraphCellSelection | null>(null);
@@ -252,6 +254,11 @@ export function PaymentGraph({
     () => unallocated.filter((item) => visibleReceiptIds.has(item.receipt.id)),
     [unallocated, visibleReceiptIds],
   );
+  // Incoming operations are already represented by payment shares and unallocated amounts.
+  const otherDdsRecords = useMemo(
+    () => filteredRecords.filter((record) => !receiptsById.has(record.id)),
+    [filteredRecords, receiptsById],
+  );
 
   const walletSetup = useMemo(
     () => resolveDdsWalletSummarySetup(entity, entities),
@@ -287,9 +294,9 @@ export function PaymentGraph({
   const groupsValue = useAsyncValue(
     () =>
       setup
-        ? buildTimelineGroups(valueContext, entity, setup, filteredRecords)
+        ? buildTimelineGroups(valueContext, entity, setup, otherDdsRecords)
         : Promise.resolve<TimelineGroup[]>([]),
-    [entity, filteredRecords, setup, valueContext],
+    [entity, otherDdsRecords, setup, valueContext],
   );
   const groups =
     groupsValue.status === "ready" ? groupsValue.value : EMPTY_GROUPS;
@@ -297,9 +304,9 @@ export function PaymentGraph({
   const columns = useMemo(() => {
     const dates: string[] = [];
     if (setup) {
-      for (const record of filteredRecords) {
+      for (const record of otherDdsRecords) {
         const range = getEntityTimelineDates(setup, record);
-        if (range) dates.push(range.start);
+        if (range) dates.push(range.start, range.end);
       }
     }
     for (const row of visiblePlanRows) {
@@ -312,11 +319,12 @@ export function PaymentGraph({
       }
     }
     for (const item of visibleUnallocated) dates.push(item.receipt.date);
-    return buildGraphColumns(scale, dates);
+    return buildGraphColumns(scale, dates, focusDate);
   }, [
     scale,
+    focusDate,
     setup,
-    filteredRecords,
+    otherDdsRecords,
     visiblePlanRows,
     visibleFactRows,
     visibleUnallocated,
@@ -335,7 +343,12 @@ export function PaymentGraph({
     );
     const byGroup = new Map<string, PlanNode>();
     for (const [key, payments] of placed.byGroup) {
-      byGroup.set(key, buildPlanGraph({ ...payments, receiptsById, columns }));
+      if (payments.rows.length || payments.factRows.length) {
+        byGroup.set(
+          key,
+          buildPlanGraph({ ...payments, receiptsById, columns }),
+        );
+      }
     }
     return {
       groups: placed.groups,
@@ -363,18 +376,19 @@ export function PaymentGraph({
   const chartWidth = columns.length * COLUMN_WIDTH;
 
   useEffect(() => {
-    if (scrolledScale.current === scale || columns.length === 0) return;
+    const windowKey = `${scale}:${focusDate}:${columns[0]?.key ?? ""}`;
+    if (scrolledWindow.current === windowKey || columns.length === 0) return;
     const root = scrollRef.current;
-    const todayColumn = findGraphColumn(columns, todayIsoDate());
-    if (!root || !todayColumn) return;
+    const focusColumn = findGraphColumn(columns, focusDate);
+    if (!root || !focusColumn) return;
     root.scrollLeft = Math.max(
       0,
       LIST_WIDTH +
-        columns.indexOf(todayColumn) * COLUMN_WIDTH -
+        columns.indexOf(focusColumn) * COLUMN_WIDTH -
         Math.max(root.clientWidth * 0.35, COLUMN_WIDTH * 2),
     );
-    scrolledScale.current = scale;
-  }, [columns, scale]);
+    scrolledWindow.current = windowKey;
+  }, [columns, focusDate, scale]);
 
   function toggle(setter: typeof setCollapsedKeys, key: string) {
     setter((current) => {
@@ -621,15 +635,22 @@ export function PaymentGraph({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="shrink-0">
-        <EntityBrowseFilters
-          entity={entity}
-          fields={filterFields}
-          entities={entities}
-          search={search}
-          onSearchChange={setSearch}
-          filters={filters}
-          onFiltersChange={setFilters}
+      <div className="flex shrink-0 flex-wrap items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <EntityBrowseFilters
+            entity={entity}
+            fields={filterFields}
+            entities={entities}
+            search={search}
+            onSearchChange={setSearch}
+            filters={filters}
+            onFiltersChange={setFilters}
+          />
+        </div>
+        <DatePicker
+          aria-label="Перейти к дате графика"
+          value={focusDate}
+          onChange={(date) => setFocusDate(date || todayIsoDate())}
         />
       </div>
 

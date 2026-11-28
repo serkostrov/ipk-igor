@@ -1,7 +1,6 @@
 import {
   createTimelineOptionGroup,
   type TimelineGroup,
-  getEntityRecordTitle,
   getRecordFieldIds,
   getTimelineRowTargetEntity,
   resolveEntityFieldSource,
@@ -144,17 +143,6 @@ export function groupCalendarPlans(
     return ids.length === 1 ? articleBranch(ids[0]!) : fallback;
   };
 
-  // Stage plans used the client-receipt article automatically in the old calendar.
-  const clientArticles = ctx
-    .getRecords(article.id)
-    .filter(
-      (record) =>
-        getEntityRecordTitle(ctx, article, record)
-          .trim()
-          .toLocaleLowerCase("ru") === "поступления от клиентов",
-    );
-  const clientArticle = clientArticles.length === 1 ? clientArticles[0] : null;
-
   function paymentBranch(row: PaymentRow): Payments {
     const { articleId, activityId } = row.stage;
     if (articleId) return articleBranch(articleId);
@@ -171,8 +159,7 @@ export function groupCalendarPlans(
       row.receipts.map((share) => receiptBranch(share.receiptId)),
     );
     linkedBranches.delete(fallback);
-    if (linkedBranches.size === 1) return [...linkedBranches][0]!;
-    return clientArticle ? articleBranch(clientArticle.id) : fallback;
+    return linkedBranches.size === 1 ? [...linkedBranches][0]! : fallback;
   }
 
   const planBranches = new Map<string, Payments>();

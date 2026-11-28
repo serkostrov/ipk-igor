@@ -102,6 +102,8 @@ export type PaymentCalendarFilters = {
   dateTo: string;
   legalId: string | null;
   counterpartyId: string | null;
+  contractId: string | null;
+  stageId: string | null;
   section: PaymentCalendarSection | null;
 };
 

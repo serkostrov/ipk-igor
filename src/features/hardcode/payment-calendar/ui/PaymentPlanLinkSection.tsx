@@ -76,16 +76,13 @@ export function PaymentPlanLinkSection({
   const { entities } = useEntityConfig();
   const ctx = useEntityValueContext();
   const { ready, calendar, sources, today } = usePaymentCalendar();
-  const allocations = usePaymentAllocations();
+  const allocations = usePaymentAllocations(recordId);
   const automaticValues = useRef<Record<string, string>>(initialPreset ?? {});
   const [search, setSearch] = useState("");
 
   const saved = useMemo(
-    () =>
-      allocations.status === "ready"
-        ? allocations.value.filter((item) => item.ddsRecordId === recordId)
-        : [],
-    [allocations, recordId],
+    () => (allocations.status === "ready" ? allocations.value : []),
+    [allocations],
   );
   const current = useMemo<PlanLinkItem[]>(
     () =>
@@ -195,6 +192,28 @@ export function PaymentPlanLinkSection({
           <p className="text-xs text-muted-foreground">Загрузка плана…</p>
         ) : (
           <>
+            {items === null &&
+            !saved.length &&
+            calendar?.rows.some((row) =>
+              row.receipts.some(
+                (share) => share.receiptId === recordId && !share.manual,
+              ),
+            ) ? (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="self-start"
+                onClick={() => onChange([])}
+              >
+                Оставить нераспределённым
+              </Button>
+            ) : null}
+            {items?.length === 0 ? (
+              <p className="text-xs text-muted-foreground">
+                После сохранения поступление останется нераспределённым.
+              </p>
+            ) : null}
             {current.map((item) => {
               const key = planLinkKey(item);
               const row = rowByKey.get(key);

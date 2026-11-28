@@ -73,6 +73,8 @@ export function PaymentFilterBar({
   filters,
   legalOptions,
   counterpartyOptions,
+  contractOptions,
+  stageOptions,
   sectionCounts,
   onChange,
   onReset,
@@ -80,6 +82,8 @@ export function PaymentFilterBar({
   filters: PaymentCalendarFilters;
   legalOptions: readonly RecordRef[];
   counterpartyOptions: readonly RecordRef[];
+  contractOptions: readonly RecordRef[];
+  stageOptions: readonly RecordRef[];
   /** Количество платежей по статусам и нераспределённых операций. */
   sectionCounts: Record<PaymentCalendarSection, number>;
   onChange: (patch: Partial<PaymentCalendarFilters>) => void;
@@ -91,6 +95,8 @@ export function PaymentFilterBar({
     filters.dateTo !== "" ||
     filters.legalId != null ||
     filters.counterpartyId != null ||
+    filters.contractId != null ||
+    filters.stageId != null ||
     filters.section != null;
   const sectionLabel = (section: PaymentCalendarSection) =>
     section === "unallocated" ? UNALLOCATED_LABEL : STATUS_VIEW[section].label;
@@ -135,6 +141,20 @@ export function PaymentFilterBar({
         value={filters.counterpartyId}
         options={counterpartyOptions}
         onChange={(counterpartyId) => onChange({ counterpartyId })}
+      />
+      <RefFilter
+        id="payment-calendar-contract"
+        label="Договор"
+        value={filters.contractId}
+        options={contractOptions}
+        onChange={(contractId) => onChange({ contractId, stageId: null })}
+      />
+      <RefFilter
+        id="payment-calendar-stage"
+        label="Этап"
+        value={filters.stageId}
+        options={stageOptions}
+        onChange={(stageId) => onChange({ stageId })}
       />
       <Select
         value={selectedSection ?? ALL}

@@ -3,12 +3,13 @@ import {
   addCalendarDays,
   extractIsoDate,
 } from "@/shared/lib/business-days";
+import { isRussianBusinessDay } from "@/shared/lib/russian-business-days";
 import { roundMoney } from "../../deal-card/model/calculations";
 import type { CalendarStage, DaysKind, PlannedPart } from "./types";
 
 function addDays(iso: string, days: number, kind: DaysKind): string {
   return kind === "business"
-    ? addBusinessDays(iso, days)
+    ? addBusinessDays(iso, days, isRussianBusinessDay)
     : addCalendarDays(iso, days);
 }
 
@@ -26,11 +27,14 @@ export function resolvePostpayDate(stage: CalendarStage): string | null {
 /** Сумма аванса: сумма важнее процента, но не больше стоимости этапа. */
 export function resolveAdvanceAmount(stage: CalendarStage): number {
   const cost = stage.cost ?? 0;
-  if (stage.condition === "advance") return cost;
   if (stage.condition === "postpay") return 0;
   const raw =
     stage.advanceAmount ??
-    (stage.advancePercent != null ? (cost * stage.advancePercent) / 100 : 0);
+    (stage.advancePercent != null
+      ? (cost * stage.advancePercent) / 100
+      : stage.condition === "advance"
+        ? cost
+        : 0);
   return roundMoney(Math.min(cost, Math.max(0, raw)));
 }
 
@@ -49,7 +53,8 @@ export function buildStageParts(stage: CalendarStage): PlannedPart[] {
   const cost = stage.cost;
   if (cost == null || cost <= 0) return [];
   const advance = resolveAdvanceAmount(stage);
-  const postpay = roundMoney(cost - advance);
+  const postpay =
+    stage.condition === "advance" ? 0 : roundMoney(cost - advance);
 
   const parts: PlannedPart[] = [];
   if (advance > 0) {
@@ -57,8 +62,7 @@ export function buildStageParts(stage: CalendarStage): PlannedPart[] {
       key: `${stage.id}:advance`,
       stage,
       kind: "advance",
-      dueDate:
-        extractIsoDate(stage.advanceDate) ?? extractIsoDate(stage.startDate),
+      dueDate: extractIsoDate(stage.advanceDate),
       amount: advance,
     });
   }

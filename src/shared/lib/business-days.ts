@@ -97,14 +97,18 @@ export function businessDaysUntil(target: string, from: string): number | null {
  * Shift by `days` business days: each step lands on the next (or previous)
  * business day; 0 keeps the date as is.
  */
-export function addBusinessDays(iso: string, days: number): string {
+export function addBusinessDays(
+  iso: string,
+  days: number,
+  isWorkingDay = isBusinessDay,
+): string {
   const date = parseIsoDate(iso);
   if (!date) return iso;
   const step = days < 0 ? -1 : 1;
   let remaining = Math.abs(Math.round(days));
   while (remaining > 0) {
     date.setDate(date.getDate() + step);
-    if (isBusinessDay(date)) remaining -= 1;
+    if (isWorkingDay(date)) remaining -= 1;
   }
   return toIsoDate(date);
 }

@@ -1,5 +1,6 @@
 import { roundMoney } from "../../deal-card/model/calculations";
 import type {
+  PaymentCalendar,
   PaymentCalendarFilters,
   PaymentCalendarSummary,
   PaymentRow,
@@ -13,6 +14,8 @@ export const EMPTY_PAYMENT_FILTERS: PaymentCalendarFilters = {
   dateTo: "",
   legalId: null,
   counterpartyId: null,
+  contractId: null,
+  stageId: null,
   section: null,
 };
 
@@ -34,10 +37,15 @@ function matchesSearch(
 }
 
 /** Фильтры, кроме раздела (счётчики разделов не зависят от выбранного). */
-function matchesBase(row: PaymentRow, filters: PaymentCalendarFilters) {
+function matchesPaymentDetails(
+  row: PaymentRow,
+  filters: PaymentCalendarFilters,
+) {
   const { stage } = row;
-  if (!inPeriod(row.dueDate, filters)) return false;
   if (filters.legalId && stage.legal?.id !== filters.legalId) return false;
+  if (filters.contractId && stage.contract?.id !== filters.contractId)
+    return false;
+  if (filters.stageId && stage.id !== filters.stageId) return false;
   if (
     filters.counterpartyId &&
     stage.counterparty?.id !== filters.counterpartyId
@@ -55,6 +63,10 @@ function matchesBase(row: PaymentRow, filters: PaymentCalendarFilters) {
   );
 }
 
+function matchesBase(row: PaymentRow, filters: PaymentCalendarFilters) {
+  return inPeriod(row.dueDate, filters) && matchesPaymentDetails(row, filters);
+}
+
 function matchesUnallocated(
   item: UnallocatedReceipt,
   filters: PaymentCalendarFilters,
@@ -62,6 +74,9 @@ function matchesUnallocated(
   const { receipt } = item;
   if (!inPeriod(receipt.date, filters)) return false;
   if (filters.legalId && receipt.legalId !== filters.legalId) return false;
+  if (filters.contractId && receipt.contractId !== filters.contractId)
+    return false;
+  if (filters.stageId && receipt.stageId !== filters.stageId) return false;
   if (
     filters.counterpartyId &&
     receipt.counterpartyId !== filters.counterpartyId
@@ -137,4 +152,40 @@ export function summarizePayments(
       unallocated.reduce((total, item) => total + item.amount, 0),
     ),
   };
+}
+
+export function summarizePaymentPeriod(
+  calendar: PaymentCalendar,
+  filters: PaymentCalendarFilters,
+): PaymentCalendarSummary {
+  const unallocated = filterUnallocated(calendar.unallocated, filters);
+  const plannedRows =
+    filters.section === "unallocated"
+      ? []
+      : filterPaymentRows(calendar.rows, filters);
+  const totals = summarizePayments(plannedRows, unallocated);
+  let received =
+    filters.section != null && filters.section !== "unallocated"
+      ? 0
+      : totals.unallocated;
+  if (filters.section !== "unallocated") {
+    for (const row of calendar.rows) {
+      if (
+        !matchesPaymentDetails(row, filters) ||
+        (filters.section && row.status !== filters.section)
+      )
+        continue;
+      for (const share of row.receipts) {
+        if (
+          inPeriod(
+            calendar.receiptsById.get(share.receiptId)?.date ?? null,
+            filters,
+          )
+        ) {
+          received += share.amount;
+        }
+      }
+    }
+  }
+  return { ...totals, received: roundMoney(received) };
 }

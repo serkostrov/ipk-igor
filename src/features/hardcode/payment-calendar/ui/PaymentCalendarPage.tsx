@@ -20,6 +20,7 @@ import {
   parseEntityTablePageSize,
 } from "@/entities/entity";
 import { DealEmptyState } from "../../deal-card/ui/shared";
+import { moneyOrDash } from "../../deal-card/model/format";
 import { usePaymentCalendar } from "../lib/use-payment-calendar";
 import { listMissingPaymentCalendarSources } from "../match";
 import {
@@ -28,6 +29,7 @@ import {
   filterPaymentRows,
   filterUnallocated,
   summarizePayments,
+  summarizePaymentPeriod,
 } from "../model/filters";
 import { GRAPH_SCALES, parseGraphScale, type GraphScale } from "../model/graph";
 import type {
@@ -134,6 +136,10 @@ export function PaymentCalendarPage({
       remaining: sums.expected + sums.overdue,
     };
   }, [filteredRows]);
+  const periodSummary = useMemo(
+    () => (calendar ? summarizePaymentPeriod(calendar, filters) : null),
+    [calendar, filters],
+  );
   const sectionCounts = useMemo(
     (): Record<PaymentCalendarSection, number> => ({
       ...countByStatus(rows, filters),
@@ -149,6 +155,27 @@ export function PaymentCalendarPage({
   const counterpartyOptions = useMemo(
     () => uniqueRefs(rows.map((row) => row.stage.counterparty)),
     [rows],
+  );
+  const contractOptions = useMemo(
+    () => uniqueRefs(rows.map((row) => row.stage.contract)),
+    [rows],
+  );
+  const stageOptions = useMemo(
+    () =>
+      uniqueRefs(
+        rows
+          .filter(
+            (row) =>
+              !filters.contractId ||
+              row.stage.contract?.id === filters.contractId,
+          )
+          .map(({ stage }) => ({
+            id: stage.id,
+            name: stage.name,
+            entityId: sources?.stage?.id ?? null,
+          })),
+      ),
+    [filters.contractId, rows, sources?.stage?.id],
   );
 
   const showUnallocated = filters.section === "unallocated";
@@ -254,11 +281,36 @@ export function PaymentCalendarPage({
                 filters={filters}
                 legalOptions={legalOptions}
                 counterpartyOptions={counterpartyOptions}
+                contractOptions={contractOptions}
+                stageOptions={stageOptions}
                 sectionCounts={sectionCounts}
                 onChange={patchFilters}
                 onReset={() => patchFilters(EMPTY_PAYMENT_FILTERS)}
               />
             </div>
+            {periodSummary && (
+              <dl
+                aria-label="Итоги за период"
+                className="flex shrink-0 flex-wrap gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2"
+              >
+                {[
+                  ["План за период", moneyOrDash(periodSummary.planned)],
+                  ["Факт за период", moneyOrDash(periodSummary.received)],
+                  ["Ожидается", moneyOrDash(periodSummary.expected)],
+                  ["Просрочено", moneyOrDash(periodSummary.overdue)],
+                  ["Оплачено частично", moneyOrDash(periodSummary.partial)],
+                  ["Неоплаченных платежей", periodSummary.unpaidCount],
+                  ["Нераспределено", moneyOrDash(periodSummary.unallocated)],
+                ].map(([label, value]) => (
+                  <div key={label} className="min-w-0">
+                    <dt className="text-xs text-muted-foreground">{label}</dt>
+                    <dd className="text-sm font-medium tabular-nums">
+                      {value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            )}
 
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
               {

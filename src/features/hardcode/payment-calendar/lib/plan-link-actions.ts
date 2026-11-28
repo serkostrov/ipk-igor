@@ -39,7 +39,8 @@ export async function validatePaymentPlanLinks(
   if (!operation?.income)
     return "Выберите тип движения или статью ДДС для поступления.";
   if (!operation.date) return "Укажите дату поступления.";
-  if (operation.amount == null) return "Укажите сумму операции.";
+  if (operation.amount == null || operation.amount <= 0)
+    return "Укажите положительную сумму операции.";
   return validatePlanLinks(items, operation.amount);
 }
 

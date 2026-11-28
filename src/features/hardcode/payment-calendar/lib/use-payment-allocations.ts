@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   fetchPaymentAllocations,
+  fetchManualReceiptIds,
   replacePaymentAllocations,
   type PaymentAllocationInput,
 } from "../api/allocations-api";
@@ -27,11 +28,20 @@ function bumpAllocations() {
 }
 
 /** Manual operation → planned payment links; re-read after every save. */
-export function usePaymentAllocations() {
+export function usePaymentAllocations(recordId?: string) {
   const current = useSyncExternalStore(subscribe, getVersion, getVersion);
-  // `current` is not read by the fetch: it only re-runs it after a save.
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  return useAsyncValue(() => fetchPaymentAllocations(), [current]);
+  return useAsyncValue(() => {
+    void current;
+    return fetchPaymentAllocations(recordId);
+  }, [current, recordId]);
+}
+
+export function useManualReceiptIds() {
+  const current = useSyncExternalStore(subscribe, getVersion, getVersion);
+  return useAsyncValue(() => {
+    void current;
+    return fetchManualReceiptIds();
+  }, [current]);
 }
 
 /** DB first; calendar views refresh once the server accepted the links. */

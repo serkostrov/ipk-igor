@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, scopeValueContext } from "@/entities/access";
-import { todayIsoDate } from "@/shared/lib/business-days";
+import { useNow } from "@/shared/hooks/use-now";
+import { toProjectIsoDate } from "@/shared/lib/datetime";
 import {
   getRecordPrimeVersion,
   useEntityConfig,
@@ -16,7 +17,10 @@ import {
 import { collectPaymentCalendarData } from "../model/collect";
 import { buildPaymentCalendar } from "../model/schedule";
 import type { PaymentCalendar } from "../model/types";
-import { usePaymentAllocations } from "./use-payment-allocations";
+import {
+  useManualReceiptIds,
+  usePaymentAllocations,
+} from "./use-payment-allocations";
 
 export type PaymentCalendarState = {
   sources: PaymentCalendarSources | null;
@@ -53,16 +57,22 @@ export function usePaymentCalendar(): PaymentCalendarState {
       ? scopeValueContext(ctx, visibleIds.value)
       : null;
   const allocations = usePaymentAllocations();
+  const manual = useManualReceiptIds();
+  const manualReceiptIds = manual.status === "ready" ? manual.value : null;
   const allocationList =
     allocations.status === "ready" ? allocations.value : null;
-  const ready = recordsReady && allocationList != null && scoped != null;
+  const ready =
+    recordsReady &&
+    allocationList != null &&
+    scoped != null &&
+    manualReceiptIds != null;
+  const today = toProjectIsoDate(new Date(useNow(60_000)));
 
   // Relation targets not kept in the store are primed into `ctx` in place
   // (same object), so the prime version is what signals "labels resolved".
   const primeVersion = getRecordPrimeVersion();
 
   const calendar = useMemo(() => {
-    const today = todayIsoDate();
     if (!sources || !ready || !scoped) {
       return { sources, ready, calendar: null, today };
     }
@@ -74,13 +84,23 @@ export function usePaymentCalendar(): PaymentCalendarState {
         stages,
         receipts,
         allocations: allocationList,
+        manualReceiptIds,
         today,
       }),
       today,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- primeVersion re-runs the read after async priming
-  }, [scoped, sources, ready, allocationList, primeVersion]);
+  }, [
+    scoped,
+    sources,
+    ready,
+    allocationList,
+    manualReceiptIds,
+    today,
+    primeVersion,
+  ]);
   if (visibleIds.status === "error") throw visibleIds.error;
   if (allocations.status === "error") throw allocations.error;
+  if (manual.status === "error") throw manual.error;
   return calendar;
 }

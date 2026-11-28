@@ -29,41 +29,20 @@ function daysBetween(from: string, to: string): number {
   return Math.round((end.getTime() - start.getTime()) / DAY_MS);
 }
 
-/**
- * Плановые платежи, к которым может относиться поступление: сначала по этапу,
- * затем по договору, затем по сделке (самая узкая непустая связь). Без этих
- * связей — по контрагенту и юрлицу (`weak`): такое совпадение принимается
- * только при однозначном совпадении суммы.
- */
+/** Do not widen the search when the operation already names a stage or contract. */
 function candidateParts(
   receipt: CalendarReceipt,
   parts: readonly PlannedPart[],
-): { parts: PlannedPart[]; weak: boolean } {
-  const scopes: Array<(part: PlannedPart) => boolean> = [];
-  if (receipt.stageId) {
-    scopes.push((part) => part.stage.id === receipt.stageId);
-  }
-  if (receipt.contractId) {
-    scopes.push((part) => part.stage.contract?.id === receipt.contractId);
-  }
-  if (receipt.dealId) {
-    scopes.push((part) => part.stage.dealId === receipt.dealId);
-  }
-  for (const inScope of scopes) {
-    const found = parts.filter(inScope);
-    if (found.length > 0) return { parts: found, weak: false };
-  }
-  if (!receipt.counterpartyId) return { parts: [], weak: false };
-  return {
-    parts: parts.filter(
-      (part) =>
-        part.stage.counterparty?.id === receipt.counterpartyId &&
-        (!receipt.legalId ||
-          !part.stage.legal ||
-          part.stage.legal.id === receipt.legalId),
-    ),
-    weak: true,
-  };
+) {
+  return parts.filter(
+    ({ stage }) =>
+      (!receipt.stageId || stage.id === receipt.stageId) &&
+      (!receipt.contractId || stage.contract?.id === receipt.contractId) &&
+      (!receipt.dealId || stage.dealId === receipt.dealId) &&
+      (!receipt.counterpartyId ||
+        stage.counterparty?.id === receipt.counterpartyId) &&
+      (!receipt.legalId || stage.legal?.id === receipt.legalId),
+  );
 }
 
 export function lastReceiptDate(
@@ -88,22 +67,30 @@ function resolveStatus(
   return paid > 0 ? "partial" : "planned";
 }
 
-/**
- * Плановые платежи по этапам + сопоставление с фактическими поступлениями ДДС.
- *
- * Поступление гасит платежи своей области (этап → договор → сделка): если ровно
- * один платёж совпадает по сумме — он, иначе по порядку сроков. Остаток при
- * привязке к этапу — переплата последнего платежа, при более широкой связи —
- * «нераспределённый остаток».
- */
+/** Manual allocations take precedence; ambiguous receipts stay unallocated. */
 export function buildPaymentCalendar(input: {
   stages: readonly CalendarStage[];
   receipts: readonly CalendarReceipt[];
   allocations?: readonly PaymentAllocation[];
+  manualReceiptIds?: ReadonlySet<string>;
   today: string;
 }): PaymentCalendar {
   const parts = input.stages.flatMap(buildStageParts).sort(compareDue);
   const partByKey = new Map(parts.map((part) => [part.key, part]));
+  const scopeParts = new Map<string, PlannedPart[]>();
+  for (const part of parts) {
+    const { stage } = part;
+    const keys = [`stage:${stage.id}`];
+    if (stage.contract) keys.push(`contract:${stage.contract.id}`);
+    if (stage.dealId) keys.push(`deal:${stage.dealId}`);
+    if (stage.legal && stage.counterparty)
+      keys.push(`party:${stage.legal.id}:${stage.counterparty.id}`);
+    for (const key of keys) {
+      const bucket = scopeParts.get(key);
+      if (bucket) bucket.push(part);
+      else scopeParts.set(key, [part]);
+    }
+  }
   const open = new Map(parts.map((part) => [part.key, part.amount]));
   const shares = new Map<string, ReceiptShare[]>();
   const unallocated: UnallocatedReceipt[] = [];
@@ -120,61 +107,64 @@ export function buildPaymentCalendar(input: {
     open.set(part.key, roundMoney((open.get(part.key) ?? 0) - amount));
   };
 
-  // Manual links come first and are taken as is (any date): the user decided.
-  // Such operations are not matched automatically; what is left of them is
-  // shown as unallocated.
   const receiptById = new Map(input.receipts.map((item) => [item.id, item]));
+  const isActual = (receipt: CalendarReceipt) =>
+    receipt.date <= input.today && receipt.amount > 0;
   const manualRest = new Map<string, number>();
   for (const allocation of input.allocations ?? []) {
     const receipt = receiptById.get(allocation.ddsRecordId);
-    if (!receipt) continue;
+    if (!receipt || !isActual(receipt)) continue;
     const rest = manualRest.get(receipt.id) ?? receipt.amount;
     const part = partByKey.get(`${allocation.stageId}:${allocation.partKind}`);
-    if (!part) {
-      manualRest.set(receipt.id, rest);
-      continue;
-    }
-    assign(part, receipt, allocation.amount, true);
-    manualRest.set(receipt.id, roundMoney(rest - allocation.amount));
-  }
-  for (const [receiptId, rest] of manualRest) {
-    const receipt = receiptById.get(receiptId);
-    if (receipt && rest > 0) unallocated.push({ receipt, amount: rest });
+    const amount = Math.min(rest, allocation.amount);
+    if (part && amount > 0) assign(part, receipt, amount, true);
+    manualRest.set(
+      receipt.id,
+      part && amount > 0 ? roundMoney(rest - amount) : rest,
+    );
   }
 
   const facts = input.receipts
-    .filter(
-      (receipt) =>
-        receipt.date <= input.today &&
-        receipt.amount > 0 &&
-        !manualRest.has(receipt.id),
-    )
-    .sort((a, b) => a.date.localeCompare(b.date));
-
+    .filter(isActual)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   for (const receipt of facts) {
-    const scope = candidateParts(receipt, parts);
-    let rest = receipt.amount;
-    const exact = scope.parts.filter((part) => open.get(part.key) === rest);
-    if (scope.weak && exact.length !== 1) {
-      unallocated.push({ receipt, amount: rest });
-      continue;
+    let rest = manualRest.get(receipt.id) ?? receipt.amount;
+    if (
+      !manualRest.has(receipt.id) &&
+      !input.manualReceiptIds?.has(receipt.id)
+    ) {
+      const { stageId, contractId, dealId, legalId, counterpartyId } = receipt;
+      const scope = stageId
+        ? `stage:${stageId}`
+        : contractId
+          ? `contract:${contractId}`
+          : dealId
+            ? `deal:${dealId}`
+            : null;
+      const key =
+        scope ??
+        (legalId && counterpartyId
+          ? `party:${legalId}:${counterpartyId}`
+          : null);
+      const candidates = key
+        ? candidateParts(receipt, scopeParts.get(key) ?? []).filter(
+            (part) => (open.get(part.key) ?? 0) > 0,
+          )
+        : [];
+      const exact = candidates.filter((part) => open.get(part.key) === rest);
+      const match =
+        exact.length === 1
+          ? exact[0]
+          : scope && candidates.length === 1
+            ? candidates[0]
+            : undefined;
+      if (match) {
+        const amount = Math.min(rest, open.get(match.key) ?? 0);
+        assign(match, receipt, amount);
+        rest = roundMoney(rest - amount);
+      }
     }
-    const candidates = scope.weak ? exact : scope.parts;
-    for (const part of exact.length === 1 ? exact : candidates) {
-      const need = open.get(part.key) ?? 0;
-      if (rest <= 0) break;
-      if (need <= 0) continue;
-      const amount = Math.min(need, rest);
-      assign(part, receipt, amount);
-      rest = roundMoney(rest - amount);
-    }
-    if (rest <= 0) continue;
-    const overpaid = candidates[candidates.length - 1];
-    if (overpaid && overpaid.stage.id === receipt.stageId) {
-      assign(overpaid, receipt, rest);
-    } else {
-      unallocated.push({ receipt, amount: rest });
-    }
+    if (rest > 0) unallocated.push({ receipt, amount: rest });
   }
 
   const rows = parts.map((part): PaymentRow => {

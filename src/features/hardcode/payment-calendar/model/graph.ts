@@ -87,14 +87,15 @@ function bandLabel(day: number) {
   return `${MONTHS[month - 1]} ${year}`;
 }
 
-/** Колонки графика под выбранный масштаб, охватывающие все даты и сегодня. */
+/** Ограниченное окно графика, которое всегда содержит выбранную дату. */
 export function buildGraphColumns(
   scale: GraphScale,
   dates: readonly string[],
+  focusDate = todayIsoDate(),
 ): GraphColumn[] {
-  const today = toDayNumber(todayIsoDate())!;
-  let min = today;
-  let max = today;
+  const focus = toDayNumber(focusDate) ?? toDayNumber(todayIsoDate())!;
+  let min = focus;
+  let max = focus;
   for (const iso of dates) {
     const day = toDayNumber(iso);
     if (day == null) continue;
@@ -106,8 +107,11 @@ export function buildGraphColumns(
   let end = max + RANGE_PAD[scale];
   const maxSpan = RANGE_MAX_SPAN[scale];
   if (end - start > maxSpan) {
-    const room = Math.max(maxSpan - Math.max(max - min, 0), 0);
-    start = alignStart(min - Math.floor(room / 2), scale);
+    const centeredStart = focus - Math.floor(maxSpan / 2);
+    start = alignStart(
+      Math.max(start, Math.min(end - maxSpan, centeredStart)),
+      scale,
+    );
     end = start + maxSpan;
   }
 

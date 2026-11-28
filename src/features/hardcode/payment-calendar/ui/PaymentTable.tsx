@@ -8,6 +8,12 @@ import {
   TableRow,
 } from "@/shared/ui/table";
 import { Button } from "@/shared/ui/button";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTitle,
+  PopoverTrigger,
+} from "@/shared/ui/popover";
 import type { PaymentRow } from "../model/types";
 import { cn } from "@/shared/lib/cn";
 import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
@@ -190,9 +196,43 @@ export function PaymentTable({
                       />
                     </span>
                     {extra > 0 ? (
-                      <span className="shrink-0 rounded-md bg-muted px-1.5 py-0.5 text-[10px] leading-none font-semibold text-muted-foreground tabular-nums">
-                        +{extra}
-                      </span>
+                      <Popover>
+                        <PopoverTrigger
+                          className="shrink-0 rounded-md bg-muted px-1.5 py-1 text-xs font-semibold text-muted-foreground hover:bg-accent"
+                          aria-label={`Показать все операции ДДС (${row.receipts.length})`}
+                        >
+                          +{extra}
+                        </PopoverTrigger>
+                        <PopoverContent className="w-80">
+                          <PopoverTitle>Операции ДДС</PopoverTitle>
+                          <ul className="max-h-64 divide-y divide-border overflow-y-auto">
+                            {row.receipts.map((share) => {
+                              const item = receiptsById.get(share.receiptId);
+                              return (
+                                <li
+                                  key={share.receiptId}
+                                  className="flex justify-between gap-2 py-2"
+                                >
+                                  <div className="min-w-0">
+                                    <DealRecordLink
+                                      entityId={ddsEntityId}
+                                      recordId={share.receiptId}
+                                      title={item?.title ?? share.receiptId}
+                                      onOpenRelation={onOpenRecord}
+                                    />
+                                    <p className="text-xs text-muted-foreground">
+                                      {dateOrDash(item?.date)}
+                                    </p>
+                                  </div>
+                                  <span className="shrink-0 tabular-nums">
+                                    {moneyOrDash(share.amount)}
+                                  </span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </PopoverContent>
+                      </Popover>
                     ) : null}
                   </span>
                 ) : (
@@ -219,7 +259,7 @@ export function PaymentTable({
           {COLUMNS.map((column, index) => (
             <TableCell key={column.label} className={tableFootCellClass}>
               {index === 0 ? (
-                <span className={tableFootLabelClass}>Итог</span>
+                <span className={tableFootLabelClass}>По строкам</span>
               ) : index in footTotals ? (
                 <span className="block truncate tabular-nums">
                   {moneyOrDash(footTotals[index])}

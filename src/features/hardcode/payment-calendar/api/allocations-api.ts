@@ -57,6 +57,25 @@ export async function fetchPaymentAllocations(
   }
 }
 
+/** Operations explicitly left unallocated, including previously removed links. */
+export async function fetchManualReceiptIds(): Promise<ReadonlySet<string>> {
+  const ids = new Set<string>();
+  if (!isSupabaseConfigured || !supabase) return ids;
+  for (let offset = 0; ; offset += PAGE_SIZE) {
+    const { data, error } = await supabase
+      .from("payment_receipt_manual_mode")
+      .select("dds_record_id")
+      .order("dds_record_id")
+      .range(offset, offset + PAGE_SIZE - 1);
+    if (error) {
+      if (isMissingTable(error)) return ids; // Compatible during migration rollout.
+      throw error;
+    }
+    for (const item of data ?? []) ids.add(item.dds_record_id);
+    if ((data?.length ?? 0) < PAGE_SIZE) return ids;
+  }
+}
+
 /** Replaces the whole set of links of one operation (validated in the DB). */
 export async function replacePaymentAllocations(
   ddsRecordId: string,
