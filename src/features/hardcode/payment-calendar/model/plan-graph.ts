@@ -27,7 +27,7 @@ export type PlanNode = {
   children: PlanNode[];
   /** Плановые суммы по колонкам (ключ колонки → ячейка). */
   plan: Record<string, PlanCell>;
-  /** Фактические суммы (привязанные поступления) по колонкам. */
+  /** Фактические суммы по колонкам. */
   fact: Record<string, { amount: number; receipts: Map<string, number> }>;
 };
 
@@ -104,10 +104,9 @@ export function buildPlanGraph(input: {
   rows: readonly PaymentRow[];
   factRows?: readonly PaymentRow[];
   receiptsById: ReadonlyMap<string, CalendarReceipt>;
-  unallocated: readonly UnallocatedReceipt[];
   columns: readonly GraphColumn[];
 }): PlanNode {
-  const { rows, receiptsById, unallocated, columns } = input;
+  const { rows, receiptsById, columns } = input;
   const root = createNode("plan:root", "Плановые поступления", "root", null);
   const index = new Map<string, PlanNode>();
 
@@ -169,18 +168,22 @@ export function buildPlanGraph(input: {
     }
   }
 
-  if (unallocated.length > 0) {
-    const node = createNode(
-      "plan:unallocated",
-      "Нераспределённые поступления",
-      "unallocated",
-      null,
-    );
-    for (const item of unallocated) {
-      const column = findGraphColumn(columns, item.receipt.date);
-      if (column) addFact(node, column.key, item.receipt.id, item.amount);
-    }
-    root.children.push(node);
-  }
   return root;
+}
+
+export function buildUnallocatedGraphRow(
+  unallocated: readonly UnallocatedReceipt[],
+  columns: readonly GraphColumn[],
+): PlanNode {
+  const node = createNode(
+    "plan:unallocated",
+    "Нераспределённые поступления",
+    "unallocated",
+    null,
+  );
+  for (const { receipt, amount } of unallocated) {
+    const column = findGraphColumn(columns, receipt.date);
+    if (column) addFact(node, column.key, receipt.id, amount);
+  }
+  return node;
 }

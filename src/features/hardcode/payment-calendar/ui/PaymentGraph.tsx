@@ -50,7 +50,11 @@ import {
 } from "../model/graph";
 import { STATUS_COLORS, STATUS_VIEW } from "../model/labels";
 import { groupCalendarPlans } from "../lib/group-calendar-plans";
-import { buildPlanGraph, type PlanNode } from "../model/plan-graph";
+import {
+  buildPlanGraph,
+  buildUnallocatedGraphRow,
+  type PlanNode,
+} from "../model/plan-graph";
 import { createPlanRecordFactory } from "../model/plan-records";
 import type {
   CalendarReceipt,
@@ -209,8 +213,8 @@ export function PaymentGraph({
 
   // Plan rows pass through the same DDS filters as virtual ДДС records.
   const planRecordOf = useMemo(
-    () => createPlanRecordFactory(entity, sources, setup),
-    [entity, sources, setup],
+    () => createPlanRecordFactory(entity, sources, setup, entities),
+    [entity, sources, setup, entities],
   );
   const visiblePlanRows = useMemo(
     () =>
@@ -240,7 +244,7 @@ export function PaymentGraph({
         const receipts = row.receipts.filter((share) =>
           visibleReceiptIds.has(share.receiptId),
         );
-        return receipts.length ? [{ ...row, receipts }] : [];
+        return receipts.length ? [{ row, receipts }] : [];
       }),
     [rows, visibleReceiptIds],
   );
@@ -301,8 +305,8 @@ export function PaymentGraph({
     for (const row of visiblePlanRows) {
       if (row.dueDate) dates.push(row.dueDate);
     }
-    for (const row of visibleFactRows) {
-      for (const share of row.receipts) {
+    for (const { receipts } of visibleFactRows) {
+      for (const share of receipts) {
         const date = receiptsById.get(share.receiptId)?.date;
         if (date) dates.push(date);
       }
@@ -328,7 +332,6 @@ export function PaymentGraph({
       groups,
       visiblePlanRows,
       visibleFactRows,
-      visibleUnallocated,
     );
     const byGroup = new Map<string, PlanNode>();
     for (const [key, payments] of placed.byGroup) {
@@ -347,10 +350,13 @@ export function PaymentGraph({
     groups,
     visiblePlanRows,
     visibleFactRows,
-    visibleUnallocated,
     receiptsById,
     columns,
   ]);
+  const unallocatedRow = useMemo(
+    () => buildUnallocatedGraphRow(visibleUnallocated, columns),
+    [visibleUnallocated, columns],
+  );
 
   const showBand = scale === "day" || scale === "week";
   const headerHeight = HEADER_ROW * (showBand ? 3 : 2);
@@ -609,6 +615,7 @@ export function PaymentGraph({
     }
   }
   for (const group of calendarGroups.groups) appendGroup(group);
+  if (visibleUnallocated.length > 0) appendPlanNode(unallocatedRow, 0);
 
   const todayDay = toDayNumber(todayIsoDate());
 

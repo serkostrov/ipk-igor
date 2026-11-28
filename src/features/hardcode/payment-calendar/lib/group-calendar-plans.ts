@@ -1,6 +1,7 @@
 import {
   createTimelineOptionGroup,
   type TimelineGroup,
+  getEntityRecordTitle,
   getRecordFieldIds,
   getTimelineRowTargetEntity,
   resolveEntityFieldSource,
@@ -10,12 +11,16 @@ import {
   type EntityTimelineSetup,
   type EntityValueContext,
 } from "@/entities/entity";
-import type { PaymentRow, UnallocatedReceipt } from "../model/types";
+import type { PaymentRow, ReceiptShare } from "../model/types";
+
+type VisiblePaymentFact = {
+  row: PaymentRow;
+  receipts: ReceiptShare[];
+};
 
 type Payments = {
   rows: PaymentRow[];
   factRows: PaymentRow[];
-  unallocated: UnallocatedReceipt[];
 };
 
 export function groupCalendarPlans(
@@ -25,15 +30,14 @@ export function groupCalendarPlans(
   setup: EntityTimelineSetup | null,
   ddsGroups: readonly TimelineGroup[],
   rows: readonly PaymentRow[],
-  factRows: readonly PaymentRow[],
-  unallocated: readonly UnallocatedReceipt[],
+  facts: readonly VisiblePaymentFact[],
 ) {
   const groups = ddsGroups.map((group) => ({
     ...group,
     children: [...group.children],
   }));
   const byGroup = new Map<string, Payments>();
-  const fallback: Payments = { rows: [], factRows: [], unallocated: [] };
+  const fallback: Payments = { rows: [], factRows: [] };
   const groupField = setup?.groupField;
   const activity = article?.fields.find(
     (field) => field.id === setup?.clusterFieldId,
@@ -48,7 +52,14 @@ export function groupCalendarPlans(
     !movement ||
     getTimelineRowTargetEntity(dds, groupField, ctx.entities)?.id !== article.id
   ) {
-    return { groups, byGroup, fallback: { rows, factRows, unallocated } };
+    return {
+      groups,
+      byGroup,
+      fallback: {
+        rows,
+        factRows: facts.map(({ row, receipts }) => ({ ...row, receipts })),
+      },
+    };
   }
 
   const isIncome = (label: string) =>
@@ -107,7 +118,6 @@ export function groupCalendarPlans(
     const payments = byGroup.get(income.key) ?? {
       rows: [],
       factRows: [],
-      unallocated: [],
     };
     byGroup.set(income.key, payments);
     return payments;
@@ -134,34 +144,46 @@ export function groupCalendarPlans(
     return ids.length === 1 ? articleBranch(ids[0]!) : fallback;
   };
 
-  for (const row of rows) {
+  // Stage plans used the client-receipt article automatically in the old calendar.
+  const clientArticles = ctx
+    .getRecords(article.id)
+    .filter(
+      (record) =>
+        getEntityRecordTitle(ctx, article, record)
+          .trim()
+          .toLocaleLowerCase("ru") === "поступления от клиентов",
+    );
+  const clientArticle = clientArticles.length === 1 ? clientArticles[0] : null;
+
+  function paymentBranch(row: PaymentRow): Payments {
     const { articleId, activityId } = row.stage;
-    let target = fallback;
-    if (articleId) target = articleBranch(articleId);
-    else if (
-      activityId &&
-      incomeOptions.length === 1 &&
-      (activityOptions.has(activityId) ||
-        (activityTarget && ctx.getRecord(activityTarget, activityId)))
-    ) {
-      target = ensureBranch(activityId, incomeOptions[0]!.id);
+    if (articleId) return articleBranch(articleId);
+    if (activityId) {
+      const hasActivity =
+        activityOptions.has(activityId) ||
+        (activityTarget && ctx.getRecord(activityTarget, activityId));
+      return hasActivity && incomeOptions.length === 1
+        ? ensureBranch(activityId, incomeOptions[0]!.id)
+        : fallback;
     }
-    target.rows.push(row);
+
+    const linkedBranches = new Set(
+      row.receipts.map((share) => receiptBranch(share.receiptId)),
+    );
+    linkedBranches.delete(fallback);
+    if (linkedBranches.size === 1) return [...linkedBranches][0]!;
+    return clientArticle ? articleBranch(clientArticle.id) : fallback;
   }
-  for (const row of factRows) {
-    const sharesByBranch = new Map<Payments, PaymentRow["receipts"]>();
-    for (const share of row.receipts) {
-      const branch = receiptBranch(share.receiptId);
-      const shares = sharesByBranch.get(branch) ?? [];
-      shares.push(share);
-      sharesByBranch.set(branch, shares);
-    }
-    for (const [branch, receipts] of sharesByBranch) {
-      branch.factRows.push({ ...row, receipts });
-    }
+
+  const planBranches = new Map<string, Payments>();
+  for (const row of rows) {
+    const branch = paymentBranch(row);
+    branch.rows.push(row);
+    planBranches.set(row.key, branch);
   }
-  for (const item of unallocated) {
-    receiptBranch(item.receipt.id).unallocated.push(item);
+  for (const { row, receipts } of facts) {
+    const branch = planBranches.get(row.key) ?? paymentBranch(row);
+    branch.factRows.push({ ...row, receipts });
   }
   return { groups, byGroup, fallback };
 }

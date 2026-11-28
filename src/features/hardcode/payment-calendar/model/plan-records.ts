@@ -9,6 +9,27 @@ import { findNamedField, findRelationTo } from "../match";
 import type { PaymentCalendarSources } from "../match";
 import type { PaymentRow } from "./types";
 
+function incomeMovement(entity: Entity, entities: readonly Entity[]) {
+  const values: Record<string, string> = {};
+  const movement = findNamedField(entity, [
+    "Тип движения",
+    "Движение",
+    "Вид движения",
+  ]);
+  if (movement?.type === "list") {
+    const option = resolveEntityListFieldOptions(movement, entities).find(
+      (item) =>
+        ["поступление", "поступления", "приход", "доход", "доходы"].includes(
+          item.name.trim().toLocaleLowerCase("ru"),
+        ),
+    );
+    if (option) values[movement.id] = option.id;
+  } else if (movement?.type === "text") {
+    values[movement.id] = "Поступление";
+  }
+  return values;
+}
+
 function planRelationFactory(entity: Entity, sources: PaymentCalendarSources) {
   const links = [
     [
@@ -53,6 +74,7 @@ export function createPlanRecordFactory(
   entity: Entity,
   sources: PaymentCalendarSources,
   setup: EntityTimelineSetup | null,
+  entities: readonly Entity[] = [],
 ): (row: PaymentRow) => EntityRecord {
   const startField =
     setup?.startField ?? findNamedField(entity, ["Дата"], ["datetime"]);
@@ -64,7 +86,7 @@ export function createPlanRecordFactory(
   const relations = planRelationFactory(entity, sources);
   return (row) => {
     const { stage } = row;
-    const values: Record<string, string> = {};
+    const values = incomeMovement(entity, entities);
     const date = row.dueDate ? `${row.dueDate}T00:00` : "";
     if (startField) values[startField.id] = date;
     if (endField) values[endField.id] = date;
@@ -92,14 +114,12 @@ export function paymentReceiptPreset(
   entities: readonly Entity[],
   date: string,
 ) {
-  const values = planRelationFactory(entity, sources)(row);
+  const values = {
+    ...incomeMovement(entity, entities),
+    ...planRelationFactory(entity, sources)(row),
+  };
   const amount = findNamedField(entity, ["Сумма с НДС", "Сумма", "С НДС"]);
   const dateField = findNamedField(entity, ["Дата"], ["datetime"]);
-  const movement = findNamedField(entity, [
-    "Тип движения",
-    "Движение",
-    "Вид движения",
-  ]);
   const name = entity.fields.find(isEntityNameField);
   if (name)
     values[name.id] = [row.stage.contract?.name, row.stage.name]
@@ -107,17 +127,6 @@ export function paymentReceiptPreset(
       .join(" · ");
   if (amount) values[amount.id] = String(row.remaining);
   if (dateField) values[dateField.id] = date + "T00:00";
-  if (movement?.type === "list") {
-    const option = resolveEntityListFieldOptions(movement, entities).find(
-      (item) =>
-        ["поступление", "приход", "доход"].includes(
-          item.name.trim().toLocaleLowerCase("ru"),
-        ),
-    );
-    if (option) values[movement.id] = option.id;
-  } else if (movement?.type === "text") {
-    values[movement.id] = "Поступление";
-  }
   return values;
 }
 

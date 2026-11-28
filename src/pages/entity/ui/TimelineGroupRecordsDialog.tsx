@@ -156,10 +156,15 @@ export function TimelineGroupRecordsDialog({
     }
     return map;
   }, [entity, open, suppliedRows]);
-  const recordsById =
-    recordsByIdValue.status === "ready"
+  // Calendar rows are already scoped by the caller and include virtual plans.
+  const recordsById = useMemo(() => {
+    if (suppliedRows) {
+      return new Map(Array.from(suppliedRows, ([id, row]) => [id, row.record]));
+    }
+    return recordsByIdValue.status === "ready"
       ? recordsByIdValue.value
       : EMPTY_RECORDS_BY_ID;
+  }, [suppliedRows, recordsByIdValue]);
 
   const filtersKey = useMemo(() => JSON.stringify(filters), [filters]);
   const paginationResetKey = `${search}|${filtersKey}|${pageSize}`;
@@ -173,15 +178,14 @@ export function TimelineGroupRecordsDialog({
   }
 
   const filteredIds = useMemo(() => {
-    if (recordsByIdValue.status !== "ready") return [] as string[];
     const visibleIds = recordIds.filter((id) => recordsById.has(id));
     const hasSearch = search.trim().length > 0;
     const hasFilters = Object.keys(filters).length > 0;
     if (!hasSearch && !hasFilters) return visibleIds;
 
     const next: string[] = [];
-    for (const id of recordIds) {
-      const record = suppliedRows?.get(id)?.record ?? recordsById.get(id);
+    for (const id of visibleIds) {
+      const record = recordsById.get(id);
       if (!record) continue;
       if (
         !recordMatchesSearch(
@@ -214,15 +218,11 @@ export function TimelineGroupRecordsDialog({
     hiddenFieldIds,
     recordIds,
     recordsById,
-    suppliedRows,
     search,
     valueContext,
   ]);
 
-  const sourceCount =
-    recordsByIdValue.status === "ready"
-      ? recordIds.filter((id) => recordsById.has(id)).length
-      : 0;
+  const sourceCount = recordIds.filter((id) => recordsById.has(id)).length;
   const total = filteredIds.length;
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(Math.max(1, effectivePage), totalPages);
