@@ -36,7 +36,6 @@ import {
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
   isEntityMirrorTab,
-  isRoleConfigurableTab,
   isEntityNameField,
   isEntityRecordsTab,
   isEntityTabWithLinkedEntity,
@@ -56,7 +55,7 @@ import {
   type EntityTab,
   type EntityTabFileEntry,
 } from "@/entities/entity";
-import { canTab, useCurrentRole } from "@/entities/access";
+import { useCurrentRole } from "@/entities/access";
 import { useEntityRecordEvents } from "@/entities/history";
 import { RecordEntityTabPanel } from "@/pages/entity/ui/RecordEntityTabPanel";
 import {
@@ -1117,14 +1116,14 @@ export function TaskViewTabsPreview({
     [entity.id, role],
   );
   const { entities } = useEntityConfig();
+  // Tab ids come from the task’s «Просмотреть вкладки» action — that is the
+  // grant for the assignee. Do not re-check entity tab ACL here: roles like
+  // «Руководитель отдела» often have Lead `read: false` (browse denied) but
+  // must still open ТЗ / тех. исходные / протокол inside the assigned task.
   const viewTabs = useMemo(() => {
     const selected = tabIds
       .map((id) => entity.tabs.find((tab) => tab.id === id))
-      .filter((tab): tab is EntityTab => tab != null)
-      .filter((tab) => {
-        if (!isRoleConfigurableTab(tab)) return true;
-        return canTab(role, entity.id, tab.id, "view");
-      });
+      .filter((tab): tab is EntityTab => tab != null);
     const withPrice = omitPriceHardcodeTab
       ? selected.filter((tab) => !isTkpPriceHardcodeTab(tab))
       : withTkpPriceHardcodeTab(selected, entity, entities, {
@@ -1137,7 +1136,6 @@ export function TaskViewTabsPreview({
     entity,
     omitPriceHardcodeTab,
     record.values,
-    role,
     showCommercialPricing,
     tabIds,
   ]);

@@ -14,6 +14,15 @@
    - «Сформировать документ и на согласование» → `submitTkpDocumentForApproval`
    - no-volume real department labels + highlight on «Есть объёмы»
 4. **Unit** `register-tkp-approval-hook.test.ts` (vite-node).
+5. **Step 4 asks restore** (2026-11-29): optional protocol fields that existed on
+   stand (field defs in backup `ipknew-supabase-mot74f_27-11-2026_11-27`, ask list
+   from `automation-export.json`) re-merged into `atpl-lead-choose-lead-dept` +
+   open tasks. Planned dates stay view-only. Script:
+   `restore-choose-dept-optional-asks.mjs` (idempotent).
+6. **Step 5 dept-head tabs** (2026-11-29): task `viewTabs` must show even when the
+   role has Lead `read: false` (browse denied). Client no longer re-checks entity
+   tab ACL inside `TaskViewTabsPreview`. Seed + stand restore GIP description as
+   read-only `viewField`; folders «ТЗ» / «Тех. исходные данные» via Files filter.
 
 ## Required on stand before ТК-01…18
 
