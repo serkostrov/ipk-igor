@@ -4,8 +4,16 @@ import type { DdsSettings } from "../model/dds-settings";
 /** Singleton row id for the DDS dashboard config. */
 const SETTINGS_ID = "default";
 
-/** One broken config reference reported by `dds_settings_validate` (entity-level). */
-export type DdsSettingsIssue = { path: string; ref: string; kind: "entity" };
+/**
+ * One broken config reference reported by `dds_settings_validate`: a mapped
+ * entity that no longer exists (`entity`), or a mapped article RECORD that was
+ * deleted (`record`, from the `articles.kinds` mapping).
+ */
+export type DdsSettingsIssue = {
+  path: string;
+  ref: string;
+  kind: "entity" | "record";
+};
 
 /** Config references (entities) that no longer exist. Empty — clean. */
 export async function validateDdsSettings(): Promise<DdsSettingsIssue[]> {

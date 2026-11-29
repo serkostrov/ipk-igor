@@ -117,6 +117,14 @@ export type DashboardCategory = {
   /** overdraft / factoring / main / deposit when known */
   wallet_part: "main" | "deposit" | "overdraft" | "factoring" | null;
   activity_type: string | null;
+  /**
+   * Receipt-breakdown kind, resolved server-side from the explicit
+   * `articles.kinds` mapping (null when the article is not mapped). Replaces the
+   * old client-side name guessing.
+   */
+  kind: "clients" | "vat" | "depositInterest" | "returnsAndSales" | null;
+  /** The article is an internal account-to-account transfer (excluded from turnover). */
+  is_internal_transfer: boolean;
 };
 
 export type DashboardWallet = {

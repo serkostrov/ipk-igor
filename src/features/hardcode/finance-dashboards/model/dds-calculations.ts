@@ -12,7 +12,6 @@ import {
   type FinanceDashboardStructureItem,
 } from "./types";
 
-const INTERNAL_TRANSFER_CATEGORY_NAME = "перевод между счетами";
 const UNCATEGORIZED_ID = "__uncategorized";
 const UNCATEGORIZED_LABEL = "Без статьи";
 
@@ -52,34 +51,6 @@ export function normalizeDashboardCategoryName(value: string) {
     .replace(/[^a-zа-я0-9]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-}
-
-function classifyCategoryName(name: string): CategoryKind {
-  const normalized = normalizeDashboardCategoryName(name);
-  if (!normalized) return null;
-  if (normalized.includes("ндс") || normalized.includes("vat")) return "vat";
-  if (normalized.includes("депозит") && normalized.includes("процент")) {
-    return "depositInterest";
-  }
-  if (
-    normalized.includes("возврат") ||
-    (normalized.includes("продаж") &&
-      (normalized.includes(" ос ") ||
-        normalized.endsWith(" ос") ||
-        normalized.includes("основн")))
-  ) {
-    return "returnsAndSales";
-  }
-  if (normalized.includes("клиент") || normalized.includes("заказчик")) {
-    return "clients";
-  }
-  return null;
-}
-
-function isInternalTransferCategory(category: DashboardCategory) {
-  return normalizeDashboardCategoryName(category.name).includes(
-    INTERNAL_TRANSFER_CATEGORY_NAME,
-  );
 }
 
 function dateRangeDays(dateFrom: string, dateTo: string) {
@@ -196,7 +167,7 @@ export function buildFinanceDashboardData(
 
   const internalTransferCategoryIds = new Set<string>();
   for (const category of input.categories) {
-    if (!isInternalTransferCategory(category)) continue;
+    if (!category.is_internal_transfer) continue;
     for (const categoryId of descendantsById.get(category.id) ?? [
       category.id,
     ]) {
@@ -229,8 +200,8 @@ export function buildFinanceDashboardData(
     if (!categoryId) return null;
     const category = categoryById.get(categoryId);
     const root = categoryById.get(getRootCategoryId(categoryId));
-    const rootKind = root ? classifyCategoryName(root.name) : null;
-    const categoryKind = category ? classifyCategoryName(category.name) : null;
+    const rootKind = root?.kind ?? null;
+    const categoryKind = category?.kind ?? null;
     if (rootKind === "clients" && categoryKind === "returnsAndSales") {
       return rootKind;
     }
@@ -305,12 +276,12 @@ export function buildFinanceDashboardData(
     if (monthNet) addToMap(monthNet, rootCategoryId, delta);
 
     const root = categoryById.get(rootCategoryId);
-    const rootName = root?.name ?? "";
+    const rootKind = root?.kind ?? null;
     const rootIsReceipt =
-      classifyCategoryName(rootName) === "clients" ||
-      classifyCategoryName(rootName) === "vat" ||
-      classifyCategoryName(rootName) === "depositInterest" ||
-      classifyCategoryName(rootName) === "returnsAndSales" ||
+      rootKind === "clients" ||
+      rootKind === "vat" ||
+      rootKind === "depositInterest" ||
+      rootKind === "returnsAndSales" ||
       entry.movement === "Поступление";
 
     if (rootIsReceipt && entry.movement === "Поступление") {
