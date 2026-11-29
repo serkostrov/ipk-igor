@@ -6,6 +6,7 @@ import { AutomationSettings } from "@/features/manage-automations";
 import { NotificationSettings } from "@/features/manage-notifications";
 import { RoleSettings } from "@/features/manage-roles";
 import { TimesheetSettings } from "@/features/hardcode/project-timesheet";
+import { DdsSettings } from "@/features/hardcode/finance-dashboards/ui/DdsSettings";
 import {
   SETTINGS_TAB_IDS,
   isSettingsTabId,
@@ -55,6 +56,9 @@ function SettingsTabsList({ tabs }: { tabs: SettingsTabId[] }) {
         {tabs.includes("timesheet") ? (
           <TabsTrigger value="timesheet">Табель</TabsTrigger>
         ) : null}
+        {tabs.includes("finance") ? (
+          <TabsTrigger value="finance">ДДС</TabsTrigger>
+        ) : null}
       </TabsList>
     </div>
   );
@@ -91,6 +95,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canNotifications = useCanSettingsTab("notifications");
   const canRoles = useCanSettingsTab("roles");
   const canTimesheet = useCanSettingsTab("timesheet");
+  const canFinance = useCanSettingsTab("finance");
   const [storedTab, setStoredTab] = useLocalStorageState(
     SETTINGS_TAB_KEY,
     parseStoredSettingsTab,
@@ -115,6 +120,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "notifications") return canNotifications;
       if (tab === "roles") return canRoles;
       if (tab === "timesheet") return canTimesheet;
+      if (tab === "finance") return canFinance;
       return false;
     });
   }, [
@@ -124,6 +130,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canNotifications,
     canRoles,
     canTimesheet,
+    canFinance,
   ]);
 
   const locationTab =
@@ -330,6 +337,17 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
           >
             <SettingsTabPanel>
               <TimesheetSettings leading={<SettingsTabsList tabs={tabs} />} />
+            </SettingsTabPanel>
+          </TabsContent>
+        ) : null}
+
+        {canFinance ? (
+          <TabsContent
+            value="finance"
+            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
+          >
+            <SettingsTabPanel>
+              <DdsSettings leading={<SettingsTabsList tabs={tabs} />} />
             </SettingsTabPanel>
           </TabsContent>
         ) : null}

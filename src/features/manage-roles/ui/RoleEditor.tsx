@@ -80,6 +80,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   notifications: "Уведомления",
   roles: "Роли",
   timesheet: "Табель",
+  finance: "ДДС",
 };
 
 /** Automations are configured in the Entities table, not here. */

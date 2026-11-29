@@ -1,0 +1,310 @@
+/**
+ * Admin-managed DDS dashboard config (singleton `dds_settings`). Mirrors the
+ * timesheet settings pattern: the client maps which ENTITIES and which FIELDS
+ * the backend RPC reads; the RPC (dds_dashboard_slices) resolves the records.
+ *
+ * All field refs are single-hop field ids on their owning entity (DDS needs no
+ * relation-hop traversal — every value lives directly on the source record).
+ */
+
+import {
+  getEntityRelationTargetId,
+  SYSTEM_USERS_ENTITY_ID,
+  type Entity,
+} from "@/entities/entity";
+
+/**
+ * A typed field reference by path. A single-hop path reads a field directly on
+ * the source entity; a longer path traverses relation hops
+ * (`[relationFieldId, …, leafFieldId]`) to reach a field on a nested entity —
+ * same shape the backend `pts_resolve_leaf` resolves. Null when unmapped.
+ */
+export type DdsFieldRef = { path: string[] } | null;
+
+/** The path of a ref (empty when unset). */
+export function ddsRefPath(ref: DdsFieldRef): string[] {
+  return ref?.path ?? [];
+}
+
+/** Wrap a path as a ref (null when empty). */
+export function makeDdsRef(path: string[]): DdsFieldRef {
+  return path.length ? { path } : null;
+}
+
+export type DdsOperationsConfig = {
+  entityId: string | null;
+  date: DdsFieldRef;
+  movement: DdsFieldRef;
+  /** Option id (within `movement`) that marks an inflow. */
+  movementIncomeOption: string | null;
+  /** Option id (within `movement`) that marks an outflow. */
+  movementExpenseOption: string | null;
+  article: DdsFieldRef;
+  wallet: DdsFieldRef;
+  legalEntity: DdsFieldRef;
+  project: DdsFieldRef;
+  /**
+   * Relation to the departments catalog — used only when a role scopes this
+   * entity by «свой отдел». Optional; a record is in-scope when its department
+   * ids intersect the viewer's (resolved via {@link DdsAccessConfig}).
+   */
+  department?: DdsFieldRef;
+  amountWithVat: DdsFieldRef;
+  amountWithoutVat: DdsFieldRef;
+  status: DdsFieldRef;
+  /** Option ids that mark an entry done; empty → any non-empty status is done. */
+  doneStatusOptions: string[];
+  /**
+   * «Месяцы РБП» — amortization horizon for the P&L (ОПиУ) report. Spreads a
+   * deferred expense over N months. OPIU-only; the DDS dashboard ignores it.
+   */
+  rbpMonths: DdsFieldRef;
+};
+
+/**
+ * «Акты» source for the P&L (ОПиУ) report — revenue net of VAT. OPIU-only; the
+ * DDS dashboard never reads this block.
+ */
+export type DdsActsConfig = {
+  entityId: string | null;
+  date: DdsFieldRef;
+  amountWithoutVat: DdsFieldRef;
+  amountWithVat: DdsFieldRef;
+  vat: DdsFieldRef;
+  /** Legal entity of the act — used to scope revenue by the viewer's role. */
+  legalEntity: DdsFieldRef;
+  /** Relation to the departments catalog — for «свой отдел» scope on acts. */
+  department?: DdsFieldRef;
+};
+
+export type DdsArticlesConfig = {
+  entityId: string | null;
+  /** Display-name field of the article record. */
+  name: DdsFieldRef;
+  /** Self-relation (belonging) field pointing at the parent article. */
+  parent: DdsFieldRef;
+  /**
+   * The article's movement (list) field. Used as the entry's movement when the
+   * operation itself leaves it unset — this register defines Поступление /
+   * Выбытие on the article, not on each operation.
+   */
+  movement: DdsFieldRef;
+};
+
+export type DdsWalletsConfig = {
+  entityId: string | null;
+  /** Display-name field of the wallet record. */
+  name: DdsFieldRef;
+  legalEntity: DdsFieldRef;
+  /** Relation to the departments catalog — for «свой отдел» scope on wallets. */
+  department?: DdsFieldRef;
+  startingBalance: DdsFieldRef;
+  overdraftLimit: DdsFieldRef;
+  factoringLimit: DdsFieldRef;
+};
+
+export type DdsDictionaryConfig = {
+  entityId: string | null;
+  /** Display-name field of the dictionary record. */
+  name: DdsFieldRef;
+};
+
+export type DdsPlannedConfig = {
+  entityId: string | null;
+  date: DdsFieldRef;
+  amount: DdsFieldRef;
+  remaining: DdsFieldRef;
+  wallet: DdsFieldRef;
+  legalEntity: DdsFieldRef;
+  article: DdsFieldRef;
+  project: DdsFieldRef;
+  /** Relation to the departments catalog — for «свой отдел» scope on planned. */
+  department?: DdsFieldRef;
+};
+
+/**
+ * Access wiring for the «свой отдел» (department) data-scope. Explicitly mapped
+ * (no Russian-name heuristics): `deptEntityId` is the departments catalog and
+ * `userDepartment` is the path on the system Users entity to the viewer's
+ * department(s). A record is in-scope when its own `department` ref intersects
+ * the ids this path resolves for the viewer. Legacy configs omit it — then
+ * «свой отдел» hides every row (department-incapable), matching the client.
+ */
+export type DdsAccessConfig = {
+  deptEntityId: string | null;
+  userDepartment: DdsFieldRef;
+};
+
+export type DdsSettings = {
+  operations: DdsOperationsConfig;
+  articles: DdsArticlesConfig;
+  wallets: DdsWalletsConfig;
+  legalEntities: DdsDictionaryConfig;
+  projects: DdsDictionaryConfig;
+  plannedReceipts: DdsPlannedConfig;
+  plannedOutflows: DdsPlannedConfig;
+  /** OPIU (P&L) revenue source. Shares operations/articles with the DDS blocks. */
+  acts: DdsActsConfig;
+  /** Department-scope wiring. Optional — legacy configs predate it. */
+  access?: DdsAccessConfig;
+};
+
+export function blankDdsOperations(): DdsOperationsConfig {
+  return {
+    entityId: null,
+    date: null,
+    movement: null,
+    movementIncomeOption: null,
+    movementExpenseOption: null,
+    article: null,
+    wallet: null,
+    legalEntity: null,
+    project: null,
+    department: null,
+    amountWithVat: null,
+    amountWithoutVat: null,
+    status: null,
+    doneStatusOptions: [],
+    rbpMonths: null,
+  };
+}
+
+export function blankDdsActs(): DdsActsConfig {
+  return {
+    entityId: null,
+    date: null,
+    amountWithoutVat: null,
+    amountWithVat: null,
+    vat: null,
+    legalEntity: null,
+    department: null,
+  };
+}
+
+export function blankDdsPlanned(): DdsPlannedConfig {
+  return {
+    entityId: null,
+    date: null,
+    amount: null,
+    remaining: null,
+    wallet: null,
+    legalEntity: null,
+    article: null,
+    project: null,
+    department: null,
+  };
+}
+
+export function blankDdsAccess(): DdsAccessConfig {
+  return { deptEntityId: null, userDepartment: null };
+}
+
+export function blankDdsSettings(): DdsSettings {
+  return {
+    operations: blankDdsOperations(),
+    articles: { entityId: null, name: null, parent: null, movement: null },
+    wallets: {
+      entityId: null,
+      name: null,
+      legalEntity: null,
+      department: null,
+      startingBalance: null,
+      overdraftLimit: null,
+      factoringLimit: null,
+    },
+    legalEntities: { entityId: null, name: null },
+    projects: { entityId: null, name: null },
+    plannedReceipts: blankDdsPlanned(),
+    plannedOutflows: blankDdsPlanned(),
+    acts: blankDdsActs(),
+    access: blankDdsAccess(),
+  };
+}
+
+/** A stored field ref whose path breaks on an entity that DOES still exist. */
+export type DdsFieldIssue = { path: string; ref: string };
+
+/**
+ * Field refs whose path breaks against the current schema: a hop points at a
+ * field missing from an entity that still exists (entity-level breakage is
+ * surfaced elsewhere, and the RPC degrades such refs to null). Pure over the
+ * loaded entity list — no round-trip.
+ */
+export function findStaleDdsFieldRefs(
+  settings: DdsSettings,
+  entities: readonly Entity[],
+): DdsFieldIssue[] {
+  const byId = new Map(entities.map((e) => [e.id, e]));
+  const issues: DdsFieldIssue[] = [];
+
+  const check = (label: string, entityId: string | null, ref: DdsFieldRef) => {
+    const path = ddsRefPath(ref);
+    if (!entityId || path.length === 0) return;
+    let entity = byId.get(entityId) ?? null;
+    for (let i = 0; i < path.length; i++) {
+      if (!entity) return; // entity-level gap — surfaced elsewhere
+      const field = entity.fields.find((f) => f.id === path[i]);
+      if (!field) {
+        issues.push({ path: `${label}[${i}]`, ref: path[i] });
+        return;
+      }
+      const target = getEntityRelationTargetId(field);
+      entity = target ? (byId.get(target) ?? null) : null;
+    }
+  };
+
+  const ops = settings.operations;
+  check("operations.date", ops.entityId, ops.date);
+  check("operations.movement", ops.entityId, ops.movement);
+  check("operations.article", ops.entityId, ops.article);
+  check("operations.wallet", ops.entityId, ops.wallet);
+  check("operations.legalEntity", ops.entityId, ops.legalEntity);
+  check("operations.project", ops.entityId, ops.project);
+  check("operations.department", ops.entityId, ops.department ?? null);
+  check("operations.amountWithVat", ops.entityId, ops.amountWithVat);
+  check("operations.amountWithoutVat", ops.entityId, ops.amountWithoutVat);
+  check("operations.status", ops.entityId, ops.status);
+  check("operations.rbpMonths", ops.entityId, ops.rbpMonths);
+
+  check("articles.name", settings.articles.entityId, settings.articles.name);
+  check("articles.parent", settings.articles.entityId, settings.articles.parent);
+  check("articles.movement", settings.articles.entityId, settings.articles.movement);
+
+  const w = settings.wallets;
+  check("wallets.name", w.entityId, w.name);
+  check("wallets.legalEntity", w.entityId, w.legalEntity);
+  check("wallets.department", w.entityId, w.department ?? null);
+  check("wallets.startingBalance", w.entityId, w.startingBalance);
+  check("wallets.overdraftLimit", w.entityId, w.overdraftLimit);
+  check("wallets.factoringLimit", w.entityId, w.factoringLimit);
+
+  check("legalEntities.name", settings.legalEntities.entityId, settings.legalEntities.name);
+  check("projects.name", settings.projects.entityId, settings.projects.name);
+
+  const acts = settings.acts;
+  check("acts.date", acts.entityId, acts.date);
+  check("acts.amountWithoutVat", acts.entityId, acts.amountWithoutVat);
+  check("acts.amountWithVat", acts.entityId, acts.amountWithVat);
+  check("acts.vat", acts.entityId, acts.vat);
+  check("acts.legalEntity", acts.entityId, acts.legalEntity);
+  check("acts.department", acts.entityId, acts.department ?? null);
+
+  for (const [key, cfg] of [
+    ["plannedReceipts", settings.plannedReceipts],
+    ["plannedOutflows", settings.plannedOutflows],
+  ] as const) {
+    check(`${key}.date`, cfg.entityId, cfg.date);
+    check(`${key}.amount`, cfg.entityId, cfg.amount);
+    check(`${key}.remaining`, cfg.entityId, cfg.remaining);
+    check(`${key}.wallet`, cfg.entityId, cfg.wallet);
+    check(`${key}.legalEntity`, cfg.entityId, cfg.legalEntity);
+    check(`${key}.article`, cfg.entityId, cfg.article);
+    check(`${key}.project`, cfg.entityId, cfg.project);
+    check(`${key}.department`, cfg.entityId, cfg.department ?? null);
+  }
+
+  // Viewer's department path lives on the system Users entity.
+  check("access.userDepartment", SYSTEM_USERS_ENTITY_ID, settings.access?.userDepartment ?? null);
+
+  return issues;
+}

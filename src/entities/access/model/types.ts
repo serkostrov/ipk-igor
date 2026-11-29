@@ -61,7 +61,13 @@ export function isDataScope(value: string): value is DataScope {
 }
 
 export type SettingsTabId =
-  "menu" | "entities" | "automations" | "notifications" | "roles" | "timesheet";
+  | "menu"
+  | "entities"
+  | "automations"
+  | "notifications"
+  | "roles"
+  | "timesheet"
+  | "finance";
 
 export type RolePermissions = {
   menuItemIds: string[] | "*";
@@ -131,6 +137,7 @@ export const SETTINGS_TAB_IDS: SettingsTabId[] = [
   "notifications",
   "roles",
   "timesheet",
+  "finance",
 ];
 
 export function isSettingsTabId(value: string): value is SettingsTabId {
