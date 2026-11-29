@@ -831,6 +831,11 @@ async function main() {
     fieldGroups: [],
     kanban: null,
     table: { pageSize: 50 },
+    // Group «Расчёты отделов» by stage (level 0), departments nested (level 1).
+    tableParentFieldId: NEW.deptCalcGroups,
+    tableSubgroupFieldId: NEW.deptCalcGroups,
+    tableNestedEntityId: null,
+    recordsDisplay: "table",
   };
 
   if (!tkpDef.tabs.some((t) => t.id === NEW.tkpDeptTab)) {

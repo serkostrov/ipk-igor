@@ -165,13 +165,44 @@ function dedupeRecordsBySoleStageDepartment(
   return kept;
 }
 
+/**
+ * Fill stage labels missing from the hierarchy catalog (records not loaded yet)
+ * from any list field that still carries the same option ids (протокол / ТКП).
+ */
+function fillStageLabelsFromListOptions(
+  labels: Map<string, string>,
+  stageIds: Iterable<string>,
+  entities: readonly Entity[],
+): void {
+  for (const stageId of stageIds) {
+    if (!stageId || labels.has(stageId)) continue;
+    for (const item of entities) {
+      for (const field of item.fields) {
+        if (field.type !== "list") continue;
+        const option = resolveEntityListFieldOptions(field, entities).find(
+          (entry) => entry.id === stageId,
+        );
+        const name = option?.name.trim();
+        if (!name) continue;
+        labels.set(stageId, name);
+        break;
+      }
+      if (labels.has(stageId)) break;
+    }
+  }
+}
+
 export function buildDeptCalculationStageGroups(
   entity: Entity,
   records: readonly EntityRecord[],
   entities: readonly Entity[],
 ): DeptCalculationsStageGroup[] {
   const uniqueRecords = dedupeRecordsBySoleStageDepartment(entity, records);
-  const parentField = resolveEntityTableParentField(entity);
+  const groupsField = findDeptCalculationsGroupsField(entity);
+  // Prefer configured table hierarchy; fall back to «Стадия/отделы» so fan-out
+  // rows still group by stage when tableParentFieldId was never set on seed.
+  const parentField =
+    resolveEntityTableParentField(entity) ?? groupsField ?? null;
   if (!parentField) {
     return [{ id: "", label: "Без группы", records: uniqueRecords }];
   }
@@ -184,12 +215,9 @@ export function buildDeptCalculationStageGroups(
     );
     // Fan-out rows belong to exactly one stage root — never re-list the same
     // record under every stage of a legacy multi-root value.
-    const sole = (() => {
-      const groupsField = findDeptCalculationsGroupsField(entity);
-      return groupsField
-        ? deptCalculationSoleStagePair(record.values[groupsField.id])
-        : null;
-    })();
+    const sole = groupsField
+      ? deptCalculationSoleStagePair(record.values[groupsField.id])
+      : null;
     const groupIds =
       sole != null ? [sole.stageId] : ids.length > 0 ? ids : [""];
     const stageId = groupIds[0] ?? "";
@@ -202,6 +230,7 @@ export function buildDeptCalculationStageGroups(
     parentField.type === "relationGroups"
       ? relationGroupsLabels(parentField, entities, 0, byStage.keys())
       : listOrRelationLabels(parentField, entities);
+  fillStageLabelsFromListOptions(labels, byStage.keys(), entities);
 
   const ordered: DeptCalculationsStageGroup[] = [];
   for (const id of labels.keys()) {
