@@ -393,14 +393,18 @@ function TaskFillFieldsDialogBody({
         .map((fieldId) => entity.fields.find((field) => field.id === fieldId))
         .filter((field): field is EntityField => field != null);
 
-  const relatedFieldsForForm = [
-    ...(templateAsk?.relatedVisibleFields ?? []),
-    ...(ask?.relatedVisibleFields ?? []),
-  ];
-  const relatedRequiredForForm = [
-    ...(templateAsk?.relatedRequiredIds ?? []),
-    ...(ask?.relatedRequiredIds ?? []),
-  ];
+  const relatedFieldsForForm = formUpfront
+    ? (taskAsk?.relatedVisibleFields ?? [])
+    : [
+        ...(templateAsk?.relatedVisibleFields ?? []),
+        ...(ask?.relatedVisibleFields ?? []),
+      ];
+  const relatedRequiredForForm = formUpfront
+    ? (taskAsk?.relatedRequiredIds ?? [])
+    : [
+        ...(templateAsk?.relatedRequiredIds ?? []),
+        ...(ask?.relatedRequiredIds ?? []),
+      ];
   const viewRelatedFieldsForFormMerged = [
     ...(templateAsk?.viewRelatedFields ?? []),
     ...((selectedOutcome || formUpfront || showViewBefore) && ask

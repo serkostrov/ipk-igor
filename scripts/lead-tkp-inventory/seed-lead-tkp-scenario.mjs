@@ -1243,7 +1243,53 @@ async function main() {
     }),
   );
 
-  // Step 4 — GIP choose leading dept (protocol fields via related ask)
+  // Step 4 — GIP choose leading dept (protocol fields via related ask).
+  // Asks live on template field_access so «Заполнить» is always present for
+  // single-button tasks (outcome-only asks vanished for ГИП when preselect raced).
+  const chooseLeadDeptAsks = askAccess([
+    {
+      id: "rel-proto-dept",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoLeadDept,
+      required: true,
+    },
+    {
+      id: "rel-proto-dept-head",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoDeptHeadLookup,
+      required: true,
+    },
+    {
+      id: "rel-proto-dept-comment",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: NEW.protoDeptComment,
+      required: true,
+    },
+    {
+      id: "rel-proto-request-kind",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: NEW.protoRequestKind,
+      required: true,
+    },
+    {
+      id: "rel-proto-stages",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoStages,
+      required: true,
+    },
+    {
+      id: "rel-proto-gip-desc",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoGipDesc,
+      required: true,
+    },
+  ]);
   leadTemplates.push(
     template({
       id: "atpl-lead-choose-lead-dept",
@@ -1255,7 +1301,9 @@ async function main() {
       kind: "single",
       assignee: { type: "field", fieldId: F.leadGip },
       sla: { hours: 24, calendar: "247" },
-      field_access: { ...emptyAccess(), requireTimeTracking: true },
+      materials: ["requireTimeTracking"],
+      field_access: chooseLeadDeptAsks,
+      view_fields_placement: "beforeOutcomes",
       outcomes: [
         outcome(
           "Заполнить данные",
@@ -1304,50 +1352,7 @@ async function main() {
               ],
             },
           ],
-          askAccess([
-            {
-              id: "rel-proto-dept",
-              linkedTabId: F.leadProtoTab,
-              relationFieldId: "",
-              fieldId: F.protoLeadDept,
-              required: true,
-            },
-            {
-              id: "rel-proto-dept-head",
-              linkedTabId: F.leadProtoTab,
-              relationFieldId: "",
-              fieldId: F.protoDeptHeadLookup,
-              required: true,
-            },
-            {
-              id: "rel-proto-dept-comment",
-              linkedTabId: F.leadProtoTab,
-              relationFieldId: "",
-              fieldId: NEW.protoDeptComment,
-              required: true,
-            },
-            {
-              id: "rel-proto-request-kind",
-              linkedTabId: F.leadProtoTab,
-              relationFieldId: "",
-              fieldId: NEW.protoRequestKind,
-              required: true,
-            },
-            {
-              id: "rel-proto-stages",
-              linkedTabId: F.leadProtoTab,
-              relationFieldId: "",
-              fieldId: F.protoStages,
-              required: true,
-            },
-            {
-              id: "rel-proto-gip-desc",
-              linkedTabId: F.leadProtoTab,
-              relationFieldId: "",
-              fieldId: F.protoGipDesc,
-              required: true,
-            },
-          ]),
+          chooseLeadDeptAsks,
         ),
       ],
     }),

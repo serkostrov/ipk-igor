@@ -489,15 +489,18 @@ function TaskWorkspaceBody({
     uploadTarget,
   );
 
-  // Template fields always; outcome fields only after select (or single upfront).
-  const relatedFieldsForForm = [
-    ...templateAsk.relatedVisibleFields,
-    ...(ask?.relatedVisibleFields ?? []),
-  ];
-  const relatedRequiredForForm = [
-    ...templateAsk.relatedRequiredIds,
-    ...(ask?.relatedRequiredIds ?? []),
-  ];
+  // Template fields always. For «одна кнопка» take the full task union so a
+  // missed outcome preselect cannot drop related asks (ГИП saw only Files).
+  // Decision tasks still wait for the chosen outcome.
+  const relatedFieldsForForm = formUpfront
+    ? taskAsk.relatedVisibleFields
+    : [
+        ...templateAsk.relatedVisibleFields,
+        ...(ask?.relatedVisibleFields ?? []),
+      ];
+  const relatedRequiredForForm = formUpfront
+    ? taskAsk.relatedRequiredIds
+    : [...templateAsk.relatedRequiredIds, ...(ask?.relatedRequiredIds ?? [])];
   // Record loads notify the store and rewrite `entities`. Depending on that
   // (or on the form seed) cancels the child lookup before it can finish, so
   // the fill form stays empty until the store goes quiet.
@@ -644,6 +647,7 @@ function TaskWorkspaceBody({
         relatedFields: viewRelatedFieldsForForm,
         relatedRequiredIds: [],
         draftValues: values,
+        revealDespiteScope: true,
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [
@@ -795,6 +799,8 @@ function TaskWorkspaceBody({
   const earlyViewTabIds = taskAsk.viewTabIds;
   const hasRelatedAsk =
     relatedLayout.groups.length > 0 || relatedLayout.emptyRelations.length > 0;
+  const hasConfiguredRelatedAsk =
+    relatedFieldsForForm.length > 0 || viewRelatedFieldsForForm.length > 0;
   const relatedLayoutLoading =
     relatedFieldsForForm.length > 0 &&
     (relatedLayoutValue.status !== "ready" ||
@@ -809,12 +815,16 @@ function TaskWorkspaceBody({
   /**
    * «Заполнить» only when the slot has real content (editable ask or view
    * fields). View tabs alone must not create an empty fill tab.
+   * Configured related asks keep the tab even if the first layout pass
+   * resolved empty (own-scope race for ГИП) — otherwise Files/Comments
+   * stay and the form never reappears.
    * GIP duration is hardcode, not a template field — still part of the form.
    * Chief final-cost review shows GIP above the tabs (not as «Заполнить»).
    */
   const showFillTab =
     fields.length > 0 ||
     hasRelatedAsk ||
+    hasConfiguredRelatedAsk ||
     relatedLayoutLoading ||
     hasCreateAsk ||
     hasViewContext ||

@@ -301,6 +301,19 @@ export async function resolveRelatedAskLayout(options: {
     }
   }
 
+  // Configured asks must never resolve to a silent empty layout — the fill
+  // tab would disappear (view tabs only) after the loading pass.
+  if (
+    groups.length === 0 &&
+    emptyRelations.length === 0 &&
+    relatedFields.length > 0
+  ) {
+    emptyRelations.push({
+      relationFieldId: "_related_asks_",
+      relationLabel: "Связанная запись",
+    });
+  }
+
   return { groups, emptyRelations };
 }
 
