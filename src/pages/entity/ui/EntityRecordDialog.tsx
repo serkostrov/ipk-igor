@@ -96,6 +96,11 @@ type EntityRecordDialogProps = {
    */
   softFillParent?: { entity: Entity; record: EntityRecord } | null;
   hiddenFieldIds?: Set<string>;
+  /**
+   * Task fill: the assignee may create the line the automation asks for
+   * even when the catalog role has no «Создавать» on this entity.
+   */
+  bypassCatalogAcl?: boolean;
   titleOverride?: string;
   submitLabel?: string;
   /** When creating a Users account — require password and pass it in meta. */
@@ -224,6 +229,7 @@ function EntityRecordForm({
   presetPlanLinks,
   softFillParent = null,
   hiddenFieldIds,
+  bypassCatalogAcl = false,
   titleOverride,
   submitLabel,
   requireAccountPassword = false,
@@ -239,6 +245,7 @@ function EntityRecordForm({
   presetPlanLinks?: PlanLinkItem[];
   softFillParent?: { entity: Entity; record: EntityRecord } | null;
   hiddenFieldIds?: Set<string>;
+  bypassCatalogAcl?: boolean;
   titleOverride?: string;
   submitLabel?: string;
   requireAccountPassword?: boolean;
@@ -262,6 +269,7 @@ function EntityRecordForm({
     () =>
       entity.fields.filter((field) => {
         if (hiddenFieldIds?.has(field.id)) return false;
+        if (bypassCatalogAcl) return !isEntityComputedFieldType(field.type);
         if (isEdit) {
           return canField(role, entity.id, field.id, "edit");
         }
@@ -269,7 +277,7 @@ function EntityRecordForm({
         if (!canEntity(role, entity.id, "create")) return false;
         return canField(role, entity.id, field.id, "edit");
       }),
-    [entity.fields, entity.id, hiddenFieldIds, isEdit, role],
+    [bypassCatalogAcl, entity.fields, entity.id, hiddenFieldIds, isEdit, role],
   );
   // UI: honour «При создании». Values still include all editable fields so
   // lookups / formulas can resolve through hidden sources.
@@ -638,7 +646,7 @@ function EntityRecordForm({
 
         {!isEdit && visibleFields.length === 0 ? (
           <p className="rounded-lg border border-border bg-muted/30 px-3 py-3 text-sm text-muted-foreground">
-            {!canEntity(role, entity.id, "create")
+            {!bypassCatalogAcl && !canEntity(role, entity.id, "create")
               ? "Нет права на создание записей этой сущности. Выдайте роли действие «Создавать»."
               : "Нет доступных полей для создания. Проверьте права роли на поля этой сущности (раздел «Поля») или включите «Все поля»."}
           </p>
@@ -828,6 +836,7 @@ export function EntityRecordDialog({
   presetPlanLinks,
   softFillParent = null,
   hiddenFieldIds,
+  bypassCatalogAcl = false,
   titleOverride,
   submitLabel,
   requireAccountPassword = false,
@@ -853,6 +862,7 @@ export function EntityRecordDialog({
             presetPlanLinks={presetPlanLinks}
             softFillParent={softFillParent}
             hiddenFieldIds={hiddenFieldIds}
+            bypassCatalogAcl={bypassCatalogAcl}
             titleOverride={titleOverride}
             submitLabel={submitLabel}
             requireAccountPassword={requireAccountPassword}

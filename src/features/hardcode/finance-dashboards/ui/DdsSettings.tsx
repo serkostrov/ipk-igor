@@ -101,7 +101,11 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
   const issues = useMemo(
     () => [
       ...serverIssues.map((i) => ({ path: i.path, ref: i.ref, kind: i.kind })),
-      ...fieldIssues.map((i) => ({ path: i.path, ref: i.ref, kind: "field" as const })),
+      ...fieldIssues.map((i) => ({
+        path: i.path,
+        ref: i.ref,
+        kind: "field" as const,
+      })),
     ],
     [serverIssues, fieldIssues],
   );
@@ -181,8 +185,11 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
   // Movement options come from the article's movement field (where this register
   // defines Поступление / Выбытие), falling back to the operation's own field.
   const movementLeaf =
-    resolveLeafField(entities, draft.articles.entityId, ddsRefPath(draft.articles.movement)) ??
-    resolveLeafField(entities, ops.entityId, ddsRefPath(ops.movement));
+    resolveLeafField(
+      entities,
+      draft.articles.entityId,
+      ddsRefPath(draft.articles.movement),
+    ) ?? resolveLeafField(entities, ops.entityId, ddsRefPath(ops.movement));
   const movementOptions = movementLeaf
     ? resolveEntityListFieldOptions(movementLeaf, entities)
     : [];
@@ -190,7 +197,11 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
   // «Done» statuses come from the mapped status field's own options, so the
   // admin picks exactly which values mean выполнено (toggle chips, like the
   // timesheet's «завершено»). Empty → the RPC treats any non-empty status as done.
-  const statusLeaf = resolveLeafField(entities, ops.entityId, ddsRefPath(ops.status));
+  const statusLeaf = resolveLeafField(
+    entities,
+    ops.entityId,
+    ddsRefPath(ops.status),
+  );
   const statusOptions = statusLeaf
     ? resolveEntityListFieldOptions(statusLeaf, entities)
     : [];
@@ -217,10 +228,7 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
       </div>
 
       {issues.length > 0 ? (
-        <Alert
-          variant="warning"
-          title={`Устаревшие ссылки (${issues.length})`}
-        >
+        <Alert variant="warning" title={`Устаревшие ссылки (${issues.length})`}>
           <ul className="list-disc pl-5">
             {issues.map((issue) => (
               <li key={`${issue.kind}:${issue.path}`}>
@@ -244,13 +252,28 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
             onChange={(id) => patchOps({ entityId: id })}
           />
         </Row>
-        <FieldRow label="Дата" entities={entities} baseEntityId={ops.entityId}
-          value={ops.date} types={DATE_TYPES} onChange={(r) => patchOps({ date: r })} />
-        <FieldRow label="Движение" entities={entities} baseEntityId={ops.entityId}
-          value={ops.movement} types={LIST_TYPES}
+        <FieldRow
+          label="Дата"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.date}
+          types={DATE_TYPES}
+          onChange={(r) => patchOps({ date: r })}
+        />
+        <FieldRow
+          label="Движение"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.movement}
+          types={LIST_TYPES}
           onChange={(r) =>
-            patchOps({ movement: r, movementIncomeOption: null, movementExpenseOption: null })
-          } />
+            patchOps({
+              movement: r,
+              movementIncomeOption: null,
+              movementExpenseOption: null,
+            })
+          }
+        />
         <Row label="= Поступление">
           <OptionSelect
             options={movementOptions}
@@ -265,23 +288,70 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
             onChange={(v) => patchOps({ movementExpenseOption: v })}
           />
         </Row>
-        <FieldRow label="Статья" entities={entities} baseEntityId={ops.entityId}
-          value={ops.article} types={RELATION_TYPES} onChange={(r) => patchOps({ article: r })} />
-        <FieldRow label="Кошелёк" entities={entities} baseEntityId={ops.entityId}
-          value={ops.wallet} types={RELATION_TYPES} onChange={(r) => patchOps({ wallet: r })} />
-        <FieldRow label="Юрлицо" entities={entities} baseEntityId={ops.entityId}
-          value={ops.legalEntity} types={RELATION_TYPES} onChange={(r) => patchOps({ legalEntity: r })} />
-        <FieldRow label="Проект" entities={entities} baseEntityId={ops.entityId}
-          value={ops.project} types={RELATION_TYPES} onChange={(r) => patchOps({ project: r })} />
-        <FieldRow label="Отдел (скоуп)" entities={entities} baseEntityId={ops.entityId}
-          value={ops.department ?? null} types={RELATION_TYPES} onChange={(r) => patchOps({ department: r })} />
-        <FieldRow label="Сумма с НДС" entities={entities} baseEntityId={ops.entityId}
-          value={ops.amountWithVat} types={NUMBER_TYPES} onChange={(r) => patchOps({ amountWithVat: r })} />
-        <FieldRow label="Сумма без НДС" entities={entities} baseEntityId={ops.entityId}
-          value={ops.amountWithoutVat} types={NUMBER_TYPES} onChange={(r) => patchOps({ amountWithoutVat: r })} />
-        <FieldRow label="Статус (опц.)" entities={entities} baseEntityId={ops.entityId}
-          value={ops.status} types={LIST_TYPES}
-          onChange={(r) => patchOps({ status: r, doneStatusOptions: [] })} />
+        <FieldRow
+          label="Статья"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.article}
+          types={RELATION_TYPES}
+          onChange={(r) => patchOps({ article: r })}
+        />
+        <FieldRow
+          label="Кошелёк"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.wallet}
+          types={RELATION_TYPES}
+          onChange={(r) => patchOps({ wallet: r })}
+        />
+        <FieldRow
+          label="Юрлицо"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.legalEntity}
+          types={RELATION_TYPES}
+          onChange={(r) => patchOps({ legalEntity: r })}
+        />
+        <FieldRow
+          label="Проект"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.project}
+          types={RELATION_TYPES}
+          onChange={(r) => patchOps({ project: r })}
+        />
+        <FieldRow
+          label="Отдел (скоуп)"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.department ?? null}
+          types={RELATION_TYPES}
+          onChange={(r) => patchOps({ department: r })}
+        />
+        <FieldRow
+          label="Сумма с НДС"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.amountWithVat}
+          types={NUMBER_TYPES}
+          onChange={(r) => patchOps({ amountWithVat: r })}
+        />
+        <FieldRow
+          label="Сумма без НДС"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.amountWithoutVat}
+          types={NUMBER_TYPES}
+          onChange={(r) => patchOps({ amountWithoutVat: r })}
+        />
+        <FieldRow
+          label="Статус (опц.)"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.status}
+          types={LIST_TYPES}
+          onChange={(r) => patchOps({ status: r, doneStatusOptions: [] })}
+        />
         {ops.status && statusOptions.length > 0 ? (
           <div className="grid gap-1 sm:col-span-2 xl:col-span-3">
             <span className="text-[11px] text-muted-foreground">
@@ -300,8 +370,14 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
             </div>
           </div>
         ) : null}
-        <FieldRow label="Месяцы РБП (ОПиУ)" entities={entities} baseEntityId={ops.entityId}
-          value={ops.rbpMonths} types={NUMBER_TYPES} onChange={(r) => patchOps({ rbpMonths: r })} />
+        <FieldRow
+          label="Месяцы РБП (ОПиУ)"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.rbpMonths}
+          types={NUMBER_TYPES}
+          onChange={(r) => patchOps({ rbpMonths: r })}
+        />
       </Section>
 
       <Section title="Статьи ДДС">
@@ -312,12 +388,30 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
             onChange={(id) => patchArticles({ entityId: id })}
           />
         </Row>
-        <FieldRow label="Название" entities={entities} baseEntityId={draft.articles.entityId}
-          value={draft.articles.name} types={TEXT_TYPES} onChange={(r) => patchArticles({ name: r })} />
-        <FieldRow label="Родитель" entities={entities} baseEntityId={draft.articles.entityId}
-          value={draft.articles.parent} types={RELATION_TYPES} onChange={(r) => patchArticles({ parent: r })} />
-        <FieldRow label="Движение (тип статьи)" entities={entities} baseEntityId={draft.articles.entityId}
-          value={draft.articles.movement} types={LIST_TYPES} onChange={(r) => patchArticles({ movement: r })} />
+        <FieldRow
+          label="Название"
+          entities={entities}
+          baseEntityId={draft.articles.entityId}
+          value={draft.articles.name}
+          types={TEXT_TYPES}
+          onChange={(r) => patchArticles({ name: r })}
+        />
+        <FieldRow
+          label="Родитель"
+          entities={entities}
+          baseEntityId={draft.articles.entityId}
+          value={draft.articles.parent}
+          types={RELATION_TYPES}
+          onChange={(r) => patchArticles({ parent: r })}
+        />
+        <FieldRow
+          label="Движение (тип статьи)"
+          entities={entities}
+          baseEntityId={draft.articles.entityId}
+          value={draft.articles.movement}
+          types={LIST_TYPES}
+          onChange={(r) => patchArticles({ movement: r })}
+        />
         <ArticleKindsEditor
           kinds={articleKinds}
           rootArticles={
@@ -339,18 +433,54 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
             onChange={(id) => patchWallets({ entityId: id })}
           />
         </Row>
-        <FieldRow label="Название" entities={entities} baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.name} types={TEXT_TYPES} onChange={(r) => patchWallets({ name: r })} />
-        <FieldRow label="Юрлицо" entities={entities} baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.legalEntity} types={RELATION_TYPES} onChange={(r) => patchWallets({ legalEntity: r })} />
-        <FieldRow label="Отдел (скоуп)" entities={entities} baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.department ?? null} types={RELATION_TYPES} onChange={(r) => patchWallets({ department: r })} />
-        <FieldRow label="Начальный остаток" entities={entities} baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.startingBalance} types={NUMBER_TYPES} onChange={(r) => patchWallets({ startingBalance: r })} />
-        <FieldRow label="Лимит овердрафта" entities={entities} baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.overdraftLimit} types={NUMBER_TYPES} onChange={(r) => patchWallets({ overdraftLimit: r })} />
-        <FieldRow label="Лимит факторинга" entities={entities} baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.factoringLimit} types={NUMBER_TYPES} onChange={(r) => patchWallets({ factoringLimit: r })} />
+        <FieldRow
+          label="Название"
+          entities={entities}
+          baseEntityId={draft.wallets.entityId}
+          value={draft.wallets.name}
+          types={TEXT_TYPES}
+          onChange={(r) => patchWallets({ name: r })}
+        />
+        <FieldRow
+          label="Юрлицо"
+          entities={entities}
+          baseEntityId={draft.wallets.entityId}
+          value={draft.wallets.legalEntity}
+          types={RELATION_TYPES}
+          onChange={(r) => patchWallets({ legalEntity: r })}
+        />
+        <FieldRow
+          label="Отдел (скоуп)"
+          entities={entities}
+          baseEntityId={draft.wallets.entityId}
+          value={draft.wallets.department ?? null}
+          types={RELATION_TYPES}
+          onChange={(r) => patchWallets({ department: r })}
+        />
+        <FieldRow
+          label="Начальный остаток"
+          entities={entities}
+          baseEntityId={draft.wallets.entityId}
+          value={draft.wallets.startingBalance}
+          types={NUMBER_TYPES}
+          onChange={(r) => patchWallets({ startingBalance: r })}
+        />
+        <FieldRow
+          label="Лимит овердрафта"
+          entities={entities}
+          baseEntityId={draft.wallets.entityId}
+          value={draft.wallets.overdraftLimit}
+          types={NUMBER_TYPES}
+          onChange={(r) => patchWallets({ overdraftLimit: r })}
+        />
+        <FieldRow
+          label="Лимит факторинга"
+          entities={entities}
+          baseEntityId={draft.wallets.entityId}
+          value={draft.wallets.factoringLimit}
+          types={NUMBER_TYPES}
+          onChange={(r) => patchWallets({ factoringLimit: r })}
+        />
       </Section>
 
       <Section title="Юрлица">
@@ -359,13 +489,26 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
             entities={entities}
             value={draft.legalEntities.entityId}
             onChange={(id) =>
-              setDraft({ ...draft, legalEntities: { ...draft.legalEntities, entityId: id } })
+              setDraft({
+                ...draft,
+                legalEntities: { ...draft.legalEntities, entityId: id },
+              })
             }
           />
         </Row>
-        <FieldRow label="Название" entities={entities} baseEntityId={draft.legalEntities.entityId}
-          value={draft.legalEntities.name} types={TEXT_TYPES}
-          onChange={(r) => setDraft({ ...draft, legalEntities: { ...draft.legalEntities, name: r } })} />
+        <FieldRow
+          label="Название"
+          entities={entities}
+          baseEntityId={draft.legalEntities.entityId}
+          value={draft.legalEntities.name}
+          types={TEXT_TYPES}
+          onChange={(r) =>
+            setDraft({
+              ...draft,
+              legalEntities: { ...draft.legalEntities, name: r },
+            })
+          }
+        />
       </Section>
 
       <Section title="Проекты">
@@ -374,13 +517,23 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
             entities={entities}
             value={draft.projects.entityId}
             onChange={(id) =>
-              setDraft({ ...draft, projects: { ...draft.projects, entityId: id } })
+              setDraft({
+                ...draft,
+                projects: { ...draft.projects, entityId: id },
+              })
             }
           />
         </Row>
-        <FieldRow label="Название" entities={entities} baseEntityId={draft.projects.entityId}
-          value={draft.projects.name} types={TEXT_TYPES}
-          onChange={(r) => setDraft({ ...draft, projects: { ...draft.projects, name: r } })} />
+        <FieldRow
+          label="Название"
+          entities={entities}
+          baseEntityId={draft.projects.entityId}
+          value={draft.projects.name}
+          types={TEXT_TYPES}
+          onChange={(r) =>
+            setDraft({ ...draft, projects: { ...draft.projects, name: r } })
+          }
+        />
       </Section>
 
       <Section title="Доступ · «свой отдел»">
@@ -391,14 +544,18 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
             onChange={(id) => patchAccess({ deptEntityId: id })}
           />
         </Row>
-        <FieldRow label="Отдел пользователя" entities={entities}
+        <FieldRow
+          label="Отдел пользователя"
+          entities={entities}
           baseEntityId={SYSTEM_USERS_ENTITY_ID}
-          value={access.userDepartment} types={RELATION_TYPES}
-          onChange={(r) => patchAccess({ userDepartment: r })} />
+          value={access.userDepartment}
+          types={RELATION_TYPES}
+          onChange={(r) => patchAccess({ userDepartment: r })}
+        />
         <div className="text-[11px] text-muted-foreground sm:col-span-2 xl:col-span-3">
-          Используется ролями со скоупом «свой отдел»: запись видна, если её поле
-          «Отдел» пересекается с отделом пользователя. Нужно замапить «Отдел
-          (скоуп)» в соответствующих блоках выше.
+          Используется ролями со скоупом «свой отдел»: запись видна, если её
+          поле «Отдел» пересекается с отделом пользователя. Нужно замапить
+          «Отдел (скоуп)» в соответствующих блоках выше.
         </div>
       </Section>
 
@@ -407,27 +564,71 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
           <EntitySelect
             entities={entities}
             value={draft.acts.entityId}
-            onChange={(id) => setDraft({ ...draft, acts: { ...draft.acts, entityId: id } })}
+            onChange={(id) =>
+              setDraft({ ...draft, acts: { ...draft.acts, entityId: id } })
+            }
           />
         </Row>
-        <FieldRow label="Дата акта" entities={entities} baseEntityId={draft.acts.entityId}
-          value={draft.acts.date} types={DATE_TYPES}
-          onChange={(r) => setDraft({ ...draft, acts: { ...draft.acts, date: r } })} />
-        <FieldRow label="Сумма без НДС" entities={entities} baseEntityId={draft.acts.entityId}
-          value={draft.acts.amountWithoutVat} types={NUMBER_TYPES}
-          onChange={(r) => setDraft({ ...draft, acts: { ...draft.acts, amountWithoutVat: r } })} />
-        <FieldRow label="Сумма с НДС" entities={entities} baseEntityId={draft.acts.entityId}
-          value={draft.acts.amountWithVat} types={NUMBER_TYPES}
-          onChange={(r) => setDraft({ ...draft, acts: { ...draft.acts, amountWithVat: r } })} />
-        <FieldRow label="НДС" entities={entities} baseEntityId={draft.acts.entityId}
-          value={draft.acts.vat} types={NUMBER_TYPES}
-          onChange={(r) => setDraft({ ...draft, acts: { ...draft.acts, vat: r } })} />
-        <FieldRow label="Юрлицо" entities={entities} baseEntityId={draft.acts.entityId}
-          value={draft.acts.legalEntity} types={RELATION_TYPES}
-          onChange={(r) => setDraft({ ...draft, acts: { ...draft.acts, legalEntity: r } })} />
-        <FieldRow label="Отдел (скоуп)" entities={entities} baseEntityId={draft.acts.entityId}
-          value={draft.acts.department ?? null} types={RELATION_TYPES}
-          onChange={(r) => setDraft({ ...draft, acts: { ...draft.acts, department: r } })} />
+        <FieldRow
+          label="Дата акта"
+          entities={entities}
+          baseEntityId={draft.acts.entityId}
+          value={draft.acts.date}
+          types={DATE_TYPES}
+          onChange={(r) =>
+            setDraft({ ...draft, acts: { ...draft.acts, date: r } })
+          }
+        />
+        <FieldRow
+          label="Сумма без НДС"
+          entities={entities}
+          baseEntityId={draft.acts.entityId}
+          value={draft.acts.amountWithoutVat}
+          types={NUMBER_TYPES}
+          onChange={(r) =>
+            setDraft({ ...draft, acts: { ...draft.acts, amountWithoutVat: r } })
+          }
+        />
+        <FieldRow
+          label="Сумма с НДС"
+          entities={entities}
+          baseEntityId={draft.acts.entityId}
+          value={draft.acts.amountWithVat}
+          types={NUMBER_TYPES}
+          onChange={(r) =>
+            setDraft({ ...draft, acts: { ...draft.acts, amountWithVat: r } })
+          }
+        />
+        <FieldRow
+          label="НДС"
+          entities={entities}
+          baseEntityId={draft.acts.entityId}
+          value={draft.acts.vat}
+          types={NUMBER_TYPES}
+          onChange={(r) =>
+            setDraft({ ...draft, acts: { ...draft.acts, vat: r } })
+          }
+        />
+        <FieldRow
+          label="Юрлицо"
+          entities={entities}
+          baseEntityId={draft.acts.entityId}
+          value={draft.acts.legalEntity}
+          types={RELATION_TYPES}
+          onChange={(r) =>
+            setDraft({ ...draft, acts: { ...draft.acts, legalEntity: r } })
+          }
+        />
+        <FieldRow
+          label="Отдел (скоуп)"
+          entities={entities}
+          baseEntityId={draft.acts.entityId}
+          value={draft.acts.department ?? null}
+          types={RELATION_TYPES}
+          onChange={(r) =>
+            setDraft({ ...draft, acts: { ...draft.acts, department: r } })
+          }
+        />
       </Section>
 
       <PlannedSection
@@ -469,22 +670,70 @@ function PlannedSection({
           onChange={(id) => patch({ entityId: id })}
         />
       </Row>
-      <FieldRow label="Дата" entities={entities} baseEntityId={base}
-        value={config.date} types={DATE_TYPES} onChange={(r) => patch({ date: r })} />
-      <FieldRow label="Сумма" entities={entities} baseEntityId={base}
-        value={config.amount} types={NUMBER_TYPES} onChange={(r) => patch({ amount: r })} />
-      <FieldRow label="Остаток" entities={entities} baseEntityId={base}
-        value={config.remaining} types={NUMBER_TYPES} onChange={(r) => patch({ remaining: r })} />
-      <FieldRow label="Кошелёк" entities={entities} baseEntityId={base}
-        value={config.wallet} types={RELATION_TYPES} onChange={(r) => patch({ wallet: r })} />
-      <FieldRow label="Юрлицо" entities={entities} baseEntityId={base}
-        value={config.legalEntity} types={RELATION_TYPES} onChange={(r) => patch({ legalEntity: r })} />
-      <FieldRow label="Статья" entities={entities} baseEntityId={base}
-        value={config.article} types={RELATION_TYPES} onChange={(r) => patch({ article: r })} />
-      <FieldRow label="Проект" entities={entities} baseEntityId={base}
-        value={config.project} types={RELATION_TYPES} onChange={(r) => patch({ project: r })} />
-      <FieldRow label="Отдел (скоуп)" entities={entities} baseEntityId={base}
-        value={config.department ?? null} types={RELATION_TYPES} onChange={(r) => patch({ department: r })} />
+      <FieldRow
+        label="Дата"
+        entities={entities}
+        baseEntityId={base}
+        value={config.date}
+        types={DATE_TYPES}
+        onChange={(r) => patch({ date: r })}
+      />
+      <FieldRow
+        label="Сумма"
+        entities={entities}
+        baseEntityId={base}
+        value={config.amount}
+        types={NUMBER_TYPES}
+        onChange={(r) => patch({ amount: r })}
+      />
+      <FieldRow
+        label="Остаток"
+        entities={entities}
+        baseEntityId={base}
+        value={config.remaining}
+        types={NUMBER_TYPES}
+        onChange={(r) => patch({ remaining: r })}
+      />
+      <FieldRow
+        label="Кошелёк"
+        entities={entities}
+        baseEntityId={base}
+        value={config.wallet}
+        types={RELATION_TYPES}
+        onChange={(r) => patch({ wallet: r })}
+      />
+      <FieldRow
+        label="Юрлицо"
+        entities={entities}
+        baseEntityId={base}
+        value={config.legalEntity}
+        types={RELATION_TYPES}
+        onChange={(r) => patch({ legalEntity: r })}
+      />
+      <FieldRow
+        label="Статья"
+        entities={entities}
+        baseEntityId={base}
+        value={config.article}
+        types={RELATION_TYPES}
+        onChange={(r) => patch({ article: r })}
+      />
+      <FieldRow
+        label="Проект"
+        entities={entities}
+        baseEntityId={base}
+        value={config.project}
+        types={RELATION_TYPES}
+        onChange={(r) => patch({ project: r })}
+      />
+      <FieldRow
+        label="Отдел (скоуп)"
+        entities={entities}
+        baseEntityId={base}
+        value={config.department ?? null}
+        types={RELATION_TYPES}
+        onChange={(r) => patch({ department: r })}
+      />
     </Section>
   );
 }
@@ -543,7 +792,10 @@ function FieldRow({
 
 /** Group header: entity name + the entities its relations point to, so clones
  *  with the same name are told apart. */
-function entityPickerLabel(entity: Entity, entities: readonly Entity[]): string {
+function entityPickerLabel(
+  entity: Entity,
+  entities: readonly Entity[],
+): string {
   const targets = Array.from(
     new Set(
       entity.fields
@@ -553,7 +805,9 @@ function entityPickerLabel(entity: Entity, entities: readonly Entity[]): string 
         .filter((name): name is string => !!name && name !== entity.name),
     ),
   );
-  return targets.length ? `${entity.name} · ${targets.join(", ")}` : entity.name;
+  return targets.length
+    ? `${entity.name} · ${targets.join(", ")}`
+    : entity.name;
 }
 
 /** Entities along a field path. `chain[i]` owns `path[i]`; `chain[length]` is
@@ -676,7 +930,9 @@ function FieldPathPicker({
             value={fieldId}
             types={isLeaf ? types : RELATION_TYPES}
             onChange={(id) =>
-              onChange(id ? [...path.slice(0, index), id] : path.slice(0, index))
+              onChange(
+                id ? [...path.slice(0, index), id] : path.slice(0, index),
+              )
             }
           />
         );
@@ -707,7 +963,10 @@ function EntitySelect({
     ? (entities.find((e) => e.id === value)?.name ?? "Не выбрано")
     : "Не выбрано";
   return (
-    <Select value={value ?? NONE} onValueChange={(v) => onChange(v === NONE ? null : v)}>
+    <Select
+      value={value ?? NONE}
+      onValueChange={(v) => onChange(v === NONE ? null : v)}
+    >
       <SelectTrigger className="h-8 text-xs">
         <SelectValue placeholder="Не выбрано">{selected}</SelectValue>
       </SelectTrigger>
@@ -746,7 +1005,9 @@ function ArticleKindsEditor({
         Виды статей — выберите корневые статьи (потомки наследуют вид)
       </span>
       {loading ? (
-        <span className="text-[11px] text-muted-foreground">Загрузка статей…</span>
+        <span className="text-[11px] text-muted-foreground">
+          Загрузка статей…
+        </span>
       ) : rootArticles.length === 0 ? (
         <span className="text-[11px] text-muted-foreground">
           Нет корневых статей — проверьте поля «Название» и «Родитель».

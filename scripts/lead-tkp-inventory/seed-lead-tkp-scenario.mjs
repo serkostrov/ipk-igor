@@ -70,6 +70,8 @@ const F = {
   protoDeptDesc: "field-343604c3-ff4d-4bca-a0e3-f57e1c11b4b5",
   protoStages: "field-8411906a-c6a2-49cb-a357-eacced6eb371",
   protoTkp: "field-42853a00-aadc-40eb-b6f6-98bb0dbe541a",
+  protoStartDate: "field-eafffa9c-6943-4675-9b2b-ace6c3a0cf22",
+  protoDocsDate: "field-e8969e6d-7ade-4a46-ba75-7720fcc13a46",
   deptHead: "field-640540ba-4b47-4e22-8270-b4bfbff081fd",
   leadTkpTab: "tab-4b478146-7a94-4679-b2fa-ea49af4ec263",
   leadProtoTab: "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
@@ -97,6 +99,8 @@ const NEW = {
   deptCalcManager: "field-deptcalc-manager-seed",
   deptCalcPerformer: "field-deptcalc-performer-seed",
   tkpDeptTab: "tab-tkp-dept-calculations-seed",
+  protoDeptComment: "field-proto-dept-comment-seed",
+  protoRequestKind: "field-proto-request-kind-seed",
 };
 
 const ROLE_GD = "role-general-director";
@@ -589,6 +593,26 @@ async function main() {
       ],
     };
   }
+
+  // Step 4 TZ fields on protocol (comment / request kind).
+  ensureField(
+    protoDef,
+    baseField({
+      id: NEW.protoDeptComment,
+      name: "Комментарий отделу",
+      type: "textarea",
+      tableOrder: 35,
+    }),
+  );
+  ensureField(
+    protoDef,
+    baseField({
+      id: NEW.protoRequestKind,
+      name: "Вид запроса",
+      type: "text",
+      tableOrder: 36,
+    }),
+  );
 
   // New leads stay in «Черновик». Steps 2–3 spawn only after a manual
   // move into «Принятие решения» (reject from step 3 returns to draft).
@@ -1252,6 +1276,33 @@ async function main() {
                 },
               ],
             },
+            // Плановые даты — только просмотр для ГИПа (ТЗ 31.07).
+            {
+              id: "aact-view-proto-start-date",
+              kind: "viewField",
+              fieldIds: [],
+              relatedFields: [
+                {
+                  id: "rel-proto-start-date-ro",
+                  linkedTabId: F.leadProtoTab,
+                  relationFieldId: "",
+                  fieldId: F.protoStartDate,
+                },
+              ],
+            },
+            {
+              id: "aact-view-proto-docs-date",
+              kind: "viewField",
+              fieldIds: [],
+              relatedFields: [
+                {
+                  id: "rel-proto-docs-date-ro",
+                  linkedTabId: F.leadProtoTab,
+                  relationFieldId: "",
+                  fieldId: F.protoDocsDate,
+                },
+              ],
+            },
           ],
           askAccess([
             {
@@ -1259,6 +1310,27 @@ async function main() {
               linkedTabId: F.leadProtoTab,
               relationFieldId: "",
               fieldId: F.protoLeadDept,
+              required: true,
+            },
+            {
+              id: "rel-proto-dept-head",
+              linkedTabId: F.leadProtoTab,
+              relationFieldId: "",
+              fieldId: F.protoDeptHeadLookup,
+              required: true,
+            },
+            {
+              id: "rel-proto-dept-comment",
+              linkedTabId: F.leadProtoTab,
+              relationFieldId: "",
+              fieldId: NEW.protoDeptComment,
+              required: true,
+            },
+            {
+              id: "rel-proto-request-kind",
+              linkedTabId: F.leadProtoTab,
+              relationFieldId: "",
+              fieldId: NEW.protoRequestKind,
               required: true,
             },
             {
@@ -1463,7 +1535,7 @@ async function main() {
     }),
   );
 
-  // Step 8 — GIP final calc
+  // Step 8 — GIP final calc (hardcode «Расчёт ГИПа» + protocol / files tabs)
   tkpTemplates.push(
     template({
       id: "atpl-tkp-gip-final",
@@ -1480,6 +1552,8 @@ async function main() {
       },
       sla: { hours: 4, calendar: "247" },
       field_access: { ...emptyAccess(), requireTimeTracking: true },
+      actions: [viewTabs(TKP_CONTEXT_TABS)],
+      view_fields_placement: "beforeOutcomes",
       outcomes: [
         outcome("Готово", "#22c55e", [
           setField(F.tkpStatus, TKP_STAGE.chiefApprove),
@@ -1488,7 +1562,7 @@ async function main() {
     }),
   );
 
-  // Step 9 — chief engineer approve
+  // Step 9 — chief reviews the same GIP summary (ТЗ: итоговая таблица ГИПа)
   tkpTemplates.push(
     template({
       id: "atpl-tkp-chief-approve",
@@ -1505,6 +1579,8 @@ async function main() {
       },
       sla: { hours: 2, calendar: "247" },
       field_access: { ...emptyAccess(), requireTimeTracking: true },
+      actions: [viewTabs(TKP_CONTEXT_TABS)],
+      view_fields_placement: "beforeOutcomes",
       outcomes: [
         outcome("Согласовано", "#22c55e", [
           setField(F.tkpStatus, TKP_STAGE.price),
@@ -1520,7 +1596,7 @@ async function main() {
     }),
   );
 
-  // Step 10–11 — manager form TKP
+  // Step 10–11 — manager form TKP (ТЗ: hardcode «Цена ТКП» + document)
   tkpTemplates.push(
     template({
       id: "atpl-tkp-form-commercial",
@@ -1537,6 +1613,8 @@ async function main() {
       },
       sla: { hours: 2, calendar: "247" },
       field_access: { ...emptyAccess(), requireTimeTracking: true },
+      actions: [viewTabs(TKP_CONTEXT_TABS)],
+      view_fields_placement: "beforeOutcomes",
       outcomes: [
         outcome("Готово", "#22c55e", [
           setField(F.tkpStatus, TKP_STAGE.approveGip),

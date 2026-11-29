@@ -562,9 +562,10 @@ function buildLinesDef() {
         id: IDS.lineCategory,
         name: "Категория расходов",
         type: "list",
-        tableOrder: 10,
+        tableOrder: 8,
         listOptions: categoryOptions(),
-        hint: "Для подрядных работ обязательны налоговый статус и налог %",
+        hint: "Обязательна для типа «Сумма». Для подрядных работ — ещё налоговый статус и налог %",
+        showInTable: true,
       }),
       baseField({
         id: IDS.lineTaxStatus,

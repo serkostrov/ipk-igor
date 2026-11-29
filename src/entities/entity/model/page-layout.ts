@@ -595,11 +595,14 @@ function groupKeyLabel(
 ): string {
   if (!valueId) return "Без значения";
   // Lookups group by the target field's id; the caption comes from that field.
-  const source =
-    resolveEntityFieldSource(entity, field, ctx.entities ?? []) ?? {
-      entity,
-      field,
-    };
+  const source = resolveEntityFieldSource(
+    entity,
+    field,
+    ctx.entities ?? [],
+  ) ?? {
+    entity,
+    field,
+  };
   if (source.field.type === "list") {
     const option = getEntityListOption(
       resolveEntityListFieldOptions(source.field, ctx.entities),

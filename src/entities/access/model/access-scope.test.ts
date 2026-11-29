@@ -211,7 +211,11 @@ async function main() {
         type: "text",
       }),
     ],
-    records: [record("user-me", {}), record("user-other", {})],
+    records: [
+      record("user-me", {}),
+      record("user-other", {}),
+      record("user-stranger", {}),
+    ],
   });
   const manager = field({
     id: "field-lead-manager",
@@ -272,18 +276,20 @@ async function main() {
     "viewer listed in the manager relation sees the record as own",
   );
   assert(
-    !(await recordMatchesOwnScope(leads, leads.records[0]!, {
-      ...viewer,
-      ownFieldIds: [],
-    })),
-    "empty ownFieldIds keeps only the creator",
+    await recordMatchesOwnScope(leads, leads.records[0]!, {
+      authUserId: null,
+      currentUserRecordId: "user-other",
+      entities,
+    }),
+    "creator sees the record as own even without being in user fields",
   );
   assert(
-    await recordMatchesOwnScope(leads, leads.records[0]!, {
-      ...viewer,
-      ownFieldIds: [manager.id],
-    }),
-    "ownFieldIds limits own scope to the selected field",
+    !(await recordMatchesOwnScope(leads, leads.records[0]!, {
+      authUserId: null,
+      currentUserRecordId: "user-stranger",
+      entities,
+    })),
+    "viewer not listed in any user field and not creator does not see the record",
   );
 
   const projects = entity({
@@ -668,13 +674,26 @@ async function automationTaskDenialReasons() {
     ownRecordTask,
     options,
   );
-  assert(!recordReport.allowed, "foreign record is denied");
-  assert(recordReport.reason.includes("Лиды"), recordReport.reason);
-  assert(recordReport.reason.includes("Только свои"), recordReport.reason);
+  assert(recordReport.allowed, "assignee sees the task on a foreign record");
+  assert(recordReport.reason.includes("исполнитель"), recordReport.reason);
   assert(
     recordReport.allowed ===
       (await canViewAutomationTask(ownRecords, ownRecordTask, options)),
-    "inspect matches canView for record scope",
+    "inspect matches canView for the assignee",
+  );
+  const foreignAssigneeReport = await inspectAutomationTaskAccess(
+    ownRecords,
+    task,
+    options,
+  );
+  assert(
+    !foreignAssigneeReport.allowed,
+    "someone else's task on a foreign record stays hidden",
+  );
+  assert(
+    foreignAssigneeReport.allowed ===
+      (await canViewAutomationTask(ownRecords, task, options)),
+    "inspect matches canView when the viewer is not the assignee",
   );
 
   const open = roleFor([entityAccess(leads.id, true, "all")]);

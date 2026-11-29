@@ -8,20 +8,17 @@ import {
   collectDeptCalculationRecordsForParent,
   entityRelationIncludesId,
   filterDeptCalculationRecordsForAssignee,
-  formatEntityListFieldValue,
   getEntityConfig,
   getEntityRecordById,
   getEntityRecords,
-  getEntityValueContext,
   isDeptCalculationsEntity,
   isTkpAnalysisEntity,
   isTkpGipFillingOptionId,
-  parseEntityListValueIds,
   resolveEditableDeptCalculationRecordIds,
 } from "@/entities/entity";
-import { reviewExpenseCategoryFromLabel } from "../../tkp-gip-cost/model/expense-category";
 import { resolveDeptCalculationsSubtaskFields } from "../model/fields";
 import { resolveDeptCalculationsNestedTarget } from "../model/resolve-nested";
+import { validateDeptCalcLineValues } from "./validate-dept-calc-line";
 
 function isNoVolumeOutcome(label: string | null | undefined): boolean {
   const name = (label ?? "")
@@ -127,51 +124,13 @@ export async function assertDeptCalculationLinesForComplete(options: {
 
   if (!nested) return;
   const lineFields = resolveDeptCalculationsSubtaskFields(nested.entity);
-  const ctx = getEntityValueContext(entities);
   for (const line of scopedLines) {
-    const categoryField = lineFields.category;
-    const categoryLabel = categoryField
-      ? formatEntityListFieldValue(
-          categoryField,
-          line.values[categoryField.id],
-          ctx.entities,
-        ).trim()
-      : "";
-    const category = reviewExpenseCategoryFromLabel(
-      categoryLabel === "—" ? "" : categoryLabel,
-    );
-    if (!category && lineFields.category) {
-      const calcLabel = lineFields.calcType
-        ? formatEntityListFieldValue(
-            lineFields.calcType,
-            line.values[lineFields.calcType.id],
-            ctx.entities,
-          ).trim()
-        : "";
-      const isHours = calcLabel.toLocaleLowerCase("ru").includes("час");
-      if (!isHours) {
-        throw new Error(
-          "Укажите категорию расходов для каждой суммы — иначе подрядные блоки попадут в расходы",
-        );
-      }
-    }
-    if (category !== "subcontractor") continue;
-    const taxStatusId = lineFields.taxStatus
-      ? (parseEntityListValueIds(line.values[lineFields.taxStatus.id])[0] ?? "")
-      : "";
-    if (!taxStatusId) {
-      throw new Error(
-        "Для подрядных работ укажите налоговый статус (ИП / СЗ / ГПХ / ООО)",
-      );
-    }
-    const taxRaw = lineFields.tax
-      ? (line.values[lineFields.tax.id] ?? "").trim()
-      : "";
-    if (!taxRaw) {
-      throw new Error(
-        "Для подрядных работ укажите налог, % (ставка к стоимости строки)",
-      );
-    }
+    const error = validateDeptCalcLineValues({
+      fields: lineFields,
+      values: line.values,
+      entities,
+    });
+    if (error) throw new Error(error);
   }
 }
 

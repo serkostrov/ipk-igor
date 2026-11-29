@@ -5,9 +5,12 @@ import {
   HISTORY_ITEM_ID,
   NOTIFICATIONS_ITEM_ID,
   SETTINGS_ITEM_ID,
+  isEntityLinkedMenuItem,
 } from "@/entities/menu";
 import {
   collectDepartmentScopeLinkIds,
+  collectOwnScopeLinkIds,
+  readOwnScopeLinkedRecord,
   collectUserDepartmentIds,
   collectViewerDepartmentIds,
   findDepartmentsEntity,
@@ -155,16 +158,11 @@ export async function matchesRecordDataScopeDirect(
   if (scope === "all") return true;
 
   if (scope === "own") {
-    const ownFieldIds = getEntityAccess(
-      role.permissions,
-      entity.id,
-    )?.ownFieldIds;
     return recordMatchesOwnScope(entity, record, {
       authUserId: options.authUserId,
       currentUserRecordId: options.currentUserRecordId,
       entities: options.entities,
       valueContext: options.valueContext,
-      ...(ownFieldIds !== undefined ? { ownFieldIds } : {}),
     });
   }
 
@@ -501,6 +499,23 @@ export async function taskMatchesAutomationScope(
   );
 }
 
+/** The signed-in user is the task assignee (auth id or Users record). */
+export function viewerIsAutomationTaskAssignee(
+  assigneeUserId: string | null,
+  options: {
+    authUserId: string | null;
+    userRecordId: string | null;
+  },
+): boolean {
+  if (!assigneeUserId) return false;
+  if (options.authUserId != null && assigneeUserId === options.authUserId) {
+    return true;
+  }
+  return (
+    options.userRecordId != null && assigneeUserId === options.userRecordId
+  );
+}
+
 /** Whether the role may open / see this automation task instance. */
 export async function canViewAutomationTask(
   role: Role | null | undefined,
@@ -513,6 +528,9 @@ export async function canViewAutomationTask(
   },
 ): Promise<boolean> {
   if (!canAccessAutomationTasks(role)) return false;
+  // The work queue is the assignment. Catalog scope (свои лиды, юрлица,
+  // фильтр заданий) must not hide a task from the person who has to do it.
+  if (viewerIsAutomationTaskAssignee(task.assigneeUserId, options)) return true;
   if (!(await taskMatchesAutomationScope(role, task, options))) return false;
 
   const entity = options.entities.find((item) => item.id === task.entityId);
@@ -570,6 +588,65 @@ function explicitTabFlag(
 }
 
 /**
+ * Own scope resolves lookup chains (протокол → лид → ГИП). Prime bridges once,
+ * then re-collect nested hops from loaded rows.
+ */
+async function withOwnListOptions(
+  role: Role | null | undefined,
+  entity: Entity,
+  records: readonly EntityRecord[],
+  options: RecordDataScopeOptions,
+): Promise<RecordDataScopeOptions> {
+  if (!role || isAdminRole(role)) return options;
+  if (entityScope(role, entity.id) !== "own") return options;
+
+  let entities = options.entities;
+
+  const hop1 = collectOwnScopeLinkIds(entity, records, entities);
+  if (hop1.length > 0) {
+    await primeEntityRecordsByIds(hop1);
+  }
+
+  if (entities === getEntityConfig().entities) {
+    entities = getEntityConfig().entities;
+    const hop2 = collectOwnScopeLinkIds(
+      entity,
+      records,
+      entities,
+      (entityId, recordId) =>
+        readOwnScopeLinkedRecord(entities, entityId, recordId),
+    );
+    const extra = hop2.filter((id) => !hop1.includes(id));
+    if (extra.length > 0) {
+      await primeEntityRecordsByIds(extra);
+      entities = getEntityConfig().entities;
+    }
+
+    return {
+      ...options,
+      entities,
+      valueContext: getEntityValueContext(
+        entities,
+        options.currentUserRecordId,
+      ),
+      resolveMissing: false,
+    };
+  }
+
+  if (hop1.length > 0) {
+    return {
+      ...options,
+      valueContext: getEntityValueContext(
+        entities,
+        options.currentUserRecordId,
+      ),
+      resolveMissing: false,
+    };
+  }
+  return options;
+}
+
+/**
  * Department scope reads the responsible user (and similar links) of every
  * row. Load those rows once, then match against memory.
  */
@@ -623,7 +700,7 @@ export async function filterVisibleEntityRecords(
     role,
     entity,
     records,
-    options,
+    await withOwnListOptions(role, entity, records, options),
   );
   const visible = await Promise.all(
     records.map(async (record) => {
@@ -731,6 +808,24 @@ export function canMenuItem(
   }
 
   return true;
+}
+
+/**
+ * Sidebar visibility for one menu item.
+ * Internal entities stay in the stored menu so their children keep a parent,
+ * but they are not pages. Items the role cannot open are hidden too.
+ * `filterVisibleMenuEntries` promotes children of a hidden item.
+ */
+export function isMenuItemHidden(
+  role: Role | null | undefined,
+  itemId: string,
+  internalEntityIds: ReadonlySet<string>,
+): boolean {
+  if (isEntityLinkedMenuItem(itemId) && internalEntityIds.has(itemId)) {
+    return true;
+  }
+  const entityId = isEntityLinkedMenuItem(itemId) ? itemId : null;
+  return !canMenuItem(role, itemId, entityId);
 }
 
 export function allowedSettingsTabs(

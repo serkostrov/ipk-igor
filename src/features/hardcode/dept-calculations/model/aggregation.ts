@@ -262,6 +262,30 @@ function lineListLabel(
   ).trim();
 }
 
+/** Display label for «Категория расходов» (empty → «—»). */
+export function resolveDeptLineCategoryLabel(
+  ctx: EntityValueContext,
+  record: EntityRecord,
+  fields: DeptCalculationsSubtaskFields,
+): string {
+  const label = lineListLabel(ctx, fields.category, record);
+  return label && label !== "—" ? label : "";
+}
+
+/** Display label for «Налоговый статус» when category is подряд. */
+export function resolveDeptLineTaxStatusLabel(
+  ctx: EntityValueContext,
+  record: EntityRecord,
+  fields: DeptCalculationsSubtaskFields,
+): string {
+  const category = reviewExpenseCategoryFromLabel(
+    lineListLabel(ctx, fields.category, record),
+  );
+  if (category !== "subcontractor") return "";
+  const label = lineListLabel(ctx, fields.taxStatus, record);
+  return label && label !== "—" ? label : "";
+}
+
 /**
  * Money that this line contributes to the department total:
  * - «Часы» and plain expenses → «Стоимость»

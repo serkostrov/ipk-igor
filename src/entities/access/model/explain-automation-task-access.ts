@@ -32,10 +32,10 @@ import {
   canViewRecordForLegalEntities,
   entityScope,
   entityScopeFilter,
-  getEntityAccess,
   matchesRecordDataScopeDirect,
   roleLegalEntityIds,
   taskMatchesAutomationScope,
+  viewerIsAutomationTaskAssignee,
 } from "./permissions";
 import { DATA_SCOPE_LABELS, type DataScope, type Role } from "./types";
 
@@ -125,7 +125,6 @@ function conditionText(entity: Entity, condition: EntityCondition): string {
 }
 
 async function describeOwnMiss(
-  role: Role,
   entity: Entity,
   record: EntityRecord,
   options: AccessOptions,
@@ -139,23 +138,8 @@ async function describeOwnMiss(
       : null,
   ].filter((item): item is string => item != null);
 
-  const ownFieldIds = getEntityAccess(role.permissions, entity.id)?.ownFieldIds;
-  const fieldLimit =
-    ownFieldIds === undefined
-      ? "учитываются все поля связи с пользователем"
-      : ownFieldIds.length === 0
-        ? "поля связи выключены, учитывается только создатель"
-        : `учитываются поля: ${ownFieldIds
-            .map((id) => {
-              const field = entity.fields.find((item) => item.id === id);
-              return field ? getEntityFieldDisplayName(field) : id;
-            })
-            .join(", ")}`;
-
   const values: string[] = [];
-  const allowed = ownFieldIds != null ? new Set(ownFieldIds) : null;
   for (const field of entity.fields) {
-    if (allowed && !allowed.has(field.id)) continue;
     if (!fieldParticipatesInOwnScope(entity, field, options.entities)) continue;
     const ids =
       field.type === "lookup"
@@ -180,11 +164,11 @@ async function describeOwnMiss(
       ? `Вы: ${viewer.join(", ")}.`
       : "Текущий пользователь не определён.",
     `Создатель записи: ${creator}.`,
-    `${fieldLimit}.`,
+    "Учитываются все поля, где вы можете быть указаны как пользователь.",
     values.length > 0
-      ? `Поля: ${values.join("; ")}.`
-      : "Подходящих полей связи нет.",
-    "Совпадения с вами нет.",
+      ? `Значения полей: ${values.join("; ")}.`
+      : "Нет полей, где вас можно проверить на этой записи.",
+    "Вы не указаны в этой записи и не являетесь её создателем.",
   ].join(" ");
 }
 
@@ -346,7 +330,7 @@ async function describeRecordMiss(
   ) {
     const direct =
       scope === "own"
-        ? await describeOwnMiss(role, entity, record, options)
+        ? await describeOwnMiss(entity, record, options)
         : scope === "department"
           ? await describeDepartmentMiss(entity, record, options)
           : scope === "filter"
@@ -546,6 +530,23 @@ export async function inspectAutomationTaskAccess(
     passed: true,
     detail: "Доступ к заданиям включён.",
   });
+
+  if (viewerIsAutomationTaskAssignee(task.assigneeUserId, options)) {
+    checks.push({
+      name: "Исполнитель",
+      passed: true,
+      detail:
+        "Задание назначено вам, поэтому оно видно независимо от области записей и фильтра заданий.",
+    });
+    return reportOf(
+      true,
+      "Доступ есть: вы исполнитель задания.",
+      role,
+      task,
+      options,
+      checks,
+    );
+  }
 
   const taskScope = automationTasksScope(role);
   if (!(await taskMatchesAutomationScope(role, task, options))) {

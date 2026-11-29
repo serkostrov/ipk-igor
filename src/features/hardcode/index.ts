@@ -62,8 +62,14 @@ export {
   formatDeptDeadlineDays,
   formatDeptHours,
   formatDeptMoney,
+  resolveDeptLineCategoryLabel,
   resolveDeptLineCost,
+  resolveDeptLineTaxStatusLabel,
 } from "./dept-calculations/model/aggregation";
+export {
+  isDeptCalcLineHoursType,
+  validateDeptCalcLineValues,
+} from "./dept-calculations/lib/validate-dept-calc-line";
 export { resolveDeptCalculationsNestedTarget } from "./dept-calculations/model/resolve-nested";
 export {
   buildDeptCalculationStageGroups,
@@ -150,7 +156,11 @@ export {
   type TkpReviewHardcodeSection,
 } from "./tkp-review/ui/TkpReviewHardcodeSlot";
 export { TkpGipExecutionDurationAsk } from "./tkp-review/ui/TkpGipExecutionDurationAsk";
-export { isTkpGipFillAutomationTask } from "./tkp-review/lib/assert-gip-execution-duration";
+export {
+  isTkpChiefCostApproveAutomationTask,
+  isTkpFinalCostReviewAutomationTask,
+  isTkpGipFillAutomationTask,
+} from "./tkp-review/lib/assert-gip-execution-duration";
 export {
   findTkpCalcDeadlineField,
   resolveTkpCalcDeadlineMaxIso,
@@ -173,6 +183,13 @@ export {
   isTkpPriceHardcodeTab,
   withTkpPriceHardcodeTab,
 } from "./tkp-review/model/price-tab";
+export {
+  isTkpCommercialPriceFormAutomationTask,
+  isTkpCommercialPriceStageName,
+  isTkpGipCostReviewStageName,
+  isTkpHostOnCommercialPriceStage,
+  shouldShowTkpPriceHardcodeTab,
+} from "./tkp-review/model/commercial-stage";
 
 export {
   findProjectsEntity,
@@ -218,6 +235,7 @@ export { assertTkpDocumentApprovalReady } from "./tkp-review/lib/assert-tkp-appr
 export {
   assertTkpSendToCustomer,
   buildTkpSendToCustomerPatch,
+  isTkpSendToCustomerAutomationTask,
   TKP_SEND_AT_KEY,
   TKP_SEND_CALL_AT_KEY,
   TKP_SEND_REVISION_KEY,
@@ -263,10 +281,13 @@ export {
 export { TkpNoVolumeBanner } from "./tkp-volumes/ui/TkpNoVolumeBanner";
 export { TkpMissingSourceAsk } from "./tkp-volumes/ui/TkpMissingSourceAsk";
 export { registerTkpNoVolumeAfterCompleteHook } from "./tkp-volumes/lib/register-no-volume-hook";
+export { registerTkpApprovalAfterCompleteHook } from "./tkp-review/lib/register-tkp-approval-hook";
 
 // Side-effect: register after-complete hardcode handlers.
 import "./tkp-gip/gip-filling-phase";
 import "./dept-calculations/lib/assert-dept-calc-lines";
 import "./tkp-review/lib/assert-tkp-calc-deadline";
 import { registerTkpNoVolumeAfterCompleteHook as __registerTkpNoVolume } from "./tkp-volumes/lib/register-no-volume-hook";
+import { registerTkpApprovalAfterCompleteHook as __registerTkpApproval } from "./tkp-review/lib/register-tkp-approval-hook";
 __registerTkpNoVolume();
+__registerTkpApproval();

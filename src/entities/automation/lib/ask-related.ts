@@ -1,4 +1,5 @@
 import {
+  collectDeptCalculationRecordsForParent,
   getEntityConfig,
   getEntityDisplayName,
   getEntityFieldDisplayName,
@@ -6,6 +7,7 @@ import {
   getEntityRecordById,
   getEntityRecordsLinkedByField,
   getEntityRelationTargetId,
+  isDeptCalculationsEntity,
   isEntityTabWithLinkedEntity,
   parseEntityRelationIds,
   SYSTEM_USERS_ENTITY_ID,
@@ -215,6 +217,30 @@ export async function collectRecordsLinkedToParent(options: {
 }
 
 /**
+ * One resolver per persist / validate / seed pass: many asks share a tab or
+ * relation scope and must not re-hit the database for the same child set.
+ */
+export function createAskRelatedTargetResolver(options: {
+  triggerEntity: Entity;
+  entities: readonly Entity[];
+  triggerRecordId: string;
+  triggerValues: Record<string, string>;
+}): (
+  ask: AutomationAskRelatedField,
+) => Promise<AskRelatedTargetResolution | null> {
+  const cache = new Map<string, Promise<AskRelatedTargetResolution | null>>();
+  return (ask) => {
+    const scopeKey = askRelatedScopeKey(ask);
+    const cacheKey = scopeKey || `ask:${ask.id}`;
+    const hit = cache.get(cacheKey);
+    if (hit) return hit;
+    const pending = resolveAskRelatedTarget({ ...options, ask });
+    cache.set(cacheKey, pending);
+    return pending;
+  };
+}
+
+/**
  * Resolve related entity + record ids for one ask row
  * (forward relation or linked-entity tab).
  */
@@ -237,8 +263,8 @@ export async function resolveAskRelatedTarget(options: {
     }
     const relatedEntity = entityById.get(tab.linkedEntityId);
     if (!relatedEntity) return null;
-    // Same as relation fields: union tab + reverse links so fan-out siblings
-    // survive when either side is incomplete.
+    // Tab walk already covers this linked entity; only union the reverse
+    // parent-link scan so we do not repeat the same linked-field lookup.
     const fromTab = await collectLinkedTabRecordIds({
       tab,
       linkedEntity: relatedEntity,
@@ -249,14 +275,19 @@ export async function resolveAskRelatedTarget(options: {
       childEntity: relatedEntity,
       parentEntityId: triggerEntity.id,
       parentRecordId: triggerRecordId,
-      host: triggerEntity,
+      host: null,
     });
     return {
       scopeKey: askRelatedScopeKey(ask),
       label:
         tab.name.trim() || getEntityDisplayName(relatedEntity) || "Подсущность",
       relatedEntity,
-      relatedRecordIds: [...new Set([...fromTab, ...linkedIds])],
+      relatedRecordIds: await withDeptCalculationParentRows(
+        relatedEntity,
+        triggerEntity,
+        triggerRecordId,
+        [...new Set([...fromTab, ...linkedIds])],
+      ),
     };
   }
 
@@ -277,7 +308,12 @@ export async function resolveAskRelatedTarget(options: {
     parentRecordId: triggerRecordId,
     host: triggerEntity,
   });
-  const relatedRecordIds = [...new Set([...forwardIds, ...linkedIds])];
+  const relatedRecordIds = await withDeptCalculationParentRows(
+    relatedEntity,
+    triggerEntity,
+    triggerRecordId,
+    [...new Set([...forwardIds, ...linkedIds])],
+  );
 
   return {
     scopeKey: askRelatedScopeKey(ask),
@@ -285,6 +321,24 @@ export async function resolveAskRelatedTarget(options: {
     relatedEntity,
     relatedRecordIds,
   };
+}
+
+/**
+ * Fan-out rows often hang on a parent link the tab config does not name.
+ * Union every «Расчёты отделов» row of this parent into the ask target.
+ */
+async function withDeptCalculationParentRows(
+  relatedEntity: Entity,
+  parentEntity: Entity,
+  parentRecordId: string,
+  ids: string[],
+): Promise<string[]> {
+  if (!isDeptCalculationsEntity(relatedEntity)) return ids;
+  const rows = await collectDeptCalculationRecordsForParent(relatedEntity, {
+    entity: parentEntity,
+    recordId: parentRecordId,
+  });
+  return [...new Set([...ids, ...rows.map((record) => record.id)])];
 }
 
 /** Linked-entity tabs on the host that can supply related ask fields. */

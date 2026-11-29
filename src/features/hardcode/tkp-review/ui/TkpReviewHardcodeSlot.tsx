@@ -5,13 +5,16 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { retainVisibleEntityRecords, useCurrentRole } from "@/entities/access";
-import { collectRecordsLinkedToParent } from "@/entities/automation";
 import {
+  collectDeptCalculationRecordsForParent,
+  collectTkpStageDepartmentPairs,
   filterDeptCalculationRecordsForAssignee,
+  findDeptCalculationsGroupsField,
   getEntityRecordById,
-  getEntityRecords,
+  getEntityRecordsLinkedByField,
   getSystemUserName,
   parseEntityListValueIds,
+  primeEntityRecordsByIds,
   updateEntityRecord,
   useCurrentUserRecordId,
   useEntityConfig,
@@ -21,6 +24,7 @@ import {
 } from "@/entities/entity";
 import { getSessionUser } from "@/entities/session";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { resolveDeptCalculationsNestedTarget } from "../../dept-calculations/model/resolve-nested";
 import { adaptDeptRecordsToGipDepartments } from "../../tkp-gip-cost/model/adapt-departments";
 import {
   calculateReviewCostBreakdown,
@@ -41,6 +45,10 @@ import {
   readTkpGipExecutionDurationDays,
   writeTkpGipExecutionDurationPatch,
 } from "../model/match-related";
+import {
+  isTkpHostOnCommercialPriceStage,
+  shouldShowTkpPriceHardcodeTab,
+} from "../model/commercial-stage";
 import { resolveTkpReviewCostVisibility } from "../model/visibility";
 import {
   BIND_PRICE_REVISION_KEY,
@@ -57,6 +65,7 @@ import {
   readTkpDocumentFileEntries,
   uploadTkpRevisionFiles,
 } from "../lib/revision-files";
+import { submitTkpDocumentForApproval } from "../lib/submit-tkp-document";
 import { isTkpFullyApproved } from "../lib/tkp-approval-progress";
 import { collectTkpMissingSourceFromDeptRows } from "../../tkp-volumes/model/missing-source-data";
 import { TkpNoVolumeBanner } from "../../tkp-volumes/ui/TkpNoVolumeBanner";
@@ -79,12 +88,24 @@ export function TkpReviewHardcodeSlot({
   sections = ALL_TKP_REVIEW_SECTIONS,
   /** Task form pins duration above the table — skip footer duplicate. */
   hideExecutionDuration = false,
+  /**
+   * Task steps 8–9 embed the GIP summary for the assignee even when the
+   * role matrix would hide it on the record card (e.g. chief engineer).
+   */
+  forceShowGipCalculation = false,
+  /**
+   * When the «Цена ТКП» tab is already visible, always render the commercial
+   * panel (never a blank tab body). Stage gate belongs in tab injection.
+   */
+  forceShowCommercialPricing = false,
 }: {
   entity: Entity;
   record: EntityRecord;
   readOnly?: boolean;
   sections?: readonly TkpReviewHardcodeSection[];
   hideExecutionDuration?: boolean;
+  forceShowGipCalculation?: boolean;
+  forceShowCommercialPricing?: boolean;
 }) {
   const role = useCurrentRole();
   const visibility = useMemo(
@@ -121,17 +142,44 @@ export function TkpReviewHardcodeSlot({
 
   const deptRecordsValue = useAsyncValue(async () => {
     if (!deptEntity) return [] as EntityRecord[];
-    const ids = await collectRecordsLinkedToParent({
-      childEntity: deptEntity,
-      parentEntityId: liveEntity.id,
-      parentRecordId: liveRecord.id,
-      host: liveEntity,
+    const loaded = await collectDeptCalculationRecordsForParent(deptEntity, {
+      entity: liveEntity,
+      recordId: liveRecord.id,
     });
-    const idSet = new Set(ids);
-    const linked = await retainVisibleEntityRecords(
-      deptEntity,
-      (await getEntityRecords(deptEntity)).filter((item) => idSet.has(item.id)),
-    );
+    const preload = new Set<string>();
+    const nested = resolveDeptCalculationsNestedTarget(deptEntity, entities);
+    if (nested) {
+      for (const row of loaded) {
+        const lines = await getEntityRecordsLinkedByField(
+          nested.entity,
+          nested.parentLinkFieldId,
+          row.id,
+        );
+        for (const line of lines) preload.add(line.id);
+      }
+    }
+    const groupsField = findDeptCalculationsGroupsField(deptEntity);
+    if (groupsField) {
+      for (const row of loaded) {
+        for (const pair of collectTkpStageDepartmentPairs(
+          row.values[groupsField.id],
+        )) {
+          if (pair.departmentId.trim()) preload.add(pair.departmentId);
+        }
+      }
+    }
+    await primeEntityRecordsByIds([...preload]);
+    // Full GIP / commercial basis must sum every department — record ACL on
+    // «Расчёты отделов» would otherwise zero the summary (and цена ТКП base).
+    const showFullGipTotals =
+      visibility.showGipCalculation ||
+      forceShowGipCalculation ||
+      forceShowCommercialPricing ||
+      visibility.showCommercialPricing;
+    if (showFullGipTotals && !visibility.showDepartmentRestrictedTotals) {
+      return loaded;
+    }
+    const linked = await retainVisibleEntityRecords(deptEntity, loaded);
     if (!visibility.showDepartmentRestrictedTotals) return linked;
     const sessionId = getSessionUser()?.id ?? null;
     return filterDeptCalculationRecordsForAssignee({
@@ -149,9 +197,13 @@ export function TkpReviewHardcodeSlot({
     currentUserId,
     deptEntity,
     entities,
+    forceShowCommercialPricing,
+    forceShowGipCalculation,
     liveEntity,
     liveRecord,
+    visibility.showCommercialPricing,
     visibility.showDepartmentRestrictedTotals,
+    visibility.showGipCalculation,
   ]);
   const deptRecords = useMemo(
     () => (deptRecordsValue.status === "ready" ? deptRecordsValue.value : []),
@@ -245,13 +297,19 @@ export function TkpReviewHardcodeSlot({
   }, [liveEntity.id, liveRecord.id]);
 
   useEffect(() => {
-    if (!visibility.showCommercialPricing) return;
+    if (!visibility.showCommercialPricing && !forceShowCommercialPricing) {
+      return;
+    }
     // Defer so we don't call setState synchronously in the effect body.
     const timer = window.setTimeout(() => {
       void reloadHistory();
     }, 0);
     return () => window.clearTimeout(timer);
-  }, [reloadHistory, visibility.showCommercialPricing]);
+  }, [
+    forceShowCommercialPricing,
+    reloadHistory,
+    visibility.showCommercialPricing,
+  ]);
 
   async function handleSaveDuration(days: number) {
     const patch = writeTkpGipExecutionDurationPatch(liveEntity, days);
@@ -319,17 +377,49 @@ export function TkpReviewHardcodeSlot({
     await reloadHistory();
   }
 
+  async function handleSubmitDocumentForApproval() {
+    const revision = history[0];
+    if (!revision) {
+      throw new Error("Сначала сохраните цену продажи ТКП");
+    }
+    const result = await submitTkpDocumentForApproval({
+      entity: liveEntity,
+      record: liveRecord,
+      revision,
+      entities,
+    });
+    toast.success(
+      result.approvalFieldUpdated
+        ? `Документ «${result.fileName}» сформирован — запущено согласование`
+        : `Документ «${result.fileName}» сохранён в «${result.filesTabName}»`,
+    );
+    await reloadHistory();
+  }
+
   const wantGip = sections.includes("gip");
   const wantCommercial = sections.includes("commercial");
-
-  const showGipBlock = wantGip && visibility.showGipCalculation;
+  const onCommercialStage = isTkpHostOnCommercialPriceStage(
+    liveEntity,
+    liveRecord.values,
+    entities,
+  );
   const showCommercialBlock =
-    wantCommercial && visibility.showCommercialPricing;
+    wantCommercial &&
+    (forceShowCommercialPricing ||
+      shouldShowTkpPriceHardcodeTab({
+        showCommercialPricing: visibility.showCommercialPricing,
+        onCommercialStage,
+        hasPriceRevisions: history.length > 0,
+      }));
+
+  const showGipBlock =
+    wantGip && (visibility.showGipCalculation || forceShowGipCalculation);
 
   const canEditCommercial =
     !readOnly && showCommercialBlock && visibility.canEditCommercialPricing;
   const canEditGipDuration =
     !readOnly &&
+    !forceShowGipCalculation &&
     (visibility.showGipCalculation || visibility.showCommercialPricing);
 
   if (!showGipBlock && !showCommercialBlock) {
@@ -369,6 +459,9 @@ export function TkpReviewHardcodeSlot({
             onSaveRevision={handleSaveRevision}
             onStartNewPriceVersion={
               canEditCommercial ? handleStartNewPriceVersion : undefined
+            }
+            onSubmitDocumentForApproval={
+              canEditCommercial ? handleSubmitDocumentForApproval : undefined
             }
             pendingNewPriceVersion={pendingNewPriceVersion}
             approvalInProgress={approvalInProgress}

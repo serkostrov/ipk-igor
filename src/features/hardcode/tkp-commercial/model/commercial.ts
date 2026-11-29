@@ -92,8 +92,13 @@ export function calculateTkpCommercialV7(
         "Additional base",
       );
 
-  if (!rawCostWithFixed.isPositive()) {
-    throw new Error("Себестоимость с FIX должна быть больше нуля");
+  // База может быть 0, если в ГИПе только подрядные блоки (без FIX-части).
+  if (
+    !rawCostWithFixed.isPositive() &&
+    !rawContractorWorkTotal.isPositive() &&
+    !rawAdditionalWorkTotal.isPositive()
+  ) {
+    throw new Error("Нет базы себестоимости из расчёта ГИПа");
   }
 
   const retroAmount = requireNonNeg(
@@ -123,7 +128,11 @@ export function calculateTkpCommercialV7(
     manualTotalBeforeVat = null;
     effectiveCoefficient = inputCoefficient;
     rawCostWithCoefficient = rawCostWithFixed.multiply(coefficient);
-    if (!rawCostWithCoefficient.isPositive()) {
+    if (
+      !rawCostWithCoefficient.isPositive() &&
+      !rawContractorWorkTotal.isPositive() &&
+      !rawAdditionalWorkTotal.isPositive()
+    ) {
       throw new Error("Коэффициент должен давать положительную цену");
     }
     rawProfitTaxAmount = rawCostWithCoefficient

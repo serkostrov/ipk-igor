@@ -16,9 +16,9 @@ export type EntityAccess = {
   delete: boolean;
   scope: DataScope;
   /**
-   * When `scope === "own"`: user-link fields that make the record "own".
-   * `undefined` — every field that participates in own scope.
-   * `[]` — creator only, no relation fields.
+   * Legacy: раньше ограничивал поля для `scope === "own"`.
+   * Сейчас игнорируется — всегда учитываются все user-поля сущности.
+   * Оставлено для совместимости со старыми ролями в `app_documents`.
    */
   ownFieldIds?: string[];
   /**
@@ -45,7 +45,7 @@ export const DATA_SCOPE_LABELS: Record<DataScope, string> = {
 
 export const DATA_SCOPE_DESCRIPTIONS: Record<DataScope, string> = {
   all: "Все записи сущности",
-  own: "Записи, где вы создатель или указаны в связи с пользователем (исполнитель, наблюдатель). Подстановка сама запись не открывает",
+  own: "Записи, где вы указаны в любом поле-связи с пользователем (ГИП, менеджер, исполнитель и т.п.), плюс созданные вами. Карточка «Пользователи» сама по себе не открывает чужие сущности",
   department:
     "Записи своего отдела по явной привязке или подстановке отдела. Без связи с отделом записи скрыты",
   filter: "Только записи, у которых поля совпадают с условиями",

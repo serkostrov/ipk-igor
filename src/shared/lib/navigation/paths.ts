@@ -42,6 +42,7 @@ export function isEntityBrowsePathView(
 export type HistoryPathTab = "record" | "entity";
 
 export type AppLocation =
+  | { type: "home" }
   | {
       type: "settings";
       tab?: SettingsPathTab;
@@ -72,6 +73,8 @@ export type AppLocationState = {
 
 export function toPath(location: AppLocation): string {
   switch (location.type) {
+    case "home":
+      return "/";
     case "settings": {
       if (!location.tab) return "/settings";
       if (location.tab !== "entities" || !location.entityId) {
@@ -125,7 +128,10 @@ export function toPath(location: AppLocation): string {
  */
 export function parsePath(pathname: string): AppLocation | null {
   const path = pathname.replace(/\/+$/, "") || "/";
-  if (path === "/" || path === "/settings") return { type: "settings" };
+  // `/` is the entry route. The shell replaces it with the first menu page
+  // the signed-in role can open. `/settings` stays the settings page.
+  if (path === "/") return { type: "home" };
+  if (path === "/settings") return { type: "settings" };
   if (path === "/history") return { type: "history" };
   if (path === "/history/entity") return { type: "history", tab: "entity" };
   if (path === "/tasks") return { type: "tasks" };
@@ -217,6 +223,8 @@ export function parsePath(pathname: string): AppLocation | null {
 /** Menu item id used by the sidebar for highlighting. */
 export function locationToMenuId(location: AppLocation): string {
   switch (location.type) {
+    case "home":
+      return "";
     case "settings":
       return SETTINGS_ID;
     case "history":
@@ -314,6 +322,8 @@ export function feedPostLocation(postId: string): AppLocation {
 export function locationsEqual(a: AppLocation, b: AppLocation): boolean {
   if (a.type !== b.type) return false;
   switch (a.type) {
+    case "home":
+      return true;
     case "settings": {
       const other = b as typeof a;
       return (

@@ -39,6 +39,7 @@ export {
   canField,
   canInviteUsers,
   canMenuItem,
+  isMenuItemHidden,
   canSettingsTab,
   systemMenuItemAllowed,
   canTab,

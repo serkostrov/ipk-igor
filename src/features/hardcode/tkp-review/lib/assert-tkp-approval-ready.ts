@@ -12,9 +12,8 @@ import {
 } from "@/entities/entity";
 import type { TkpPriceRevisionSummary } from "../../tkp-commercial/model/types";
 import {
-  findTkpApprovalListField,
   isTkpApprovalInProgress,
-  resolveTkpApprovalPendingOptionId,
+  resolveTkpApprovalChainReady,
 } from "./tkp-approval";
 
 export async function assertTkpDocumentApprovalReady(options: {
@@ -42,13 +41,12 @@ export async function assertTkpDocumentApprovalReady(options: {
     throw new Error("Предыдущая версия ТКП ещё находится на согласовании");
   }
 
-  const approvalField = findTkpApprovalListField(entity);
-  if (
-    !approvalField ||
-    !resolveTkpApprovalPendingOptionId(approvalField, entities)
-  ) {
+  // Seed ТЗ: chain starts by «Статус» → «На согласовании ГИПа» (no separate
+  // «Согласование ТКП» list). Dedicated approval list remains supported.
+  const chain = resolveTkpApprovalChainReady(entity, entities);
+  if (!chain.ready) {
     throw new Error(
-      "Не настроено поле согласования ТКП (список со стадией «На согласовании»)",
+      "Не настроена стадия согласования ТКП («На согласовании ГИПа» в поле «Статус»)",
     );
   }
 

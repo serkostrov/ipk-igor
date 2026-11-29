@@ -63,7 +63,10 @@ import {
   getEntityScheduleFieldIds,
   resolveEntityScheduleFields,
 } from "./schedule-fields";
-import { SYSTEM_USERS_FIELD_ROLE_ID } from "./system-entities";
+import {
+  SYSTEM_USERS_ENTITY_ID,
+  SYSTEM_USERS_FIELD_ROLE_ID,
+} from "./system-entities";
 import { resolveEntityTabParentLinkFieldId } from "./parent-visibility";
 import { getEntityTimeTracking, sumRecordTimeHours } from "./time-tracking";
 import {
@@ -533,6 +536,123 @@ function resolveLookupTargetOnBridgeEntity<
   const targetField = findField(leafEntity, lookup.targetFieldId);
   if (!targetField) return null;
   return { relationField: bridge, entity: leafEntity, field: targetField };
+}
+
+function isUsersRelationField(field: EntityField): boolean {
+  return (
+    isEntityRelationLikeFieldType(field.type) &&
+    getEntityRelationTargetId(field) === SYSTEM_USERS_ENTITY_ID
+  );
+}
+
+/** Related entity reached by a lookup bridge (before optional via-hop). */
+function resolveLookupBridgeTargetEntity<
+  T extends Pick<Entity, "id" | "fields">,
+>(
+  entity: T,
+  bridge: EntityField,
+  entities: readonly T[],
+  relationGroupsDepth?: number,
+): T | null {
+  if (bridge.type === "relation" || bridge.type === "belonging") {
+    const targetId = getEntityRelationTargetId(bridge);
+    return entities.find((item) => item.id === targetId) ?? null;
+  }
+  if (bridge.type === "relationGroups") {
+    const targetId = resolveRelationGroupsBridgeEntityId(
+      bridge,
+      entities,
+      relationGroupsDepth,
+    );
+    return targetId
+      ? (entities.find((item) => item.id === targetId) ?? null)
+      : null;
+  }
+  if (bridge.type === "lookup") {
+    const leaf = resolveLookupChainLeaf(entity, bridge, entities);
+    if (!leaf || !isEntityRelationLikeFieldType(leaf.field.type)) return null;
+    const targetId = getEntityRelationTargetId(leaf.field);
+    return entities.find((item) => item.id === targetId) ?? null;
+  }
+  return null;
+}
+
+/**
+ * Users relation that lookup conditions should match (via-bridge or nested
+ * chain ending in a user relation, not a display attribute like «Имя»).
+ */
+export function resolveLookupUserRelationAnchor<
+  T extends Pick<Entity, "id" | "fields">,
+>(
+  entity: T,
+  field: Pick<EntityField, "type" | "lookup">,
+  entities: readonly T[],
+  depth = 0,
+): { entity: T; field: EntityField } | null {
+  if (field.type !== "lookup" || !field.lookup || depth >= LOOKUP_DEPTH_LIMIT) {
+    return null;
+  }
+  const bridge = findField(entity, field.lookup.relationFieldId);
+  if (!bridge) return null;
+  const lookup = field.lookup;
+
+  if (isUsersRelationField(bridge)) {
+    const displayTarget = resolveEntityLookupTarget(entity, field, entities);
+    if (
+      displayTarget?.entity.id === SYSTEM_USERS_ENTITY_ID &&
+      getEntityFieldValueKind(
+        displayTarget.entity,
+        displayTarget.field,
+        entities,
+        depth + 1,
+      ) !== "relation"
+    ) {
+      return { entity, field: bridge };
+    }
+  }
+
+  const viaFieldId = lookup.viaFieldId?.trim();
+  if (viaFieldId) {
+    const bridgeTarget = resolveLookupBridgeTargetEntity(
+      entity,
+      bridge,
+      entities,
+      lookup.relationGroupsDepth,
+    );
+    const viaField = bridgeTarget ? findField(bridgeTarget, viaFieldId) : null;
+    if (viaField && isUsersRelationField(viaField)) {
+      const displayTarget = resolveEntityLookupTarget(entity, field, entities);
+      if (
+        displayTarget?.entity.id === SYSTEM_USERS_ENTITY_ID &&
+        getEntityFieldValueKind(
+          displayTarget.entity,
+          displayTarget.field,
+          entities,
+          depth + 1,
+        ) !== "relation"
+      ) {
+        return { entity: bridgeTarget!, field: viaField };
+      }
+    }
+  }
+
+  const target = resolveEntityLookupTarget(entity, field, entities);
+  if (!target) return null;
+
+  if (isUsersRelationField(target.field)) {
+    return { entity: target.entity, field: target.field };
+  }
+
+  if (target.field.type === "lookup") {
+    return resolveLookupUserRelationAnchor(
+      target.entity,
+      target.field,
+      entities,
+      depth + 1,
+    );
+  }
+
+  return null;
 }
 
 /** Target entity + field of a lookup (settings and runtime). */
@@ -1010,6 +1130,9 @@ export function getEntityFieldValueKind(
       return "text";
     case "lookup": {
       if (depth >= LOOKUP_DEPTH_LIMIT) return "text";
+      if (resolveLookupUserRelationAnchor(entity, field, entities, depth)) {
+        return "relation";
+      }
       const target = resolveEntityLookupTarget(entity, field, entities);
       return target
         ? getEntityFieldValueKind(
@@ -1229,6 +1352,61 @@ export function getRecordFieldIds(
     );
   }
   if (field.type === "lookup") {
+    const entities = ctx.entities ?? [];
+    const lookup = field.lookup;
+    if (lookup) {
+      const bridge = findField(entity, lookup.relationFieldId);
+      if (bridge) {
+        const resolved = resolveEntityLookupTarget(entity, field, entities);
+        const displayOnUsers =
+          resolved?.entity.id === SYSTEM_USERS_ENTITY_ID &&
+          getEntityFieldValueKind(resolved.entity, resolved.field, entities) !==
+            "relation";
+
+        const viaFieldId = lookup.viaFieldId?.trim();
+        if (viaFieldId && displayOnUsers) {
+          const bridgeTarget = resolveLookupBridgeTargetEntity(
+            entity,
+            bridge,
+            entities,
+            lookup.relationGroupsDepth,
+          );
+          const viaField = bridgeTarget
+            ? findField(bridgeTarget, viaFieldId)
+            : null;
+          if (viaField && isUsersRelationField(viaField)) {
+            const bridgeField = resolved.relationField ?? bridge;
+            const bridgeRecords = getLookupBridgeRelationIds(
+              ctx,
+              entity,
+              record,
+              bridgeField,
+              0,
+              lookup.relationGroupsDepth,
+            );
+            const viaIds = bridgeRecords.flatMap((recordId) => {
+              const bridgeRef = ctx.recordById.get(recordId);
+              if (!bridgeRef || bridgeRef.entity.id !== bridgeTarget!.id) {
+                return [];
+              }
+              return getLookupViaRecordIds(
+                viaField,
+                bridgeRef.record.values,
+                lookup.viaRelationGroupsDepth,
+              );
+            });
+            if (viaIds.length > 0) {
+              return [...new Set(viaIds)];
+            }
+          }
+        }
+
+        if (!viaFieldId && displayOnUsers && isUsersRelationField(bridge)) {
+          const directIds = parseEntityRelationIds(record.values[bridge.id]);
+          if (directIds.length > 0) return directIds;
+        }
+      }
+    }
     const fromCells = [
       ...new Set(
         resolveRecordFieldCells(ctx, entity, record, field).flatMap((cell) =>
@@ -3071,9 +3249,13 @@ function softFillFieldsFromTemplateRelation(
 
   const relatedIds = parseEntityRelationIds(values[bridge.id]);
   const relatedId = relatedIds[0] ?? "";
-  const relatedRecord = relatedId
-    ? (getEntityValueContext(entities).getRecord(target!.id, relatedId) ?? null)
-    : null;
+  // Template selected but not in the page cache yet — do not wipe dest fields
+  // with empty copies (page-scoped loads often miss the catalog row).
+  if (relatedId) {
+    const relatedRecord =
+      getEntityValueContext(entities).getRecord(target!.id, relatedId) ?? null;
+    if (!relatedRecord) return values;
+  }
 
   const sourceByName = new Map<string, EntityField>();
   for (const field of target!.fields) {
@@ -3083,6 +3265,10 @@ function softFillFieldsFromTemplateRelation(
       field,
     );
   }
+
+  const relatedRecord = relatedId
+    ? (getEntityValueContext(entities).getRecord(target!.id, relatedId) ?? null)
+    : null;
 
   let next = values;
   for (const dest of entity.fields) {

@@ -24,6 +24,7 @@ import {
   parseEntityRelationIds,
   removeEntityRecord,
   serializeEntityRelationIds,
+  runAsTaskFormWrite,
   updateEntityRecord,
   buildEntityTableDisplayColumns,
   flattenEntityTableHierarchyRows,
@@ -119,9 +120,11 @@ async function writeBackChildToParents(
       parentRecord?.values[field.id] ?? "",
     );
     if (existing.includes(childRecordId)) continue;
-    await updateEntityRecord(link.parentEntityId, link.parentRecordId, {
-      [field.id]: serializeEntityRelationIds([...existing, childRecordId]),
-    });
+    await runAsTaskFormWrite(() =>
+      updateEntityRecord(link.parentEntityId, link.parentRecordId, {
+        [field.id]: serializeEntityRelationIds([...existing, childRecordId]),
+      }),
+    );
   }
 }
 
@@ -1128,10 +1131,12 @@ function CreateAskNestedPanel({
       entities,
     );
     if (dialog.mode === "create") {
-      const created = await addEntityRecord(
-        liveEntity.id,
-        withParents,
-        meta.recordId ? { id: meta.recordId } : undefined,
+      const created = await runAsTaskFormWrite(() =>
+        addEntityRecord(
+          liveEntity.id,
+          withParents,
+          meta.recordId ? { id: meta.recordId } : undefined,
+        ),
       );
       if (parentLinks.length > 0) {
         await writeBackChildToParents(
@@ -1142,7 +1147,9 @@ function CreateAskNestedPanel({
         );
       }
     } else {
-      await updateEntityRecord(liveEntity.id, dialog.record.id, withParents);
+      await runAsTaskFormWrite(() =>
+        updateEntityRecord(liveEntity.id, dialog.record.id, withParents),
+      );
     }
     setDialog(null);
     setReloadToken((n) => n + 1);
@@ -1277,10 +1284,12 @@ function CreateAskSinglePanel({
       entities,
     );
     if (dialog.mode === "create") {
-      const created = await addEntityRecord(
-        liveEntity.id,
-        withParents,
-        meta.recordId ? { id: meta.recordId } : undefined,
+      const created = await runAsTaskFormWrite(() =>
+        addEntityRecord(
+          liveEntity.id,
+          withParents,
+          meta.recordId ? { id: meta.recordId } : undefined,
+        ),
       );
       if (parentLinks.length > 0) {
         await writeBackChildToParents(
@@ -1291,7 +1300,9 @@ function CreateAskSinglePanel({
         );
       }
     } else {
-      await updateEntityRecord(liveEntity.id, dialog.record.id, withParents);
+      await runAsTaskFormWrite(() =>
+        updateEntityRecord(liveEntity.id, dialog.record.id, withParents),
+      );
     }
     setDialog(null);
     setReloadToken((n) => n + 1);

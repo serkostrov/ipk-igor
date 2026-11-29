@@ -1402,12 +1402,10 @@ function EntityRecordContent({
   );
   const isDealRecord = isDealsEntity(entity);
   const entityTabs = useMemo(() => {
-    const withTkp = withTkpPriceHardcodeTab(
-      entity.tabs,
-      entity,
-      entities,
-      tkpCostVisibility.showCommercialPricing,
-    );
+    const withTkp = withTkpPriceHardcodeTab(entity.tabs, entity, entities, {
+      showCommercialPricing: tkpCostVisibility.showCommercialPricing,
+      recordValues: record.values,
+    });
     const withGantt = projectGanttVisibility.showGanttTab
       ? withProjectGanttHardcodeTab(withTkp, entity)
       : withTkp;
@@ -1433,6 +1431,7 @@ function EntityRecordContent({
     entity,
     projectGanttVisibility.ganttReviewOnly,
     projectGanttVisibility.showGanttTab,
+    record.values,
     role,
     tkpCostVisibility.showCommercialPricing,
   ]);
@@ -1626,6 +1625,7 @@ function EntityRecordContent({
                       record={record}
                       readOnly={!canUpdate}
                       sections={["commercial"]}
+                      forceShowCommercialPricing
                     />
                   </TabsContent>
                 );

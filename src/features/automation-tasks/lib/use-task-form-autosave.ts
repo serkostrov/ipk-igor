@@ -1,17 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { AutomationOutcome } from "@/entities/automation";
-import {
-  getEntityRecordById,
-  buildTkpGipSoftFillParentRecord,
-  updateEntityRecord,
-  type Entity,
-} from "@/entities/entity";
-import {
-  buildTaskFormPersistPatch,
-  buildTaskRelatedPersistUpdates,
-  processTriggerFieldId,
-} from "./task-form-persist";
-import { persistRelatedAskUpdates } from "./task-related-ask";
+import type { AutomationOutcome, AutomationTask } from "@/entities/automation";
+import { getEntityRecordById, type Entity } from "@/entities/entity";
+import { persistTaskFormRecords } from "./task-form-save";
+import type { RelatedAskGroup } from "./task-related-ask";
 
 const AUTOSAVE_DELAY_MS = 650;
 
@@ -22,12 +13,13 @@ type AutosaveArgs = {
   enabled: boolean;
   entityId: string;
   recordId: string;
-  processId: string;
   entity: Entity | null | undefined;
   entities: Entity[];
+  task: AutomationTask | null;
   outcomes: AutomationOutcome[];
   values: Record<string, string>;
   recordValues: Record<string, string | undefined>;
+  relatedGroups?: readonly RelatedAskGroup[];
 };
 
 /**
@@ -39,17 +31,19 @@ export function useTaskFormAutosave({
   enabled,
   entityId,
   recordId,
-  processId,
   entity,
   entities,
+  task,
   outcomes,
   values,
   recordValues,
+  relatedGroups = [],
 }: AutosaveArgs): {
   status: TaskFormAutosaveStatus;
   error: string | null;
   markDirty: () => void;
   flush: () => Promise<void>;
+  cancelPending: () => void;
 } {
   const [status, setStatus] = useState<TaskFormAutosaveStatus>("idle");
   const [error, setError] = useState<string | null>(null);
@@ -60,12 +54,13 @@ export function useTaskFormAutosave({
   const latestRef = useRef({
     entityId,
     recordId,
-    processId,
     entity,
     entities,
+    task,
     outcomes,
     values,
     recordValues,
+    relatedGroups,
   });
 
   useEffect(() => {
@@ -73,52 +68,42 @@ export function useTaskFormAutosave({
     latestRef.current = {
       entityId,
       recordId,
-      processId,
       entity,
       entities,
+      task,
       outcomes,
       values,
       recordValues,
+      relatedGroups,
     };
   }, [
     enabled,
     entityId,
     recordId,
-    processId,
     entity,
     entities,
+    task,
     outcomes,
     values,
     recordValues,
+    relatedGroups,
   ]);
 
   const persistNow = useCallback(async (generation: number) => {
     const args = latestRef.current;
-    if (!enabledRef.current || !args.entity || !dirtyRef.current) return;
-
-    const patch = buildTaskFormPersistPatch({
-      entity: args.entity,
-      outcomes: args.outcomes,
-      values: args.values,
-      excludeFieldIds: [processTriggerFieldId(args.processId)],
-      recordValues: args.recordValues,
-    });
-    const related = await buildTaskRelatedPersistUpdates({
-      entity: args.entity,
-      entities: args.entities,
-      outcomes: args.outcomes,
-      values: args.values,
-      triggerRecordId: args.recordId,
-      skipUnchanged: true,
-    });
-
-    if (!patch && related.length === 0) {
-      if (generation === genRef.current) {
-        dirtyRef.current = false;
-        setStatus("saved");
-      }
+    if (
+      !enabledRef.current ||
+      !args.entity ||
+      !args.task ||
+      !dirtyRef.current
+    ) {
       return;
     }
+
+    const parentRecord =
+      (await getEntityRecordById(args.entity, args.recordId)) ?? null;
+    if (!parentRecord) return;
+    if (generation !== genRef.current) return;
 
     if (generation === genRef.current) {
       setStatus("saving");
@@ -126,29 +111,15 @@ export function useTaskFormAutosave({
     }
 
     try {
-      if (patch) {
-        await updateEntityRecord(args.entityId, args.recordId, patch);
-      }
-      const parentRecord =
-        (await getEntityRecordById(args.entity, args.recordId)) ?? null;
-      await persistRelatedAskUpdates(related, {
+      await persistTaskFormRecords({
+        task: args.task,
+        triggerEntity: args.entity,
         entities: args.entities,
-        parentEntity: args.entity,
-        parentRecord: parentRecord
-          ? buildTkpGipSoftFillParentRecord(parentRecord, {
-              ...Object.fromEntries(
-                Object.entries(args.recordValues).map(([key, value]) => [
-                  key,
-                  value ?? "",
-                ]),
-              ),
-              ...Object.fromEntries(
-                Object.entries(args.values).filter(
-                  ([key]) => !key.includes(":"),
-                ),
-              ),
-            })
-          : null,
+        triggerRecord: parentRecord,
+        values: args.values,
+        outcomes: args.outcomes,
+        relatedGroups: args.relatedGroups,
+        skipUnchangedRelated: true,
       });
       if (generation !== genRef.current) return;
       dirtyRef.current = false;
@@ -161,6 +132,16 @@ export function useTaskFormAutosave({
         err instanceof Error ? err.message : "Не удалось сохранить черновик",
       );
     }
+  }, []);
+
+  const cancelPending = useCallback(() => {
+    if (timerRef.current != null) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    genRef.current += 1;
+    dirtyRef.current = false;
+    setStatus("idle");
   }, []);
 
   const flush = useCallback(async () => {
@@ -217,7 +198,7 @@ export function useTaskFormAutosave({
     };
   }, [enabled, flush]);
 
-  return { status, error, markDirty, flush };
+  return { status, error, markDirty, flush, cancelPending };
 }
 
 export function taskFormAutosaveLabel(

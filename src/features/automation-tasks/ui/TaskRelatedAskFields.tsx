@@ -10,10 +10,12 @@ import {
   getEntityListParentField,
   getVisibleListOptions,
   isDeptCalculationsEntity,
+  isEntityNameField,
   isEntityFieldVisibleByConditions,
   parseEntityListValueIds,
   resolveEntityListFieldPresentation,
   serializeTkpStageDepartmentPairs,
+  runAsTaskFormWrite,
   updateEntityRecord,
   useCurrentUserRecordId,
   type Entity,
@@ -182,6 +184,8 @@ function collectDeptCalcAskBundle(
     if (groupsField && row.field.id === groupsField.id && showFillTable) {
       return false;
     }
+    // Name is only a stand-in so a stale field id still opens the table.
+    if (showFillTable && isEntityNameField(row.field)) return false;
     return true;
   });
   return {
@@ -476,10 +480,12 @@ export function TaskRelatedAskFields({
               entities={entities}
               softFillParent={softFillParent}
               onSubmit={async (nextValues) => {
-                await updateEntityRecord(
-                  deptEntityForEdit.id,
-                  editingDeptRecord.id,
-                  nextValues,
+                await runAsTaskFormWrite(() =>
+                  updateEntityRecord(
+                    deptEntityForEdit.id,
+                    editingDeptRecord.id,
+                    nextValues,
+                  ),
                 );
                 setEditingDeptRecord(null);
               }}

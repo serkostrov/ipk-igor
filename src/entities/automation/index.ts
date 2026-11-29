@@ -2,6 +2,7 @@ export {
   askRelatedScopeKey,
   collectLinkedTabRecordIds,
   collectRecordsLinkedToParent,
+  createAskRelatedTargetResolver,
   getAskRelatedLinkedTabs,
   getCreateParentFromRelatedOptions,
   getCreateUnderExistingRelatedOptions,

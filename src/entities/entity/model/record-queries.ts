@@ -57,6 +57,16 @@ export async function getEntityRecordsByRelation(
 }
 
 /**
+ * Coalesce identical linked-field lookups that fire back-to-back inside one
+ * persist / layout / validate pass (many related asks share one tab).
+ */
+const linkedFieldLookupCache = new Map<
+  string,
+  { at: number; promise: Promise<EntityRecord[]> }
+>();
+const LINKED_FIELD_LOOKUP_TTL_MS = 2_500;
+
+/**
  * Records whose `fieldId` links `recordId`, from the page cache and the
  * database. Page scope often has not loaded the child entity yet.
  */
@@ -69,27 +79,51 @@ export async function getEntityRecordsLinkedByField(
   const field = fieldId.trim();
   if (!needle || !field) return [];
 
-  const local = entity.records.filter((record) =>
-    entityRelationIncludesId(record.values[field], needle),
-  );
-  let remote: EntityRecord[] = [];
-  try {
-    remote = await fetchEntityRecordsByFieldContains(entity.id, field, needle);
-  } catch (error) {
-    console.error("[entity] linked records lookup failed", error);
+  const cacheKey = `${entity.id}\0${field}\0${needle}`;
+  const cached = linkedFieldLookupCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < LINKED_FIELD_LOOKUP_TTL_MS) {
+    return cached.promise;
   }
 
-  const byId = new Map<string, EntityRecord>();
-  for (const record of [...local, ...remote]) {
-    if (!entityRelationIncludesId(record.values[field], needle)) continue;
-    byId.set(record.id, record);
+  const promise = (async () => {
+    const { getEntityConfig } = await import("../store/entity-store");
+    const live =
+      getEntityConfig().entities.find((item) => item.id === entity.id) ??
+      entity;
+    const local = live.records.filter((record) =>
+      entityRelationIncludesId(record.values[field], needle),
+    );
+    let remote: EntityRecord[] = [];
+    try {
+      remote = await fetchEntityRecordsByFieldContains(
+        entity.id,
+        field,
+        needle,
+      );
+    } catch (error) {
+      console.error("[entity] linked records lookup failed", error);
+    }
+
+    const byId = new Map<string, EntityRecord>();
+    for (const record of [...local, ...remote]) {
+      if (!entityRelationIncludesId(record.values[field], needle)) continue;
+      byId.set(record.id, record);
+    }
+    const merged = [...byId.values()];
+    if (remote.length > 0) {
+      const { ensureRecordsByIds } = await import("../store/entity-store");
+      await ensureRecordsByIds(merged.map((record) => record.id));
+    }
+    return merged;
+  })();
+
+  linkedFieldLookupCache.set(cacheKey, { at: Date.now(), promise });
+  try {
+    return await promise;
+  } catch (error) {
+    linkedFieldLookupCache.delete(cacheKey);
+    throw error;
   }
-  const merged = [...byId.values()];
-  if (remote.length > 0) {
-    const { ensureRecordsByIds } = await import("../store/entity-store");
-    await ensureRecordsByIds(merged.map((record) => record.id));
-  }
-  return merged;
 }
 
 /** Load records by id into the store (no-op for ids already present). */

@@ -114,6 +114,11 @@ type TaskViewTabsPreviewProps = {
    * Files, comments, and field previews stay read-only.
    */
   relatedTabsWritable?: boolean;
+  /**
+   * Steps 8–9 (GIP / chief cost): never inject «Цена ТКП» — ТЗ price is
+   * manager stage «Цена ТКП» / task «Сформировать ТКП».
+   */
+  omitPriceHardcodeTab?: boolean;
 };
 
 function folderPathLabel(
@@ -1037,6 +1042,7 @@ function TabPreviewBody({
         record={record}
         readOnly={readOnly}
         sections={["commercial"]}
+        forceShowCommercialPricing
       />
     );
   }
@@ -1103,6 +1109,7 @@ export function TaskViewTabsPreview({
   className,
   readOnly = true,
   relatedTabsWritable = false,
+  omitPriceHardcodeTab = false,
 }: TaskViewTabsPreviewProps) {
   const role = useCurrentRole();
   const showCommercialPricing = useMemo(
@@ -1118,16 +1125,22 @@ export function TaskViewTabsPreview({
         if (!isRoleConfigurableTab(tab)) return true;
         return canTab(role, entity.id, tab.id, "view");
       });
-    return withProjectGanttHardcodeTab(
-      withTkpPriceHardcodeTab(
-        selected,
-        entity,
-        entities,
-        showCommercialPricing,
-      ),
-      entity,
-    );
-  }, [entities, entity, role, showCommercialPricing, tabIds]);
+    const withPrice = omitPriceHardcodeTab
+      ? selected.filter((tab) => !isTkpPriceHardcodeTab(tab))
+      : withTkpPriceHardcodeTab(selected, entity, entities, {
+          showCommercialPricing,
+          recordValues: record.values,
+        });
+    return withProjectGanttHardcodeTab(withPrice, entity);
+  }, [
+    entities,
+    entity,
+    omitPriceHardcodeTab,
+    record.values,
+    role,
+    showCommercialPricing,
+    tabIds,
+  ]);
 
   const hasFill = fillSlot != null;
   const defaultTab = hasFill ? FILL_TAB_ID : (viewTabs[0]?.id ?? FILL_TAB_ID);
