@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/shared/lib/cn";
 import { notifyError } from "@/shared/lib/notify";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 import {
   Select,
   SelectContent,
@@ -149,11 +150,7 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
   };
 
   if (loadError) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-destructive">
-        <AlertCircle className="size-4" /> Не удалось загрузить настройки ДДС.
-      </div>
-    );
+    return <Alert>Не удалось загрузить настройки ДДС.</Alert>;
   }
   if (!draft) {
     return <div className="text-sm text-muted-foreground">Загрузка…</div>;
@@ -220,11 +217,11 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
       </div>
 
       {issues.length > 0 ? (
-        <div className="rounded-md border border-yellow-500/50 bg-yellow-50 px-3 py-2 text-xs text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-100">
-          <div className="flex items-center gap-2 font-medium">
-            <AlertCircle className="size-4 shrink-0" /> Устаревшие ссылки ({issues.length})
-          </div>
-          <ul className="mt-1 list-disc pl-5">
+        <Alert
+          variant="warning"
+          title={`Устаревшие ссылки (${issues.length})`}
+        >
+          <ul className="list-disc pl-5">
             {issues.map((issue) => (
               <li key={`${issue.kind}:${issue.path}`}>
                 {issue.path}:{" "}
@@ -236,7 +233,7 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
               </li>
             ))}
           </ul>
-        </div>
+        </Alert>
       ) : null}
 
       <Section title="Операции ДДС">
@@ -291,24 +288,15 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
               Статусы = Выполнено
             </span>
             <div className="flex flex-wrap gap-1.5">
-              {statusOptions.map((option) => {
-                const active = ops.doneStatusOptions.includes(option.id);
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => toggleDoneStatus(option.id)}
-                    className={cn(
-                      "rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                      active
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border text-muted-foreground hover:bg-muted",
-                    )}
-                  >
-                    {option.name}
-                  </button>
-                );
-              })}
+              {statusOptions.map((option) => (
+                <Chip
+                  key={option.id}
+                  active={ops.doneStatusOptions.includes(option.id)}
+                  onClick={() => toggleDoneStatus(option.id)}
+                >
+                  {option.name}
+                </Chip>
+              ))}
             </div>
           </div>
         ) : null}
@@ -768,24 +756,15 @@ function ArticleKindsEditor({
           <div key={key} className="grid gap-1">
             <span className="text-[11px] font-medium">{KIND_LABELS[key]}</span>
             <div className="flex flex-wrap gap-1.5">
-              {rootArticles.map((article) => {
-                const active = kinds[key].includes(article.id);
-                return (
-                  <button
-                    key={article.id}
-                    type="button"
-                    onClick={() => onToggle(key, article.id)}
-                    className={cn(
-                      "rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                      active
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border text-muted-foreground hover:bg-muted",
-                    )}
-                  >
-                    {article.label}
-                  </button>
-                );
-              })}
+              {rootArticles.map((article) => (
+                <Chip
+                  key={article.id}
+                  active={kinds[key].includes(article.id)}
+                  onClick={() => onToggle(key, article.id)}
+                >
+                  {article.label}
+                </Chip>
+              ))}
             </div>
           </div>
         ))
