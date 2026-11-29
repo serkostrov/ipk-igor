@@ -1,6 +1,6 @@
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { useEntityConfig, useEntityValueContext } from "@/entities/entity";
-import { adaptOpiuSourcesFromEntities } from "../../opiu/model/adapt-sources";
+import { getCurrentUserRecordId } from "@/entities/entity";
+import { fetchOpiuSlices } from "../../opiu/api/opiu-slices-api";
 import {
   buildProfitLossReport,
   getProfitLossRow,
@@ -45,19 +45,16 @@ export function useOpiuDashboard(input: {
   hasDdsEntity: boolean;
   hasArticlesEntity: boolean;
 } {
-  const { entities } = useEntityConfig();
-  const valueContext = useEntityValueContext();
-
   const value = useAsyncValue(async () => {
     const months = input.enabled
       ? buildProfitLossPeriodMonths(input.dateFrom, input.dateTo)
       : [];
-    const adapted = await adaptOpiuSourcesFromEntities(valueContext, entities);
+    const slices = await fetchOpiuSlices({ userId: getCurrentUserRecordId() });
     const report = buildProfitLossReport({
       months,
-      acts: adapted.acts,
-      entries: adapted.entries,
-      categories: adapted.categories,
+      acts: slices.acts,
+      entries: slices.entries,
+      categories: slices.categories,
     });
 
     const rowTotal = (key: string) => {
@@ -103,11 +100,11 @@ export function useOpiuDashboard(input: {
       monthly: buildOpiuMonthlyChartData(report, months),
       profitComparison: buildOpiuProfitComparisonData(report, months),
       expenseBlocks,
-      hasActsEntity: adapted.sources.acts != null,
-      hasDdsEntity: adapted.sources.dds != null,
-      hasArticlesEntity: adapted.sources.articles != null,
+      hasActsEntity: slices.hasActs,
+      hasDdsEntity: slices.hasOperations,
+      hasArticlesEntity: slices.hasArticles,
     };
-  }, [entities, valueContext, input.dateFrom, input.dateTo, input.enabled]);
+  }, [input.dateFrom, input.dateTo, input.enabled]);
   if (value.status === "error") throw value.error;
   return value.status === "ready"
     ? value.value

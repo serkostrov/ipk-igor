@@ -1,13 +1,26 @@
 import { useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { useEntityConfig, useEntityValueContext } from "@/entities/entity";
-import { adaptFinanceDashboardFromEntities } from "../model/adapt-dds-dashboard";
+import { getCurrentUserRecordId } from "@/entities/entity";
+import { fetchDdsSlices, type DdsSlices } from "../api/dds-slices-api";
 import { buildFinanceDashboardData } from "../model/dds-calculations";
 import { localIsoDate } from "../model/period";
 import type {
   DashboardBalanceView,
   FinanceDashboardData,
 } from "../model/types";
+
+const EMPTY_SLICES: DdsSlices = {
+  entries: [],
+  categories: [],
+  wallets: [],
+  legalEntities: [],
+  projects: [],
+  plannedReceipts: [],
+  plannedOutflows: [],
+  hasOperations: false,
+  hasArticles: false,
+  hasWallets: false,
+};
 
 export function useDdsDashboard(input: {
   dateFrom: string;
@@ -23,67 +36,50 @@ export function useDdsDashboard(input: {
   hasWalletsEntity: boolean;
   hasArticlesEntity: boolean;
 } {
-  const { entities } = useEntityConfig();
-  const valueContext = useEntityValueContext();
   const today = useMemo(() => localIsoDate(), []);
 
-  const value = useAsyncValue(async () => {
-    const adapted = await adaptFinanceDashboardFromEntities(
-      valueContext,
-      entities,
-    );
-    const data = buildFinanceDashboardData({
-      balanceView: input.balanceView,
-      dateFrom: input.dateFrom,
-      dateTo: input.dateTo,
+  // The backend RPC prepares the normalized source arrays. It depends only on
+  // the viewer — period / legal / project filters are applied client-side in the
+  // calculation below, so changing a filter re-computes without a refetch.
+  const slices = useAsyncValue(async () => {
+    const userId = getCurrentUserRecordId();
+    return fetchDdsSlices({ userId });
+  }, []);
+  if (slices.status === "error") throw slices.error;
+  const ready = slices.status === "ready" ? slices.value : EMPTY_SLICES;
+
+  const data = useMemo(
+    () =>
+      buildFinanceDashboardData({
+        balanceView: input.balanceView,
+        dateFrom: input.dateFrom,
+        dateTo: input.dateTo,
+        today,
+        entries: ready.entries,
+        categories: ready.categories,
+        wallets: ready.wallets,
+        plannedReceipts: ready.plannedReceipts,
+        plannedOutflows: ready.plannedOutflows,
+        selectedLegalId: input.selectedLegalId,
+        selectedProjectId: input.selectedProjectId,
+      }),
+    [
+      ready,
       today,
-      entries: adapted.entries,
-      categories: adapted.categories,
-      wallets: adapted.wallets,
-      plannedReceipts: adapted.plannedReceipts,
-      plannedOutflows: adapted.plannedOutflows,
-      selectedLegalId: input.selectedLegalId,
-      selectedProjectId: input.selectedProjectId,
-    });
-    return {
-      data,
-      legalEntities: adapted.legalEntities,
-      projects: adapted.projects,
-      hasDdsEntity: adapted.sources.dds != null,
-      hasWalletsEntity: adapted.sources.wallets != null,
-      hasArticlesEntity: adapted.sources.articles != null,
-    };
-  }, [
-    entities,
-    valueContext,
-    today,
-    input.balanceView,
-    input.dateFrom,
-    input.dateTo,
-    input.selectedLegalId,
-    input.selectedProjectId,
-  ]);
-  if (value.status === "error") throw value.error;
-  return value.status === "ready"
-    ? value.value
-    : {
-        data: buildFinanceDashboardData({
-          balanceView: input.balanceView,
-          dateFrom: input.dateFrom,
-          dateTo: input.dateTo,
-          today,
-          entries: [],
-          categories: [],
-          wallets: [],
-          plannedReceipts: [],
-          plannedOutflows: [],
-          selectedLegalId: input.selectedLegalId,
-          selectedProjectId: input.selectedProjectId,
-        }),
-        legalEntities: [],
-        projects: [],
-        hasDdsEntity: false,
-        hasWalletsEntity: false,
-        hasArticlesEntity: false,
-      };
+      input.balanceView,
+      input.dateFrom,
+      input.dateTo,
+      input.selectedLegalId,
+      input.selectedProjectId,
+    ],
+  );
+
+  return {
+    data,
+    legalEntities: ready.legalEntities,
+    projects: ready.projects,
+    hasDdsEntity: ready.hasOperations,
+    hasWalletsEntity: ready.hasWallets,
+    hasArticlesEntity: ready.hasArticles,
+  };
 }
