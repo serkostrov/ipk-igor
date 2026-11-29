@@ -72,6 +72,26 @@ const F = {
   protoTkp: "field-42853a00-aadc-40eb-b6f6-98bb0dbe541a",
   protoStartDate: "field-eafffa9c-6943-4675-9b2b-ace6c3a0cf22",
   protoDocsDate: "field-e8969e6d-7ade-4a46-ba75-7720fcc13a46",
+  protoConstructionKind: "field-bdc8be46-c583-417c-acc6-89557053a3bc",
+  protoIdDueDate: "field-d7857542-df8e-4f03-84a8-b8caf42a9842",
+  protoIdDueNote: "field-1488f983-fe65-454e-a40a-4c90d7cb327f",
+  protoWorkDirection: "field-fec74341-c73a-4780-9f32-92b35617d2a3",
+  protoAsuTopLevel: "field-d7d80268-f8c1-4dd2-9285-837630d844d2",
+  protoAttention: "field-57a7a4ef-9172-4770-a7c2-04b152d4dee9",
+  protoSplitStages: "field-12c16829-109c-4e57-b655-4c703075c749",
+  protoSplitStagesNote: "field-c3469a55-caa7-4131-858b-2599b97ace91",
+  protoAsuNote: "field-7720f6f8-d84d-46ee-b671-93d235ba56a7",
+  protoVariability: "field-8c18c2c3-19c3-4baa-9965-416e5d4934b9",
+  protoVariabilityNote: "field-1c6abcd7-70fa-4621-a1eb-567725febf8c",
+  protoDesignBounds: "field-e41f0f69-2ac5-4048-b62f-98a517cd901e",
+  protoDesignReqs: "field-28f887c6-1187-420d-99b9-96e092296a52",
+  protoDocSections: "field-76bbb1b3-5f9c-46d8-ba2d-f0283f429866",
+  protoReconCount: "field-b0c7b653-0a0a-4844-95ff-f6e302385bb0",
+  protoNewApparatusCount: "field-23577e74-65e0-4a1f-b7e5-d3cf5231f2a4",
+  protoPipeCount: "field-5eee828e-62dc-40f9-bc25-3512aa1e617a",
+  protoPipeLengthKm: "field-b2a53d95-98f2-4143-a9ff-edc3d4f8aa13",
+  protoNeedCustomerRequest: "field-0639014d-1c94-45f2-9576-d56596b666e3",
+  protoIdRequestByStages: "field-1b261517-a53d-403a-9023-428e62348350",
   deptHead: "field-640540ba-4b47-4e22-8270-b4bfbff081fd",
   leadTkpTab: "tab-4b478146-7a94-4679-b2fa-ea49af4ec263",
   leadProtoTab: "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
@@ -1246,6 +1266,8 @@ async function main() {
   // Step 4 — GIP choose leading dept (protocol fields via related ask).
   // Asks live on template field_access so «Заполнить» is always present for
   // single-button tasks (outcome-only asks vanished for ГИП when preselect raced).
+  // Required = ТЗ core. Optional = protocol asks that existed on stand
+  // (backup field defs + pre-strip export) and must survive reseeds.
   const chooseLeadDeptAsks = askAccess([
     {
       id: "rel-proto-dept",
@@ -1288,6 +1310,146 @@ async function main() {
       relationFieldId: "",
       fieldId: F.protoGipDesc,
       required: true,
+    },
+    {
+      id: "arel-proto-construction-kind",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoConstructionKind,
+      required: false,
+    },
+    {
+      id: "arel-1e4f28ef-65b8-4d23-81d7-9e72b1f66ff1",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoIdDueDate,
+      required: false,
+    },
+    {
+      id: "arel-0d7f3b67-fef4-4eaa-b515-e36645d0d7c6",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoIdDueNote,
+      required: false,
+    },
+    {
+      id: "arel-f4d51239-71b5-45b0-940d-a2dcb3461776",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoWorkDirection,
+      required: false,
+    },
+    {
+      id: "arel-f4e487f0-e3e3-4de2-9c6b-c849581cf734",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoAsuTopLevel,
+      required: false,
+    },
+    {
+      id: "arel-24df1d9d-4f08-4c4a-9843-4d54412b0680",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoAttention,
+      required: false,
+    },
+    {
+      id: "arel-f0259217-de11-4a49-98a4-f44192f74b49",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoSplitStages,
+      required: false,
+    },
+    {
+      id: "arel-e839f99e-51e4-433e-8044-5600bdc3b226",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoSplitStagesNote,
+      required: false,
+    },
+    {
+      id: "arel-7ca4f36b-fb68-4f23-a781-347031f1b731",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoAsuNote,
+      required: false,
+    },
+    {
+      id: "arel-2d68d767-f6b6-43ee-aa84-46a785f2f3ac",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoVariability,
+      required: false,
+    },
+    {
+      id: "arel-01688f49-bf99-4b39-a134-96d3c5c357b8",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoVariabilityNote,
+      required: false,
+    },
+    {
+      id: "arel-44d4a3f6-8a02-4be0-86c7-805bd0fad3b9",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoDesignBounds,
+      required: false,
+    },
+    {
+      id: "arel-7d6d8188-60d2-46cb-aed1-7d0a2a8fdf76",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoDesignReqs,
+      required: false,
+    },
+    {
+      id: "arel-dd904beb-d5f2-4eff-997e-7f5d170344d3",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoDocSections,
+      required: false,
+    },
+    {
+      id: "arel-0c3bca1c-95fe-4423-bfe7-b9c813b3943d",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoReconCount,
+      required: false,
+    },
+    {
+      id: "arel-d7df09ca-5dc7-40da-9fa9-6773b39369a6",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoNewApparatusCount,
+      required: false,
+    },
+    {
+      id: "arel-8a3334c9-6a38-4a4e-93a7-7d1b128b3fac",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoPipeCount,
+      required: false,
+    },
+    {
+      id: "arel-8a1e3a6d-39d9-4694-b8f6-d3f3d1d39043",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoPipeLengthKm,
+      required: false,
+    },
+    {
+      id: "arel-2ee4ba5c-afa8-402d-a261-1f9c6dd8468c",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoNeedCustomerRequest,
+      required: false,
+    },
+    {
+      id: "arel-2898e884-0512-49a6-98d8-1182065d5a64",
+      linkedTabId: F.leadProtoTab,
+      relationFieldId: "",
+      fieldId: F.protoIdRequestByStages,
+      required: false,
     },
   ]);
   leadTemplates.push(
@@ -1358,7 +1520,13 @@ async function main() {
     }),
   );
 
-  // Step 5 — leading dept head
+  // Step 5 — leading dept head (ТЗ: папки «ТЗ» и «Тех. исходные данные»;
+  // поля ГИПа только на чтение; кнопка «Выполнено»).
+  const leadFilesTab = "tab-df371cb7-cd0d-4221-9943-9f5cfd6bc5e4";
+  const leadCommentsTab = "tab-d1ff6740-bd76-4387-8db7-ae15c4d6c40a";
+  // defaultFolders ids on Lead → Files (resolved to record folders by name/id).
+  const leadFolderTechId = "db4148b7-5491-4263-8674-005e3bcb8993";
+  const leadFolderTzId = "90656ca4-3c3b-465e-abb2-7894144028c6";
   leadTemplates.push(
     template({
       id: "atpl-lead-dept-head-tz",
@@ -1379,7 +1547,20 @@ async function main() {
         fieldId: F.deptHead,
         fanOut: false,
       },
-      field_access: { ...emptyAccess(), requireTimeTracking: true },
+      materials: ["requireTimeTracking"],
+      view_fields_placement: "beforeOutcomes",
+      actions: [
+        {
+          id: "act-dept-head-view-tabs",
+          kind: "viewTabs",
+          tabIds: [F.leadProtoTab, leadFilesTab, leadCommentsTab],
+          filesTabEntryIds: {
+            [leadFilesTab]: [leadFolderTechId, leadFolderTzId],
+          },
+          filesTabAllowMove: false,
+        },
+      ],
+      field_access: emptyAccess(),
       outcomes: [
         outcome(
           "Выполнено",
