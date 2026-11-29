@@ -505,6 +505,9 @@ function buildLinesDef() {
         relationEntityId: DEPT,
         tableOrder: 4,
         showInTable: false,
+        // Prefill from host calc row only — not editable in the line form.
+        showOnCreate: false,
+        showOnRecord: false,
       }),
       baseField({
         id: IDS.lineCalcType,
@@ -610,6 +613,8 @@ function buildLinesDef() {
         tableOrder: 13,
         decimals: 2,
         defaultValue: { kind: "literal", value: "1.2" },
+        // Only for «Сумма»; hours lines do not use a coefficient.
+        visibilityConditions: visibilityForCalcType(OPT.calcSum),
       }),
       baseField({
         id: IDS.lineCostTax,

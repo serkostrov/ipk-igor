@@ -780,7 +780,20 @@ export function DeptCalculationsView({
                 : {};
             })(),
           }}
-          hiddenFieldIds={new Set([nested.parentLinkFieldId])}
+          hiddenFieldIds={(() => {
+            // «Отдел» is prefilled from the host calc row for template filter —
+            // never show it in the line form (ТЗ: department comes from the row).
+            const deptField = nested.entity.fields.find(
+              (field) =>
+                (field.type === "relation" || field.type === "belonging") &&
+                isDepartmentRelationName(getEntityFieldDisplayName(field)),
+            );
+            return new Set(
+              [nested.parentLinkFieldId, deptField?.id].filter(
+                (id): id is string => Boolean(id),
+              ),
+            );
+          })()}
           bypassCatalogAcl={isTaskFormWriteActive()}
           titleOverride={
             lineDialog.mode === "create"
