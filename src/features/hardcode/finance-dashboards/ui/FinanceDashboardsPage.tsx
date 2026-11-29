@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
 import {
@@ -11,6 +13,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { useDdsDashboard } from "../lib/use-dds-dashboard";
 import { useOpiuDashboard } from "../lib/use-opiu-dashboard";
+import { validateDdsSettings } from "../api/dds-settings-api";
 import {
   financeDashboardQuickYears,
   financeDashboardYearRange,
@@ -90,6 +93,12 @@ export function FinanceDashboardsPage() {
     dateTo,
     enabled: tab === "opiu" && isPeriodValid,
   });
+
+  // DDS + OPIU share dds_settings: a broken ref (deleted field / record / entity)
+  // makes the aggregates unreliable, so hide the charts/tables behind an error.
+  const configIssues = useAsyncValue(() => validateDdsSettings(), []);
+  const configBroken =
+    configIssues.status === "ready" && configIssues.value.length > 0;
 
   const ddsMissing: string[] = [];
   if (!dds.hasDdsEntity) ddsMissing.push("ДДС");
@@ -237,13 +246,21 @@ export function FinanceDashboardsPage() {
 
         <div className="min-h-0 flex-1 overflow-auto pr-1">
           <TabsContent value="dds" className="mt-0">
-            <DdsDashboardContent
-              data={dds.data}
-              balanceView={balanceView}
-              onBalanceViewChange={setBalanceView}
-              isPeriodValid={isPeriodValid}
-              missingEntities={ddsMissing}
-            />
+            {configBroken ? (
+              <Alert title="Дашборд недоступен">
+                Настройки ДДС содержат ошибки — сводные таблицы и графики скрыты,
+                чтобы не показывать неверные данные. Исправьте их в разделе
+                «Настройки → ДДС».
+              </Alert>
+            ) : (
+              <DdsDashboardContent
+                data={dds.data}
+                balanceView={balanceView}
+                onBalanceViewChange={setBalanceView}
+                isPeriodValid={isPeriodValid}
+                missingEntities={ddsMissing}
+              />
+            )}
           </TabsContent>
           <TabsContent value="lus" className="mt-0">
             <LusDashboardStub
@@ -259,14 +276,22 @@ export function FinanceDashboardsPage() {
             />
           </TabsContent>
           <TabsContent value="opiu" className="mt-0">
-            <OpiuDashboardContent
-              report={opiu.report}
-              monthly={opiu.monthly}
-              profitComparison={opiu.profitComparison}
-              expenseBlocks={opiu.expenseBlocks}
-              isPeriodValid={isPeriodValid}
-              missingEntities={opiuMissing}
-            />
+            {configBroken ? (
+              <Alert title="Дашборд недоступен">
+                Настройки ДДС содержат ошибки — сводные таблицы и графики скрыты,
+                чтобы не показывать неверные данные. Исправьте их в разделе
+                «Настройки → ДДС».
+              </Alert>
+            ) : (
+              <OpiuDashboardContent
+                report={opiu.report}
+                monthly={opiu.monthly}
+                profitComparison={opiu.profitComparison}
+                expenseBlocks={opiu.expenseBlocks}
+                isPeriodValid={isPeriodValid}
+                missingEntities={opiuMissing}
+              />
+            )}
           </TabsContent>
           <TabsContent value="opiu-historical" className="mt-0">
             <OpiuHistoricalStub />

@@ -1,13 +1,23 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
-import { OpiuReportTable, useOpiuReport } from "@/features/hardcode";
+import {
+  OpiuReportTable,
+  useOpiuReport,
+  validateDdsSettings,
+} from "@/features/hardcode";
 
 export function OpiuPage() {
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [collapsedRows, setCollapsedRows] = useState(() => new Set<string>());
   const { report, hasActsEntity, hasDdsEntity, hasArticlesEntity } =
     useOpiuReport(year);
+
+  const configIssues = useAsyncValue(() => validateDdsSettings(), []);
+  const configBroken =
+    configIssues.status === "ready" && configIssues.value.length > 0;
 
   function toggleCollapsed(key: string) {
     setCollapsedRows((prev) => {
@@ -57,19 +67,28 @@ export function OpiuPage() {
         </div>
       </div>
 
-      {missing.length > 0 ? (
-        <p className="shrink-0 rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">
-          Не найдены сущности: {missing.join(", ")}. Соответствующие строки
-          отчёта будут пустыми.
-        </p>
-      ) : null}
+      {configBroken ? (
+        <Alert title="Отчёт недоступен">
+          Настройки ДДС содержат ошибки — отчёт скрыт, чтобы не показывать
+          неверные данные. Исправьте их в разделе «Настройки → ДДС».
+        </Alert>
+      ) : (
+        <>
+          {missing.length > 0 ? (
+            <Alert variant="info" icon={null}>
+              Не найдены сущности: {missing.join(", ")}. Соответствующие строки
+              отчёта будут пустыми.
+            </Alert>
+          ) : null}
 
-      <OpiuReportTable
-        report={report}
-        year={year}
-        collapsedRows={collapsedRows}
-        onToggleCollapsed={toggleCollapsed}
-      />
+          <OpiuReportTable
+            report={report}
+            year={year}
+            collapsedRows={collapsedRows}
+            onToggleCollapsed={toggleCollapsed}
+          />
+        </>
+      )}
     </div>
   );
 }

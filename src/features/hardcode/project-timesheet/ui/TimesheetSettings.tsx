@@ -5,12 +5,14 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AlertCircle, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { cn } from "@/shared/lib/cn";
 import { notifyError } from "@/shared/lib/notify";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 import { Input } from "@/shared/ui/input";
 import { Switch } from "@/shared/ui/switch";
 import { Textarea } from "@/shared/ui/textarea";
@@ -526,28 +528,23 @@ export function TimesheetSettings({ leading }: { leading?: ReactNode }) {
         )}
 
         {loadError != null && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-            <div>
-              <div className="font-medium">Не удалось загрузить настройки</div>
-              <div className="mt-0.5 text-destructive/80">
-                {loadError instanceof Error
-                  ? loadError.message
-                  : "Повторите попытку позже."}
-              </div>
-            </div>
-          </div>
+          <Alert
+            title="Не удалось загрузить настройки"
+          >
+            {loadError instanceof Error
+              ? loadError.message
+              : "Повторите попытку позже."}
+          </Alert>
         )}
 
         {draft && derivedShared && (
           <div className="space-y-6">
             {allIssues.length > 0 && (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
-                <div className="flex items-center gap-2 font-medium">
-                  <AlertCircle className="h-4 w-4" /> Устаревшие ссылки (
-                  {allIssues.length})
-                </div>
-                <ul className="mt-1 list-disc pl-5 text-xs">
+              <Alert
+                variant="warning"
+                title={`Устаревшие ссылки (${allIssues.length})`}
+              >
+                <ul className="list-disc pl-5 text-xs">
                   {allIssues.map((issue) => (
                     <li key={issue.path}>
                       {issue.path}:{" "}
@@ -557,7 +554,7 @@ export function TimesheetSettings({ leading }: { leading?: ReactNode }) {
                     </li>
                   ))}
                 </ul>
-              </div>
+              </Alert>
             )}
 
             <div className="space-y-3">
@@ -1322,26 +1319,15 @@ function SourceCard({
             <div className="grid grid-cols-[minmax(0,10rem)_1fr] gap-2 text-xs text-muted-foreground">
               <span>Статусы «завершено»</span>
               <div className="flex flex-wrap gap-1.5">
-                {statusOptions.map((option) => {
-                  const active = source.host.finalStatusOptions.includes(
-                    option.id,
-                  );
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      onClick={() => toggleFinal(option.id)}
-                      className={cn(
-                        "rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                        active
-                          ? "border-primary bg-primary/10 text-primary"
-                          : "border-border text-muted-foreground hover:bg-muted",
-                      )}
-                    >
-                      {option.name}
-                    </button>
-                  );
-                })}
+                {statusOptions.map((option) => (
+                  <Chip
+                    key={option.id}
+                    active={source.host.finalStatusOptions.includes(option.id)}
+                    onClick={() => toggleFinal(option.id)}
+                  >
+                    {option.name}
+                  </Chip>
+                ))}
               </div>
             </div>
           )}

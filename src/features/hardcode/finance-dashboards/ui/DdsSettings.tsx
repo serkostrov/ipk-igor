@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { AlertCircle } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/shared/lib/cn";
 import { notifyError } from "@/shared/lib/notify";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
+import { Chip } from "@/shared/ui/chip";
 import {
   Select,
   SelectContent,
@@ -13,6 +14,7 @@ import {
   SelectValue,
 } from "@/shared/ui/select";
 import {
+  fetchEntityRecordsForEntity,
   getEntityRelationTargetId,
   resolveEntityListFieldOptions,
   SYSTEM_USERS_ENTITY_ID,
@@ -21,12 +23,16 @@ import {
   type EntityField,
   type EntityFieldType,
 } from "@/entities/entity";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   blankDdsSettings,
   ddsRefPath,
+  ddsArticleKinds,
+  DDS_ARTICLE_KIND_KEYS,
   findStaleDdsFieldRefs,
   makeDdsRef,
   type DdsAccessConfig,
+  type DdsArticleKinds,
   type DdsFieldRef,
   type DdsSettings,
 } from "../model/dds-settings";
@@ -50,6 +56,14 @@ const NUMBER_TYPES: EntityFieldType[] = [
   "timeHours",
   "relatedTimeHours",
 ];
+
+const KIND_LABELS: Record<keyof DdsArticleKinds, string> = {
+  clients: "Клиенты",
+  vat: "НДС",
+  depositInterest: "Проценты по депозиту",
+  returnsAndSales: "Возвраты и продажа ОС",
+  internalTransfer: "Перевод между счетами",
+};
 
 export function DdsSettings({ leading }: { leading?: ReactNode }) {
   const { entities } = useEntityConfig();
@@ -86,11 +100,40 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
   );
   const issues = useMemo(
     () => [
-      ...serverIssues.map((i) => ({ path: i.path, ref: i.ref, kind: "entity" as const })),
+      ...serverIssues.map((i) => ({ path: i.path, ref: i.ref, kind: i.kind })),
       ...fieldIssues.map((i) => ({ path: i.path, ref: i.ref, kind: "field" as const })),
     ],
     [serverIssues, fieldIssues],
   );
+
+  // Article kinds map to specific article RECORDS (the one place these settings
+  // reference records). Load the articles dictionary (admin page only) and offer
+  // the ROOT articles as toggle chips; children inherit the root's kind.
+  const articleEntityId = draft?.articles.entityId ?? null;
+  const articleNameLeaf = draft
+    ? (ddsRefPath(draft.articles.name).slice(-1)[0] ?? null)
+    : null;
+  const articleParentLeaf = draft
+    ? (ddsRefPath(draft.articles.parent).slice(-1)[0] ?? null)
+    : null;
+  const rootArticlesValue = useAsyncValue(async () => {
+    if (!articleEntityId) return [] as Array<{ id: string; label: string }>;
+    const records = await fetchEntityRecordsForEntity(articleEntityId);
+    return records
+      .filter(
+        (r) =>
+          !articleParentLeaf ||
+          String(r.values[articleParentLeaf] ?? "").trim() === "",
+      )
+      .map((r) => ({
+        id: r.id,
+        label:
+          (articleNameLeaf
+            ? String(r.values[articleNameLeaf] ?? "").trim()
+            : "") || r.id,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+  }, [articleEntityId, articleNameLeaf, articleParentLeaf]);
 
   const save = async () => {
     if (!draft) return;
@@ -107,11 +150,7 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
   };
 
   if (loadError) {
-    return (
-      <div className="flex items-center gap-2 text-sm text-destructive">
-        <AlertCircle className="size-4" /> Не удалось загрузить настройки ДДС.
-      </div>
-    );
+    return <Alert>Не удалось загрузить настройки ДДС.</Alert>;
   }
   if (!draft) {
     return <div className="text-sm text-muted-foreground">Загрузка…</div>;
@@ -122,6 +161,14 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
     setDraft({ ...draft, operations: { ...draft.operations, ...patch } });
   const patchArticles = (patch: Partial<DdsSettings["articles"]>) =>
     setDraft({ ...draft, articles: { ...draft.articles, ...patch } });
+  const articleKinds = ddsArticleKinds(draft.articles);
+  const toggleArticleKind = (kind: keyof DdsArticleKinds, id: string) => {
+    const current = articleKinds[kind];
+    const next = current.includes(id)
+      ? current.filter((x) => x !== id)
+      : [...current, id];
+    patchArticles({ kinds: { ...articleKinds, [kind]: next } });
+  };
   const patchWallets = (patch: Partial<DdsSettings["wallets"]>) =>
     setDraft({ ...draft, wallets: { ...draft.wallets, ...patch } });
   const access: DdsAccessConfig = draft.access ?? {
@@ -170,21 +217,23 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
       </div>
 
       {issues.length > 0 ? (
-        <div className="rounded-md border border-yellow-500/50 bg-yellow-50 px-3 py-2 text-xs text-yellow-900 dark:bg-yellow-900/30 dark:text-yellow-100">
-          <div className="flex items-center gap-2 font-medium">
-            <AlertCircle className="size-4 shrink-0" /> Устаревшие ссылки ({issues.length})
-          </div>
-          <ul className="mt-1 list-disc pl-5">
+        <Alert
+          variant="warning"
+          title={`Устаревшие ссылки (${issues.length})`}
+        >
+          <ul className="list-disc pl-5">
             {issues.map((issue) => (
               <li key={`${issue.kind}:${issue.path}`}>
                 {issue.path}:{" "}
                 {issue.kind === "entity"
                   ? `сущность «${issue.ref}» не найдена`
-                  : `поле «${issue.ref}» удалено`}
+                  : issue.kind === "record"
+                    ? `запись «${issue.ref}» удалена`
+                    : `поле «${issue.ref}» удалено`}
               </li>
             ))}
           </ul>
-        </div>
+        </Alert>
       ) : null}
 
       <Section title="Операции ДДС">
@@ -239,24 +288,15 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
               Статусы = Выполнено
             </span>
             <div className="flex flex-wrap gap-1.5">
-              {statusOptions.map((option) => {
-                const active = ops.doneStatusOptions.includes(option.id);
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    onClick={() => toggleDoneStatus(option.id)}
-                    className={cn(
-                      "rounded-full border px-2 py-0.5 text-[11px] transition-colors",
-                      active
-                        ? "border-primary bg-primary/10 text-primary"
-                        : "border-border text-muted-foreground hover:bg-muted",
-                    )}
-                  >
-                    {option.name}
-                  </button>
-                );
-              })}
+              {statusOptions.map((option) => (
+                <Chip
+                  key={option.id}
+                  active={ops.doneStatusOptions.includes(option.id)}
+                  onClick={() => toggleDoneStatus(option.id)}
+                >
+                  {option.name}
+                </Chip>
+              ))}
             </div>
           </div>
         ) : null}
@@ -278,6 +318,17 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
           value={draft.articles.parent} types={RELATION_TYPES} onChange={(r) => patchArticles({ parent: r })} />
         <FieldRow label="Движение (тип статьи)" entities={entities} baseEntityId={draft.articles.entityId}
           value={draft.articles.movement} types={LIST_TYPES} onChange={(r) => patchArticles({ movement: r })} />
+        <ArticleKindsEditor
+          kinds={articleKinds}
+          rootArticles={
+            rootArticlesValue.status === "ready" ? rootArticlesValue.value : []
+          }
+          loading={
+            !!draft.articles.entityId && rootArticlesValue.status !== "ready"
+          }
+          hasEntity={!!draft.articles.entityId}
+          onToggle={toggleArticleKind}
+        />
       </Section>
 
       <Section title="Кошельки">
@@ -669,6 +720,56 @@ function EntitySelect({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/** Toggle-chip editor mapping root article records to the built-in kinds.
+ *  Children inherit their root's kind on the client; the RPC only stores the
+ *  direct (root) membership. One chip grid per kind. */
+function ArticleKindsEditor({
+  kinds,
+  rootArticles,
+  loading,
+  hasEntity,
+  onToggle,
+}: {
+  kinds: DdsArticleKinds;
+  rootArticles: Array<{ id: string; label: string }>;
+  loading: boolean;
+  hasEntity: boolean;
+  onToggle: (kind: keyof DdsArticleKinds, id: string) => void;
+}) {
+  if (!hasEntity) return null;
+  return (
+    <div className="grid gap-2 sm:col-span-2 xl:col-span-3">
+      <span className="text-[11px] text-muted-foreground">
+        Виды статей — выберите корневые статьи (потомки наследуют вид)
+      </span>
+      {loading ? (
+        <span className="text-[11px] text-muted-foreground">Загрузка статей…</span>
+      ) : rootArticles.length === 0 ? (
+        <span className="text-[11px] text-muted-foreground">
+          Нет корневых статей — проверьте поля «Название» и «Родитель».
+        </span>
+      ) : (
+        DDS_ARTICLE_KIND_KEYS.map((key) => (
+          <div key={key} className="grid gap-1">
+            <span className="text-[11px] font-medium">{KIND_LABELS[key]}</span>
+            <div className="flex flex-wrap gap-1.5">
+              {rootArticles.map((article) => (
+                <Chip
+                  key={article.id}
+                  active={kinds[key].includes(article.id)}
+                  onClick={() => onToggle(key, article.id)}
+                >
+                  {article.label}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        ))
+      )}
+    </div>
   );
 }
 

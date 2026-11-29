@@ -77,6 +77,52 @@ export type DdsActsConfig = {
   department?: DdsFieldRef;
 };
 
+/**
+ * Explicit article-record → kind mapping. Each array holds the record ids of
+ * the (usually root) articles belonging to that kind; children inherit their
+ * root's kind on the client. Replaces the old name-guessing `classifyCategoryName`
+ * — the one place where the dashboard settings reference entity RECORDS (not
+ * fields/options), so record existence is validated server-side.
+ */
+export type DdsArticleKinds = {
+  clients: string[];
+  vat: string[];
+  depositInterest: string[];
+  returnsAndSales: string[];
+  /** Internal account-to-account transfers, excluded from turnover. */
+  internalTransfer: string[];
+};
+
+export const DDS_ARTICLE_KIND_KEYS: Array<keyof DdsArticleKinds> = [
+  "clients",
+  "vat",
+  "depositInterest",
+  "returnsAndSales",
+  "internalTransfer",
+];
+
+export function blankDdsArticleKinds(): DdsArticleKinds {
+  return {
+    clients: [],
+    vat: [],
+    depositInterest: [],
+    returnsAndSales: [],
+    internalTransfer: [],
+  };
+}
+
+/** Normalize a possibly-absent/partial stored `kinds` block to a full object. */
+export function ddsArticleKinds(articles: DdsArticlesConfig): DdsArticleKinds {
+  const stored = articles.kinds;
+  const base = blankDdsArticleKinds();
+  if (!stored) return base;
+  for (const key of DDS_ARTICLE_KIND_KEYS) {
+    const value = stored[key];
+    if (Array.isArray(value)) base[key] = value.filter((id) => !!id);
+  }
+  return base;
+}
+
 export type DdsArticlesConfig = {
   entityId: string | null;
   /** Display-name field of the article record. */
@@ -89,6 +135,8 @@ export type DdsArticlesConfig = {
    * Выбытие on the article, not on each operation.
    */
   movement: DdsFieldRef;
+  /** Explicit record→kind mapping (optional on old stored configs). */
+  kinds?: DdsArticleKinds;
 };
 
 export type DdsWalletsConfig = {
@@ -202,7 +250,13 @@ export function blankDdsAccess(): DdsAccessConfig {
 export function blankDdsSettings(): DdsSettings {
   return {
     operations: blankDdsOperations(),
-    articles: { entityId: null, name: null, parent: null, movement: null },
+    articles: {
+      entityId: null,
+      name: null,
+      parent: null,
+      movement: null,
+      kinds: blankDdsArticleKinds(),
+    },
     wallets: {
       entityId: null,
       name: null,

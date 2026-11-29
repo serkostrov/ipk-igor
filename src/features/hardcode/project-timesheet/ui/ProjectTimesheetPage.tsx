@@ -1,6 +1,5 @@
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import {
-  AlertCircle,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
@@ -9,7 +8,9 @@ import {
 } from "lucide-react";
 
 import { cn } from "@/shared/lib/cn";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { isAdminRole, useCurrentRole } from "@/entities/access";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import {
   Select,
@@ -21,6 +22,7 @@ import {
 import { shiftProjectTimesheetMonth } from "../model/aggregate";
 import { renderTimesheetColumn } from "../model/config";
 import { useProjectTimesheet } from "../lib/use-project-timesheet";
+import { validateTimesheetSettings } from "../api/timesheet-settings-api";
 import type {
   ProjectTimesheetAccessScope,
   ProjectTimesheetDayColumn,
@@ -468,6 +470,12 @@ export function ProjectTimesheetPage() {
     pageSize,
   });
 
+  // Broken config references (deleted field / entity) make every aggregate
+  // unreliable — hide the matrix and totals so users never see wrong numbers.
+  const configIssues = useAsyncValue(() => validateTimesheetSettings(), []);
+  const configBroken =
+    configIssues.status === "ready" && configIssues.value.length > 0;
+
   const resetPage = () => setPage(1);
   const changeMonth = (nextMonth: string) => {
     setMonth(nextMonth || moscowCurrentMonth());
@@ -606,20 +614,22 @@ export function ProjectTimesheetPage() {
       </div>
 
       {isError && (
-        <div className="flex shrink-0 items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <div>
-            <div className="font-medium">Не удалось загрузить табель</div>
-            <div className="mt-0.5 text-destructive/80">
-              {error instanceof Error
-                ? error.message
-                : "Повторите попытку позже."}
-            </div>
-          </div>
-        </div>
+        <Alert title="Не удалось загрузить табель">
+          {error instanceof Error ? error.message : "Повторите попытку позже."}
+        </Alert>
       )}
 
-      {data && (
+      {configBroken && (
+        <Alert title="Табель недоступен">
+          Настройки табеля содержат ошибки — данные скрыты, чтобы не показывать
+          неверные сводки.{" "}
+          {isAdmin
+            ? "Исправьте их в разделе «Настройки → Табель»."
+            : "Обратитесь к администратору."}
+        </Alert>
+      )}
+
+      {data && !configBroken && (
         <div className="grid shrink-0 grid-cols-2 gap-2 lg:grid-cols-4">
           <StatCard label="Строк" value={data.period.rowCount} />
           <StatCard
@@ -634,7 +644,7 @@ export function ProjectTimesheetPage() {
         </div>
       )}
 
-      {!hasSource && !isLoading && (
+      {!hasSource && !isLoading && !configBroken && (
         <div className="flex min-h-44 flex-col items-center justify-center rounded-md border border-border bg-card text-center">
           <CalendarClock className="mb-3 h-8 w-8 text-muted-foreground" />
           <p className="font-medium">Табель ещё не настроен</p>
@@ -654,9 +664,9 @@ export function ProjectTimesheetPage() {
 
       {/* Always render the matrix (even with no rows): its «Итого» row shows an
           empty total for the month, like the original. */}
-      {data && <ProjectTimesheetMatrix data={data} />}
+      {data && !configBroken && <ProjectTimesheetMatrix data={data} />}
 
-      {data && data.pagination.totalEmployees > 0 && (
+      {data && !configBroken && data.pagination.totalEmployees > 0 && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-md border border-border bg-card p-3">
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Timer className="h-3.5 w-3.5" />
