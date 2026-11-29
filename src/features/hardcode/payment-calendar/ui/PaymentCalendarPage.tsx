@@ -38,8 +38,10 @@ import type {
   RecordRef,
 } from "../model/types";
 import { PaymentFilterBar } from "./PaymentFilterBar";
+import { CalendarSection } from "./CalendarSection";
 import { PaymentGraph } from "./PaymentGraph";
 import { PaymentTable } from "./PaymentTable";
+import { PaymentPlanTree } from "./PaymentPlanTree";
 import { UnallocatedTable } from "./UnallocatedTable";
 import type { OpenRecord } from "./types";
 
@@ -276,7 +278,11 @@ export function PaymentCalendarPage({
           ) : null
         ) : (
           <>
-            <div className="shrink-0">
+            <CalendarSection
+              title="Фильтры"
+              storageKey="payment-calendar:table-filters-open"
+              defaultOpen
+            >
               <PaymentFilterBar
                 filters={filters}
                 legalOptions={legalOptions}
@@ -287,29 +293,46 @@ export function PaymentCalendarPage({
                 onChange={patchFilters}
                 onReset={() => patchFilters(EMPTY_PAYMENT_FILTERS)}
               />
-            </div>
-            {periodSummary && (
-              <dl
-                aria-label="Итоги за период"
-                className="flex shrink-0 flex-wrap gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2"
+            </CalendarSection>
+            {!showUnallocated && (
+              <CalendarSection
+                title="Плановые поступления"
+                storageKey="payment-calendar:plan-tree-open"
               >
-                {[
-                  ["План за период", moneyOrDash(periodSummary.planned)],
-                  ["Факт за период", moneyOrDash(periodSummary.received)],
-                  ["Ожидается", moneyOrDash(periodSummary.expected)],
-                  ["Просрочено", moneyOrDash(periodSummary.overdue)],
-                  ["Оплачено частично", moneyOrDash(periodSummary.partial)],
-                  ["Неоплаченных платежей", periodSummary.unpaidCount],
-                  ["Нераспределено", moneyOrDash(periodSummary.unallocated)],
-                ].map(([label, value]) => (
-                  <div key={label} className="min-w-0">
-                    <dt className="text-xs text-muted-foreground">{label}</dt>
-                    <dd className="text-sm font-medium tabular-nums">
-                      {value}
-                    </dd>
-                  </div>
-                ))}
-              </dl>
+                <PaymentPlanTree
+                  rows={filteredRows}
+                  stageEntityId={tableProps.stageEntityId}
+                  onOpenRecord={onOpenRecord}
+                />
+              </CalendarSection>
+            )}
+            {periodSummary && (
+              <CalendarSection
+                title="Итоги за период"
+                storageKey="payment-calendar:period-summary-open"
+              >
+                <dl
+                  aria-label="Итоги за период"
+                  className="flex flex-wrap gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2"
+                >
+                  {[
+                    ["План за период", moneyOrDash(periodSummary.planned)],
+                    ["Факт за период", moneyOrDash(periodSummary.received)],
+                    ["Ожидается", moneyOrDash(periodSummary.expected)],
+                    ["Просрочено", moneyOrDash(periodSummary.overdue)],
+                    ["Оплачено частично", moneyOrDash(periodSummary.partial)],
+                    ["Неоплаченных платежей", periodSummary.unpaidCount],
+                    ["Нераспределено", moneyOrDash(periodSummary.unallocated)],
+                  ].map(([label, value]) => (
+                    <div key={label} className="min-w-0">
+                      <dt className="text-xs text-muted-foreground">{label}</dt>
+                      <dd className="text-sm font-medium tabular-nums">
+                        {value}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+              </CalendarSection>
             )}
 
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">

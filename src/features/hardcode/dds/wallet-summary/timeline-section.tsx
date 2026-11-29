@@ -32,6 +32,8 @@ type DdsWalletTimelineSectionProps = {
   rowHeight: number;
   /** Weekend tint for day scale. */
   isWeekendColumn?: (column: TimelineColumn) => boolean;
+  /** Align actual balances with the calendar's plan/fact header. */
+  splitPlanFact?: boolean;
 };
 
 type WalletColumnCashFlow = {
@@ -95,6 +97,7 @@ export function DdsWalletTimelineSection({
   columnWidth,
   rowHeight,
   isWeekendColumn,
+  splitPlanFact = false,
 }: DdsWalletTimelineSectionProps) {
   const { entities } = useEntityConfig();
   const valueContext = useEntityValueContext();
@@ -316,7 +319,14 @@ export function DdsWalletTimelineSection({
                 )}
                 style={{ width: columnWidth }}
               >
-                <CellAmount value={value} title={title} />
+                {splitPlanFact ? (
+                  <div className="grid size-full grid-cols-2">
+                    <div className="border-r border-border/30" />
+                    <CellAmount value={value} title={title} />
+                  </div>
+                ) : (
+                  <CellAmount value={value} title={title} />
+                )}
               </div>
             );
           })}

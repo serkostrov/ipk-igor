@@ -57,6 +57,7 @@ import { summarizePlanCell } from "../model/plan-graph";
 import { createPlanRecordFactory } from "../model/plan-records";
 import type { CalendarReceipt, PaymentRow } from "../model/types";
 import { GraphCellDetails, type GraphCellSelection } from "./GraphCellDetails";
+import { CalendarSection } from "./CalendarSection";
 import type { OpenRecord } from "./types";
 
 const ROW_HEIGHT = 28;
@@ -542,7 +543,12 @@ export function PaymentGraph({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex shrink-0 flex-wrap items-start gap-2">
-        <div className="min-w-0 flex-1">
+        <CalendarSection
+          title="Фильтры"
+          storageKey="payment-calendar:graph-filters-open"
+          defaultOpen
+          className="min-w-0 flex-1"
+        >
           <EntityBrowseFilters
             entity={entity}
             fields={filterFields}
@@ -552,7 +558,7 @@ export function PaymentGraph({
             filters={filters}
             onFiltersChange={setFilters}
           />
-        </div>
+        </CalendarSection>
         <DatePicker
           aria-label="Перейти к дате графика"
           value={focusDate}
@@ -573,7 +579,7 @@ export function PaymentGraph({
             className="size-2.5 rounded-sm"
             style={{ backgroundColor: `${FACT_COLOR}66` }}
           />
-          Факт — привязанные поступления
+          Факт — операции ДДС
         </span>
         {!setup ? (
           <span className="inline-flex items-center gap-1.5">
@@ -658,6 +664,7 @@ export function PaymentGraph({
           <div className="relative">
             {walletSetup ? (
               <DdsWalletTimelineSection
+                splitPlanFact
                 entity={entity}
                 historyRecords={walletHistoryRecords}
                 columns={columns}
