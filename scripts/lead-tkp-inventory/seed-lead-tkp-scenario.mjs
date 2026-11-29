@@ -52,7 +52,8 @@ const F = {
   leadName: "field-c071107e-4baf-4926-ac0b-a1822a0d364b",
   leadStage: "field-09cf11df-e26b-4d70-840a-9cc71c825016",
   leadCounterparty: "field-0d7e7514-84cf-498d-8660-556ce7f8b903",
-  leadContact: "field-d2e21c46-caa0-4327-ab2d-8d5a4445eec9",
+  // Live Lead «Контакт» (old field-d2e21c46… was removed from the entity).
+  leadContact: "field-690f1fb8-8e45-4179-bb49-044264cd8a2a",
   leadManager: "field-d8ec5a44-6c39-4a73-8a38-103b271f3e17",
   leadGip: "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66",
   leadDeadline: "field-2a24689c-d3ac-41f7-b1b8-6feee69855f6",
