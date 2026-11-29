@@ -5,6 +5,7 @@ import {
   findDeptCalculationsGroupsField,
   getEntityRecordById,
   isDeptCalculationsEntity,
+  runAsTaskFormWrite,
   updateEntityRecord,
   type Entity,
   type EntityRecord,
@@ -129,10 +130,8 @@ export async function applyRelatedAskFieldChange(options: {
       );
       nextForm = { ...nextForm, [askKey]: patch[fieldId]! };
     }
-    const persist = updateEntityRecord(
-      group.relatedEntity.id,
-      group.relatedRecordId,
-      patch,
+    const persist = runAsTaskFormWrite(() =>
+      updateEntityRecord(group.relatedEntity.id, group.relatedRecordId, patch),
     )
       .catch((error: unknown) => {
         console.error("[hardcode/tkp-gip] persist user fields failed", error);

@@ -1,0 +1,65 @@
+/**
+ * Shared rules for a «Подзадача отдела» row: sum lines need an expense
+ * category; подряд needs tax status + tax %. Hours lines may omit category.
+ */
+
+import {
+  formatEntityListFieldValue,
+  parseEntityListValueIds,
+  type Entity,
+  type EntityField,
+} from "@/entities/entity";
+import { reviewExpenseCategoryFromLabel } from "../../tkp-gip-cost/model/expense-category";
+import type { DeptCalculationsSubtaskFields } from "../model/fields";
+
+function listLabel(
+  field: EntityField | null | undefined,
+  values: Record<string, string | undefined>,
+  entities: readonly Entity[],
+): string {
+  if (!field) return "";
+  return formatEntityListFieldValue(field, values[field.id], entities).trim();
+}
+
+export function isDeptCalcLineHoursType(
+  fields: DeptCalculationsSubtaskFields,
+  values: Record<string, string | undefined>,
+  entities: readonly Entity[],
+): boolean {
+  const calcLabel = listLabel(fields.calcType, values, entities);
+  return calcLabel.toLocaleLowerCase("ru").includes("час");
+}
+
+/** `null` when the line is valid for «Готово» / dialog save. */
+export function validateDeptCalcLineValues(options: {
+  fields: DeptCalculationsSubtaskFields;
+  values: Record<string, string | undefined>;
+  entities: readonly Entity[];
+}): string | null {
+  const { fields, values, entities } = options;
+  const isHours = isDeptCalcLineHoursType(fields, values, entities);
+  const categoryLabel = listLabel(fields.category, values, entities);
+  const category = reviewExpenseCategoryFromLabel(
+    categoryLabel === "—" ? "" : categoryLabel,
+  );
+
+  if (!isHours && fields.category && !category) {
+    return "Укажите категорию расходов для каждой суммы — иначе подрядные блоки попадут в расходы";
+  }
+
+  if (category !== "subcontractor") return null;
+
+  const taxStatusId = fields.taxStatus
+    ? (parseEntityListValueIds(values[fields.taxStatus.id])[0] ?? "")
+    : "";
+  if (!taxStatusId) {
+    return "Для подрядных работ укажите налоговый статус (ИП / СЗ / ГПХ / ООО)";
+  }
+
+  const taxRaw = fields.tax ? (values[fields.tax.id] ?? "").trim() : "";
+  if (!taxRaw) {
+    return "Для подрядных работ укажите налог, % (ставка к стоимости строки)";
+  }
+
+  return null;
+}

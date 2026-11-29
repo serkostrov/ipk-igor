@@ -1,0 +1,105 @@
+import {
+  canEntity,
+  canMenuItem,
+  isMenuItemHidden,
+  type Role,
+} from "@/entities/access";
+import {
+  isEntityInternal,
+  type Entity,
+  type EntityStatus,
+} from "@/entities/entity";
+import {
+  AUTOMATION_TASKS_ITEM_ID,
+  CHATS_ITEM_ID,
+  FEED_ITEM_ID,
+  FINANCE_DASHBOARDS_ITEM_ID,
+  filterVisibleMenuEntries,
+  flattenMenuEntriesToItems,
+  HISTORY_ITEM_ID,
+  NOTIFICATIONS_ITEM_ID,
+  OPIU_ITEM_ID,
+  PAYMENT_CALENDAR_ITEM_ID,
+  PROJECT_TIMESHEET_ITEM_ID,
+  SETTINGS_ITEM_ID,
+  type MenuEntry,
+} from "@/entities/menu";
+import { menuIdToLocation, type AppLocation } from "@/shared/lib/navigation";
+
+const ENTITIES_KNOWN: ReadonlySet<EntityStatus> = new Set(["ready", "error"]);
+
+/** Whether this role may open the page. No role yet — do not block navigation. */
+export function isLocationAllowed(
+  location: AppLocation,
+  role: Role | null | undefined,
+): boolean {
+  if (location.type === "home") return false;
+  if (!role) return true;
+  if (location.type === "settings") return canMenuItem(role, SETTINGS_ITEM_ID);
+  if (location.type === "history") return canMenuItem(role, HISTORY_ITEM_ID);
+  if (location.type === "tasks" || location.type === "task") {
+    return canMenuItem(role, AUTOMATION_TASKS_ITEM_ID);
+  }
+  if (location.type === "notifications") {
+    return canMenuItem(role, NOTIFICATIONS_ITEM_ID);
+  }
+  if (location.type === "feed" || location.type === "feed-post") {
+    return canMenuItem(role, FEED_ITEM_ID);
+  }
+  if (location.type === "chats") return canMenuItem(role, CHATS_ITEM_ID);
+  if (location.type === "opiu") return canMenuItem(role, OPIU_ITEM_ID);
+  if (location.type === "finance-dashboards") {
+    return canMenuItem(role, FINANCE_DASHBOARDS_ITEM_ID);
+  }
+  if (location.type === "project-timesheet") {
+    return canMenuItem(role, PROJECT_TIMESHEET_ITEM_ID);
+  }
+  if (location.type === "payment-calendar") {
+    return canMenuItem(role, PAYMENT_CALENDAR_ITEM_ID);
+  }
+  if (location.type === "entity" || location.type === "record") {
+    return (
+      canMenuItem(role, location.entityId, location.entityId) &&
+      canEntity(role, location.entityId, "read")
+    );
+  }
+  return true;
+}
+
+/**
+ * First page in sidebar order that this role can open.
+ * Groups are skipped. Internal entities are skipped and their visible
+ * children take their place — the same tree the sidebar renders.
+ * Falls back to settings when the menu has nothing this role can open.
+ */
+export function firstVisibleMenuLocation(options: {
+  role: Role | null | undefined;
+  entries: MenuEntry[];
+  entities: Pick<Entity, "id" | "views">[];
+  entityStatus: EntityStatus;
+}): AppLocation {
+  const { role, entries, entities, entityStatus } = options;
+  const internalIds = new Set(
+    entities.filter(isEntityInternal).map((entity) => entity.id),
+  );
+  const knownIds = new Set(entities.map((entity) => entity.id));
+  const entitiesKnown = ENTITIES_KNOWN.has(entityStatus);
+  const visible = filterVisibleMenuEntries(entries, (itemId) =>
+    isMenuItemHidden(role, itemId, internalIds),
+  );
+
+  for (const item of flattenMenuEntriesToItems(visible)) {
+    const location = menuIdToLocation(item.id);
+    if (
+      entitiesKnown &&
+      location.type === "entity" &&
+      !knownIds.has(location.entityId)
+    ) {
+      continue;
+    }
+    if (!isLocationAllowed(location, role)) continue;
+    return location;
+  }
+
+  return { type: "settings" };
+}

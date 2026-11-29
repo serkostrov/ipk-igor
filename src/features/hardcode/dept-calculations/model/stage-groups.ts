@@ -478,7 +478,7 @@ function resolveLeadHostForDeptCalc(
   return { entity: preferred.entity, record: { ...live, values } };
 }
 
-function resolveDeptCalcDepartmentRecord(
+export function resolveDeptCalcDepartmentRecord(
   entity: Entity,
   record: EntityRecord,
   entities: readonly Entity[],

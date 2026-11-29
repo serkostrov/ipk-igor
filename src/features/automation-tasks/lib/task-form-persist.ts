@@ -6,6 +6,7 @@ import type { Entity } from "@/entities/entity";
 import { getOutcomeSetFieldActions } from "./apply-outcome-autofill";
 import {
   buildRelatedAskPersistUpdates,
+  type RelatedAskGroup,
   type RelatedAskPersistUpdate,
 } from "./task-related-ask";
 
@@ -92,20 +93,48 @@ export function buildTaskFormPersistPatch(options: {
 }
 
 /** Related-record patches for visible related ask fields. */
+function mergeTaskTriggerValues(
+  recordValues: Record<string, string | undefined> | undefined,
+  formValues: Record<string, string>,
+): Record<string, string> {
+  const merged: Record<string, string> = {};
+  for (const [key, value] of Object.entries(recordValues ?? {})) {
+    if (value !== undefined) merged[key] = value;
+  }
+  for (const [key, value] of Object.entries(formValues)) {
+    if (key.includes(":")) continue;
+    merged[key] = value;
+  }
+  return merged;
+}
+
 export function buildTaskRelatedPersistUpdates(options: {
   entity: Entity;
   entities: Entity[];
   outcomes: AutomationOutcome[];
   values: Record<string, string>;
   triggerRecordId: string;
+  triggerRecordValues?: Record<string, string | undefined>;
+  templateFieldAccess?: AutomationOutcome["fieldAccess"] | null;
   skipUnchanged?: boolean;
+  relatedGroups?: readonly RelatedAskGroup[];
 }): Promise<RelatedAskPersistUpdate[]> {
+  const fieldAccess = [
+    ...(options.templateFieldAccess ? [options.templateFieldAccess] : []),
+    ...options.outcomes.map((item) => item.fieldAccess),
+  ];
+  const triggerValues = mergeTaskTriggerValues(
+    options.triggerRecordValues,
+    options.values,
+  );
   return buildRelatedAskPersistUpdates({
     triggerEntity: options.entity,
     entities: options.entities,
-    fieldAccess: options.outcomes.map((item) => item.fieldAccess),
+    fieldAccess,
     values: options.values,
     triggerRecordId: options.triggerRecordId,
+    triggerValues,
     skipUnchanged: options.skipUnchanged,
+    relatedGroups: options.relatedGroups,
   });
 }

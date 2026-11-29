@@ -2,6 +2,7 @@ import { canViewRecordForDataScope, getCurrentRole } from "@/entities/access";
 import { getSessionUser } from "@/entities/session";
 import {
   askRelatedScopeKey,
+  createAskRelatedTargetResolver,
   relatedAskValueKey,
   resolveAskRelatedTarget,
   type AutomationAskRelatedField,
@@ -21,6 +22,7 @@ import {
   getEntityValueContext,
   isDeptCalculationsEntity,
   isEntityFieldVisibleByConditions,
+  isEntityNameField,
   normalizeEntityFieldInputValue,
   resolveEditableDeptCalculationRecordIds,
   resolveEntityFieldLabel,
@@ -93,6 +95,11 @@ export async function resolveLiveRelatedAskLayout(options: {
   relatedFields: readonly AutomationAskRelatedField[];
   relatedRequiredIds: readonly string[];
   draftValues?: Record<string, string>;
+  /**
+   * Fill form: the task itself asks for these fields, so catalog data scope
+   * must not drop the only place they can be entered.
+   */
+  revealDespiteScope?: boolean;
 }): Promise<{
   groups: RelatedAskGroup[];
   emptyRelations: RelatedAskEmptyRelation[];
@@ -117,6 +124,7 @@ export async function resolveLiveRelatedAskLayout(options: {
     relatedRequiredIds: [...options.relatedRequiredIds],
     triggerValues,
     triggerRecordId: options.recordId,
+    revealDespiteScope: options.revealDespiteScope === true,
     ctx: getEntityPreviewValueContext(
       getEntityValueContext(entities, getCurrentUserRecordId()),
     ),
@@ -132,6 +140,8 @@ export async function resolveRelatedAskLayout(options: {
   triggerValues: Record<string, string>;
   triggerRecordId: string;
   ctx: EntityValueContext;
+  /** Show the related row even when the catalog scope would hide it. */
+  revealDespiteScope?: boolean;
 }): Promise<{
   groups: RelatedAskGroup[];
   emptyRelations: RelatedAskEmptyRelation[];
@@ -145,6 +155,7 @@ export async function resolveRelatedAskLayout(options: {
     triggerRecordId,
     ctx,
   } = options;
+  const revealDespiteScope = options.revealDespiteScope === true;
   if (relatedFields.length === 0) {
     return { groups: [], emptyRelations: [] };
   }
@@ -175,7 +186,17 @@ export async function resolveRelatedAskLayout(options: {
       triggerRecordId,
       triggerValues,
     });
-    if (!resolved) continue;
+    if (!resolved) {
+      const scopeKey = askRelatedScopeKey(sample);
+      if (scopeKey && !seenEmpty.has(scopeKey)) {
+        seenEmpty.add(scopeKey);
+        emptyRelations.push({
+          relationFieldId: scopeKey,
+          relationLabel: "Связанная запись",
+        });
+      }
+      continue;
+    }
 
     if (resolved.relatedRecordIds.length === 0) {
       if (!seenEmpty.has(resolved.scopeKey)) {
@@ -189,13 +210,15 @@ export async function resolveRelatedAskLayout(options: {
     }
 
     const relatedRecordIds = [...new Set(resolved.relatedRecordIds)];
+    let shownForScope = false;
     for (const relatedRecordId of relatedRecordIds) {
       const relatedRecord = await getEntityRecordById(
         resolved.relatedEntity,
         relatedRecordId,
       );
+      if (!relatedRecord) continue;
       if (
-        !relatedRecord ||
+        !revealDespiteScope &&
         !(await canViewRecordForDataScope(
           getCurrentRole(),
           resolved.relatedEntity,
@@ -212,9 +235,7 @@ export async function resolveRelatedAskLayout(options: {
       }
       const fields: RelatedAskFieldRow[] = [];
       for (const ask of asks) {
-        const field = resolved.relatedEntity.fields.find(
-          (item) => item.id === ask.fieldId,
-        );
+        const field = resolveDeptCalcAskField(resolved.relatedEntity, ask);
         if (!field) continue;
         fields.push({
           askId: ask.id,
@@ -223,14 +244,29 @@ export async function resolveRelatedAskLayout(options: {
           valueKey: relatedAskValueKey(
             resolved.scopeKey,
             relatedRecordId,
-            ask.fieldId,
+            field.id,
           ),
           ...(ask.relationGroupsMode && ask.relationGroupsMode !== "full"
             ? { relationGroupsMode: ask.relationGroupsMode }
             : {}),
         });
       }
+      if (
+        fields.length === 0 &&
+        isDeptCalculationsEntity(resolved.relatedEntity)
+      ) {
+        fields.push(
+          ...fallbackDeptCalcAskFields(
+            resolved.relatedEntity,
+            asks,
+            required,
+            resolved.scopeKey,
+            relatedRecordId,
+          ),
+        );
+      }
       if (fields.length === 0) continue;
+      shownForScope = true;
       const mergeKey = `${resolved.relatedEntity.id}:${relatedRecordId}`;
       const existing = groupByRecord.get(mergeKey);
       if (existing) {
@@ -255,6 +291,13 @@ export async function resolveRelatedAskLayout(options: {
       };
       groupByRecord.set(mergeKey, group);
       groups.push(group);
+    }
+    if (!shownForScope && !seenEmpty.has(resolved.scopeKey)) {
+      seenEmpty.add(resolved.scopeKey);
+      emptyRelations.push({
+        relationFieldId: resolved.scopeKey,
+        relationLabel: resolved.label,
+      });
     }
   }
 
@@ -284,14 +327,16 @@ export async function seedRelatedAskValues(options: {
     if (!key.startsWith("related:")) next[key] = value;
   }
 
+  const resolveTarget = createAskRelatedTargetResolver({
+    triggerEntity,
+    entities,
+    triggerRecordId,
+    triggerValues,
+  });
+  const liveByKey = new Map<string, EntityRecord | null>();
+
   for (const ask of relatedFields) {
-    const resolved = await resolveAskRelatedTarget({
-      triggerEntity,
-      entities,
-      ask,
-      triggerRecordId,
-      triggerValues,
-    });
+    const resolved = await resolveTarget(ask);
     if (!resolved) continue;
     const field = resolved.relatedEntity.fields.find(
       (item) => item.id === ask.fieldId,
@@ -308,10 +353,16 @@ export async function seedRelatedAskValues(options: {
         next[key] = currentValues[key]!;
         continue;
       }
-      const relatedRecord = await getEntityRecordById(
-        resolved.relatedEntity,
-        relatedRecordId,
-      );
+      const liveKey = `${resolved.relatedEntity.id}:${relatedRecordId}`;
+      let relatedRecord = liveByKey.get(liveKey);
+      if (relatedRecord === undefined) {
+        relatedRecord =
+          (await getEntityRecordById(
+            resolved.relatedEntity,
+            relatedRecordId,
+          )) ?? null;
+        liveByKey.set(liveKey, relatedRecord);
+      }
       const raw = relatedRecord?.values[ask.fieldId] ?? "";
       next[key] = normalizeEntityFieldInputValue(field, raw);
     }
@@ -362,6 +413,71 @@ export type RelatedAskPersistUpdate = {
  * which saves the row itself. The task form only keeps a snapshot from
  * when the outcome was opened.
  */
+/**
+ * Template asks still point at seed ids (`field-deptcalc-deadline-seed`)
+ * after the live «Расчёты отделов» fields were recreated. Bind those asks
+ * to the current срок / описание / комментарий so the departments table
+ * is not dropped as an empty relation.
+ */
+function resolveDeptCalcAskField(
+  entity: Entity,
+  ask: { id: string; fieldId: string },
+): EntityField | undefined {
+  const direct = entity.fields.find((field) => field.id === ask.fieldId);
+  if (direct) return direct;
+  if (!isDeptCalculationsEntity(entity)) return undefined;
+  const host = resolveDeptCalculationsHostFields(entity);
+  const token = `${ask.id} ${ask.fieldId}`.toLocaleLowerCase("ru");
+  if (token.includes("deadline") || token.includes("срок")) {
+    return host.deadline ?? undefined;
+  }
+  if (token.includes("comment") || token.includes("коммент")) {
+    return host.comment ?? undefined;
+  }
+  if (
+    token.includes("description") ||
+    token.includes("desc") ||
+    token.includes("описан")
+  ) {
+    return host.description ?? undefined;
+  }
+  return undefined;
+}
+
+/** A group the fill table can render when every asked field id is stale. */
+function fallbackDeptCalcAskFields(
+  entity: Entity,
+  asks: AutomationAskRelatedField[],
+  required: Set<string>,
+  scopeKey: string,
+  relatedRecordId: string,
+): RelatedAskFieldRow[] {
+  const host = resolveDeptCalculationsHostFields(entity);
+  const named = [host.deadline, host.description, host.comment].filter(
+    (field): field is EntityField => field != null,
+  );
+  const groupsField = findDeptCalculationsGroupsField(entity);
+  const nameField = entity.fields.find((field) => isEntityNameField(field));
+  const fields =
+    named.length > 0
+      ? named
+      : [nameField, groupsField].filter(
+          (field): field is EntityField => field != null,
+        );
+  return fields.map((field) => {
+    const source =
+      asks.find(
+        (ask) => resolveDeptCalcAskField(entity, ask)?.id === field.id,
+      ) ?? asks[0];
+    return {
+      askId: source?.id ?? field.id,
+      field,
+      required: source ? required.has(source.id) : false,
+      valueKey: relatedAskValueKey(scopeKey, relatedRecordId, field.id),
+    };
+  });
+}
+
 function isDeptCalculationTableHostField(
   entity: Entity,
   fieldId: string,
@@ -417,28 +533,56 @@ export async function buildRelatedAskPersistUpdates(options: {
   triggerEntity: Entity;
   entities: Entity[];
   fieldAccess: AutomationOutcomeFieldAccess | AutomationOutcomeFieldAccess[];
-  /** Local + related namespaced form values. */
+  /** Form draft (incl. related:* namespaced keys). */
   values: Record<string, string>;
   triggerRecordId: string;
+  /** Host record values used to resolve relations / tabs. */
+  triggerValues?: Record<string, string>;
   /** Skip writing when equal to live related record values. */
   skipUnchanged?: boolean;
+  /**
+   * Already-resolved layout groups (same child records). Used to skip
+   * rediscovery and to compare against loaded related snapshots.
+   */
+  relatedGroups?: readonly RelatedAskGroup[];
 }): Promise<RelatedAskPersistUpdate[]> {
   const accesses = Array.isArray(options.fieldAccess)
     ? options.fieldAccess
     : [options.fieldAccess];
+  const triggerValues = options.triggerValues ?? options.values;
   const byTarget = new Map<string, Record<string, string>>();
+  const resolveTarget = createAskRelatedTargetResolver({
+    triggerEntity: options.triggerEntity,
+    entities: options.entities,
+    triggerRecordId: options.triggerRecordId,
+    triggerValues,
+  });
+  const liveByKey = new Map<string, EntityRecord | null>();
+  for (const group of options.relatedGroups ?? []) {
+    if (!group.relatedRecord) continue;
+    liveByKey.set(
+      `${group.relatedEntity.id}:${group.relatedRecordId}`,
+      group.relatedRecord,
+    );
+  }
+
+  async function liveRelatedRecord(
+    relatedEntity: Entity,
+    relatedRecordId: string,
+  ): Promise<EntityRecord | null> {
+    const liveKey = `${relatedEntity.id}:${relatedRecordId}`;
+    if (liveByKey.has(liveKey)) return liveByKey.get(liveKey) ?? null;
+    const record =
+      (await getEntityRecordById(relatedEntity, relatedRecordId)) ?? null;
+    liveByKey.set(liveKey, record);
+    return record;
+  }
 
   for (const access of accesses) {
     const persistAskIds = relatedAskIdsToPersist(access);
     for (const ask of access.relatedVisibleFields) {
       if (!persistAskIds.has(ask.id)) continue;
-      const resolved = await resolveAskRelatedTarget({
-        triggerEntity: options.triggerEntity,
-        entities: options.entities,
-        ask,
-        triggerRecordId: options.triggerRecordId,
-        triggerValues: options.values,
-      });
+      const resolved = await resolveTarget(ask);
       if (
         !resolved?.relatedEntity.fields.some(
           (field) => field.id === ask.fieldId,
@@ -470,6 +614,9 @@ export async function buildRelatedAskPersistUpdates(options: {
           const liveById = new Map(
             liveRecords.map((record) => [record.id, record]),
           );
+          for (const record of liveRecords) {
+            liveByKey.set(`${resolved.relatedEntity.id}:${record.id}`, record);
+          }
           const liveKeys = new Set(
             resolved.relatedRecordIds.flatMap((recordId) => {
               const record = liveById.get(recordId);
@@ -512,7 +659,7 @@ export async function buildRelatedAskPersistUpdates(options: {
         if (options.values[key] === undefined) continue;
         const next = options.values[key]!;
         if (options.skipUnchanged) {
-          const relatedRecord = await getEntityRecordById(
+          const relatedRecord = await liveRelatedRecord(
             resolved.relatedEntity,
             relatedRecordId,
           );
@@ -670,15 +817,15 @@ export async function validateRelatedAskRequired(options: {
   if (requiredAsks.length === 0) return null;
 
   const missingLabels: string[] = [];
+  const resolveTarget = createAskRelatedTargetResolver({
+    triggerEntity,
+    entities,
+    triggerRecordId,
+    triggerValues: values,
+  });
 
   for (const ask of requiredAsks) {
-    const resolved = await resolveAskRelatedTarget({
-      triggerEntity,
-      entities,
-      ask,
-      triggerRecordId,
-      triggerValues: values,
-    });
+    const resolved = await resolveTarget(ask);
     const relationLabel =
       resolved?.label ??
       (ask.linkedTabId
@@ -688,14 +835,24 @@ export async function validateRelatedAskRequired(options: {
             ask.relationFieldId,
             "Связь",
           ));
-    const field = resolved?.relatedEntity.fields.find(
-      (item) => item.id === ask.fieldId,
-    );
-    const fieldLabel = resolved
-      ? resolveEntityFieldLabel(resolved.relatedEntity.fields, ask.fieldId)
-      : "поле";
-    if (!resolved || resolved.relatedRecordIds.length === 0 || !field) {
+    const field = resolved
+      ? resolveDeptCalcAskField(resolved.relatedEntity, ask)
+      : undefined;
+    const fieldLabel = field
+      ? resolveEntityFieldLabel(resolved?.relatedEntity.fields ?? [], field.id)
+      : resolved
+        ? resolveEntityFieldLabel(resolved.relatedEntity.fields, ask.fieldId)
+        : "поле";
+    if (!resolved || resolved.relatedRecordIds.length === 0) {
       missingLabels.push(`${relationLabel} · ${fieldLabel}`);
+      continue;
+    }
+    // Stale seed field on «Расчёты отделов»: the departments table is the
+    // editor. Completeness of lines is checked when the task is finished.
+    if (!field) {
+      if (!isDeptCalculationsEntity(resolved.relatedEntity)) {
+        missingLabels.push(`${relationLabel} · ${fieldLabel}`);
+      }
       continue;
     }
 
@@ -734,10 +891,13 @@ export async function validateRelatedAskRequired(options: {
         field.id === hostFields.description?.id ||
         field.id === hostFields.comment?.id);
     if (isTableHostField) {
-      const linked = await getEntityRecordsByIds(
-        resolved.relatedEntity,
-        resolved.relatedRecordIds,
-      );
+      const linked = (
+        await Promise.all(
+          resolved.relatedRecordIds.map((recordId) =>
+            getEntityRecordById(resolved.relatedEntity, recordId),
+          ),
+        )
+      ).filter((record): record is EntityRecord => record != null);
       const parent =
         leadParent ??
         ({
@@ -777,7 +937,7 @@ export async function validateRelatedAskRequired(options: {
         // The departments table is the editor and writes the row immediately.
         // The form snapshot is taken when the outcome opens and stays blank
         // after that save — do not let it hide the stored deadline.
-        const live = record.values[ask.fieldId] ?? "";
+        const live = record.values[field.id] ?? "";
         return !isFieldFilled(field, live, ask.relationGroupsMode ?? "full");
       });
       if (incomplete) missingLabels.push(`${relationLabel} · ${fieldLabel}`);

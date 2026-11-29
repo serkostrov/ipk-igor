@@ -13,26 +13,11 @@ import {
   type Entity,
   type EntityStatus,
 } from "@/entities/entity";
-import {
-  AUTOMATION_TASKS_ITEM_ID,
-  CHATS_ITEM_ID,
-  FEED_ITEM_ID,
-  HISTORY_ITEM_ID,
-  NOTIFICATIONS_ITEM_ID,
-  SETTINGS_ITEM_ID,
-  initMenuConfig,
-  useMenuConfig,
-  useMenuStatus,
-} from "@/entities/menu";
-import {
-  menuLooksUnnested,
-  restoreDepartmentMenu,
-} from "@/features/customize-menu/lib/restore-department-menu";
+import { initMenuConfig, useMenuConfig, useMenuStatus } from "@/entities/menu";
 import { initAutomationConfig } from "@/entities/automation";
 import { initNotificationConfig } from "@/entities/notification";
 import {
   canEntity,
-  canMenuItem,
   getRolesConfig,
   initAccessConfig,
   refreshCurrentRole,
@@ -69,6 +54,10 @@ import { NotificationsHost } from "@/widgets/notifications";
 import { MessengerHost } from "@/widgets/messenger";
 import { Sidebar } from "@/widgets/sidebar";
 import { useLocation } from "react-router-dom";
+import {
+  firstVisibleMenuLocation,
+  isLocationAllowed,
+} from "./default-location";
 
 function resolveLocation(
   location: AppLocation,
@@ -85,66 +74,16 @@ function resolveLocation(
   return location;
 }
 
-function isLocationAllowed(
-  location: AppLocation,
-  role: ReturnType<typeof useCurrentRole>,
+function isCatalogReady(
+  menuStatus: ReturnType<typeof useMenuStatus>,
+  entityStatus: EntityStatus,
+  accessStatus: ReturnType<typeof useAccessStatus>,
 ): boolean {
-  if (!role) return true;
-  if (location.type === "settings") return canMenuItem(role, SETTINGS_ITEM_ID);
-  if (location.type === "history") return canMenuItem(role, HISTORY_ITEM_ID);
-  if (location.type === "tasks" || location.type === "task") {
-    return canMenuItem(role, AUTOMATION_TASKS_ITEM_ID);
-  }
-  if (location.type === "notifications") {
-    return canMenuItem(role, NOTIFICATIONS_ITEM_ID);
-  }
-  if (location.type === "feed" || location.type === "feed-post") {
-    return canMenuItem(role, FEED_ITEM_ID);
-  }
-  if (location.type === "chats") return canMenuItem(role, CHATS_ITEM_ID);
-  if (location.type === "opiu") return canMenuItem(role, "opiu");
-  if (location.type === "finance-dashboards") {
-    return canMenuItem(role, "finance-dashboards");
-  }
-  if (location.type === "project-timesheet") {
-    return canMenuItem(role, "project-timesheet");
-  }
-  if (location.type === "payment-calendar") {
-    return canMenuItem(role, "payment-calendar");
-  }
-  if (location.type === "entity" || location.type === "record") {
-    return (
-      canMenuItem(role, location.entityId, location.entityId) &&
-      canEntity(role, location.entityId, "read")
-    );
-  }
-  return true;
-}
-
-function firstAllowedLocation(
-  role: ReturnType<typeof useCurrentRole>,
-  entities: Entity[],
-): AppLocation {
-  if (role && canMenuItem(role, SETTINGS_ITEM_ID)) return { type: "settings" };
-  if (role && canMenuItem(role, HISTORY_ITEM_ID)) return { type: "history" };
-  if (role && canMenuItem(role, AUTOMATION_TASKS_ITEM_ID)) {
-    return { type: "tasks" };
-  }
-  if (role && canMenuItem(role, NOTIFICATIONS_ITEM_ID)) {
-    return { type: "notifications" };
-  }
-  if (role && canMenuItem(role, FEED_ITEM_ID)) return { type: "feed" };
-  if (role && canMenuItem(role, CHATS_ITEM_ID)) return { type: "chats" };
-  for (const entity of entities) {
-    if (
-      role &&
-      canMenuItem(role, entity.id, entity.id) &&
-      canEntity(role, entity.id, "read")
-    ) {
-      return { type: "entity", entityId: entity.id };
-    }
-  }
-  return { type: "settings" };
+  return (
+    (menuStatus === "ready" || menuStatus === "error") &&
+    (entityStatus === "ready" || entityStatus === "error") &&
+    (accessStatus === "ready" || accessStatus === "error")
+  );
 }
 
 export function AppShell() {
@@ -159,35 +98,66 @@ export function AppShell() {
   const authUserId = sessionUser?.id ?? null;
   const role = useCurrentRole();
   const accessStatus = useAccessStatus();
-  const didRestoreMenuRef = useRef(false);
   const bootstrapGenRef = useRef(0);
   // Always start closed: menu/entity stores default to `loading` and must be
   // initialized (including offline defaults when Supabase env is missing).
   const [bootstrapped, setBootstrapped] = useState(false);
-
-  useEffect(() => {
-    if (didRestoreMenuRef.current) return;
-    if (menuStatus !== "ready" || entityStatus !== "ready") return;
-    if (entities.length === 0) return;
-    if (!menuLooksUnnested(menuConfig)) return;
-    didRestoreMenuRef.current = true;
-    restoreDepartmentMenu(entities);
-  }, [entities, entityStatus, menuConfig, menuStatus]);
 
   const resolved = useMemo(
     () => resolveLocation(location, entities, entityStatus),
     [location, entities, entityStatus],
   );
 
-  const accessResolved = useMemo(() => {
-    if (accessStatus !== "ready" && accessStatus !== "error") return resolved;
+  const catalogReady = isCatalogReady(menuStatus, entityStatus, accessStatus);
+  // Profile can land after the roles catalog. Stay on `/` until the role is
+  // known, unless bootstrap already finished and there is still no role.
+  const waitingForRole = authUserId != null && role == null;
+
+  const accessResolved = useMemo((): AppLocation => {
+    if (location.type === "home") {
+      const canChoose = catalogReady && (!waitingForRole || bootstrapped);
+      // Bootstrap gave up before the menu or the role arrived — open settings
+      // rather than leave `/` on the loading screen.
+      if (!canChoose) return bootstrapped ? { type: "settings" } : location;
+      return firstVisibleMenuLocation({
+        role,
+        entries: menuConfig.entries,
+        entities,
+        entityStatus,
+      });
+    }
+    if (!catalogReady) return resolved;
     if (isLocationAllowed(resolved, role)) return resolved;
-    return firstAllowedLocation(role, entities);
-  }, [accessStatus, resolved, role, entities]);
+    return firstVisibleMenuLocation({
+      role,
+      entries: menuConfig.entries,
+      entities,
+      entityStatus,
+    });
+  }, [
+    catalogReady,
+    waitingForRole,
+    bootstrapped,
+    location,
+    resolved,
+    role,
+    menuConfig.entries,
+    entities,
+    entityStatus,
+  ]);
 
   useEffect(() => {
+    if (location.type === "home") {
+      if (accessResolved.type === "home") return;
+      replace(accessResolved);
+      return;
+    }
     if (parsePath(pathname) == null) {
-      replace({ type: "settings" });
+      replace(
+        accessResolved.type === "home" || accessResolved.type === "settings"
+          ? { type: "settings" }
+          : accessResolved,
+      );
       return;
     }
     if (locationsEqual(accessResolved, location)) return;
@@ -330,7 +300,9 @@ export function AppShell() {
 
   const activeId = locationToMenuId(accessResolved);
 
-  if (!bootstrapped) {
+  // `/` stays on the loading screen until the address is the chosen page,
+  // so child pages never read the entry route as their own URL.
+  if (!bootstrapped || location.type === "home") {
     return (
       <div className="flex min-h-svh items-center justify-center bg-background">
         <p className="text-sm text-muted-foreground">Загрузка…</p>

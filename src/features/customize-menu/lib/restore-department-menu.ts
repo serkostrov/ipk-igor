@@ -183,8 +183,9 @@ const ITEMS: ItemSpec[] = [
 ];
 
 /**
- * Rebuild ПБК → commercial/finance nesting from entity names.
- * Safe to run multiple times; only rearranges known entities.
+ * Rebuilds ПБК into a fixed commercial/finance template.
+ * Do not call this on app load: the sync list is not the full menu, so
+ * custom placement is deleted and later recreated at the root.
  */
 export function restoreDepartmentMenu(entities: Entity[]): string[] {
   const log: string[] = [];

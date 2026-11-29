@@ -1,5 +1,5 @@
 {
-  "exportedAt": "2026-11-18T21:50:44.598Z",
+  "exportedAt": "2026-11-29T16:18:29.658Z",
   "processes": [
     {
       "id": "aproc-41184a46-8b49-47e9-a09d-9ebcf57c5292",
@@ -40,6 +40,363 @@
   ],
   "scenarios": [
     {
+      "id": "ascen-7a0ba729-76d9-4532-b056-7c988a2b59d3",
+      "process_id": "aproc-8ec100a8-17c3-43c9-a413-8867550ee336",
+      "name": "Основной",
+      "is_default": true,
+      "entry_conditions": {
+        "match": "all",
+        "rules": [],
+        "version": 1
+      },
+      "priority": 0,
+      "canvas_layout": {
+        "positions": {},
+        "collapsedStageIds": [],
+        "hiddenStageLinkKeys": []
+      },
+      "created_at": "2026-11-17T06:44:20.887525+00:00",
+      "updated_at": "2026-11-17T06:44:21.137+00:00",
+      "stage_transitions": [],
+      "stage_task_release": {}
+    },
+    {
+      "id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
+      "process_id": "aproc-3f6245f2-5de5-45db-a2ee-fa11ab51245f",
+      "name": "Основной",
+      "is_default": true,
+      "entry_conditions": {
+        "match": "all",
+        "rules": [],
+        "version": 1
+      },
+      "priority": 0,
+      "canvas_layout": {
+        "positions": {
+          "atpl-tkp-dept-calc": {
+            "x": -2003.8566940544545,
+            "y": 349.38559056897236
+          },
+          "atpl-tkp-gip-final": {
+            "x": -1353.7364213639075,
+            "y": 488.20841488482023
+          },
+          "atpl-tkp-approve-gd": {
+            "x": 2116.1709779942153,
+            "y": -131.33273959070576
+          },
+          "atpl-tkp-approve-gip": {
+            "x": 921.1600695626889,
+            "y": 149.19273748328797
+          },
+          "atpl-tkp-approve-rko": {
+            "x": 1565.3880153316518,
+            "y": 0.9438885443843503
+          },
+          "atpl-tkp-chief-approve": {
+            "x": -572.5621965457242,
+            "y": 373.30341913675346
+          },
+          "atpl-tkp-send-customer": {
+            "x": 2689.112700682906,
+            "y": 258.2864358471365
+          },
+          "atpl-tkp-form-commercial": {
+            "x": 246.08720115042786,
+            "y": 246.07313643195852
+          },
+          "atpl-tkp-select-dept-heads": {
+            "x": -2612.6868695303333,
+            "y": 607.3190215770982
+          },
+          "atpl-tkp-after-depts-advance": {
+            "x": -2004.3324689033077,
+            "y": 657.9423183300682
+          },
+          "end:list-tkp-select-departments": {
+            "x": -2556.644648946769,
+            "y": 797.9124986264991
+          },
+          "stage:list-tkp-select-departments": {
+            "x": -2613.0776762235982,
+            "y": 110.5943242352827
+          },
+          "trigger:list-tkp-select-departments": {
+            "x": -2612.109448967223,
+            "y": 387.80741211477414
+          },
+          "atpl-48d0a528-c295-4646-afc3-9ec67c93e825": {
+            "x": 3293.086854191292,
+            "y": 359.40962027226175
+          },
+          "atpl-bd82c155-bf77-4767-815a-105ca0da113f": {
+            "x": -2611.834522056336,
+            "y": 285.8934053405477
+          },
+          "end:list-285210de-599f-4043-94e3-838bb22d89c6": {
+            "x": 4010.1254397599732,
+            "y": 199.5974178522845
+          },
+          "end:list-2940589b-616a-4975-a3c0-a0110a72558c": {
+            "x": -1290.6811501809366,
+            "y": 723.5031270061369
+          },
+          "end:list-45e87a17-c9cd-4402-af54-6edb4250bee3": {
+            "x": 307.7730336552681,
+            "y": 471.6067777208912
+          },
+          "end:list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50": {
+            "x": 2749.2849980080973,
+            "y": 489.1006843014626
+          },
+          "end:list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd": {
+            "x": -1943.698590422546,
+            "y": 884.7916586429244
+          },
+          "end:list-a325f76f-1775-4bee-8506-351fe3eb7b29": {
+            "x": 2177.230656529696,
+            "y": 68.6943537494992
+          },
+          "end:list-acaaeb37-4846-4a54-8c78-2231a8ed403c": {
+            "x": -509.26701784075976,
+            "y": 634.9689429430955
+          },
+          "end:list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5": {
+            "x": 1625.9151326766905,
+            "y": 262.37551592377883
+          },
+          "end:list-c69b63d0-45a6-4882-adcb-3a16b6449550": {
+            "x": 982.0646177877188,
+            "y": 368.0611127617214
+          },
+          "end:list-c9c28e55-dfe4-481f-8494-2a18d52ba661": {
+            "x": 3357.0854932758416,
+            "y": 640.7798004848007
+          },
+          "end:list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1": {
+            "x": -3182.8099647598096,
+            "y": 548.0919620225744
+          },
+          "stage:list-285210de-599f-4043-94e3-838bb22d89c6": {
+            "x": 3948.1254397599732,
+            "y": -14.402582147715496
+          },
+          "stage:list-2940589b-616a-4975-a3c0-a0110a72558c": {
+            "x": -1352.3076147336374,
+            "y": 227.81056191548032
+          },
+          "stage:list-45e87a17-c9cd-4402-af54-6edb4250bee3": {
+            "x": 244.29342745801767,
+            "y": -50.747652560043065
+          },
+          "stage:list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50": {
+            "x": 2685.7511735387925,
+            "y": -20.460093883103422
+          },
+          "stage:list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd": {
+            "x": -2004.1286873440422,
+            "y": 4.387393596314457
+          },
+          "stage:list-a325f76f-1775-4bee-8506-351fe3eb7b29": {
+            "x": 2115.6746885055536,
+            "y": -378.30461991664026
+          },
+          "stage:list-acaaeb37-4846-4a54-8c78-2231a8ed403c": {
+            "x": -570.8683252463331,
+            "y": 58.96859888899708
+          },
+          "stage:list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5": {
+            "x": 1564.971244132306,
+            "y": -293.0481219755602
+          },
+          "stage:list-c69b63d0-45a6-4882-adcb-3a16b6449550": {
+            "x": 921.2904930674786,
+            "y": -168.86913140010765
+          },
+          "stage:list-c9c28e55-dfe4-481f-8494-2a18d52ba661": {
+            "x": 3293.086854191292,
+            "y": 52.23004694155171
+          },
+          "stage:list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1": {
+            "x": -3246.015241014495,
+            "y": 90.3396244337251
+          },
+          "trigger:list-285210de-599f-4043-94e3-838bb22d89c6": {
+            "x": 3948.1254397599732,
+            "y": 87.5974178522845
+          },
+          "trigger:list-2940589b-616a-4975-a3c0-a0110a72558c": {
+            "x": -1352.3076147336374,
+            "y": 329.8105619154803
+          },
+          "trigger:list-45e87a17-c9cd-4402-af54-6edb4250bee3": {
+            "x": 245.67478595219114,
+            "y": 85.83597502151622
+          },
+          "trigger:list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50": {
+            "x": 2685.7511735387925,
+            "y": 81.53990611689659
+          },
+          "trigger:list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd": {
+            "x": -2004.1286873440422,
+            "y": 106.38739359631447
+          },
+          "trigger:list-a325f76f-1775-4bee-8506-351fe3eb7b29": {
+            "x": 2115.6746885055536,
+            "y": -276.30461991664026
+          },
+          "trigger:list-acaaeb37-4846-4a54-8c78-2231a8ed403c": {
+            "x": -570.8683252463331,
+            "y": 160.96859888899706
+          },
+          "trigger:list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5": {
+            "x": 1564.971244132306,
+            "y": -191.0481219755602
+          },
+          "trigger:list-c69b63d0-45a6-4882-adcb-3a16b6449550": {
+            "x": 921.2904930674786,
+            "y": -19.589527093561074
+          },
+          "trigger:list-c9c28e55-dfe4-481f-8494-2a18d52ba661": {
+            "x": 3293.086854191292,
+            "y": 154.2300469415517
+          },
+          "trigger:list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1": {
+            "x": -3245.3288279457047,
+            "y": 312.6619034270568
+          }
+        },
+        "collapsedStageIds": [],
+        "hiddenStageLinkKeys": []
+      },
+      "created_at": "2026-11-16T21:23:31.552551+00:00",
+      "updated_at": "2026-11-26T08:32:00.727+00:00",
+      "stage_transitions": [
+        {
+          "id": "astr-97143b99-56e4-4e62-8be7-c5ff6d51a74e",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-tkp-select-departments",
+          "elseOptionId": "",
+          "fromOptionId": "list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1"
+        },
+        {
+          "id": "astr-35a36a5d-4b13-4f2f-9051-49124a086619",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd",
+          "elseOptionId": "",
+          "fromOptionId": "list-tkp-select-departments"
+        },
+        {
+          "id": "astr-82ddc6cb-592c-4258-96a8-7aae20423d4e",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-2940589b-616a-4975-a3c0-a0110a72558c",
+          "elseOptionId": "",
+          "fromOptionId": "list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd"
+        },
+        {
+          "id": "astr-a0223dc7-9fb0-4322-8c2f-f4516f7cb23a",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-acaaeb37-4846-4a54-8c78-2231a8ed403c",
+          "elseOptionId": "",
+          "fromOptionId": "list-2940589b-616a-4975-a3c0-a0110a72558c"
+        },
+        {
+          "id": "astr-32b77432-05c4-46b1-9ae3-5d62990161e2",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-45e87a17-c9cd-4402-af54-6edb4250bee3",
+          "elseOptionId": "",
+          "fromOptionId": "list-acaaeb37-4846-4a54-8c78-2231a8ed403c"
+        },
+        {
+          "id": "astr-7b2bf6a5-18ee-4767-ba9f-7fda0ce40f2c",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-c69b63d0-45a6-4882-adcb-3a16b6449550",
+          "elseOptionId": "",
+          "fromOptionId": "list-45e87a17-c9cd-4402-af54-6edb4250bee3"
+        },
+        {
+          "id": "astr-41b2fe9b-5a52-41ca-9de0-55613b8fa788",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5",
+          "elseOptionId": "",
+          "fromOptionId": "list-c69b63d0-45a6-4882-adcb-3a16b6449550"
+        },
+        {
+          "id": "astr-1e514183-6b36-4c21-bc03-bf2aaca90afa",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-a325f76f-1775-4bee-8506-351fe3eb7b29",
+          "elseOptionId": "",
+          "fromOptionId": "list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5"
+        },
+        {
+          "id": "astr-dd9eb333-259f-4fbb-a609-daebe0df1fec",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50",
+          "elseOptionId": "",
+          "fromOptionId": "list-a325f76f-1775-4bee-8506-351fe3eb7b29"
+        },
+        {
+          "id": "astr-709ca622-40ea-4e5a-9dbe-09a9cbe5f38a",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-c9c28e55-dfe4-481f-8494-2a18d52ba661",
+          "elseOptionId": "",
+          "fromOptionId": "list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50"
+        }
+      ],
+      "stage_task_release": {
+        "list-tkp-select-departments": "sequential",
+        "list-2940589b-616a-4975-a3c0-a0110a72558c": "sequential",
+        "list-45e87a17-c9cd-4402-af54-6edb4250bee3": "sequential",
+        "list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50": "sequential",
+        "list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd": "sequential",
+        "list-a325f76f-1775-4bee-8506-351fe3eb7b29": "sequential",
+        "list-acaaeb37-4846-4a54-8c78-2231a8ed403c": "sequential",
+        "list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5": "sequential",
+        "list-c69b63d0-45a6-4882-adcb-3a16b6449550": "sequential",
+        "list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1": "sequential"
+      }
+    },
+    {
       "id": "ascen-7bb64fab-36db-4695-844e-86f3e62bf259",
       "process_id": "aproc-41184a46-8b49-47e9-a09d-9ebcf57c5292",
       "name": "Основной",
@@ -52,6 +409,22 @@
       "priority": 0,
       "canvas_layout": {
         "positions": {
+          "atpl-lead-dept-head-tz": {
+            "x": 305.9904974309552,
+            "y": 611.0493947635887
+          },
+          "atpl-lead-fill-required": {
+            "x": -267.33853676769036,
+            "y": 294.9518029358899
+          },
+          "atpl-lead-chief-decision": {
+            "x": -268.24522119063397,
+            "y": 812.1429206170404
+          },
+          "atpl-lead-choose-lead-dept": {
+            "x": 306.7153165698286,
+            "y": 282.27631140052705
+          },
           "atpl-3b18cc02-1bce-4d56-adf4-9d7d85a6f5da": {
             "x": -268.72856496842235,
             "y": 242.40562241820305
@@ -69,24 +442,24 @@
             "y": -502.1669246328728
           },
           "end:list-50b1cc0b-593a-4fcf-bc18-be4250a91bfe": {
-            "x": -206.72856496842238,
-            "y": 872.5232694770266
+            "x": -206.89589719648677,
+            "y": 1114.7231591301368
           },
           "end:list-7664cdee-dcec-4e20-95f8-84a76b09ecd5": {
             "x": 3136.096183451131,
             "y": 56.04464935511521
           },
           "end:list-7bf15acd-8df9-4863-a0cb-ddefc17b9c8f": {
-            "x": 2504.529835295469,
-            "y": 772.323301839043
+            "x": 2411.0545986099214,
+            "y": 443.08063375038347
           },
           "end:list-a4ba825e-4048-4c7a-ab60-b27002644a6e": {
             "x": 1881.9755920055388,
             "y": 210.25152549965384
           },
           "end:list-aad1e473-4c06-4e58-a615-f175c091d282": {
-            "x": 367.8864412474036,
-            "y": 119.54159835580757
+            "x": 369.16921111230903,
+            "y": 884.0258648426677
           },
           "end:list-c1cc666d-75c5-42b6-a1cc-62e00622c27c": {
             "x": -784.2129215732351,
@@ -113,8 +486,8 @@
             "y": -157.9553506448848
           },
           "stage:list-7bf15acd-8df9-4863-a0cb-ddefc17b9c8f": {
-            "x": 2442.529835295469,
-            "y": 558.323301839043
+            "x": 2349.0545986099214,
+            "y": 229.08063375038347
           },
           "stage:list-a4ba825e-4048-4c7a-ab60-b27002644a6e": {
             "x": 1819.9755920055388,
@@ -142,15 +515,15 @@
           },
           "trigger:list-50b1cc0b-593a-4fcf-bc18-be4250a91bfe": {
             "x": -267.5520943801871,
-            "y": 436.75856359467366
+            "y": 563.8102164610809
           },
           "trigger:list-7664cdee-dcec-4e20-95f8-84a76b09ecd5": {
             "x": 3074.096183451131,
             "y": -55.95535064488479
           },
           "trigger:list-7bf15acd-8df9-4863-a0cb-ddefc17b9c8f": {
-            "x": 2442.529835295469,
-            "y": 660.323301839043
+            "x": 2349.0545986099214,
+            "y": 331.08063375038347
           },
           "trigger:list-a4ba825e-4048-4c7a-ab60-b27002644a6e": {
             "x": 1819.9755920055388,
@@ -158,7 +531,7 @@
           },
           "trigger:list-aad1e473-4c06-4e58-a615-f175c091d282": {
             "x": 305.8864412474036,
-            "y": 7.541598355807565
+            "y": 59.45540561080992
           },
           "trigger:list-c1cc666d-75c5-42b6-a1cc-62e00622c27c": {
             "x": -846.2129215732351,
@@ -173,10 +546,10 @@
         "hiddenStageLinkKeys": []
       },
       "created_at": "2026-11-16T14:41:33.131106+00:00",
-      "updated_at": "2026-11-18T21:50:09.011+00:00",
+      "updated_at": "2026-11-27T13:40:23.912+00:00",
       "stage_transitions": [
         {
-          "id": "astr-8b2b036e-bfcc-4708-9bd5-ce2df6a4e4da",
+          "id": "astr-28ae9b37-0d26-4262-8ee7-091047ac3a36",
           "conditions": {
             "match": "all",
             "rules": [],
@@ -185,204 +558,928 @@
           "toOptionId": "list-aad1e473-4c06-4e58-a615-f175c091d282",
           "elseOptionId": "",
           "fromOptionId": "list-50b1cc0b-593a-4fcf-bc18-be4250a91bfe"
+        },
+        {
+          "id": "astr-a1146da0-f261-4301-9ed0-0bacd2d12fac",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-076966e5-8752-49dc-9fef-566defac3053",
+          "elseOptionId": "",
+          "fromOptionId": "list-aad1e473-4c06-4e58-a615-f175c091d282"
+        },
+        {
+          "id": "astr-9695a5aa-241b-4e0e-9886-913f4edb2ac8",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-c98611ec-0345-4af2-8b7e-cf620a56f5e0",
+          "elseOptionId": "",
+          "fromOptionId": "list-076966e5-8752-49dc-9fef-566defac3053"
+        },
+        {
+          "id": "astr-ab516f13-6eca-488e-b32c-d163a62bb033",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-a4ba825e-4048-4c7a-ab60-b27002644a6e",
+          "elseOptionId": "",
+          "fromOptionId": "list-c98611ec-0345-4af2-8b7e-cf620a56f5e0"
+        },
+        {
+          "id": "astr-6fde916d-dfa1-453a-9d7d-6381466787ca",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "toOptionId": "list-7bf15acd-8df9-4863-a0cb-ddefc17b9c8f",
+          "elseOptionId": "",
+          "fromOptionId": "list-a4ba825e-4048-4c7a-ab60-b27002644a6e"
         }
       ],
       "stage_task_release": {
         "list-50b1cc0b-593a-4fcf-bc18-be4250a91bfe": "sequential",
         "list-aad1e473-4c06-4e58-a615-f175c091d282": "sequential"
       }
-    },
-    {
-      "id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
-      "process_id": "aproc-3f6245f2-5de5-45db-a2ee-fa11ab51245f",
-      "name": "Основной",
-      "is_default": true,
-      "entry_conditions": {
-        "match": "all",
-        "rules": [],
-        "version": 1
-      },
-      "priority": 0,
-      "canvas_layout": {
-        "positions": {
-          "end:list-285210de-599f-4043-94e3-838bb22d89c6": {
-            "x": 4010.1254397599732,
-            "y": 199.5974178522845
-          },
-          "end:list-2940589b-616a-4975-a3c0-a0110a72558c": {
-            "x": -885.1233677995514,
-            "y": 372.2334690076069
-          },
-          "end:list-45e87a17-c9cd-4402-af54-6edb4250bee3": {
-            "x": 306.29342745801773,
-            "y": 163.25234743995694
-          },
-          "end:list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50": {
-            "x": 2747.7511735387925,
-            "y": 193.5399061168966
-          },
-          "end:list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd": {
-            "x": -1498.0624166267996,
-            "y": 834.3456937780624
-          },
-          "end:list-a325f76f-1775-4bee-8506-351fe3eb7b29": {
-            "x": 2164.6455398278445,
-            "y": 187.48239438150864
-          },
-          "end:list-acaaeb37-4846-4a54-8c78-2231a8ed403c": {
-            "x": -259.5314886323682,
-            "y": 275.1064864871512
-          },
-          "end:list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5": {
-            "x": 1626.971244132306,
-            "y": -79.0481219755602
-          },
-          "end:list-c69b63d0-45a6-4882-adcb-3a16b6449550": {
-            "x": 983.2904930674786,
-            "y": 45.13086859989235
-          },
-          "end:list-c9c28e55-dfe4-481f-8494-2a18d52ba661": {
-            "x": 3355.086854191292,
-            "y": 266.23004694155173
-          },
-          "end:list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1": {
-            "x": -2728.4422866288214,
-            "y": 285.59176622855335
-          },
-          "stage:list-285210de-599f-4043-94e3-838bb22d89c6": {
-            "x": 3948.1254397599732,
-            "y": -14.402582147715496
-          },
-          "stage:list-2940589b-616a-4975-a3c0-a0110a72558c": {
-            "x": -947.1233677995514,
-            "y": 158.23346900760694
-          },
-          "stage:list-45e87a17-c9cd-4402-af54-6edb4250bee3": {
-            "x": 244.29342745801767,
-            "y": -50.747652560043065
-          },
-          "stage:list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50": {
-            "x": 2685.7511735387925,
-            "y": -20.460093883103422
-          },
-          "stage:list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd": {
-            "x": -1553.923968528391,
-            "y": -52.91138879840477
-          },
-          "stage:list-a325f76f-1775-4bee-8506-351fe3eb7b29": {
-            "x": 2102.6455398278445,
-            "y": -26.517605618491352
-          },
-          "stage:list-acaaeb37-4846-4a54-8c78-2231a8ed403c": {
-            "x": -321.5314886323682,
-            "y": 61.10648648715115
-          },
-          "stage:list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5": {
-            "x": 1564.971244132306,
-            "y": -293.0481219755602
-          },
-          "stage:list-c69b63d0-45a6-4882-adcb-3a16b6449550": {
-            "x": 921.2904930674786,
-            "y": -168.86913140010765
-          },
-          "stage:list-c9c28e55-dfe4-481f-8494-2a18d52ba661": {
-            "x": 3293.086854191292,
-            "y": 52.23004694155171
-          },
-          "stage:list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1": {
-            "x": -2790.4422866288214,
-            "y": 71.59176622855333
-          },
-          "trigger:list-285210de-599f-4043-94e3-838bb22d89c6": {
-            "x": 3948.1254397599732,
-            "y": 87.5974178522845
-          },
-          "trigger:list-2940589b-616a-4975-a3c0-a0110a72558c": {
-            "x": -947.1233677995514,
-            "y": 260.2334690076069
-          },
-          "trigger:list-45e87a17-c9cd-4402-af54-6edb4250bee3": {
-            "x": 244.29342745801773,
-            "y": 51.252347439956935
-          },
-          "trigger:list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50": {
-            "x": 2685.7511735387925,
-            "y": 81.53990611689659
-          },
-          "trigger:list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd": {
-            "x": -1553.923968528391,
-            "y": 49.08861120159523
-          },
-          "trigger:list-a325f76f-1775-4bee-8506-351fe3eb7b29": {
-            "x": 2102.6455398278445,
-            "y": 75.48239438150864
-          },
-          "trigger:list-acaaeb37-4846-4a54-8c78-2231a8ed403c": {
-            "x": -321.5314886323682,
-            "y": 163.10648648715113
-          },
-          "trigger:list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5": {
-            "x": 1564.971244132306,
-            "y": -191.0481219755602
-          },
-          "trigger:list-c69b63d0-45a6-4882-adcb-3a16b6449550": {
-            "x": 921.2904930674786,
-            "y": -66.86913140010765
-          },
-          "trigger:list-c9c28e55-dfe4-481f-8494-2a18d52ba661": {
-            "x": 3293.086854191292,
-            "y": 154.2300469415517
-          },
-          "trigger:list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1": {
-            "x": -2790.4422866288214,
-            "y": 173.59176622855333
-          }
-        },
-        "collapsedStageIds": [],
-        "hiddenStageLinkKeys": []
-      },
-      "created_at": "2026-11-16T21:23:31.552551+00:00",
-      "updated_at": "2026-11-18T21:50:09.119+00:00",
-      "stage_transitions": [],
-      "stage_task_release": {
-        "list-2940589b-616a-4975-a3c0-a0110a72558c": "sequential",
-        "list-45e87a17-c9cd-4402-af54-6edb4250bee3": "sequential",
-        "list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50": "sequential",
-        "list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd": "sequential",
-        "list-a325f76f-1775-4bee-8506-351fe3eb7b29": "sequential",
-        "list-acaaeb37-4846-4a54-8c78-2231a8ed403c": "sequential",
-        "list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5": "sequential",
-        "list-c69b63d0-45a6-4882-adcb-3a16b6449550": "sequential",
-        "list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1": "sequential"
-      }
-    },
-    {
-      "id": "ascen-7a0ba729-76d9-4532-b056-7c988a2b59d3",
-      "process_id": "aproc-8ec100a8-17c3-43c9-a413-8867550ee336",
-      "name": "Основной",
-      "is_default": true,
-      "entry_conditions": {
-        "match": "all",
-        "rules": [],
-        "version": 1
-      },
-      "priority": 0,
-      "canvas_layout": {
-        "positions": {},
-        "collapsedStageIds": [],
-        "hiddenStageLinkKeys": []
-      },
-      "created_at": "2026-11-17T06:44:20.887525+00:00",
-      "updated_at": "2026-11-17T06:44:21.137+00:00",
-      "stage_transitions": [],
-      "stage_task_release": {}
     }
   ],
   "templates": [
     {
+      "id": "atpl-tkp-approve-gd",
+      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
+      "name": "Согласовать ТКП — Генеральный директор",
+      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Согласовать ТКП — Генеральный директор",
+      "trigger_option_id": "list-a325f76f-1775-4bee-8506-351fe3eb7b29",
+      "step_order": 0,
+      "is_blocking": true,
+      "kind": "decision",
+      "launch_conditions": {
+        "match": "all",
+        "rules": [],
+        "version": 1
+      },
+      "assignee": {
+        "type": "role",
+        "roleId": "role-general-director",
+        "completeWhen": "any"
+      },
+      "watchers": {
+        "type": "none"
+      },
+      "outcomes": [
+        {
+          "id": "aout-493e2160-cfb3-44ff-b027-1ed10072a12f",
+          "color": "#22c55e",
+          "label": "Согласовать",
+          "actions": [
+            {
+              "id": "aact-c0ee0e4d-26d3-43a9-858a-bfae961f0156",
+              "kind": "setField",
+              "value": "list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50",
+              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
+            }
+          ],
+          "isReturn": false,
+          "buttonMode": "auto",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "fieldAccess": {
+            "reasonFieldId": null,
+            "relatedReasonId": null,
+            "visibleFieldIds": [],
+            "readonlyFieldIds": [],
+            "requiredFieldIds": [],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
+        },
+        {
+          "id": "aout-bc9c26b0-c01d-4ae6-9037-453b4645a1fa",
+          "color": "#ef4444",
+          "label": "Вернуть менеджеру",
+          "actions": [
+            {
+              "id": "aact-fecd4e54-9098-4251-8bf1-d6cf2b4fc12a",
+              "kind": "setField",
+              "value": "list-45e87a17-c9cd-4402-af54-6edb4250bee3",
+              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
+            }
+          ],
+          "isReturn": true,
+          "buttonMode": "auto",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "fieldAccess": {
+            "reasonFieldId": "field-tkp-heads-comment-seed",
+            "relatedReasonId": null,
+            "visibleFieldIds": ["field-tkp-heads-comment-seed"],
+            "readonlyFieldIds": [],
+            "requiredFieldIds": ["field-tkp-heads-comment-seed"],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
+        }
+      ],
+      "sla": null,
+      "materials": [],
+      "created_at": "2026-11-26T08:32:02.266701+00:00",
+      "updated_at": "2026-11-26T08:32:02.266701+00:00",
+      "description": "",
+      "launch_phase": "onEnter",
+      "enabled": true,
+      "view_fields_placement": "afterSelect",
+      "field_access": {
+        "reasonFieldId": null,
+        "relatedReasonId": null,
+        "visibleFieldIds": [],
+        "readonlyFieldIds": [],
+        "requiredFieldIds": [],
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "relatedVisibleFields": []
+      },
+      "actions": [
+        {
+          "id": "aact-1c3a67e6-6643-460f-a3a1-0a57a7df35b2",
+          "kind": "viewTabs",
+          "tabIds": [
+            "tab-67ed91d6-9641-4d1f-8707-dd50c0ccdaaa",
+            "tab-tkp-dept-calculations-seed",
+            "tab-b8258a3d-b8c5-46a5-8a40-86e9eaa7d979",
+            "tab-77fa887c-bfd8-43a5-9415-d81be783709b",
+            "tab-8b2fdc11-9699-44ed-b259-77d70fb3d913"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "atpl-lead-choose-lead-dept",
+      "scenario_id": "ascen-7bb64fab-36db-4695-844e-86f3e62bf259",
+      "name": "Выбрать ведущий отдел для работы с лидом",
+      "name_template": "{{field-c071107e-4baf-4926-ac0b-a1822a0d364b}}_Выбрать ведущий отдел для работы с лидом",
+      "trigger_option_id": "list-aad1e473-4c06-4e58-a615-f175c091d282",
+      "step_order": 0,
+      "is_blocking": true,
+      "kind": "single",
+      "launch_conditions": {
+        "match": "all",
+        "rules": [],
+        "version": 1
+      },
+      "assignee": {
+        "type": "field",
+        "fieldId": "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66"
+      },
+      "watchers": {
+        "type": "none"
+      },
+      "outcomes": [
+        {
+          "id": "aout-e2320f3f-15bb-4703-9267-e6bd837beecc",
+          "color": "#22c55e",
+          "label": "Заполнить данные",
+          "actions": [
+            {
+              "id": "aact-e21b0420-4ca0-4ccc-bdc5-9052c59f8ffe",
+              "kind": "updateRecords",
+              "entityId": "entity-33de9416-88f2-4360-9f96-9c71d0886fbc",
+              "linkMode": "backRelation",
+              "mappings": [
+                {
+                  "source": "{{tab:tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c.field-8411906a-c6a2-49cb-a357-eacced6eb371}}",
+                  "targetFieldId": "field-tkp-stage-departments-seed"
+                }
+              ],
+              "linkFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+            }
+          ],
+          "isReturn": false,
+          "buttonMode": "auto",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "fieldAccess": {
+            "reasonFieldId": null,
+            "recordFieldIds": [],
+            "commentFieldIds": [],
+            "fieldAskOptions": {},
+            "relatedReasonId": null,
+            "visibleFieldIds": [],
+            "relatedRecordIds": [
+              "rel-proto-dept",
+              "rel-proto-stages",
+              "rel-proto-gip-desc",
+              "arel-a32107bd-5173-420b-9cfb-184760919a02",
+              "arel-9dc9ad85-b596-41fd-8eee-df7cce9c6606",
+              "arel-c6cf8e40-d068-47aa-82a8-212e111d27f7",
+              "arel-1e4f28ef-65b8-4d23-81d7-9e72b1f66ff1",
+              "arel-0d7f3b67-fef4-4eaa-b515-e36645d0d7c6",
+              "arel-f4d51239-71b5-45b0-940d-a2dcb3461776",
+              "arel-f4e487f0-e3e3-4de2-9c6b-c849581cf734",
+              "arel-24df1d9d-4f08-4c4a-9843-4d54412b0680",
+              "arel-f0259217-de11-4a49-98a4-f44192f74b49",
+              "arel-e839f99e-51e4-433e-8044-5600bdc3b226",
+              "arel-7ca4f36b-fb68-4f23-a781-347031f1b731",
+              "arel-2d68d767-f6b6-43ee-aa84-46a785f2f3ac",
+              "arel-01688f49-bf99-4b39-a134-96d3c5c357b8",
+              "arel-44d4a3f6-8a02-4be0-86c7-805bd0fad3b9",
+              "arel-7d6d8188-60d2-46cb-aed1-7d0a2a8fdf76",
+              "arel-dd904beb-d5f2-4eff-997e-7f5d170344d3",
+              "arel-0c3bca1c-95fe-4423-bfe7-b9c813b3943d",
+              "arel-d7df09ca-5dc7-40da-9fa9-6773b39369a6",
+              "arel-8a3334c9-6a38-4a4e-93a7-7d1b128b3fac",
+              "arel-8a1e3a6d-39d9-4694-b8f6-d3f3d1d39043",
+              "arel-2ee4ba5c-afa8-402d-a261-1f9c6dd8468c",
+              "arel-2898e884-0512-49a6-98d8-1182065d5a64"
+            ],
+            "requiredFieldIds": [],
+            "relatedCommentIds": [],
+            "requireAttachment": false,
+            "relatedRequiredIds": [
+              "rel-proto-dept",
+              "rel-proto-stages",
+              "rel-proto-gip-desc",
+              "arel-a32107bd-5173-420b-9cfb-184760919a02",
+              "arel-9dc9ad85-b596-41fd-8eee-df7cce9c6606"
+            ],
+            "relatedVisibleFields": [
+              {
+                "id": "rel-proto-dept",
+                "fieldId": "field-aeaa4a93-6c85-41e7-a1f1-b7305ea66ec6",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "rel-proto-stages",
+                "fieldId": "field-8411906a-c6a2-49cb-a357-eacced6eb371",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "rel-proto-gip-desc",
+                "fieldId": "field-114ed87b-6b59-48ed-a175-1220f2d55dc8",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-a32107bd-5173-420b-9cfb-184760919a02",
+                "fieldId": "field-bdc8be46-c583-417c-acc6-89557053a3bc",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-9dc9ad85-b596-41fd-8eee-df7cce9c6606",
+                "fieldId": "field-eafffa9c-6943-4675-9b2b-ace6c3a0cf22",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-c6cf8e40-d068-47aa-82a8-212e111d27f7",
+                "fieldId": "field-e8969e6d-7ade-4a46-ba75-7720fcc13a46",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-1e4f28ef-65b8-4d23-81d7-9e72b1f66ff1",
+                "fieldId": "field-d7857542-df8e-4f03-84a8-b8caf42a9842",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-0d7f3b67-fef4-4eaa-b515-e36645d0d7c6",
+                "fieldId": "field-1488f983-fe65-454e-a40a-4c90d7cb327f",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-f4d51239-71b5-45b0-940d-a2dcb3461776",
+                "fieldId": "field-fec74341-c73a-4780-9f32-92b35617d2a3",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-f4e487f0-e3e3-4de2-9c6b-c849581cf734",
+                "fieldId": "field-d7d80268-f8c1-4dd2-9285-837630d844d2",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-24df1d9d-4f08-4c4a-9843-4d54412b0680",
+                "fieldId": "field-57a7a4ef-9172-4770-a7c2-04b152d4dee9",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-f0259217-de11-4a49-98a4-f44192f74b49",
+                "fieldId": "field-12c16829-109c-4e57-b655-4c703075c749",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-e839f99e-51e4-433e-8044-5600bdc3b226",
+                "fieldId": "field-c3469a55-caa7-4131-858b-2599b97ace91",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-7ca4f36b-fb68-4f23-a781-347031f1b731",
+                "fieldId": "field-7720f6f8-d84d-46ee-b671-93d235ba56a7",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-2d68d767-f6b6-43ee-aa84-46a785f2f3ac",
+                "fieldId": "field-8c18c2c3-19c3-4baa-9965-416e5d4934b9",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-01688f49-bf99-4b39-a134-96d3c5c357b8",
+                "fieldId": "field-1c6abcd7-70fa-4621-a1eb-567725febf8c",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-44d4a3f6-8a02-4be0-86c7-805bd0fad3b9",
+                "fieldId": "field-e41f0f69-2ac5-4048-b62f-98a517cd901e",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-7d6d8188-60d2-46cb-aed1-7d0a2a8fdf76",
+                "fieldId": "field-28f887c6-1187-420d-99b9-96e092296a52",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-dd904beb-d5f2-4eff-997e-7f5d170344d3",
+                "fieldId": "field-76bbb1b3-5f9c-46d8-ba2d-f0283f429866",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-0c3bca1c-95fe-4423-bfe7-b9c813b3943d",
+                "fieldId": "field-b0c7b653-0a0a-4844-95ff-f6e302385bb0",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-d7df09ca-5dc7-40da-9fa9-6773b39369a6",
+                "fieldId": "field-23577e74-65e0-4a1f-b7e5-d3cf5231f2a4",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-8a3334c9-6a38-4a4e-93a7-7d1b128b3fac",
+                "fieldId": "field-5eee828e-62dc-40f9-bc25-3512aa1e617a",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-8a1e3a6d-39d9-4694-b8f6-d3f3d1d39043",
+                "fieldId": "field-b2a53d95-98f2-4143-a9ff-edc3d4f8aa13",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-2ee4ba5c-afa8-402d-a261-1f9c6dd8468c",
+                "fieldId": "field-0639014d-1c94-45f2-9576-d56596b666e3",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              },
+              {
+                "id": "arel-2898e884-0512-49a6-98d8-1182065d5a64",
+                "fieldId": "field-1b261517-a53d-403a-9023-428e62348350",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              }
+            ]
+          },
+          "keepFilledData": true
+        }
+      ],
+      "sla": {
+        "hours": 24,
+        "calendar": "247"
+      },
+      "materials": ["requireTimeTracking"],
+      "created_at": "2026-11-26T08:32:01.153076+00:00",
+      "updated_at": "2026-11-27T13:38:36.992+00:00",
+      "description": "",
+      "launch_phase": "onEnter",
+      "enabled": true,
+      "view_fields_placement": "afterSelect",
+      "field_access": {
+        "reasonFieldId": null,
+        "recordFieldIds": [],
+        "commentFieldIds": [],
+        "fieldAskOptions": {},
+        "relatedReasonId": null,
+        "visibleFieldIds": [],
+        "relatedRecordIds": [],
+        "requiredFieldIds": [],
+        "relatedCommentIds": [],
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "relatedVisibleFields": []
+      },
+      "actions": [
+        {
+          "id": "act-14b4b60d-b0d9-44bc-b898-604e5829464a",
+          "kind": "viewTabs",
+          "tabIds": [
+            "tab-df371cb7-cd0d-4221-9943-9f5cfd6bc5e4",
+            "tab-d1ff6740-bd76-4387-8db7-ae15c4d6c40a"
+          ],
+          "filesTabEntryIds": {
+            "tab-df371cb7-cd0d-4221-9943-9f5cfd6bc5e4": [
+              "db4148b7-5491-4263-8674-005e3bcb8993",
+              "90656ca4-3c3b-465e-abb2-7894144028c6"
+            ]
+          },
+          "filesTabAllowMove": false
+        }
+      ]
+    },
+    {
+      "id": "atpl-lead-dept-head-tz",
+      "scenario_id": "ascen-7bb64fab-36db-4695-844e-86f3e62bf259",
+      "name": "Ознакомиться с ТЗ и заполнить шаблон запуска проекта",
+      "name_template": "{{field-c071107e-4baf-4926-ac0b-a1822a0d364b}}_Ознакомиться с ТЗ и заполнить шаблон запуска проекта",
+      "trigger_option_id": "list-aad1e473-4c06-4e58-a615-f175c091d282",
+      "step_order": 1,
+      "is_blocking": true,
+      "kind": "single",
+      "launch_conditions": {
+        "match": "all",
+        "rules": [],
+        "version": 1
+      },
+      "assignee": {
+        "type": "relatedField",
+        "fieldId": "field-640540ba-4b47-4e22-8270-b4bfbff081fd",
+        "linkedChild": {
+          "tabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+          "entityId": "entity-7ecbb3e8-ec93-4e16-9539-7272ff979839",
+          "parentFieldId": "field-5da97a4c-d240-43f2-80d8-d35eddecb7c1"
+        },
+        "relationFieldId": "field-aeaa4a93-6c85-41e7-a1f1-b7305ea66ec6"
+      },
+      "watchers": {
+        "type": "none"
+      },
+      "outcomes": [
+        {
+          "id": "aout-65af7b36-d11d-48b4-b75c-cf5d826bf64c",
+          "color": "#22c55e",
+          "label": "Выполнено",
+          "actions": [
+            {
+              "id": "act-a5bf54af-814a-43eb-9c9a-69995fb7c9d2",
+              "kind": "setField",
+              "value": "list-076966e5-8752-49dc-9fef-566defac3053",
+              "fieldId": "field-09cf11df-e26b-4d70-840a-9cc71c825016"
+            },
+            {
+              "id": "aact-6beaf8df-2ecf-4ad0-8385-8d994e9307f9",
+              "kind": "updateRecords",
+              "entityId": "entity-33de9416-88f2-4360-9f96-9c71d0886fbc",
+              "linkMode": "backRelation",
+              "mappings": [
+                {
+                  "source": "list-tkp-select-departments",
+                  "targetFieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
+                }
+              ],
+              "linkFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+            }
+          ],
+          "isReturn": false,
+          "buttonMode": "auto",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "fieldAccess": {
+            "reasonFieldId": null,
+            "recordFieldIds": [],
+            "commentFieldIds": [],
+            "fieldAskOptions": {},
+            "relatedReasonId": null,
+            "visibleFieldIds": [],
+            "relatedRecordIds": ["rel-proto-dept-desc"],
+            "requiredFieldIds": [],
+            "relatedCommentIds": [],
+            "requireAttachment": false,
+            "relatedRequiredIds": ["rel-proto-dept-desc"],
+            "relatedVisibleFields": [
+              {
+                "id": "rel-proto-dept-desc",
+                "fieldId": "field-343604c3-ff4d-4bca-a0e3-f57e1c11b4b5",
+                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+                "relationFieldId": ""
+              }
+            ]
+          },
+          "keepFilledData": true
+        }
+      ],
+      "sla": null,
+      "materials": ["requireTimeTracking"],
+      "created_at": "2026-11-26T08:32:01.261954+00:00",
+      "updated_at": "2026-11-27T13:38:58.988+00:00",
+      "description": "",
+      "launch_phase": "onEnter",
+      "enabled": true,
+      "view_fields_placement": "afterSelect",
+      "field_access": {
+        "reasonFieldId": null,
+        "recordFieldIds": [],
+        "commentFieldIds": [],
+        "fieldAskOptions": {},
+        "relatedReasonId": null,
+        "visibleFieldIds": [],
+        "relatedRecordIds": [],
+        "requiredFieldIds": [],
+        "relatedCommentIds": [],
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "relatedVisibleFields": []
+      },
+      "actions": [
+        {
+          "id": "act-e692d9ff-8532-4a5e-b884-aba8013d3393",
+          "kind": "viewTabs",
+          "tabIds": [
+            "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
+            "tab-df371cb7-cd0d-4221-9943-9f5cfd6bc5e4",
+            "tab-d1ff6740-bd76-4387-8db7-ae15c4d6c40a"
+          ],
+          "filesTabEntryIds": {
+            "tab-df371cb7-cd0d-4221-9943-9f5cfd6bc5e4": [
+              "db4148b7-5491-4263-8674-005e3bcb8993",
+              "90656ca4-3c3b-465e-abb2-7894144028c6"
+            ]
+          },
+          "filesTabAllowMove": false
+        }
+      ]
+    },
+    {
+      "id": "atpl-tkp-send-customer",
+      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
+      "name": "Зафиксировать отправку заказчику",
+      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Зафиксировать отправку заказчику",
+      "trigger_option_id": "list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50",
+      "step_order": 0,
+      "is_blocking": true,
+      "kind": "single",
+      "launch_conditions": {
+        "match": "all",
+        "rules": [],
+        "version": 1
+      },
+      "assignee": {
+        "type": "relatedField",
+        "fieldId": "field-d8ec5a44-6c39-4a73-8a38-103b271f3e17",
+        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+      },
+      "watchers": {
+        "type": "none"
+      },
+      "outcomes": [
+        {
+          "id": "aout-6c633079-4cc4-4261-a7a6-5055e6296fe3",
+          "color": "#22c55e",
+          "label": "Отправлено",
+          "actions": [
+            {
+              "id": "aact-9607087a-a783-4165-bf1f-63d2026993df",
+              "kind": "setField",
+              "value": "list-c9c28e55-dfe4-481f-8494-2a18d52ba661",
+              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
+            },
+            {
+              "id": "aact-51512e78-8a6d-42ad-bbb1-0b57f2bab93a",
+              "kind": "setField",
+              "value": "",
+              "fieldId": "__tkp_approval_revision_id__"
+            },
+            {
+              "id": "aact-86d7f6c4-a656-42c1-9ece-05ac04de4bf0",
+              "kind": "setField",
+              "value": "",
+              "fieldId": "__tkp_approval_submitted_at__"
+            },
+            {
+              "id": "aact-f88006e6-236b-4a03-8dc5-fea0a09ef63b",
+              "kind": "setField",
+              "value": "",
+              "fieldId": "__tkp_approval_step__"
+            },
+            {
+              "id": "aact-49c0697f-e611-4259-ba70-791098c7fa48",
+              "kind": "setField",
+              "value": "",
+              "fieldId": "__tkp_approval_return_to_step__"
+            },
+            {
+              "id": "aact-670f522a-5e75-47cc-af4f-aebb1b3327ed",
+              "kind": "setField",
+              "value": "",
+              "fieldId": "__tkp_approval_history__"
+            },
+            {
+              "id": "aact-a9871dbd-0247-4948-b67a-34f36dc10e30",
+              "kind": "updateRecords",
+              "entityId": "entity-92b11740-64de-40bc-9687-3194f33fdba0",
+              "linkMode": "relation",
+              "mappings": [
+                {
+                  "source": "list-a4ba825e-4048-4c7a-ab60-b27002644a6e",
+                  "targetFieldId": "field-09cf11df-e26b-4d70-840a-9cc71c825016"
+                }
+              ],
+              "linkFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+            }
+          ],
+          "isReturn": false,
+          "buttonMode": "auto",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "fieldAccess": {
+            "reasonFieldId": null,
+            "relatedReasonId": null,
+            "visibleFieldIds": [],
+            "readonlyFieldIds": [],
+            "requiredFieldIds": [],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
+        }
+      ],
+      "sla": null,
+      "materials": [],
+      "created_at": "2026-11-26T08:32:02.379967+00:00",
+      "updated_at": "2026-11-26T08:32:02.379967+00:00",
+      "description": "",
+      "launch_phase": "onEnter",
+      "enabled": true,
+      "view_fields_placement": "afterSelect",
+      "field_access": {
+        "reasonFieldId": null,
+        "relatedReasonId": null,
+        "visibleFieldIds": [],
+        "readonlyFieldIds": [],
+        "requiredFieldIds": [],
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "relatedVisibleFields": []
+      },
+      "actions": []
+    },
+    {
+      "id": "atpl-tkp-select-dept-heads",
+      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
+      "name": "Выбрать руководителей отделов для расчета трудозатрат по лиду",
+      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Выбрать руководителей отделов для расчета трудозатрат по лиду",
+      "trigger_option_id": "list-tkp-select-departments",
+      "step_order": 0,
+      "is_blocking": true,
+      "kind": "single",
+      "launch_conditions": {
+        "match": "all",
+        "rules": [],
+        "version": 1
+      },
+      "assignee": {
+        "type": "relatedField",
+        "fanOut": false,
+        "fieldId": "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66",
+        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+      },
+      "watchers": {
+        "type": "none"
+      },
+      "outcomes": [
+        {
+          "id": "aout-cbd0e77a-15cc-4aad-b67f-8a373bae241e",
+          "color": "#22c55e",
+          "label": "Готово",
+          "actions": [
+            {
+              "id": "aact-8b96ce8d-e3a1-40b6-96e8-e0fa4b818932",
+              "kind": "setField",
+              "value": "list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd",
+              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
+            },
+            {
+              "id": "aact-1cba134e-4202-4d69-80a5-ccd475bfe051",
+              "kind": "updateRecords",
+              "entityId": "entity-92b11740-64de-40bc-9687-3194f33fdba0",
+              "linkMode": "relation",
+              "mappings": [
+                {
+                  "source": "list-c98611ec-0345-4af2-8b7e-cf620a56f5e0",
+                  "targetFieldId": "field-09cf11df-e26b-4d70-840a-9cc71c825016"
+                }
+              ],
+              "linkFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+            }
+          ],
+          "isReturn": false,
+          "buttonMode": "auto",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "fieldAccess": {
+            "reasonFieldId": null,
+            "fieldAskOptions": {
+              "field-tkp-stage-departments-seed": {
+                "relationGroupsMode": "nested"
+              }
+            },
+            "relatedReasonId": null,
+            "visibleFieldIds": [
+              "field-tkp-stage-departments-seed",
+              "field-tkp-calc-deadline-seed",
+              "field-tkp-heads-comment-seed"
+            ],
+            "readonlyFieldIds": [],
+            "requiredFieldIds": [
+              "field-tkp-stage-departments-seed",
+              "field-tkp-calc-deadline-seed",
+              "field-tkp-heads-comment-seed"
+            ],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
+        }
+      ],
+      "sla": null,
+      "materials": [],
+      "created_at": "2026-11-26T08:32:01.369723+00:00",
+      "updated_at": "2026-11-26T08:32:01.369723+00:00",
+      "description": "",
+      "launch_phase": "onEnter",
+      "enabled": true,
+      "view_fields_placement": "afterSelect",
+      "field_access": {
+        "reasonFieldId": null,
+        "relatedReasonId": null,
+        "visibleFieldIds": [],
+        "readonlyFieldIds": [],
+        "requiredFieldIds": [],
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "requireTimeTracking": true,
+        "relatedVisibleFields": []
+      },
+      "actions": []
+    },
+    {
+      "id": "atpl-tkp-chief-approve",
+      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
+      "name": "Согласовать итоговый расчет по лиду",
+      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Согласовать итоговый расчет по лиду",
+      "trigger_option_id": "list-acaaeb37-4846-4a54-8c78-2231a8ed403c",
+      "step_order": 0,
+      "is_blocking": true,
+      "kind": "decision",
+      "launch_conditions": {
+        "match": "all",
+        "rules": [],
+        "version": 1
+      },
+      "assignee": {
+        "type": "relatedField",
+        "fieldId": "field-lead-chief-engineer-seed",
+        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+      },
+      "watchers": {
+        "type": "none"
+      },
+      "outcomes": [
+        {
+          "id": "aout-860e3edf-a773-4ea3-ac47-c57ac85d117b",
+          "color": "#22c55e",
+          "label": "Согласовано",
+          "actions": [
+            {
+              "id": "aact-74934c94-ffb5-450c-bc7a-8e38a5081463",
+              "kind": "setField",
+              "value": "list-45e87a17-c9cd-4402-af54-6edb4250bee3",
+              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
+            }
+          ],
+          "isReturn": false,
+          "buttonMode": "auto",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "fieldAccess": {
+            "reasonFieldId": null,
+            "relatedReasonId": null,
+            "visibleFieldIds": [],
+            "readonlyFieldIds": [],
+            "requiredFieldIds": [],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
+        },
+        {
+          "id": "aout-767a3af9-a30a-4ee4-9287-73db449dc977",
+          "color": "#ef4444",
+          "label": "Не согласовано",
+          "actions": [
+            {
+              "id": "aact-0a96abbc-e4c5-4b76-95d1-6f769407daa8",
+              "kind": "setField",
+              "value": "list-2940589b-616a-4975-a3c0-a0110a72558c",
+              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
+            }
+          ],
+          "isReturn": true,
+          "buttonMode": "auto",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "fieldAccess": {
+            "reasonFieldId": "field-tkp-heads-comment-seed",
+            "relatedReasonId": null,
+            "visibleFieldIds": ["field-tkp-heads-comment-seed"],
+            "readonlyFieldIds": [],
+            "requiredFieldIds": ["field-tkp-heads-comment-seed"],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
+        }
+      ],
+      "sla": {
+        "hours": 2,
+        "calendar": "247"
+      },
+      "materials": [],
+      "created_at": "2026-11-26T08:32:01.814728+00:00",
+      "updated_at": "2026-11-26T08:32:01.814728+00:00",
+      "description": "",
+      "launch_phase": "onEnter",
+      "enabled": true,
+      "view_fields_placement": "afterSelect",
+      "field_access": {
+        "reasonFieldId": null,
+        "relatedReasonId": null,
+        "visibleFieldIds": [],
+        "readonlyFieldIds": [],
+        "requiredFieldIds": [],
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "requireTimeTracking": true,
+        "relatedVisibleFields": []
+      },
+      "actions": []
+    },
+    {
       "id": "atpl-tkp-after-depts-advance",
       "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
-      "name": "Переход на заполнение ГИПа",
+      "name": "Переход к расчёту ГИПа",
       "name_template": "",
       "trigger_option_id": "list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd",
       "step_order": 1,
@@ -401,17 +1498,18 @@
       },
       "outcomes": [
         {
-          "id": "aout-1ef03414-59c8-4371-9170-acfb98cbebaa",
+          "id": "aout-56526319-68a1-4061-b583-ca679ca05cd9",
           "color": null,
           "label": "Авто",
           "actions": [
             {
-              "id": "aact-45d1d1a9-4e45-4b00-a739-49b7ddd1f9da",
+              "id": "aact-e8c21614-123a-4b0c-8f74-779d995c71c1",
               "kind": "setField",
               "value": "list-2940589b-616a-4975-a3c0-a0110a72558c",
               "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
             }
           ],
+          "isReturn": false,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -419,66 +1517,74 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": null,
+            "relatedReasonId": null,
             "visibleFieldIds": [],
             "readonlyFieldIds": [],
             "requiredFieldIds": [],
-            "requireAttachment": false
-          }
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
         }
       ],
       "sla": null,
       "materials": [],
-      "created_at": "2026-11-18T21:50:09.969559+00:00",
-      "updated_at": "2026-11-18T21:50:09.969559+00:00",
+      "created_at": "2026-11-26T08:32:01.5903+00:00",
+      "updated_at": "2026-11-26T08:32:01.5903+00:00",
       "description": "",
       "launch_phase": "onEnter",
       "enabled": true,
       "view_fields_placement": "afterSelect",
       "field_access": {
-        "relatedFields": [],
+        "reasonFieldId": null,
+        "relatedReasonId": null,
         "visibleFieldIds": [],
         "readonlyFieldIds": [],
         "requiredFieldIds": [],
-        "requireAttachment": false
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "relatedVisibleFields": []
       },
       "actions": []
     },
     {
-      "id": "atpl-tkp-approve-gd",
+      "id": "atpl-tkp-gip-final",
       "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
-      "name": "Согласовать ТКП — Генеральный директор",
-      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Согласовать ТКП — Генеральный директор",
-      "trigger_option_id": "list-a325f76f-1775-4bee-8506-351fe3eb7b29",
+      "name": "Проверить и утвердить итоговый расчет ТКП",
+      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Проверить и утвердить итоговый расчет ТКП",
+      "trigger_option_id": "list-2940589b-616a-4975-a3c0-a0110a72558c",
       "step_order": 0,
       "is_blocking": true,
-      "kind": "decision",
+      "kind": "single",
       "launch_conditions": {
         "match": "all",
         "rules": [],
         "version": 1
       },
       "assignee": {
-        "type": "role",
-        "roleId": "role-system-admin",
-        "completeWhen": "any"
+        "type": "relatedField",
+        "fieldId": "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66",
+        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
       },
       "watchers": {
         "type": "none"
       },
       "outcomes": [
         {
-          "id": "aout-32401271-beaf-47d4-9fc1-a9c2da82d3f7",
+          "id": "aout-cf144b80-0dc2-4a54-9a2c-7a241a1b708c",
           "color": "#22c55e",
-          "label": "Согласовать",
+          "label": "Готово",
           "actions": [
             {
-              "id": "aact-2d781e36-5dee-4c4a-a881-82a877d88928",
+              "id": "aact-62d877e4-7cbd-4675-a2ca-ffc134ab0fd6",
               "kind": "setField",
-              "value": "list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50",
+              "value": "list-acaaeb37-4846-4a54-8c78-2231a8ed403c",
               "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
             }
           ],
+          "isReturn": false,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -486,54 +1592,118 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": null,
+            "relatedReasonId": null,
             "visibleFieldIds": [],
             "readonlyFieldIds": [],
             "requiredFieldIds": [],
-            "requireAttachment": false
-          }
-        },
-        {
-          "id": "aout-c18b7023-9c14-473d-9533-f393a6ede1b7",
-          "color": "#ef4444",
-          "label": "Вернуть менеджеру",
-          "actions": [
-            {
-              "id": "aact-bc9096e0-93dc-4675-8909-47f96a136906",
-              "kind": "setField",
-              "value": "list-45e87a17-c9cd-4402-af54-6edb4250bee3",
-              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
-            }
-          ],
-          "buttonMode": "auto",
-          "conditions": {
-            "match": "all",
-            "rules": [],
-            "version": 1
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
           },
-          "fieldAccess": {
-            "relatedFields": [],
-            "visibleFieldIds": ["field-tkp-heads-comment-seed"],
-            "readonlyFieldIds": [],
-            "requiredFieldIds": ["field-tkp-heads-comment-seed"],
-            "requireAttachment": false
-          }
+          "keepFilledData": true
         }
       ],
-      "sla": null,
+      "sla": {
+        "hours": 4,
+        "calendar": "247"
+      },
       "materials": [],
-      "created_at": "2026-11-18T21:50:10.628285+00:00",
-      "updated_at": "2026-11-18T21:50:10.628285+00:00",
+      "created_at": "2026-11-26T08:32:01.702114+00:00",
+      "updated_at": "2026-11-26T08:32:01.702114+00:00",
       "description": "",
       "launch_phase": "onEnter",
       "enabled": true,
       "view_fields_placement": "afterSelect",
       "field_access": {
-        "relatedFields": [],
+        "reasonFieldId": null,
+        "relatedReasonId": null,
         "visibleFieldIds": [],
         "readonlyFieldIds": [],
         "requiredFieldIds": [],
-        "requireAttachment": false
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "requireTimeTracking": true,
+        "relatedVisibleFields": []
+      },
+      "actions": []
+    },
+    {
+      "id": "atpl-tkp-form-commercial",
+      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
+      "name": "Сформировать ТКП",
+      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Сформировать ТКП",
+      "trigger_option_id": "list-45e87a17-c9cd-4402-af54-6edb4250bee3",
+      "step_order": 0,
+      "is_blocking": true,
+      "kind": "single",
+      "launch_conditions": {
+        "match": "all",
+        "rules": [],
+        "version": 1
+      },
+      "assignee": {
+        "type": "relatedField",
+        "fieldId": "field-d8ec5a44-6c39-4a73-8a38-103b271f3e17",
+        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+      },
+      "watchers": {
+        "type": "none"
+      },
+      "outcomes": [
+        {
+          "id": "aout-d987a9da-9ea6-4b8b-a665-17fa1255a2d7",
+          "color": "#22c55e",
+          "label": "Готово",
+          "actions": [
+            {
+              "id": "aact-9b9f1abc-bd08-4a62-b67f-a8df3d6af440",
+              "kind": "setField",
+              "value": "list-c69b63d0-45a6-4882-adcb-3a16b6449550",
+              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
+            }
+          ],
+          "isReturn": false,
+          "buttonMode": "auto",
+          "conditions": {
+            "match": "all",
+            "rules": [],
+            "version": 1
+          },
+          "fieldAccess": {
+            "reasonFieldId": null,
+            "relatedReasonId": null,
+            "visibleFieldIds": [],
+            "readonlyFieldIds": [],
+            "requiredFieldIds": [],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
+        }
+      ],
+      "sla": {
+        "hours": 2,
+        "calendar": "247"
+      },
+      "materials": [],
+      "created_at": "2026-11-26T08:32:01.930834+00:00",
+      "updated_at": "2026-11-26T08:32:01.930834+00:00",
+      "description": "",
+      "launch_phase": "onEnter",
+      "enabled": true,
+      "view_fields_placement": "afterSelect",
+      "field_access": {
+        "reasonFieldId": null,
+        "relatedReasonId": null,
+        "visibleFieldIds": [],
+        "readonlyFieldIds": [],
+        "requiredFieldIds": [],
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "requireTimeTracking": true,
+        "relatedVisibleFields": []
       },
       "actions": []
     },
@@ -560,10 +1730,18 @@
       },
       "outcomes": [
         {
-          "id": "aout-4856ae78-c1df-4e76-aed8-0d44985b811e",
+          "id": "aout-43b8d6e1-8cc2-4c6d-a41d-cc88c35522bc",
           "color": "#22c55e",
           "label": "Готово",
-          "actions": [],
+          "actions": [
+            {
+              "id": "act-6ce3f7ad-ef12-407b-b482-a6fe21749b01",
+              "kind": "setField",
+              "value": "list-50b1cc0b-593a-4fcf-bc18-be4250a91bfe",
+              "fieldId": "field-09cf11df-e26b-4d70-840a-9cc71c825016"
+            }
+          ],
+          "isReturn": false,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -571,7 +1749,19 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": null,
+            "recordFieldIds": [
+              "field-0d7e7514-84cf-498d-8660-556ce7f8b903",
+              "field-d2e21c46-caa0-4327-ab2d-8d5a4445eec9",
+              "field-fb994696-9b90-4aa9-ad37-4ac2322910e7",
+              "field-2a24689c-d3ac-41f7-b1b8-6feee69855f6",
+              "field-16700f42-1f14-4f3d-9a64-f123c2df3180",
+              "field-lead-chief-engineer-seed",
+              "field-17cec197-f54e-41fc-97e8-ad6c2f8d205b"
+            ],
+            "commentFieldIds": ["field-17cec197-f54e-41fc-97e8-ad6c2f8d205b"],
+            "fieldAskOptions": {},
+            "relatedReasonId": null,
             "visibleFieldIds": [
               "field-0d7e7514-84cf-498d-8660-556ce7f8b903",
               "field-d2e21c46-caa0-4327-ab2d-8d5a4445eec9",
@@ -581,7 +1771,7 @@
               "field-lead-chief-engineer-seed",
               "field-17cec197-f54e-41fc-97e8-ad6c2f8d205b"
             ],
-            "readonlyFieldIds": [],
+            "relatedRecordIds": [],
             "requiredFieldIds": [
               "field-0d7e7514-84cf-498d-8660-556ce7f8b903",
               "field-d2e21c46-caa0-4327-ab2d-8d5a4445eec9",
@@ -590,26 +1780,46 @@
               "field-16700f42-1f14-4f3d-9a64-f123c2df3180",
               "field-lead-chief-engineer-seed"
             ],
-            "requireAttachment": false
-          }
+            "relatedCommentIds": [],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
         }
       ],
       "sla": null,
-      "materials": [],
-      "created_at": "2026-11-18T21:50:09.309711+00:00",
-      "updated_at": "2026-11-18T21:50:09.309711+00:00",
+      "materials": [
+        "uploadTarget:tab-df371cb7-cd0d-4221-9943-9f5cfd6bc5e4:db4148b7-5491-4263-8674-005e3bcb8993"
+      ],
+      "created_at": "2026-11-26T08:32:00.920574+00:00",
+      "updated_at": "2026-11-27T13:39:13.765+00:00",
       "description": "",
-      "launch_phase": "onEnter",
+      "launch_phase": "beforeEnter",
       "enabled": true,
       "view_fields_placement": "afterSelect",
       "field_access": {
-        "relatedFields": [],
+        "reasonFieldId": null,
+        "recordFieldIds": [],
+        "commentFieldIds": [],
+        "fieldAskOptions": {},
+        "relatedReasonId": null,
         "visibleFieldIds": [],
-        "readonlyFieldIds": [],
+        "relatedRecordIds": [],
         "requiredFieldIds": [],
-        "requireAttachment": false
+        "relatedCommentIds": [],
+        "requireAttachment": false,
+        "relatedRequiredIds": [],
+        "relatedVisibleFields": []
       },
-      "actions": []
+      "actions": [
+        {
+          "id": "aact-3e1bb9c7-43d1-4059-b01c-3663c1df0114",
+          "kind": "setField",
+          "value": "{{field-fb994696-9b90-4aa9-ad37-4ac2322910e7.field-funnel-chief-seed}}",
+          "fieldId": "field-lead-chief-engineer-seed"
+        }
+      ]
     },
     {
       "id": "atpl-lead-chief-decision",
@@ -634,12 +1844,12 @@
       },
       "outcomes": [
         {
-          "id": "aout-ac034d8c-3ddf-43be-b96b-8f1c2d0bd83e",
+          "id": "aout-2c9ba70d-35f7-4766-92bb-31c42e86fc42",
           "color": "#22c55e",
           "label": "Берем в работу",
           "actions": [
             {
-              "id": "aact-070738cf-72a9-4398-b410-59b1b710e8e0",
+              "id": "aact-8920c375-e5da-42bb-9551-6a878da1f237",
               "kind": "createRecord",
               "entityId": "entity-33de9416-88f2-4360-9f96-9c71d0886fbc",
               "mappings": [
@@ -651,17 +1861,47 @@
                   "source": "{{field-c071107e-4baf-4926-ac0b-a1822a0d364b}}",
                   "targetFieldId": "field-8a5551bb-3a87-4007-a03a-1d1c3102312d"
                 }
-              ],
-              "multiple": false,
-              "askFieldIds": []
+              ]
             },
             {
-              "id": "aact-df619221-d0da-4085-8172-76462c783dbc",
+              "id": "aact-d01db2bc-2251-4667-818c-422830184aee",
+              "kind": "updateRecords",
+              "entityId": "entity-7ecbb3e8-ec93-4e16-9539-7272ff979839",
+              "linkMode": "backRelation",
+              "mappings": [
+                {
+                  "source": "{{created}}",
+                  "targetFieldId": "field-42853a00-aadc-40eb-b6f6-98bb0dbe541a"
+                }
+              ],
+              "linkFieldId": "field-5da97a4c-d240-43f2-80d8-d35eddecb7c1"
+            },
+            {
+              "id": "aact-1d4bd843-7932-47c0-84e9-836258338f58",
+              "kind": "createRecord",
+              "entityId": "entity-7ecbb3e8-ec93-4e16-9539-7272ff979839",
+              "mappings": [
+                {
+                  "source": "{{field-c071107e-4baf-4926-ac0b-a1822a0d364b}}",
+                  "targetFieldId": "field-e9da05d5-93d2-4d3a-8cef-e97bc639f2df"
+                }
+              ],
+              "multiple": true,
+              "alsoLinkTrigger": true,
+              "parentFromRelated": [
+                {
+                  "linkedTabId": "tab-4b478146-7a94-4679-b2fa-ea49af4ec263"
+                }
+              ]
+            },
+            {
+              "id": "aact-f7730e48-528e-4d90-98fc-ca469bc04af8",
               "kind": "setField",
               "value": "list-aad1e473-4c06-4e58-a615-f175c091d282",
               "fieldId": "field-09cf11df-e26b-4d70-840a-9cc71c825016"
             }
           ],
+          "isReturn": false,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -669,33 +1909,43 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": null,
+            "recordFieldIds": [
+              "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66",
+              "field-lead-gip-comment-seed"
+            ],
+            "commentFieldIds": [],
+            "fieldAskOptions": {},
+            "relatedReasonId": null,
             "visibleFieldIds": [
               "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66",
-              "field-lead-gip-comment-seed",
-              "field-lead-gip-assign-date-seed"
+              "field-lead-gip-comment-seed"
             ],
-            "readonlyFieldIds": [],
+            "relatedRecordIds": [],
             "requiredFieldIds": [
               "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66",
-              "field-lead-gip-comment-seed",
-              "field-lead-gip-assign-date-seed"
+              "field-lead-gip-comment-seed"
             ],
-            "requireAttachment": false
-          }
+            "relatedCommentIds": [],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
         },
         {
-          "id": "aout-309125ab-0882-41a9-84f9-1f28f29ba31c",
+          "id": "aout-3fedccce-c078-4e9d-94c6-9e5f8ed44520",
           "color": "#ef4444",
           "label": "Не берем в работу",
           "actions": [
             {
-              "id": "aact-a069ecc3-6bf0-4333-9dc9-a4a856604b64",
+              "id": "aact-2cb11512-db10-4a9e-b18f-5c4b8966ba9a",
               "kind": "setField",
               "value": "list-c1cc666d-75c5-42b6-a1cc-62e00622c27c",
               "fieldId": "field-09cf11df-e26b-4d70-840a-9cc71c825016"
             }
           ],
+          "isReturn": true,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -703,94 +1953,20 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": "field-lead-reject-reason-seed",
+            "recordFieldIds": ["field-lead-reject-reason-seed"],
+            "commentFieldIds": [],
+            "fieldAskOptions": {},
+            "relatedReasonId": null,
             "visibleFieldIds": ["field-lead-reject-reason-seed"],
-            "readonlyFieldIds": [],
+            "relatedRecordIds": [],
             "requiredFieldIds": ["field-lead-reject-reason-seed"],
-            "requireAttachment": false
-          }
-        }
-      ],
-      "sla": {
-        "hours": 24,
-        "calendar": "247"
-      },
-      "materials": [],
-      "created_at": "2026-11-18T21:50:09.420798+00:00",
-      "updated_at": "2026-11-18T21:50:09.420798+00:00",
-      "description": "",
-      "launch_phase": "onEnter",
-      "enabled": true,
-      "view_fields_placement": "afterSelect",
-      "field_access": {
-        "relatedFields": [],
-        "visibleFieldIds": [],
-        "readonlyFieldIds": [],
-        "requiredFieldIds": [],
-        "requireAttachment": false,
-        "requireTimeTracking": true
-      },
-      "actions": []
-    },
-    {
-      "id": "atpl-lead-choose-lead-dept",
-      "scenario_id": "ascen-7bb64fab-36db-4695-844e-86f3e62bf259",
-      "name": "Выбрать ведущий отдел для работы с лидом",
-      "name_template": "{{field-c071107e-4baf-4926-ac0b-a1822a0d364b}}_Выбрать ведущий отдел для работы с лидом",
-      "trigger_option_id": "list-aad1e473-4c06-4e58-a615-f175c091d282",
-      "step_order": 0,
-      "is_blocking": true,
-      "kind": "single",
-      "launch_conditions": {
-        "match": "all",
-        "rules": [],
-        "version": 1
-      },
-      "assignee": {
-        "type": "field",
-        "fieldId": "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66"
-      },
-      "watchers": {
-        "type": "none"
-      },
-      "outcomes": [
-        {
-          "id": "aout-4bf69362-46ff-48fd-b318-20f1d71fe3d8",
-          "color": "#22c55e",
-          "label": "Заполнить данные",
-          "actions": [],
-          "buttonMode": "auto",
-          "conditions": {
-            "match": "all",
-            "rules": [],
-            "version": 1
+            "relatedCommentIds": [],
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
           },
-          "fieldAccess": {
-            "relatedFields": [
-              {
-                "id": "rel-proto-dept",
-                "fieldId": "field-aeaa4a93-6c85-41e7-a1f1-b7305ea66ec6",
-                "required": true,
-                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c"
-              },
-              {
-                "id": "rel-proto-stages",
-                "fieldId": "field-8411906a-c6a2-49cb-a357-eacced6eb371",
-                "required": true,
-                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c"
-              },
-              {
-                "id": "rel-proto-gip-desc",
-                "fieldId": "field-114ed87b-6b59-48ed-a175-1220f2d55dc8",
-                "required": true,
-                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c"
-              }
-            ],
-            "visibleFieldIds": [],
-            "readonlyFieldIds": [],
-            "requiredFieldIds": [],
-            "requireAttachment": false
-          }
+          "keepFilledData": true
         }
       ],
       "sla": {
@@ -798,114 +1974,49 @@
         "calendar": "247"
       },
       "materials": [],
-      "created_at": "2026-11-18T21:50:09.531429+00:00",
-      "updated_at": "2026-11-18T21:50:09.531429+00:00",
+      "created_at": "2026-11-26T08:32:01.030277+00:00",
+      "updated_at": "2026-11-27T11:07:30.92+00:00",
       "description": "",
       "launch_phase": "onEnter",
       "enabled": true,
       "view_fields_placement": "afterSelect",
       "field_access": {
-        "relatedFields": [],
+        "reasonFieldId": null,
+        "recordFieldIds": [],
+        "commentFieldIds": [],
+        "fieldAskOptions": {},
+        "relatedReasonId": null,
         "visibleFieldIds": [],
-        "readonlyFieldIds": [],
+        "relatedRecordIds": [],
         "requiredFieldIds": [],
+        "relatedCommentIds": [],
         "requireAttachment": false,
-        "requireTimeTracking": true
+        "relatedRequiredIds": [],
+        "relatedVisibleFields": []
       },
-      "actions": []
-    },
-    {
-      "id": "atpl-lead-dept-head-tz",
-      "scenario_id": "ascen-7bb64fab-36db-4695-844e-86f3e62bf259",
-      "name": "Ознакомиться с ТЗ и заполнить шаблон запуска проекта",
-      "name_template": "{{field-c071107e-4baf-4926-ac0b-a1822a0d364b}}_Ознакомиться с ТЗ и заполнить шаблон запуска проекта",
-      "trigger_option_id": "list-aad1e473-4c06-4e58-a615-f175c091d282",
-      "step_order": 1,
-      "is_blocking": true,
-      "kind": "single",
-      "launch_conditions": {
-        "match": "all",
-        "rules": [],
-        "version": 1
-      },
-      "assignee": {
-        "type": "relatedField",
-        "fanOut": false,
-        "fieldId": "field-640540ba-4b47-4e22-8270-b4bfbff081fd",
-        "linkedChild": {
-          "tabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c",
-          "entityId": "entity-7ecbb3e8-ec93-4e16-9539-7272ff979839",
-          "parentFieldId": "field-5da97a4c-d240-43f2-80d8-d35eddecb7c1"
-        },
-        "relationFieldId": "field-aeaa4a93-6c85-41e7-a1f1-b7305ea66ec6"
-      },
-      "watchers": {
-        "type": "none"
-      },
-      "outcomes": [
+      "actions": [
         {
-          "id": "aout-ca4a2b91-ed7a-427a-8ab9-623e70f2f178",
-          "color": "#22c55e",
-          "label": "Выполнено",
-          "actions": [
-            {
-              "id": "aact-ac2484a3-2cce-4bda-85f1-bb952c37d02f",
-              "kind": "setField",
-              "value": "list-076966e5-8752-49dc-9fef-566defac3053",
-              "fieldId": "field-09cf11df-e26b-4d70-840a-9cc71c825016"
-            }
+          "id": "act-78f45e86-9556-4204-910d-5642f27e8b50",
+          "kind": "viewTabs",
+          "tabIds": [
+            "tab-df371cb7-cd0d-4221-9943-9f5cfd6bc5e4",
+            "tab-d1ff6740-bd76-4387-8db7-ae15c4d6c40a"
           ],
-          "buttonMode": "auto",
-          "conditions": {
-            "match": "all",
-            "rules": [],
-            "version": 1
+          "filesTabEntryIds": {
+            "tab-df371cb7-cd0d-4221-9943-9f5cfd6bc5e4": [
+              "db4148b7-5491-4263-8674-005e3bcb8993",
+              "90656ca4-3c3b-465e-abb2-7894144028c6"
+            ]
           },
-          "fieldAccess": {
-            "relatedFields": [
-              {
-                "id": "rel-proto-dept-desc",
-                "fieldId": "field-343604c3-ff4d-4bca-a0e3-f57e1c11b4b5",
-                "required": true,
-                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c"
-              },
-              {
-                "id": "rel-proto-gip-ro",
-                "fieldId": "field-114ed87b-6b59-48ed-a175-1220f2d55dc8",
-                "required": false,
-                "linkedTabId": "tab-2f1f0176-8a95-4622-acb7-c5cc4683e16c"
-              }
-            ],
-            "visibleFieldIds": [],
-            "readonlyFieldIds": [],
-            "requiredFieldIds": [],
-            "requireAttachment": false
-          }
+          "filesTabAllowMove": true
         }
-      ],
-      "sla": null,
-      "materials": [],
-      "created_at": "2026-11-18T21:50:09.641394+00:00",
-      "updated_at": "2026-11-18T21:50:09.641394+00:00",
-      "description": "",
-      "launch_phase": "onEnter",
-      "enabled": true,
-      "view_fields_placement": "afterSelect",
-      "field_access": {
-        "relatedFields": [],
-        "visibleFieldIds": [],
-        "readonlyFieldIds": [],
-        "requiredFieldIds": [],
-        "requireAttachment": false,
-        "requireTimeTracking": true
-      },
-      "actions": []
+      ]
     },
     {
       "id": "atpl-tkp-approve-rko",
       "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
-      "name": "Согласовать ТКП — Руководитель коммерческой группы",
-      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Согласовать ТКП — Руководитель коммерческой группы",
+      "name": "Согласовать ТКП — Руководитель отдела менеджера",
+      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Согласовать ТКП — Руководитель отдела менеджера",
       "trigger_option_id": "list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5",
       "step_order": 0,
       "is_blocking": true,
@@ -916,9 +2027,12 @@
         "version": 1
       },
       "assignee": {
-        "via": ["field-16700f42-1f14-4f3d-9a64-f123c2df3180"],
+        "via": [
+          "field-d8ec5a44-6c39-4a73-8a38-103b271f3e17",
+          "field-868917ac-2d79-4e8a-b28d-165f7b126ce7"
+        ],
         "type": "relatedField",
-        "fieldId": "field-d1e55e3e-b7d6-4ee1-8019-941ebf8ac667",
+        "fieldId": "field-640540ba-4b47-4e22-8270-b4bfbff081fd",
         "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
       },
       "watchers": {
@@ -926,17 +2040,18 @@
       },
       "outcomes": [
         {
-          "id": "aout-e26aa7a8-3b0f-4269-9367-5019bc25efd7",
+          "id": "aout-b8d969a1-b6d5-475e-848a-80bf142417de",
           "color": "#22c55e",
           "label": "Согласовать",
           "actions": [
             {
-              "id": "aact-29dd140b-8452-4e63-856b-61c67d35a324",
+              "id": "aact-594b0d3b-31cb-4a93-8ae2-89aaa1457610",
               "kind": "setField",
               "value": "list-a325f76f-1775-4bee-8506-351fe3eb7b29",
               "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
             }
           ],
+          "isReturn": false,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -944,25 +2059,30 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": null,
+            "relatedReasonId": null,
             "visibleFieldIds": [],
             "readonlyFieldIds": [],
             "requiredFieldIds": [],
-            "requireAttachment": false
-          }
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
         },
         {
-          "id": "aout-5db17e52-c1c4-4512-a016-e915b2a1fdfe",
+          "id": "aout-56580fe4-9b9c-42dd-8b0f-efef85ceb18b",
           "color": "#ef4444",
           "label": "Вернуть менеджеру",
           "actions": [
             {
-              "id": "aact-b0af3aa0-d328-4897-a6ca-b11e0dcaae90",
+              "id": "aact-50344ce1-f2c1-4340-a891-ed338073b741",
               "kind": "setField",
               "value": "list-45e87a17-c9cd-4402-af54-6edb4250bee3",
               "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
             }
           ],
+          "isReturn": true,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -970,122 +2090,49 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": "field-tkp-heads-comment-seed",
+            "relatedReasonId": null,
             "visibleFieldIds": ["field-tkp-heads-comment-seed"],
             "readonlyFieldIds": [],
             "requiredFieldIds": ["field-tkp-heads-comment-seed"],
-            "requireAttachment": false
-          }
-        }
-      ],
-      "sla": null,
-      "materials": [],
-      "created_at": "2026-11-18T21:50:10.520784+00:00",
-      "updated_at": "2026-11-18T21:50:10.520784+00:00",
-      "description": "",
-      "launch_phase": "onEnter",
-      "enabled": true,
-      "view_fields_placement": "afterSelect",
-      "field_access": {
-        "relatedFields": [],
-        "visibleFieldIds": [],
-        "readonlyFieldIds": [],
-        "requiredFieldIds": [],
-        "requireAttachment": false
-      },
-      "actions": []
-    },
-    {
-      "id": "atpl-tkp-select-dept-heads",
-      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
-      "name": "Выбрать руководителей отделов для расчета трудозатрат по лиду",
-      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Выбрать руководителей отделов для расчета трудозатрат по лиду",
-      "trigger_option_id": "list-e52005a1-7ef4-4e84-b3a4-51eae02b8fc1",
-      "step_order": 0,
-      "is_blocking": true,
-      "kind": "single",
-      "launch_conditions": {
-        "match": "all",
-        "rules": [],
-        "version": 1
-      },
-      "assignee": {
-        "type": "relatedField",
-        "fanOut": false,
-        "fieldId": "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66",
-        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
-      },
-      "watchers": {
-        "type": "none"
-      },
-      "outcomes": [
-        {
-          "id": "aout-b0051964-97e2-4a9b-b859-bddf93806090",
-          "color": "#22c55e",
-          "label": "Готово",
-          "actions": [
-            {
-              "id": "aact-2424c60d-f0b0-4bca-bd70-0c111ff4520e",
-              "kind": "createRecord",
-              "entityId": "entity-dept-calculations-seed",
-              "mappings": [
-                {
-                  "source": "{{field-tkp-stage-departments-seed}}",
-                  "targetFieldId": "field-deptcalc-groups-seed"
-                }
-              ],
-              "multiple": false,
-              "askFieldIds": []
-            },
-            {
-              "id": "aact-880a24ed-af55-45a7-8eef-705a44c6c14f",
-              "kind": "setField",
-              "value": "list-a2770d1f-b9f5-4d3a-bbc8-8285f985ffcd",
-              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
-            }
-          ],
-          "buttonMode": "auto",
-          "conditions": {
-            "match": "all",
-            "rules": [],
-            "version": 1
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
           },
-          "fieldAccess": {
-            "relatedFields": [],
-            "visibleFieldIds": [
-              "field-tkp-project-stages-seed",
-              "field-tkp-stage-departments-seed",
-              "field-tkp-calc-deadline-seed",
-              "field-tkp-heads-comment-seed"
-            ],
-            "readonlyFieldIds": [],
-            "requiredFieldIds": [
-              "field-tkp-project-stages-seed",
-              "field-tkp-stage-departments-seed",
-              "field-tkp-calc-deadline-seed",
-              "field-tkp-heads-comment-seed"
-            ],
-            "requireAttachment": false
-          }
+          "keepFilledData": true
         }
       ],
       "sla": null,
       "materials": [],
-      "created_at": "2026-11-18T21:50:09.752315+00:00",
-      "updated_at": "2026-11-18T21:50:09.752315+00:00",
+      "created_at": "2026-11-26T08:32:02.155199+00:00",
+      "updated_at": "2026-11-26T08:32:02.155199+00:00",
       "description": "",
       "launch_phase": "onEnter",
       "enabled": true,
       "view_fields_placement": "afterSelect",
       "field_access": {
-        "relatedFields": [],
+        "reasonFieldId": null,
+        "relatedReasonId": null,
         "visibleFieldIds": [],
         "readonlyFieldIds": [],
         "requiredFieldIds": [],
         "requireAttachment": false,
-        "requireTimeTracking": true
+        "relatedRequiredIds": [],
+        "relatedVisibleFields": []
       },
-      "actions": []
+      "actions": [
+        {
+          "id": "aact-2befddca-1f19-4156-a1c3-172942939d40",
+          "kind": "viewTabs",
+          "tabIds": [
+            "tab-67ed91d6-9641-4d1f-8707-dd50c0ccdaaa",
+            "tab-tkp-dept-calculations-seed",
+            "tab-b8258a3d-b8c5-46a5-8a40-86e9eaa7d979",
+            "tab-77fa887c-bfd8-43a5-9415-d81be783709b",
+            "tab-8b2fdc11-9699-44ed-b259-77d70fb3d913"
+          ]
+        }
+      ]
     },
     {
       "id": "atpl-tkp-dept-calc",
@@ -1118,10 +2165,11 @@
       },
       "outcomes": [
         {
-          "id": "aout-e0ef52f4-e8ce-4690-9748-29f1cff3dd98",
+          "id": "aout-b1ae1778-ce26-4fa4-b95f-cfae39a18581",
           "color": "#22c55e",
           "label": "Готово",
           "actions": [],
+          "isReturn": false,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -1129,18 +2177,43 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": null,
+            "relatedReasonId": null,
             "visibleFieldIds": [],
             "readonlyFieldIds": [],
             "requiredFieldIds": [],
-            "requireAttachment": false
-          }
+            "requireAttachment": false,
+            "relatedRequiredIds": ["rel-deptcalc-deadline"],
+            "requireTimeTracking": true,
+            "relatedVisibleFields": [
+              {
+                "id": "rel-deptcalc-deadline",
+                "fieldId": "field-deptcalc-deadline-seed",
+                "linkedTabId": "tab-tkp-dept-calculations-seed",
+                "relationFieldId": ""
+              },
+              {
+                "id": "rel-deptcalc-description",
+                "fieldId": "field-deptcalc-description-seed",
+                "linkedTabId": "tab-tkp-dept-calculations-seed",
+                "relationFieldId": ""
+              },
+              {
+                "id": "rel-deptcalc-comment",
+                "fieldId": "field-deptcalc-comment-seed",
+                "linkedTabId": "tab-tkp-dept-calculations-seed",
+                "relationFieldId": ""
+              }
+            ]
+          },
+          "keepFilledData": true
         },
         {
-          "id": "aout-2e4e3360-87fd-49c7-8593-ce30a7de003c",
+          "id": "aout-163fb363-6b67-4af0-a4f4-bcf865475df0",
           "color": "#f59e0b",
           "label": "Нет объёмов",
           "actions": [],
+          "isReturn": false,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -1148,12 +2221,16 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": null,
+            "relatedReasonId": null,
             "visibleFieldIds": [],
             "readonlyFieldIds": [],
             "requiredFieldIds": [],
-            "requireAttachment": false
-          }
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
         }
       ],
       "sla": {
@@ -1161,118 +2238,77 @@
         "calendar": "247"
       },
       "materials": [],
-      "created_at": "2026-11-18T21:50:09.861382+00:00",
-      "updated_at": "2026-11-18T21:50:09.861382+00:00",
+      "created_at": "2026-11-26T08:32:01.47968+00:00",
+      "updated_at": "2026-11-26T08:32:01.47968+00:00",
       "description": "",
       "launch_phase": "onEnter",
       "enabled": true,
       "view_fields_placement": "afterSelect",
       "field_access": {
-        "relatedFields": [],
+        "reasonFieldId": null,
+        "relatedReasonId": null,
         "visibleFieldIds": [],
         "readonlyFieldIds": [],
         "requiredFieldIds": [],
         "requireAttachment": false,
-        "requireTimeTracking": true
-      },
-      "actions": []
-    },
-    {
-      "id": "atpl-tkp-chief-approve",
-      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
-      "name": "Согласовать итоговый расчет по лиду",
-      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Согласовать итоговый расчет по лиду",
-      "trigger_option_id": "list-acaaeb37-4846-4a54-8c78-2231a8ed403c",
-      "step_order": 0,
-      "is_blocking": true,
-      "kind": "decision",
-      "launch_conditions": {
-        "match": "all",
-        "rules": [],
-        "version": 1
-      },
-      "assignee": {
-        "type": "relatedField",
-        "fieldId": "field-lead-chief-engineer-seed",
-        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
-      },
-      "watchers": {
-        "type": "none"
-      },
-      "outcomes": [
-        {
-          "id": "aout-4cf7774a-6bcc-4562-bb2b-d72c8b072b85",
-          "color": "#22c55e",
-          "label": "Согласовано",
-          "actions": [
-            {
-              "id": "aact-fd7db849-5d5a-4fd5-a217-ab8b111f2a47",
-              "kind": "setField",
-              "value": "list-45e87a17-c9cd-4402-af54-6edb4250bee3",
-              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
-            }
-          ],
-          "buttonMode": "auto",
-          "conditions": {
-            "match": "all",
-            "rules": [],
-            "version": 1
+        "relatedRequiredIds": [],
+        "requireTimeTracking": true,
+        "relatedVisibleFields": [
+          {
+            "id": "rel-deptcalc-deadline",
+            "fieldId": "field-deptcalc-deadline-seed",
+            "linkedTabId": "tab-tkp-dept-calculations-seed",
+            "relationFieldId": ""
           },
-          "fieldAccess": {
-            "relatedFields": [],
-            "visibleFieldIds": [],
-            "readonlyFieldIds": [],
-            "requiredFieldIds": [],
-            "requireAttachment": false
+          {
+            "id": "rel-deptcalc-description",
+            "fieldId": "field-deptcalc-description-seed",
+            "linkedTabId": "tab-tkp-dept-calculations-seed",
+            "relationFieldId": ""
+          },
+          {
+            "id": "rel-deptcalc-comment",
+            "fieldId": "field-deptcalc-comment-seed",
+            "linkedTabId": "tab-tkp-dept-calculations-seed",
+            "relationFieldId": ""
           }
+        ]
+      },
+      "actions": [
+        {
+          "id": "aact-0ce61a06-b01b-4d56-9b76-e49318578e1d",
+          "kind": "viewField",
+          "fieldIds": [
+            "field-tkp-calc-deadline-seed",
+            "field-tkp-heads-comment-seed"
+          ],
+          "relatedFields": [
+            {
+              "id": "view-lead-gip-comment",
+              "fieldId": "field-lead-gip-comment-seed",
+              "linkedTabId": "",
+              "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+            },
+            {
+              "id": "view-lead-comment",
+              "fieldId": "field-17cec197-f54e-41fc-97e8-ad6c2f8d205b",
+              "linkedTabId": "",
+              "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
+            }
+          ]
         },
         {
-          "id": "aout-90bdba6c-2005-429b-8c2a-dae37e38a0fe",
-          "color": "#ef4444",
-          "label": "Не согласовано",
-          "actions": [
-            {
-              "id": "aact-9c033227-0a44-47c8-b196-3f35454f131d",
-              "kind": "setField",
-              "value": "list-2940589b-616a-4975-a3c0-a0110a72558c",
-              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
-            }
-          ],
-          "buttonMode": "auto",
-          "conditions": {
-            "match": "all",
-            "rules": [],
-            "version": 1
-          },
-          "fieldAccess": {
-            "relatedFields": [],
-            "visibleFieldIds": [],
-            "readonlyFieldIds": [],
-            "requiredFieldIds": [],
-            "requireAttachment": false
-          }
+          "id": "aact-daab9043-b50d-4918-8e74-9cc724bcdc66",
+          "kind": "viewTabs",
+          "tabIds": [
+            "tab-67ed91d6-9641-4d1f-8707-dd50c0ccdaaa",
+            "tab-b8258a3d-b8c5-46a5-8a40-86e9eaa7d979",
+            "tab-77fa887c-bfd8-43a5-9415-d81be783709b",
+            "tab-8b2fdc11-9699-44ed-b259-77d70fb3d913",
+            "tab-b7f4f0df-97b6-4682-913e-96372e6e5d41"
+          ]
         }
-      ],
-      "sla": {
-        "hours": 2,
-        "calendar": "247"
-      },
-      "materials": [],
-      "created_at": "2026-11-18T21:50:10.187684+00:00",
-      "updated_at": "2026-11-18T21:50:10.187684+00:00",
-      "description": "",
-      "launch_phase": "onEnter",
-      "enabled": true,
-      "view_fields_placement": "afterSelect",
-      "field_access": {
-        "relatedFields": [],
-        "visibleFieldIds": [],
-        "readonlyFieldIds": [],
-        "requiredFieldIds": [],
-        "requireAttachment": false,
-        "requireTimeTracking": true
-      },
-      "actions": []
+      ]
     },
     {
       "id": "atpl-tkp-approve-gip",
@@ -1298,17 +2334,18 @@
       },
       "outcomes": [
         {
-          "id": "aout-b77e6643-7120-4a80-8a6d-9d375e15e771",
+          "id": "aout-1af65095-cd10-4de0-8b35-e1dbbf375483",
           "color": "#22c55e",
           "label": "Согласовать",
           "actions": [
             {
-              "id": "aact-54989858-1859-499c-9d25-1fa3b6b4cf87",
+              "id": "aact-8175ba14-8f5f-4052-ab89-5b600aa5545c",
               "kind": "setField",
               "value": "list-bf2ec7e4-daec-4b10-b6da-a9b2531a4fd5",
               "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
             }
           ],
+          "isReturn": false,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -1316,25 +2353,30 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": null,
+            "relatedReasonId": null,
             "visibleFieldIds": [],
             "readonlyFieldIds": [],
             "requiredFieldIds": [],
-            "requireAttachment": false
-          }
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
         },
         {
-          "id": "aout-aca6042c-700f-4e2b-96f2-cf1fce26f5de",
+          "id": "aout-96def79b-911e-4fd2-b36a-bf3d96f5183f",
           "color": "#ef4444",
           "label": "Вернуть менеджеру",
           "actions": [
             {
-              "id": "aact-f2c2e4bf-c38a-46b5-b322-82bc6e259413",
+              "id": "aact-191c4eb9-ee5f-46a3-b407-2dd331016389",
               "kind": "setField",
               "value": "list-45e87a17-c9cd-4402-af54-6edb4250bee3",
               "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
             }
           ],
+          "isReturn": true,
           "buttonMode": "auto",
           "conditions": {
             "match": "all",
@@ -1342,239 +2384,49 @@
             "version": 1
           },
           "fieldAccess": {
-            "relatedFields": [],
+            "reasonFieldId": "field-tkp-heads-comment-seed",
+            "relatedReasonId": null,
             "visibleFieldIds": ["field-tkp-heads-comment-seed"],
             "readonlyFieldIds": [],
             "requiredFieldIds": ["field-tkp-heads-comment-seed"],
-            "requireAttachment": false
-          }
+            "requireAttachment": false,
+            "relatedRequiredIds": [],
+            "relatedVisibleFields": []
+          },
+          "keepFilledData": true
         }
       ],
       "sla": null,
       "materials": [],
-      "created_at": "2026-11-18T21:50:10.406515+00:00",
-      "updated_at": "2026-11-18T21:50:10.406515+00:00",
+      "created_at": "2026-11-26T08:32:02.046343+00:00",
+      "updated_at": "2026-11-26T08:32:02.046343+00:00",
       "description": "",
       "launch_phase": "onEnter",
       "enabled": true,
       "view_fields_placement": "afterSelect",
       "field_access": {
-        "relatedFields": [],
-        "visibleFieldIds": [],
-        "readonlyFieldIds": [],
-        "requiredFieldIds": [],
-        "requireAttachment": false
-      },
-      "actions": []
-    },
-    {
-      "id": "atpl-tkp-gip-final",
-      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
-      "name": "Проверить и утвердить итоговый расчет ТКП",
-      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Проверить и утвердить итоговый расчет ТКП",
-      "trigger_option_id": "list-2940589b-616a-4975-a3c0-a0110a72558c",
-      "step_order": 0,
-      "is_blocking": true,
-      "kind": "single",
-      "launch_conditions": {
-        "match": "all",
-        "rules": [],
-        "version": 1
-      },
-      "assignee": {
-        "type": "relatedField",
-        "fieldId": "field-b27adecc-4e17-40b1-8a9e-4af03d49ce66",
-        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
-      },
-      "watchers": {
-        "type": "none"
-      },
-      "outcomes": [
-        {
-          "id": "aout-bc23038a-a084-4c98-8c2c-211c11510549",
-          "color": "#22c55e",
-          "label": "Готово",
-          "actions": [
-            {
-              "id": "aact-38c93f7e-fb30-4108-9b58-c2ef25563ff6",
-              "kind": "setField",
-              "value": "list-acaaeb37-4846-4a54-8c78-2231a8ed403c",
-              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
-            }
-          ],
-          "buttonMode": "auto",
-          "conditions": {
-            "match": "all",
-            "rules": [],
-            "version": 1
-          },
-          "fieldAccess": {
-            "relatedFields": [],
-            "visibleFieldIds": [],
-            "readonlyFieldIds": [],
-            "requiredFieldIds": [],
-            "requireAttachment": false
-          }
-        }
-      ],
-      "sla": {
-        "hours": 4,
-        "calendar": "247"
-      },
-      "materials": [],
-      "created_at": "2026-11-18T21:50:10.078054+00:00",
-      "updated_at": "2026-11-18T21:50:10.078054+00:00",
-      "description": "",
-      "launch_phase": "onEnter",
-      "enabled": true,
-      "view_fields_placement": "afterSelect",
-      "field_access": {
-        "relatedFields": [],
+        "reasonFieldId": null,
+        "relatedReasonId": null,
         "visibleFieldIds": [],
         "readonlyFieldIds": [],
         "requiredFieldIds": [],
         "requireAttachment": false,
-        "requireTimeTracking": true
+        "relatedRequiredIds": [],
+        "relatedVisibleFields": []
       },
-      "actions": []
-    },
-    {
-      "id": "atpl-tkp-form-commercial",
-      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
-      "name": "Сформировать ТКП",
-      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Сформировать ТКП",
-      "trigger_option_id": "list-45e87a17-c9cd-4402-af54-6edb4250bee3",
-      "step_order": 0,
-      "is_blocking": true,
-      "kind": "single",
-      "launch_conditions": {
-        "match": "all",
-        "rules": [],
-        "version": 1
-      },
-      "assignee": {
-        "type": "relatedField",
-        "fieldId": "field-d8ec5a44-6c39-4a73-8a38-103b271f3e17",
-        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
-      },
-      "watchers": {
-        "type": "none"
-      },
-      "outcomes": [
+      "actions": [
         {
-          "id": "aout-df4e5180-adf5-4126-8cb9-0c5b1c4b1fd0",
-          "color": "#22c55e",
-          "label": "Готово",
-          "actions": [
-            {
-              "id": "aact-6499bbd7-d8d1-4860-b524-2475adf9b2c5",
-              "kind": "setField",
-              "value": "list-c69b63d0-45a6-4882-adcb-3a16b6449550",
-              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
-            }
-          ],
-          "buttonMode": "auto",
-          "conditions": {
-            "match": "all",
-            "rules": [],
-            "version": 1
-          },
-          "fieldAccess": {
-            "relatedFields": [],
-            "visibleFieldIds": [],
-            "readonlyFieldIds": [],
-            "requiredFieldIds": [],
-            "requireAttachment": false
-          }
+          "id": "aact-e400afad-9005-4359-a4d1-c4fc77bf849d",
+          "kind": "viewTabs",
+          "tabIds": [
+            "tab-67ed91d6-9641-4d1f-8707-dd50c0ccdaaa",
+            "tab-tkp-dept-calculations-seed",
+            "tab-b8258a3d-b8c5-46a5-8a40-86e9eaa7d979",
+            "tab-77fa887c-bfd8-43a5-9415-d81be783709b",
+            "tab-8b2fdc11-9699-44ed-b259-77d70fb3d913"
+          ]
         }
-      ],
-      "sla": {
-        "hours": 2,
-        "calendar": "247"
-      },
-      "materials": [],
-      "created_at": "2026-11-18T21:50:10.295879+00:00",
-      "updated_at": "2026-11-18T21:50:10.295879+00:00",
-      "description": "",
-      "launch_phase": "onEnter",
-      "enabled": true,
-      "view_fields_placement": "afterSelect",
-      "field_access": {
-        "relatedFields": [],
-        "visibleFieldIds": [],
-        "readonlyFieldIds": [],
-        "requiredFieldIds": [],
-        "requireAttachment": false,
-        "requireTimeTracking": true
-      },
-      "actions": []
-    },
-    {
-      "id": "atpl-tkp-send-customer",
-      "scenario_id": "ascen-4c3941b1-1af1-44fb-bde8-70668370a8e9",
-      "name": "Зафиксировать отправку заказчику",
-      "name_template": "{{field-8a5551bb-3a87-4007-a03a-1d1c3102312d}}_Зафиксировать отправку заказчику",
-      "trigger_option_id": "list-721cd9b1-a00b-4b6a-8e57-24758a8c8b50",
-      "step_order": 0,
-      "is_blocking": true,
-      "kind": "single",
-      "launch_conditions": {
-        "match": "all",
-        "rules": [],
-        "version": 1
-      },
-      "assignee": {
-        "type": "relatedField",
-        "fieldId": "field-d8ec5a44-6c39-4a73-8a38-103b271f3e17",
-        "relationFieldId": "field-9fe24291-44ca-4031-b47f-cb99898564bc"
-      },
-      "watchers": {
-        "type": "none"
-      },
-      "outcomes": [
-        {
-          "id": "aout-0ceca9d8-5d6d-4713-bf77-c8d03ee4aaa1",
-          "color": "#22c55e",
-          "label": "Отправлено",
-          "actions": [
-            {
-              "id": "aact-7ca39407-0435-4abb-8f68-32689251de3f",
-              "kind": "setField",
-              "value": "list-c9c28e55-dfe4-481f-8494-2a18d52ba661",
-              "fieldId": "field-ebd4459c-2cc4-463a-80f5-cbbc35a95a82"
-            }
-          ],
-          "buttonMode": "auto",
-          "conditions": {
-            "match": "all",
-            "rules": [],
-            "version": 1
-          },
-          "fieldAccess": {
-            "relatedFields": [],
-            "visibleFieldIds": [],
-            "readonlyFieldIds": [],
-            "requiredFieldIds": [],
-            "requireAttachment": false
-          }
-        }
-      ],
-      "sla": null,
-      "materials": [],
-      "created_at": "2026-11-18T21:50:10.739058+00:00",
-      "updated_at": "2026-11-18T21:50:10.739058+00:00",
-      "description": "",
-      "launch_phase": "onEnter",
-      "enabled": true,
-      "view_fields_placement": "afterSelect",
-      "field_access": {
-        "relatedFields": [],
-        "visibleFieldIds": [],
-        "readonlyFieldIds": [],
-        "requiredFieldIds": [],
-        "requireAttachment": false
-      },
-      "actions": []
+      ]
     }
   ],
   "notificationRules": [
@@ -1593,8 +2445,8 @@
         "version": 1
       },
       "message_template": "Отдел завершил расчёт по «{{name}}» — {{outcome}}",
-      "created_at": "2026-11-18T21:50:10.851082+00:00",
-      "updated_at": "2026-11-18T21:50:10.851082+00:00"
+      "created_at": "2026-11-26T08:32:02.488792+00:00",
+      "updated_at": "2026-11-26T08:32:02.488792+00:00"
     }
   ]
 }

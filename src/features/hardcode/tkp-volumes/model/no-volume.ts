@@ -120,6 +120,25 @@ export async function resolveTkpNoVolumeIssue(options: {
     options.actorUserId,
   );
 
+  if (newTaskId) {
+    try {
+      const { setAutomationTasksHighlightNote } =
+        await import("@/entities/automation");
+      await setAutomationTasksHighlightNote({
+        taskIds: [newTaskId],
+        note: {
+          kind: "return_reason",
+          title: "Есть объёмы",
+          text: comment,
+          fieldLabel: "Комментарий ГИПа",
+          sourceTaskId: issue.taskId,
+        },
+      });
+    } catch (error: unknown) {
+      console.error("[tkp-volumes] highlight «Есть объёмы» failed", error);
+    }
+  }
+
   const next = current.filter((item) => item.id !== options.issueId);
   await updateEntityRecord(options.entity.id, options.record.id, {
     [TKP_NO_VOLUME_ISSUES_KEY]: serializeTkpNoVolumeIssues(next),

@@ -19,7 +19,6 @@ import type { ReviewGipCommercialBasis } from "../../tkp-gip-cost/model/gip-cost
 import {
   calculateTkpCommercialV7,
   TKP_COMMERCIAL_MAX_MONEY,
-  TKP_COMMERCIAL_VAT_RATE,
   tkpSalePriceModeLabel,
   type TkpCommercialCalculation,
   type TkpCommercialPriceFields,
@@ -37,7 +36,6 @@ import type { TkpPriceRevisionSummary } from "../model/types";
 import {
   CommercialMetricDetails,
   FormulaBreakdown,
-  HistoricalGipBreakdownNotice,
   PricingValue,
 } from "./CommercialMetricDetails";
 
@@ -101,22 +99,6 @@ function buildPriceInput(
       };
 }
 
-function SalePriceModeFields({ mode }: { mode: TkpSalePriceMode }) {
-  return (
-    <p
-      className="text-[11px] text-muted-foreground"
-      data-testid={`sale-price-mode-${mode}`}
-    >
-      {mode === "coefficient"
-        ? "Цена рассчитывается по коммерческому коэффициенту."
-        : "Укажите базовую цену без НДС и без РЭТРО; эффективный коэффициент рассчитается автоматически."}{" "}
-      РЭТРО с коэффициентом 1,2 прибавляется после базового расчёта. НДС
-      фиксирован: {TKP_COMMERCIAL_VAT_RATE}%. Чистая прибыль: цена без НДС минус
-      базовая себестоимость, налог на прибыль и подрядные блоки с коэффициентом.
-    </p>
-  );
-}
-
 export function CommercialCalculationMetrics({
   calculation,
 }: {
@@ -144,7 +126,6 @@ export function CommercialCalculationMetrics({
             },
           ]}
         />
-        <HistoricalGipBreakdownNotice />
       </CommercialMetricDetails>
       <PricingValue
         label="Эффективный коэффициент"
@@ -270,7 +251,7 @@ export function CommercialPriceHistoryTable({
   if (entries.length === 0) {
     return (
       <p className="rounded-lg border border-dashed border-border/70 bg-muted/15 px-3 py-4 text-center text-xs text-muted-foreground">
-        Ревизий цены пока нет.
+        Ревизий пока нет
       </p>
     );
   }
@@ -432,6 +413,7 @@ export function CommercialPricingPanel({
   history,
   onSaveRevision,
   onStartNewPriceVersion,
+  onSubmitDocumentForApproval,
   pendingNewPriceVersion = false,
   approvalInProgress = false,
   approvalRevisionId = null,
@@ -447,6 +429,8 @@ export function CommercialPricingPanel({
   history: TkpPriceRevisionSummary[];
   onSaveRevision: (input: CommercialPricingPanelSaveInput) => Promise<void>;
   onStartNewPriceVersion?: () => Promise<void>;
+  /** Generate HTML TKP doc + kick approval (ТЗ шаг 11). */
+  onSubmitDocumentForApproval?: () => Promise<void>;
   pendingNewPriceVersion?: boolean;
   /** Host list status is «На согласовании» — hide price params for everyone. */
   approvalInProgress?: boolean;
@@ -482,6 +466,7 @@ export function CommercialPricingPanel({
   );
   const [saving, setSaving] = useState(false);
   const [startingVersion, setStartingVersion] = useState(false);
+  const [submittingDocument, setSubmittingDocument] = useState(false);
 
   const input = useMemo(
     () => buildPriceInput(mode, coefficient, manualTotalBeforeVat, retroAmount),
@@ -559,6 +544,25 @@ export function CommercialPricingPanel({
     !approvalInProgress &&
     history.length > 0;
 
+  const canSubmitDocument =
+    canEdit &&
+    Boolean(onSubmitDocumentForApproval) &&
+    Boolean(latestRevision) &&
+    !pendingNewPriceVersion &&
+    !approvalInProgress;
+
+  async function handleSubmitDocument() {
+    if (!onSubmitDocumentForApproval) return;
+    setSubmittingDocument(true);
+    try {
+      await onSubmitDocumentForApproval();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Ошибка");
+    } finally {
+      setSubmittingDocument(false);
+    }
+  }
+
   return (
     <section
       id="review-sale-price"
@@ -569,64 +573,53 @@ export function CommercialPricingPanel({
           <h2 className="text-sm font-semibold tracking-tight text-foreground">
             Цена ТКП
           </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">
-            Сохраните ревизию и загрузите файлы · согласование запускается
-            автоматизацией · НДС {TKP_COMMERCIAL_VAT_RATE}%
-          </p>
+          {approvalMatchesLatest && approvalSubmittedAt ? (
+            <p
+              className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-200"
+              data-testid="tkp-approval-submitted-banner"
+            >
+              На согласовании · {fmtDateTime(approvalSubmittedAt)}
+            </p>
+          ) : pendingNewPriceVersion ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Новая версия цены
+            </p>
+          ) : null}
         </div>
-        {canStartNewPriceVersion ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            className="h-8 shrink-0"
-            onClick={() => void handleStartNewPriceVersion()}
-            disabled={startingVersion || !canEdit}
-            data-testid="start-customer-price-revision"
-          >
-            {startingVersion ? "Создание…" : "Новая версия цены"}
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          {canSubmitDocument ? (
+            <Button
+              type="button"
+              size="sm"
+              className="h-8 shrink-0"
+              onClick={() => void handleSubmitDocument()}
+              disabled={submittingDocument || !canEdit}
+              data-testid="submit-tkp-document-for-approval"
+            >
+              {submittingDocument
+                ? "Формирование…"
+                : "Сформировать документ и на согласование"}
+            </Button>
+          ) : null}
+          {canStartNewPriceVersion ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              className="h-8 shrink-0"
+              onClick={() => void handleStartNewPriceVersion()}
+              disabled={startingVersion || !canEdit}
+              data-testid="start-customer-price-revision"
+            >
+              {startingVersion ? "Создание…" : "Новая версия цены"}
+            </Button>
+          ) : null}
+        </div>
       </header>
 
-      {approvalMatchesLatest && approvalSubmittedAt ? (
-        <p
-          className="border-b border-border/70 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-950 dark:text-emerald-100 sm:px-5"
-          data-testid="tkp-approval-submitted-banner"
-        >
-          Текущая ревизия отправлена на согласование
-          {` · ${fmtDateTime(approvalSubmittedAt)}`}. Откройте строку ревизии в
-          «Истории цен» или вкладку «Файлы» → «ТКП».
-        </p>
-      ) : null}
-
-      {pendingNewPriceVersion ? (
-        <p className="border-b border-border/70 bg-muted/20 px-4 py-2.5 text-xs text-muted-foreground sm:px-5">
-          Сохранение создаст цену N+1. Затем загрузите файлы ТКП в раскрытой
-          строке новой ревизии — согласование запустит автоматизация.
-        </p>
-      ) : null}
-
-      <div className="space-y-4 p-3 sm:p-4">
-        {visibleCalculation ? (
-          <CommercialCalculationMetrics calculation={visibleCalculation} />
-        ) : (
-          <div className="rounded-xl border border-dashed border-border/70 bg-muted/15 px-3 py-6 text-center text-xs text-muted-foreground">
-            {priceEditorVisible
-              ? "Укажите параметры цены ниже — расчёт появится здесь."
-              : "Сохранённый расчёт цены отсутствует."}
-          </div>
-        )}
-      </div>
-
       {priceEditorVisible ? (
-        <footer className="space-y-3 border-t border-border/70 bg-muted/25 px-4 py-3.5 sm:px-5">
-          <div className="flex flex-col gap-0.5">
-            <p className="text-sm font-medium text-foreground">
-              Параметры цены
-            </p>
-            <SalePriceModeFields mode={mode} />
-          </div>
+        <footer className="space-y-3 border-b border-border/70 bg-muted/25 px-4 py-3.5 sm:px-5">
+          <p className="text-sm font-medium text-foreground">Параметры цены</p>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Режим</Label>
@@ -743,6 +736,12 @@ export function CommercialPricingPanel({
             </Button>
           </div>
         </footer>
+      ) : null}
+
+      {visibleCalculation ? (
+        <div className="space-y-4 border-t border-border/70 p-3 sm:p-4">
+          <CommercialCalculationMetrics calculation={visibleCalculation} />
+        </div>
       ) : null}
 
       <div className="space-y-2.5 border-t border-border/70 px-4 py-3.5 sm:px-5">

@@ -528,9 +528,7 @@ export function TimesheetSettings({ leading }: { leading?: ReactNode }) {
         )}
 
         {loadError != null && (
-          <Alert
-            title="Не удалось загрузить настройки"
-          >
+          <Alert title="Не удалось загрузить настройки">
             {loadError instanceof Error
               ? loadError.message
               : "Повторите попытку позже."}

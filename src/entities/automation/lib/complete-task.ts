@@ -22,6 +22,8 @@ import {
   resolveEntityListFieldOptions,
   serializeEntityTabRecordEntries,
   setEntityRecordValuesLocal,
+  isTaskFormWriteActive,
+  runAsTaskFormWrite,
   updateEntityRecord,
   type Entity,
   type EntityRecord,
@@ -58,6 +60,7 @@ import {
   runBeforeAutomationTaskCompleteHook,
 } from "./hardcode-hooks";
 import { mirrorFileFieldsToFilesTab } from "./mirror-file-fields-to-tab";
+import { assertAutomationTimeTrackingReady } from "./assert-time-tracking-ready";
 import { assertAutomationUploadRequired } from "./upload-required";
 import {
   resolveEffectiveUploadTarget,
@@ -459,6 +462,15 @@ async function validateRelatedRequiredFields(
       ? resolveEntityFieldLabel(resolved.relatedEntity.fields, ask.fieldId)
       : "поле";
     const label = `${relationLabel} · ${fieldLabel}`;
+    // Template still requires a seed field that was removed from
+    // «Расчёты отделов». The table and the line hook are the real check.
+    if (
+      resolved &&
+      isDeptCalculationsEntity(resolved.relatedEntity) &&
+      !field
+    ) {
+      continue;
+    }
     let relatedIds = resolved?.relatedRecordIds ?? [];
     if (relatedIds.length === 0) {
       missing.push(label);
@@ -586,7 +598,18 @@ export async function completeAutomationTask(
   outcomeId: string,
   actorUserId?: string | null,
   formValues?: Record<string, string>,
-) {
+): Promise<{
+  taskId: string;
+  runId: string;
+  outcomeId: string;
+  fieldValues: Record<string, string> | null;
+  waitingForAssignees: boolean;
+}> {
+  if (!isTaskFormWriteActive()) {
+    return runAsTaskFormWrite(() =>
+      completeAutomationTask(taskId, outcomeId, actorUserId, formValues),
+    );
+  }
   const task = await fetchAutomationTask(taskId);
   if (!task) throw new Error("Задача не найдена");
 
@@ -642,6 +665,15 @@ export async function completeAutomationTask(
     );
   } else {
     assertAutomationUploadRequired(task.config.materials, entity, record);
+  }
+
+  // Timer required — enforce in complete path (not only Workspace/Dialog UI).
+  if (!isAutomationSilentTaskKind(task.config.kind)) {
+    await assertAutomationTimeTrackingReady({
+      taskId: task.id,
+      userId: actorUserId ?? task.assigneeUserId,
+      materials: task.config.materials,
+    });
   }
 
   // Product hardcode gates (e.g. GIP «Общий срок расчёта»).

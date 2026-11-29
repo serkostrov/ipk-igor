@@ -590,59 +590,22 @@ function rowIndent(depth: number) {
   return { paddingLeft: Math.min(depth, 4) * 12 };
 }
 
-function OwnScopeFields({
+function OwnScopeHint({
   entity,
   entities,
-  access,
-  onChange,
 }: {
   entity: Entity;
   entities: Entity[];
-  access: EntityAccess;
-  onChange: (ownFieldIds: string[] | undefined) => void;
 }) {
-  const fields = entity.fields.filter((field) =>
+  const hasUserFields = entity.fields.some((field) =>
     fieldParticipatesInOwnScope(entity, field, entities),
   );
-  if (fields.length === 0) {
-    return (
-      <p className="text-[11px] leading-snug text-muted-foreground">
-        {DATA_SCOPE_DESCRIPTIONS.own} Нет полей-связей с пользователем — запись
-        видна только создателю.
-      </p>
-    );
-  }
-  const selected = new Set(
-    access.ownFieldIds ?? fields.map((field) => field.id),
-  );
   return (
-    <div className="space-y-2">
-      <p className="text-[11px] leading-snug text-muted-foreground">
-        Запись видна, если вы её создали или указаны в отмеченных полях.
-      </p>
-      <div className="flex flex-col gap-1.5">
-        {fields.map((field) => (
-          <label
-            key={field.id}
-            className="flex items-center gap-2 text-xs text-foreground"
-          >
-            <Switch
-              checked={selected.has(field.id)}
-              onCheckedChange={(checked) => {
-                const next = new Set(selected);
-                if (checked) next.add(field.id);
-                else next.delete(field.id);
-                const ids = fields
-                  .map((item) => item.id)
-                  .filter((id) => next.has(id));
-                onChange(ids.length === fields.length ? undefined : ids);
-              }}
-            />
-            {getEntityFieldDisplayName(field)}
-          </label>
-        ))}
-      </div>
-    </div>
+    <p className="text-[11px] leading-snug text-muted-foreground">
+      {hasUserFields
+        ? "Запись видна, если вас указали в любом поле-связи с пользователем (ГИП, менеджер и т.п.) или вы её создали."
+        : `${DATA_SCOPE_DESCRIPTIONS.own} Нет полей-связей с пользователем — видны только записи, которые вы создали.`}
+    </p>
   );
 }
 
@@ -1364,15 +1327,9 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                         <tr className="border-b border-border bg-muted/10">
                           <td colSpan={6} className="px-3 py-3">
                             <div style={rowIndent(row.depth)}>
-                              <OwnScopeFields
+                              <OwnScopeHint
                                 entity={row.entity}
                                 entities={entities}
-                                access={access}
-                                onChange={(ownFieldIds) =>
-                                  updateEntityAccess(row.entity.id, {
-                                    ownFieldIds,
-                                  })
-                                }
                               />
                             </div>
                           </td>

@@ -4,14 +4,18 @@
 
 import { registerAfterAutomationTaskCompleteHook } from "@/entities/automation/lib/hardcode-hooks";
 import {
+  collectDeptCalculationRecordsForParent,
+  filterDeptCalculationRecordsForAssignee,
   getEntityRecordById,
   getEntityConfig,
   getEntityRecordTitle,
   getEntityValueContext,
+  isDeptCalculationsEntity,
   isTkpAnalysisEntity,
   resolveTkpGipUserIdsFromHost,
 } from "@/entities/entity";
 import { createNotification } from "@/entities/notification";
+import { resolveDeptCalculationDepartmentLabel } from "../../dept-calculations/model/stage-groups";
 import {
   appendTkpNoVolumeIssue,
   formatNoVolumeNotifyBody,
@@ -61,6 +65,13 @@ export async function handleNoVolumeAfterComplete(args: {
   const assigneeName = resolveAssigneeDisplayName(args.assigneeUserId);
   const outcomeLabel = args.outcomeLabel?.trim() || "Нет объёмов";
 
+  const { departmentLabel, stageLabel } = await resolveNoVolumeDeptLabels({
+    hostEntity: entity,
+    hostRecord,
+    entities,
+    assigneeUserId: args.assigneeUserId,
+  });
+
   await appendTkpNoVolumeIssue({
     entity,
     record: hostRecord,
@@ -69,8 +80,8 @@ export async function handleNoVolumeAfterComplete(args: {
       taskName: args.taskName?.trim() || "Заполнить разбор ТКП",
       assigneeUserId: args.assigneeUserId ?? null,
       assigneeName,
-      departmentLabel: "отдел",
-      stageLabel: "",
+      departmentLabel,
+      stageLabel,
       outcomeLabel,
     },
   });
@@ -86,7 +97,7 @@ export async function handleNoVolumeAfterComplete(args: {
   const leadTitle =
     getEntityRecordTitle(ctx, entity, hostRecord, "").trim() || "лид";
   const title = formatNoVolumeNotifyTitle({
-    departmentLabel: "отдел",
+    departmentLabel,
     leadTitle,
     outcomeLabel,
   });
@@ -109,5 +120,55 @@ export async function handleNoVolumeAfterComplete(args: {
     } catch (error: unknown) {
       console.error("[tkp-volumes] notify GIP failed", error);
     }
+  }
+}
+
+async function resolveNoVolumeDeptLabels(options: {
+  hostEntity: import("@/entities/entity").Entity;
+  hostRecord: import("@/entities/entity").EntityRecord;
+  entities: readonly import("@/entities/entity").Entity[];
+  assigneeUserId?: string | null;
+}): Promise<{ departmentLabel: string; stageLabel: string }> {
+  const deptEntity =
+    options.entities.find((item) => isDeptCalculationsEntity(item)) ?? null;
+  if (!deptEntity) {
+    return { departmentLabel: "отдел", stageLabel: "" };
+  }
+  try {
+    const allRows = await collectDeptCalculationRecordsForParent(deptEntity, {
+      entity: options.hostEntity,
+      recordId: options.hostRecord.id,
+    });
+    const rows = await filterDeptCalculationRecordsForAssignee({
+      entity: deptEntity,
+      records: allRows,
+      entities: options.entities,
+      assigneeUserId: options.assigneeUserId,
+      leadParent: {
+        entity: options.hostEntity,
+        record: options.hostRecord,
+      },
+      restrictToOwnDepartments: true,
+    });
+    const ctx = getEntityValueContext(options.entities);
+    const deptNames: string[] = [];
+    for (const row of rows) {
+      const label = resolveDeptCalculationDepartmentLabel(
+        ctx,
+        deptEntity,
+        row,
+        options.entities,
+      ).trim();
+      if (label && label !== "Без названия" && !deptNames.includes(label)) {
+        deptNames.push(label);
+      }
+    }
+    return {
+      departmentLabel: deptNames.join(", ") || "отдел",
+      stageLabel: "",
+    };
+  } catch (error: unknown) {
+    console.error("[tkp-volumes] resolve dept labels failed", error);
+    return { departmentLabel: "отдел", stageLabel: "" };
   }
 }

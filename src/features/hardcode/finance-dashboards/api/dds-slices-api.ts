@@ -53,10 +53,9 @@ type RpcSlices = {
 };
 
 /** Attach the project title from the projects list (mirrors the old adapter). */
-function withProjectTitles<T extends { project_id: string | null; project_title: string | null }>(
-  rows: T[],
-  projectsById: Map<string, string>,
-): T[] {
+function withProjectTitles<
+  T extends { project_id: string | null; project_title: string | null },
+>(rows: T[], projectsById: Map<string, string>): T[] {
   return rows.map((row) =>
     row.project_id
       ? { ...row, project_title: projectsById.get(row.project_id) ?? null }
@@ -85,8 +84,14 @@ export async function fetchDdsSlices(viewer: DdsViewer): Promise<DdsSlices> {
     wallets: res?.wallets ?? [],
     legalEntities: res?.legalEntities ?? [],
     projects,
-    plannedReceipts: withProjectTitles(res?.plannedReceipts ?? [], projectsById),
-    plannedOutflows: withProjectTitles(res?.plannedOutflows ?? [], projectsById),
+    plannedReceipts: withProjectTitles(
+      res?.plannedReceipts ?? [],
+      projectsById,
+    ),
+    plannedOutflows: withProjectTitles(
+      res?.plannedOutflows ?? [],
+      projectsById,
+    ),
     hasOperations: res?.meta?.hasOperations ?? false,
     hasArticles: res?.meta?.hasArticles ?? false,
     hasWallets: res?.meta?.hasWallets ?? false,

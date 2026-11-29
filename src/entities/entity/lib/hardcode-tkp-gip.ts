@@ -26,7 +26,11 @@ import {
   serializeEntityRelationGroups,
 } from "../model/relation-groups";
 import { collectViewerDepartmentIds } from "../model/departments";
-import { getEntityRecordById, getEntityRecords } from "../model/record-queries";
+import {
+  getEntityRecordById,
+  getEntityRecords,
+  getEntityRecordsLinkedByField,
+} from "../model/record-queries";
 import {
   findSystemUserByAuthId,
   getSystemUserName,
@@ -836,6 +840,18 @@ export async function collectDeptCalculationRecordsForParent(
         ),
     );
     if (belongs) push(record);
+  }
+
+  // Page scope often has not loaded «Расчёты отделов». The parent link is
+  // still in the database — scan every parent field, not only the cache.
+  for (const field of linkFields) {
+    if (getEntityRelationTargetId(field) !== parent.entity.id) continue;
+    const linked = await getEntityRecordsLinkedByField(
+      entity,
+      field.id,
+      parentRecordId,
+    );
+    for (const record of linked) push(record);
   }
 
   const parentRecord = await getEntityRecordById(parent.entity, parentRecordId);

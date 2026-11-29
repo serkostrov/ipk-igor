@@ -263,6 +263,7 @@ export {
   resolveEntityFieldDefaultValue,
   resolveEntityFieldSource,
   resolveEntityLookupTarget,
+  resolveLookupUserRelationAnchor,
   isEntityComputedAutoValueEmpty,
   clearSiblingAllowManualFormulaValues,
   computeAllowManualFormulaSoftFill,
@@ -424,8 +425,10 @@ export {
   recordMatchesDepartmentScope,
 } from "./model/departments";
 export {
+  collectOwnScopeLinkIds,
   fieldParticipatesInOwnScope,
   fieldTargetsUsers,
+  readOwnScopeLinkedRecord,
   recordMatchesOwnScope,
 } from "./model/own-scope";
 export {
@@ -435,9 +438,16 @@ export {
   type ParentVisibilityLink,
 } from "./model/parent-visibility";
 export {
+  acquireTaskFormWriteScope,
   canMutateEntityRecord,
+  isTaskFormWriteActive,
+  matchesTaskFormMutationAllowance,
+  runAsTaskFormWrite,
+  setActiveTaskFormMutationAllowances,
   setEntityRecordMutationGuard,
   type EntityRecordMutationAction,
+  type EntityRecordMutationContext,
+  type TaskFormMutationAllowance,
 } from "./model/record-mutation-policy";
 export {
   applyEntityScheduleFieldSync,

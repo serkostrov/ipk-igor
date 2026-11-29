@@ -4,6 +4,7 @@
 
 import {
   formatEntityListFieldValue,
+  getEntityFieldDisplayName,
   getRecordFieldNumber,
   parseEntityTableParentGroupIds,
   resolveEntityTableHierarchyGroupRecord,
@@ -25,7 +26,10 @@ import {
   resolveDeptCalculationsSubtaskFields,
 } from "../../dept-calculations/model/fields";
 import { resolveDeptCalculationsNestedTarget } from "../../dept-calculations/model/resolve-nested";
-import { resolveDeptCalculationDepartmentLabel } from "../../dept-calculations/model/stage-groups";
+import {
+  resolveDeptCalcDepartmentRecord,
+  resolveDeptCalculationDepartmentLabel,
+} from "../../dept-calculations/model/stage-groups";
 import type {
   ReviewCostBreakdownDepartment,
   ReviewCostBreakdownLine,
@@ -87,6 +91,33 @@ function resolveStageLabel(
   return "Без стадии";
 }
 
+/** Catalog «Ставка» when the line formula «часы × ставка» did not resolve. */
+function departmentHourlyRate(
+  hostEntity: Entity,
+  hostRecord: EntityRecord,
+  entities: readonly Entity[],
+): number | null {
+  const department = resolveDeptCalcDepartmentRecord(
+    hostEntity,
+    hostRecord,
+    entities,
+  );
+  if (!department) return null;
+  const rateField = department.entity.fields.find((field) => {
+    const name = getEntityFieldDisplayName(field)
+      .trim()
+      .toLocaleLowerCase("ru")
+      .replaceAll("ё", "е");
+    return (
+      (name === "ставка" || name.startsWith("ставка ")) &&
+      (field.type === "number" || field.type === "formula")
+    );
+  });
+  if (!rateField) return null;
+  const raw = Number(department.record.values[rateField.id] ?? "");
+  return Number.isFinite(raw) && raw > 0 ? raw : null;
+}
+
 function calcTypeToLineType(label: string): ReviewLineCalculationType {
   const name = label.trim().toLocaleLowerCase("ru");
   if (
@@ -141,7 +172,24 @@ export function adaptDeptRecordsToGipDepartments(options: {
           lineFields,
         );
         // Base «Стоимость». Tax and coefficient are applied once in the GIP formula.
-        const baseCost = lineNumber(ctx, nested.entity, line, lineFields.cost);
+        const storedCost = lineNumber(
+          ctx,
+          nested.entity,
+          line,
+          lineFields.cost,
+        );
+        const hoursAmount =
+          calculationType === "hours" ? (hoursOrSum.value ?? 0) : 0;
+        const rate =
+          calculationType === "hours" && !(storedCost != null && storedCost > 0)
+            ? departmentHourlyRate(hostEntity, record, entities)
+            : null;
+        const baseCost =
+          storedCost != null && storedCost > 0
+            ? storedCost
+            : rate != null && hoursAmount > 0
+              ? Math.round(hoursAmount * rate * 100) / 100
+              : storedCost;
         const title = resolveDeptLineTitle(
           ctx,
           nested.entity,

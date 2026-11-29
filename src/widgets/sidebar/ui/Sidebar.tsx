@@ -36,7 +36,6 @@ import {
   flattenMenuGroupItems,
   flattenMenuSubtreeItems,
   getMenuIcon,
-  isEntityLinkedMenuItem,
   useMenuConfig,
   useMenuStatus,
   type MenuEntry,
@@ -44,7 +43,11 @@ import {
   type MenuIconName,
   type MenuItemEntry,
 } from "@/entities/menu";
-import { canMenuItem, roleMenuFlat, useCurrentRole } from "@/entities/access";
+import {
+  isMenuItemHidden,
+  roleMenuFlat,
+  useCurrentRole,
+} from "@/entities/access";
 import { useUnreadNotificationCount } from "@/entities/notification";
 import { useUnreadMessengerChatCount } from "@/entities/messenger";
 import { signOut, useSessionUser } from "@/entities/session";
@@ -672,13 +675,9 @@ export function Sidebar({
     const internalIds = new Set(
       entities.filter(isEntityInternal).map((entity) => entity.id),
     );
-    const visible = filterVisibleMenuEntries(entries, (itemId) => {
-      if (isEntityLinkedMenuItem(itemId) && internalIds.has(itemId)) {
-        return true;
-      }
-      const entityId = isEntityLinkedMenuItem(itemId) ? itemId : null;
-      return !canMenuItem(role, itemId, entityId);
-    });
+    const visible = filterVisibleMenuEntries(entries, (itemId) =>
+      isMenuItemHidden(role, itemId, internalIds),
+    );
     return roleMenuFlat(role) ? flattenMenuEntriesToItems(visible) : visible;
   }, [entries, entities, role]);
 

@@ -3,17 +3,22 @@
  */
 
 import {
+  getEntityConfig,
   findTkpLeadRelationField,
   getEntityFieldDisplayName,
+  getEntityFieldListOptions,
   getEntityRecordById,
   getEntityRelationTargetId,
+  isTkpAnalysisEntity,
   parseEntityListValueIds,
   parseEntityRelationIds,
+  resolveEntityListOptionName,
   type Entity,
   type EntityRecord,
 } from "@/entities/entity";
 import {
   buildTkpApprovalClearedPatch,
+  findTkpStatusField,
   readTkpApprovalState,
   resolveTkpSentStatusOptionId,
 } from "./tkp-approval";
@@ -29,6 +34,62 @@ export const TKP_SEND_CALL_AT_KEY = "__tkp_next_call_at__";
 
 function normalizeName(value: string): string {
   return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+}
+
+/** Stage «Готово к отправке заказчику» / similar. */
+export function isTkpReadyToSendStageName(name: string): boolean {
+  const normalized = normalizeName(name);
+  if (!normalized) return false;
+  if (normalized.includes("отправ") && normalized.includes("заказчик")) {
+    return true;
+  }
+  return (
+    normalized.includes("готов") &&
+    normalized.includes("отправ") &&
+    !normalized.includes("отправл")
+  );
+}
+
+export function isTkpReadyToSendOptionId(
+  hostEntity: Entity,
+  optionId: string,
+  entities: readonly Entity[],
+): boolean {
+  const id = optionId.trim();
+  if (!id || !isTkpAnalysisEntity(hostEntity)) return false;
+  const statusField = findTkpStatusField(hostEntity);
+  if (!statusField) return isTkpReadyToSendStageName(id);
+  const name = resolveEntityListOptionName(statusField, id, entities);
+  if (isTkpReadyToSendStageName(name)) return true;
+  const options = getEntityFieldListOptions(statusField, entities);
+  const hit = options.find((option) => option.id === id);
+  return isTkpReadyToSendStageName(hit?.name ?? "");
+}
+
+/**
+ * Step 13 — manager «Зафиксировать отправку заказчику».
+ * Embeds TkpSendToCustomerPanel (dates + fix send).
+ */
+export function isTkpSendToCustomerAutomationTask(options: {
+  entityId: string;
+  triggerOptionId?: string | null;
+  taskName?: string | null;
+}): boolean {
+  const entities = getEntityConfig().entities;
+  const entity = entities.find((item) => item.id === options.entityId) ?? null;
+  if (!entity || !isTkpAnalysisEntity(entity)) return false;
+
+  const optionId = options.triggerOptionId?.trim() ?? "";
+  if (optionId && isTkpReadyToSendOptionId(entity, optionId, entities)) {
+    return true;
+  }
+
+  const name = normalizeName(options.taskName ?? "");
+  if (!name || name.includes("переход")) return false;
+  return (
+    (name.includes("зафиксировать") && name.includes("отправ")) ||
+    (name.includes("отправ") && name.includes("заказчик"))
+  );
 }
 
 function findFieldByNames(

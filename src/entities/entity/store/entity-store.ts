@@ -3855,7 +3855,11 @@ async function saveRecord(
   if (!existing) {
     throw new Error("Запись не найдена");
   }
-  if (!(await canMutateEntityRecord(entityId, "update", existing))) {
+  if (
+    !(await canMutateEntityRecord(entityId, "update", existing, {
+      patch: values,
+    }))
+  ) {
     throw new Error("Недостаточно прав для изменения записи");
   }
 

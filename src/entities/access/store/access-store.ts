@@ -8,6 +8,7 @@ import {
   getEntityConfig,
   getEntityValueContext,
   parseEntityListValueIds,
+  matchesTaskFormMutationAllowance,
   setEntityRecordMutationGuard,
   syncUsersRoleOptions,
   updateEntityRecord,
@@ -41,7 +42,15 @@ function resolveProfileRoleId(
 }
 
 function installRecordMutationGuard() {
-  setEntityRecordMutationGuard(async (entityId, action, record) => {
+  setEntityRecordMutationGuard(async (entityId, action, record, context) => {
+    if (
+      action === "update" &&
+      record &&
+      context?.patch &&
+      matchesTaskFormMutationAllowance(entityId, record.id)
+    ) {
+      return true;
+    }
     if (!canEntity(currentRole, entityId, action)) return false;
     if (action === "create") return true;
     if (!record) return false;

@@ -45,6 +45,7 @@ import {
   parseEntityRelationIds,
   removeEntityRecord,
   resolveTkpHostStageOptionId,
+  isTaskFormWriteActive,
   serializeEntityRelationIds,
   updateEntityRecord,
   useEntityConfig,
@@ -59,8 +60,10 @@ import {
   formatDeptHours,
   formatDeptMoney,
   getDeptNestedLines,
+  resolveDeptLineCategoryLabel,
   resolveDeptLineCost,
   resolveDeptLineHoursOrSum,
+  resolveDeptLineTaxStatusLabel,
   resolveDeptLineTitle,
 } from "@/features/hardcode/dept-calculations/model/aggregation";
 import {
@@ -68,6 +71,7 @@ import {
   resolveDeptCalculationsSubtaskFields,
   type DeptCalculationsSubtaskFields,
 } from "@/features/hardcode/dept-calculations/model/fields";
+import { validateDeptCalcLineValues } from "@/features/hardcode/dept-calculations/lib/validate-dept-calc-line";
 import { resolveDeptCalculationsNestedTarget } from "@/features/hardcode/dept-calculations/model/resolve-nested";
 import {
   buildDeptCalculationStageGroups,
@@ -777,6 +781,7 @@ export function DeptCalculationsView({
             })(),
           }}
           hiddenFieldIds={new Set([nested.parentLinkFieldId])}
+          bypassCatalogAcl={isTaskFormWriteActive()}
           titleOverride={
             lineDialog.mode === "create"
               ? `Новая ${nested.entity.name.trim().toLowerCase() || "подзадача"}`
@@ -790,6 +795,15 @@ export function DeptCalculationsView({
                 lineDialog.hostId,
               ]),
             };
+            const lineFieldsForSave = resolveDeptCalculationsSubtaskFields(
+              nested.entity,
+            );
+            const lineError = validateDeptCalcLineValues({
+              fields: lineFieldsForSave,
+              values: nextValues,
+              entities,
+            });
+            if (lineError) throw new Error(lineError);
             if (lineDialog.mode === "create") {
               await addEntityRecord(nested.entity.id, nextValues, {
                 id: meta.recordId,
@@ -983,7 +997,6 @@ function DepartmentBlock({
   function handleAddLineClick() {
     if (!canAddLines) {
       setEditingContext(true);
-      onAddLine();
       return;
     }
     onAddLine();
@@ -1107,7 +1120,7 @@ function DepartmentBlock({
         <TableRow className="border-border/60 bg-muted/10 hover:bg-muted/10">
           <TableCell colSpan={columnCount} className="p-0">
             <div className="space-y-3 border-t border-border/50 px-4 py-4">
-              <div className="flex items-baseline justify-between gap-3">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-foreground">
                     Работы отдела
@@ -1117,6 +1130,23 @@ function DepartmentBlock({
                     отдела.
                   </div>
                 </div>
+                {canEdit && nested ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-8 shrink-0 gap-1"
+                    title={
+                      canAddLines
+                        ? "Добавить подзадачу"
+                        : "Сначала укажите срок выполнения работы"
+                    }
+                    onClick={handleAddLineClick}
+                  >
+                    <Plus className="size-3.5" data-icon="inline-start" />
+                    Строка
+                  </Button>
+                ) : null}
               </div>
 
               {showContextPanel ? (
@@ -1313,12 +1343,13 @@ function DepartmentBlock({
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table className="w-full min-w-[920px] table-fixed text-sm">
+                      <table className="w-full min-w-[1080px] table-fixed text-sm">
                         <colgroup>
-                          <col className="w-[36%]" />
-                          <col className="w-[14%]" />
-                          <col className="w-[16%]" />
-                          <col className="w-[26%]" />
+                          <col className="w-[28%]" />
+                          <col className="w-[12%]" />
+                          <col className="w-[12%]" />
+                          <col className="w-[22%]" />
+                          <col className="w-[18%]" />
                           <col className="w-[8%]" />
                         </colgroup>
                         <thead className="border-b border-border bg-muted/30 text-left text-[11px] tracking-wide text-muted-foreground uppercase">
@@ -1328,6 +1359,7 @@ function DepartmentBlock({
                               Часы / сумма
                             </th>
                             <th className="px-3 py-2 text-right">Стоимость</th>
+                            <th className="px-3 py-2">Категория</th>
                             <th className="px-3 py-2">Комментарий</th>
                             <th className="px-3 py-2 text-right">Действия</th>
                           </tr>
@@ -1354,6 +1386,21 @@ function DepartmentBlock({
                               lineFields,
                               hoursOrSum.isHours,
                             );
+                            const categoryLabel = resolveDeptLineCategoryLabel(
+                              valueContext,
+                              line,
+                              lineFields,
+                            );
+                            const taxStatusLabel =
+                              resolveDeptLineTaxStatusLabel(
+                                valueContext,
+                                line,
+                                lineFields,
+                              );
+                            const categoryMissing =
+                              !hoursOrSum.isHours &&
+                              Boolean(lineFields.category) &&
+                              !categoryLabel;
                             const lineComment = lineFields.comment
                               ? (
                                   line.values[lineFields.comment.id] ?? ""
@@ -1382,6 +1429,32 @@ function DepartmentBlock({
                                 </td>
                                 <td className="px-3 py-2.5 align-top text-right tabular-nums">
                                   {cost == null ? "—" : formatDeptMoney(cost)}
+                                </td>
+                                <td className="max-w-0 px-3 py-2.5 align-top">
+                                  {categoryMissing ? (
+                                    <button
+                                      type="button"
+                                      className="text-left text-xs font-medium text-destructive underline-offset-2 hover:underline"
+                                      onClick={() => onEditLine(line)}
+                                    >
+                                      Укажите категорию
+                                    </button>
+                                  ) : (
+                                    <span className="block whitespace-normal break-words [overflow-wrap:anywhere] text-sm">
+                                      {categoryLabel || "—"}
+                                      {taxStatusLabel ? (
+                                        <span className="mt-0.5 block text-xs text-muted-foreground">
+                                          {taxStatusLabel}
+                                          {lineFields.tax &&
+                                          (
+                                            line.values[lineFields.tax.id] ?? ""
+                                          ).trim()
+                                            ? ` · ${(line.values[lineFields.tax.id] ?? "").trim()}%`
+                                            : ""}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  )}
                                 </td>
                                 <td className="max-w-0 px-3 py-2.5 align-top text-muted-foreground">
                                   <span className="block whitespace-normal break-words [overflow-wrap:anywhere]">

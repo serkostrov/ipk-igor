@@ -78,28 +78,58 @@ export function readTkpApprovalState(values: Record<string, string>): {
   return { revisionId, submittedAt };
 }
 
+/** Document approval stages on «Статус»: ГИПа / РКО / ГД (not chief cost «ГИ»). */
+export function isTkpDocumentApprovalStatusName(name: string): boolean {
+  const normalized = normalizeName(name);
+  if (!normalized.includes("согласован")) return false;
+  if (normalized.includes("заказчик")) return false;
+  return (
+    normalized.includes("гип") ||
+    normalized.includes("рко") ||
+    normalized.includes("гд") ||
+    normalized.includes("гендиректор")
+  );
+}
+
 /**
- * List field is currently «На согласовании» (approval chain in progress).
- * Soft submit keys alone are not enough — status can move on without clearing them.
+ * Approval chain in progress: dedicated list «На согласовании», or host
+ * «Статус» on ГИПа / РКО / ГД (seed ТЗ — no separate approval field).
  */
 export function isTkpApprovalInProgress(options: {
   entity: Entity;
   values: Record<string, string | undefined>;
   entities?: readonly Entity[];
 }): boolean {
-  const field = findTkpApprovalListField(options.entity);
-  if (!field) return false;
-  const pendingOptionId = resolveTkpApprovalPendingOptionId(
-    field,
-    options.entities ?? [],
-  );
-  if (!pendingOptionId) return false;
+  const entities = options.entities ?? [];
+  const dedicated = findTkpApprovalListField(options.entity);
+  if (dedicated) {
+    const pendingOptionId = resolveTkpApprovalPendingOptionId(
+      dedicated,
+      entities,
+    );
+    if (pendingOptionId) {
+      const currentId =
+        parseEntityListValueIds(
+          options.values[dedicated.id] ?? "",
+        )[0]?.trim() ?? "";
+      if (currentId === pendingOptionId) return true;
+    }
+  }
+
+  const statusField = findTkpStatusField(options.entity);
+  if (!statusField) return false;
   const currentId =
-    parseEntityListValueIds(options.values[field.id] ?? "")[0]?.trim() ?? "";
-  return currentId === pendingOptionId;
+    parseEntityListValueIds(options.values[statusField.id] ?? "")[0]?.trim() ??
+    "";
+  if (!currentId) return false;
+  const optionsList = getEntityFieldListOptions(statusField, entities);
+  const current = optionsList.find((option) => option.id === currentId);
+  return isTkpDocumentApprovalStatusName(current?.name ?? currentId);
 }
 
-/** Whether the host has a list field + «На согласовании» option for the chain. */
+/**
+ * Ready to kick approval: dedicated list field, or «Статус» → «На согласовании ГИПа».
+ */
 export function resolveTkpApprovalChainReady(
   entity: Entity,
   entities: readonly Entity[] = [],
@@ -107,14 +137,34 @@ export function resolveTkpApprovalChainReady(
   ready: boolean;
   fieldName: string | null;
 } {
-  const field = findTkpApprovalListField(entity);
-  if (!field) return { ready: false, fieldName: null };
-  const optionId = resolveTkpApprovalPendingOptionId(field, entities);
-  return {
-    ready: optionId != null,
-    fieldName:
-      getEntityFieldDisplayName(field).trim() || field.name.trim() || null,
-  };
+  const dedicated = findTkpApprovalListField(entity);
+  if (
+    dedicated &&
+    resolveTkpApprovalPendingOptionId(dedicated, entities) != null
+  ) {
+    return {
+      ready: true,
+      fieldName:
+        getEntityFieldDisplayName(dedicated).trim() ||
+        dedicated.name.trim() ||
+        null,
+    };
+  }
+
+  const approveGip = resolveTkpApproveGipStatusOptionId(entity, entities);
+  if (approveGip) {
+    const statusField = findTkpStatusField(entity);
+    return {
+      ready: true,
+      fieldName: statusField
+        ? getEntityFieldDisplayName(statusField).trim() ||
+          statusField.name.trim() ||
+          "Статус"
+        : "Статус",
+    };
+  }
+
+  return { ready: false, fieldName: null };
 }
 
 export function writeTkpApprovalSubmittedPatch(input: {

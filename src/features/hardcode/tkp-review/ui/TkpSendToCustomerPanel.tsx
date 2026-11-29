@@ -1,9 +1,14 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Button } from "@/shared/ui/button";
 import { DatePicker } from "@/shared/ui/date-picker";
 import { Label } from "@/shared/ui/label";
+import {
+  completeAutomationTask,
+  fetchAutomationTasks,
+  type AutomationTask,
+} from "@/entities/automation";
 import {
   findTkpLeadRelationField,
   getEntityRecordById,
@@ -14,18 +19,72 @@ import {
   type Entity,
   type EntityRecord,
 } from "@/entities/entity";
+import { fetchTkpPriceRevisions } from "../../tkp-commercial/api/price-revisions-api";
 import { readTkpApprovalState } from "../lib/tkp-approval";
 import {
   assertTkpSendToCustomer,
   buildTkpSendToCustomerPatch,
+  isTkpSendToCustomerAutomationTask,
   resolveLeadCustomerApprovalOptionId,
+  TKP_SEND_AT_KEY,
+  TKP_SEND_CALL_AT_KEY,
   TKP_SEND_REVISION_KEY,
 } from "../lib/assert-tkp-send-to-customer";
 
+function normalizeOutcomeLabel(value: string): string {
+  return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+}
+
+function pickSendOutcomeId(task: AutomationTask): string | null {
+  const outcomes = task.config.outcomes ?? [];
+  if (outcomes.length === 0) return null;
+  const preferred = outcomes.find((item) => {
+    const name = normalizeOutcomeLabel(item.label);
+    if (name.includes("верн") || name.includes("отклон")) return false;
+    return (
+      name.includes("отправ") ||
+      name.includes("готов") ||
+      name.includes("зафиксир")
+    );
+  });
+  return (preferred ?? outcomes[0])?.id ?? null;
+}
+
+async function findOpenSendTask(
+  entityId: string,
+  recordId: string,
+): Promise<AutomationTask | null> {
+  const open = await fetchAutomationTasks({
+    recordId,
+    status: ["pending", "returned"],
+  });
+  return (
+    open.find(
+      (task) =>
+        task.entityId === entityId &&
+        task.isBlocking &&
+        task.config.kind !== "autofill" &&
+        task.config.kind !== "actions" &&
+        isTkpSendToCustomerAutomationTask({
+          entityId: task.entityId,
+          triggerOptionId: task.triggerOptionId,
+          taskName: task.name,
+        }),
+    ) ?? null
+  );
+}
+
+function toDateInputValue(iso: string | undefined): string | null {
+  const raw = iso?.trim() ?? "";
+  if (!raw) return null;
+  const parsed = Date.parse(raw);
+  if (!Number.isFinite(parsed)) return null;
+  return new Date(parsed).toISOString().slice(0, 10);
+}
+
 /**
- * Manager fixes send-to-customer after full approval chain.
- * `fullyApproved` comes from automation config / soft progress until
- * decision history is stored on the revision.
+ * Manager fixes send-to-customer after full approval chain (ТЗ шаг 13).
+ * On the dedicated send task, pass `forceShow` so the panel is always visible.
  */
 export function TkpSendToCustomerPanel({
   entity,
@@ -33,12 +92,18 @@ export function TkpSendToCustomerPanel({
   revisionId,
   fullyApproved = false,
   readOnly = false,
+  forceShow = false,
+  onCompleted,
 }: {
   entity: Entity;
   record: EntityRecord;
   revisionId?: string | null;
   fullyApproved?: boolean;
   readOnly?: boolean;
+  /** Task «Зафиксировать отправку…» — show even if soft approval step drifted. */
+  forceShow?: boolean;
+  /** After successful fix (+ task complete) — e.g. leave the task page. */
+  onCompleted?: () => void;
 }) {
   const { entities } = useEntityConfig();
   const liveValue = useAsyncValue(async () => {
@@ -50,23 +115,52 @@ export function TkpSendToCustomerPanel({
   }, [entities, entity.id, record]);
   const live = liveValue.status === "ready" ? liveValue.value : record;
   const approval = readTkpApprovalState(live.values);
-  const effectiveRevisionId = revisionId?.trim() || approval.revisionId || "";
-  const alreadySent =
-    (live.values[TKP_SEND_REVISION_KEY] ?? "").trim() === effectiveRevisionId &&
-    Boolean(effectiveRevisionId);
+  const sentRevisionId = (live.values[TKP_SEND_REVISION_KEY] ?? "").trim();
+  const alreadySent = Boolean(sentRevisionId);
 
+  const [fallbackRevisionId, setFallbackRevisionId] = useState("");
   const [sentAt, setSentAt] = useState(() => {
-    const d = new Date();
-    return d.toISOString().slice(0, 10);
+    return (
+      toDateInputValue(live.values[TKP_SEND_AT_KEY]) ??
+      new Date().toISOString().slice(0, 10)
+    );
   });
   const [nextCallAt, setNextCallAt] = useState(() => {
+    const fromStore = toDateInputValue(live.values[TKP_SEND_CALL_AT_KEY]);
+    if (fromStore) return fromStore;
     const d = new Date();
     d.setDate(d.getDate() + 1);
     return d.toISOString().slice(0, 10);
   });
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (alreadySent || revisionId?.trim() || approval.revisionId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const rows = await fetchTkpPriceRevisions(entity.id, live.id);
+        if (cancelled) return;
+        setFallbackRevisionId(rows[0]?.id?.trim() ?? "");
+      } catch {
+        if (!cancelled) setFallbackRevisionId("");
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [alreadySent, approval.revisionId, entity.id, live.id, revisionId]);
+
+  const effectiveRevisionId =
+    revisionId?.trim() ||
+    approval.revisionId ||
+    sentRevisionId ||
+    fallbackRevisionId ||
+    "";
+  const canSend = forceShow || fullyApproved || alreadySent;
+
   if (readOnly) return null;
+  if (!canSend) return null;
 
   async function handleSubmit() {
     if (!effectiveRevisionId) {
@@ -82,14 +176,17 @@ export function TkpSendToCustomerPanel({
         revisionId: effectiveRevisionId,
         sentAt: new Date(sentAt).toISOString(),
         nextCallAt: new Date(nextCallAt).toISOString(),
-        fullyApproved,
+        fullyApproved: forceShow || fullyApproved,
       });
 
+      const openTask = await findOpenSendTask(entity.id, live.id);
       const patch = buildTkpSendToCustomerPatch({
         revisionId: effectiveRevisionId,
         sentAt: new Date(sentAt).toISOString(),
         nextCallAt: new Date(nextCallAt).toISOString(),
-        entity,
+        // Status → «Отправлено» only when no open send task (otherwise
+        // AUTOMATION_BLOCKED); task complete applies the stage move.
+        entity: openTask ? undefined : entity,
         entities,
       });
       await updateEntityRecord(entity.id, live.id, patch);
@@ -105,7 +202,6 @@ export function TkpSendToCustomerPanel({
         ? entities.find((item) => item.id === leadEntityId)
         : null;
       if (leadEntity && leadId && leadField) {
-        // Prefer process trigger field named «Стадия» / «Статус».
         const stageField =
           leadEntity.fields.find((field) => {
             const name = field.name.trim().toLocaleLowerCase("ru");
@@ -126,7 +222,18 @@ export function TkpSendToCustomerPanel({
         }
       }
 
+      if (openTask) {
+        const outcomeId = pickSendOutcomeId(openTask);
+        if (!outcomeId) {
+          throw new Error(
+            "В задании нет результата «Отправлено» для фиксации отправки",
+          );
+        }
+        await completeAutomationTask(openTask.id, outcomeId);
+      }
+
       toast.success("Отправка заказчику зафиксирована");
+      onCompleted?.();
     } catch (error: unknown) {
       toast.error(
         error instanceof Error
@@ -139,39 +246,43 @@ export function TkpSendToCustomerPanel({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-border p-3">
-      <div>
-        <p className="text-sm font-medium">Отправка ТКП заказчику</p>
-        <p className="text-xs text-muted-foreground">
-          Доступно после согласования ГИПом, руководителем коммерции и
-          гендиректором.
-        </p>
-      </div>
+    <div
+      className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs"
+      data-testid="tkp-send-to-customer-panel"
+    >
+      <p className="text-sm font-semibold text-foreground">
+        Отправка ТКП заказчику
+      </p>
       {alreadySent ? (
-        <p className="text-sm text-muted-foreground">
-          Отправка этой версии уже зафиксирована.
-        </p>
+        <p className="text-sm text-muted-foreground">Отправка зафиксирована</p>
       ) : (
         <>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">Дата отправки</Label>
-            <DatePicker value={sentAt} onChange={setSentAt} />
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs font-medium">Дата отправки</Label>
+              <DatePicker value={sentAt} onChange={setSentAt} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label className="text-xs font-medium">
+                Дата следующего звонка
+              </Label>
+              <DatePicker value={nextCallAt} onChange={setNextCallAt} />
+            </div>
           </div>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">Дата следующего звонка</Label>
-            <DatePicker value={nextCallAt} onChange={setNextCallAt} />
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              size="sm"
+              className="h-9"
+              disabled={busy || !effectiveRevisionId}
+              onClick={() => void handleSubmit()}
+            >
+              {busy ? "Сохранение…" : "Зафиксировать отправку"}
+            </Button>
           </div>
-          <Button
-            type="button"
-            size="sm"
-            disabled={busy || !fullyApproved || !effectiveRevisionId}
-            onClick={() => void handleSubmit()}
-          >
-            Зафиксировать отправку
-          </Button>
-          {!fullyApproved ? (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
-              Цепочка согласования ещё не завершена (нужны 12.1–12.3).
+          {!effectiveRevisionId ? (
+            <p className="text-xs text-destructive">
+              Нет ревизии цены — сначала сохраните цену и сформируйте документ
             </p>
           ) : null}
         </>

@@ -321,8 +321,16 @@ export function findStaleDdsFieldRefs(
   check("operations.rbpMonths", ops.entityId, ops.rbpMonths);
 
   check("articles.name", settings.articles.entityId, settings.articles.name);
-  check("articles.parent", settings.articles.entityId, settings.articles.parent);
-  check("articles.movement", settings.articles.entityId, settings.articles.movement);
+  check(
+    "articles.parent",
+    settings.articles.entityId,
+    settings.articles.parent,
+  );
+  check(
+    "articles.movement",
+    settings.articles.entityId,
+    settings.articles.movement,
+  );
 
   const w = settings.wallets;
   check("wallets.name", w.entityId, w.name);
@@ -332,7 +340,11 @@ export function findStaleDdsFieldRefs(
   check("wallets.overdraftLimit", w.entityId, w.overdraftLimit);
   check("wallets.factoringLimit", w.entityId, w.factoringLimit);
 
-  check("legalEntities.name", settings.legalEntities.entityId, settings.legalEntities.name);
+  check(
+    "legalEntities.name",
+    settings.legalEntities.entityId,
+    settings.legalEntities.name,
+  );
   check("projects.name", settings.projects.entityId, settings.projects.name);
 
   const acts = settings.acts;
@@ -358,7 +370,11 @@ export function findStaleDdsFieldRefs(
   }
 
   // Viewer's department path lives on the system Users entity.
-  check("access.userDepartment", SYSTEM_USERS_ENTITY_ID, settings.access?.userDepartment ?? null);
+  check(
+    "access.userDepartment",
+    SYSTEM_USERS_ENTITY_ID,
+    settings.access?.userDepartment ?? null,
+  );
 
   return issues;
 }

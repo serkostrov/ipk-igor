@@ -1,3 +1,4 @@
+import { Loader2 } from "lucide-react";
 import { AsyncValue } from "@/shared/ui/async-value";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
@@ -40,7 +41,8 @@ import {
   resolveEntityListFieldPresentation,
   resolveRelationRecordLabel,
   sanitizeEntityRelationDependencies,
-  updateEntityRecord,
+  acquireTaskFormWriteScope,
+  setActiveTaskFormMutationAllowances,
   useEntityConfig,
   usePageRecordScope,
   type Entity,
@@ -70,23 +72,20 @@ import {
   validateCreateAskRequired,
 } from "../lib/task-ask-fields";
 import {
-  buildTaskFormPersistPatch,
-  buildTaskRelatedPersistUpdates,
-  processTriggerFieldId,
-} from "../lib/task-form-persist";
-import {
   countMissingRelatedRequired,
   relatedAskLayoutDepKey,
   resolveLiveRelatedAskLayout,
   seedRelatedAskValues,
   syncRelatedAskValuesAfterLocalChange,
   validateRelatedAskRequired,
-  persistRelatedAskUpdates,
 } from "../lib/task-related-ask";
 import {
   taskFormAutosaveLabel,
   useTaskFormAutosave,
 } from "../lib/use-task-form-autosave";
+import { buildTaskFormMutationAllowances } from "../lib/task-form-mutation-allowance";
+import { persistTaskFormRecords } from "../lib/task-form-save";
+import { flushRelatedAskPersists } from "../lib/apply-related-ask-field-change";
 import {
   clearPendingRecordListChangeIfLanded,
   getPendingRecordListChange,
@@ -100,13 +99,17 @@ import { applyRelatedAskFieldChange } from "../lib/apply-related-ask-field-chang
 import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
   findTkpCalcDeadlineField,
+  isTkpCommercialPriceFormAutomationTask,
   isTkpDepartmentHeadRole,
+  isTkpFinalCostReviewAutomationTask,
   isTkpGipFillAutomationTask,
+  isTkpSendToCustomerAutomationTask,
   maybeEnsureDeptCalculationGipForTask,
   readTkpGipExecutionDurationDays,
   resolveTkpCalcDeadlineMaxIso,
   TkpGipExecutionDurationAsk,
   TkpReviewHardcodeSlot,
+  TkpSendToCustomerPanel,
   tkpStageDepartmentRootsMissing,
 } from "@/features/hardcode";
 import { maybeHealTkpStageDepartmentRoots } from "@/features/hardcode/tkp-gip/heal-tkp-stage-roots";
@@ -273,7 +276,37 @@ function TaskWorkspaceBody({
       }),
     [entity, task.entityId, task.name, task.triggerOptionId],
   );
-  // Editable «Общий срок расчёта» only on GIP fill — not on verify/approve.
+  const isFinalCostReviewTask = useMemo(
+    () =>
+      Boolean(entity) &&
+      isTkpFinalCostReviewAutomationTask({
+        entityId: task.entityId,
+        triggerOptionId: task.triggerOptionId,
+        taskName: task.name,
+      }),
+    [entity, task.entityId, task.name, task.triggerOptionId],
+  );
+  const isCommercialPriceFormTask = useMemo(
+    () =>
+      Boolean(entity) &&
+      isTkpCommercialPriceFormAutomationTask({
+        entityId: task.entityId,
+        triggerOptionId: task.triggerOptionId,
+        taskName: task.name,
+      }),
+    [entity, task.entityId, task.name, task.triggerOptionId],
+  );
+  const isSendToCustomerTask = useMemo(
+    () =>
+      Boolean(entity) &&
+      isTkpSendToCustomerAutomationTask({
+        entityId: task.entityId,
+        triggerOptionId: task.triggerOptionId,
+        taskName: task.name,
+      }),
+    [entity, task.entityId, task.name, task.triggerOptionId],
+  );
+  // Editable «Общий срок расчёта» only on GIP fill — not on chief approve.
   const showPinnedGipDuration = isGipFillTask;
 
   const taskAsk = getAutomationTaskAskFields(task);
@@ -456,19 +489,6 @@ function TaskWorkspaceBody({
     uploadTarget,
   );
 
-  const autosave = useTaskFormAutosave({
-    enabled: Boolean(entity && record),
-    entityId: task.entityId,
-    recordId: task.recordId,
-    processId: task.processId,
-    entity,
-    entities,
-    outcomes: task.config.outcomes,
-    values,
-    recordValues: record?.values ?? {},
-  });
-  const autosaveLabel = taskFormAutosaveLabel(autosave.status);
-
   // Template fields always; outcome fields only after select (or single upfront).
   const relatedFieldsForForm = [
     ...templateAsk.relatedVisibleFields,
@@ -488,6 +508,13 @@ function TaskWorkspaceBody({
     values,
   );
   const relatedRequiredKey = relatedRequiredForForm.join("\0");
+  // Schema and role arriving must retry a lookup that finished empty.
+  // Record merges keep the same entity ids, so this does not restart on
+  // every store write.
+  const entitySchemaKey = entities
+    .map((item) => item.id)
+    .sort()
+    .join("\0");
 
   const relatedLayoutValue = useAsyncValue(
     () =>
@@ -497,6 +524,7 @@ function TaskWorkspaceBody({
         relatedFields: relatedFieldsForForm,
         relatedRequiredIds: relatedRequiredForForm,
         draftValues: values,
+        revealDespiteScope: true,
       }),
     // Key covers the asks and the trigger relation values. Live store is
     // read inside the resolver. `recordsReady` retries once the page scope
@@ -509,12 +537,28 @@ function TaskWorkspaceBody({
       relatedLayoutKey,
       relatedRequiredKey,
       recordsReady,
+      entitySchemaKey,
+      role?.id,
     ],
   );
   const relatedLayout =
     relatedLayoutValue.status === "ready"
       ? relatedLayoutValue.value
       : { groups: [], emptyRelations: [] };
+
+  const autosave = useTaskFormAutosave({
+    enabled: Boolean(entity && record),
+    entityId: task.entityId,
+    recordId: task.recordId,
+    entity,
+    entities,
+    task,
+    outcomes: task.config.outcomes,
+    values,
+    recordValues: record?.values ?? {},
+    relatedGroups: relatedLayout.groups,
+  });
+  const autosaveLabel = taskFormAutosaveLabel(autosave.status);
 
   const createAskSlots = filterCreateAskSlotsCoveredByViewTabs(
     filterCreateAskSlotsForDeptCalculationsView(
@@ -524,6 +568,55 @@ function TaskWorkspaceBody({
     entity ?? null,
     taskAsk.viewTabIds,
   );
+
+  const persistOutcomes = useMemo(
+    () =>
+      formUpfront
+        ? task.config.outcomes
+        : selectedOutcome
+          ? [selectedOutcome]
+          : task.config.outcomes,
+    [formUpfront, selectedOutcome, task.config.outcomes],
+  );
+
+  useEffect(() => {
+    const release = acquireTaskFormWriteScope();
+    return () => {
+      release();
+      setActiveTaskFormMutationAllowances(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!entity || !record) {
+      setActiveTaskFormMutationAllowances(null);
+      return;
+    }
+    void buildTaskFormMutationAllowances({
+      task,
+      triggerEntity: entity,
+      entities,
+      triggerRecordId: record.id,
+      values: { ...(record.values ?? {}), ...values },
+      outcomes: persistOutcomes,
+    }).then((allowances) => {
+      if (cancelled) return;
+      setActiveTaskFormMutationAllowances(allowances);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    task,
+    entity,
+    record,
+    entities,
+    values,
+    persistOutcomes,
+    relatedLayoutKey,
+    relatedLayout.groups.length,
+  ]);
 
   // Template view always before buttons; outcome view after select (or single).
   const viewRelatedFieldsForForm = [
@@ -559,6 +652,8 @@ function TaskWorkspaceBody({
       record?.id,
       viewRelatedLayoutKey,
       recordsReady,
+      entitySchemaKey,
+      role?.id,
     ],
   );
   const viewRelatedLayout =
@@ -715,6 +810,7 @@ function TaskWorkspaceBody({
    * «Заполнить» only when the slot has real content (editable ask or view
    * fields). View tabs alone must not create an empty fill tab.
    * GIP duration is hardcode, not a template field — still part of the form.
+   * Chief final-cost review shows GIP above the tabs (not as «Заполнить»).
    */
   const showFillTab =
     fields.length > 0 ||
@@ -723,6 +819,8 @@ function TaskWorkspaceBody({
     hasCreateAsk ||
     hasViewContext ||
     showPinnedGipDuration;
+  const showChiefGipSummary =
+    isFinalCostReviewTask && !isGipFillTask && Boolean(entity && record);
   const missingLocalRequiredCount = [...requiredIds].filter((fieldId) => {
     const field = entity?.fields.find((item) => item.id === fieldId);
     if (!field) return false;
@@ -866,30 +964,14 @@ function TaskWorkspaceBody({
     const outcomes = outcomeId
       ? task.config.outcomes.filter((item) => item.id === outcomeId)
       : task.config.outcomes;
-    // Stage/list field is applied by complete RPC — writing it here while
-    // this blocking task is still pending raises AUTOMATION_BLOCKED on itself.
-    const patch = buildTaskFormPersistPatch({
-      entity,
-      outcomes,
-      values,
-      excludeFieldIds: [processTriggerFieldId(task.processId)],
-      templateFieldAccess: task.config.fieldAccess,
-    });
-    if (patch) {
-      // Partial patch — store merges into current values (keeps files tabs etc.).
-      await updateEntityRecord(task.entityId, task.recordId, patch);
-    }
-    const related = await buildTaskRelatedPersistUpdates({
-      entity,
+    await persistTaskFormRecords({
+      task,
+      triggerEntity: entity,
       entities,
-      outcomes,
+      triggerRecord: record,
       values,
-      triggerRecordId: record.id,
-    });
-    await persistRelatedAskUpdates(related, {
-      entities,
-      parentEntity: entity,
-      parentRecord: buildTkpGipSoftFillParentRecord(record, values),
+      outcomes,
+      relatedGroups: relatedLayout.groups,
     });
   }
 
@@ -991,24 +1073,26 @@ function TaskWorkspaceBody({
   }
 
   async function run(outcomeId: string) {
-    const validationError = await validateForOutcome(outcomeId);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-    if (uploadBlocksComplete) {
-      setError("Прикрепите файлы в папку задания, чтобы завершить его.");
-      return;
-    }
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
+      const validationError = await validateForOutcome(outcomeId);
+      if (validationError) {
+        setError(validationError);
+        return;
+      }
+      if (uploadBlocksComplete) {
+        setError("Прикрепите файлы в папку задания, чтобы завершить его.");
+        return;
+      }
+      autosave.cancelPending();
       await assertAutomationTimeTrackingReady({
         taskId: task.id,
         userId: sessionUser?.id ?? null,
         materials: task.config.materials,
       });
-      await autosave.flush();
+      await flushRelatedAskPersists();
       await persistValues(outcomeId);
       await onComplete(outcomeId, values);
       // Complete / beforeEnter may already have landed the deferred stage —
@@ -1178,6 +1262,38 @@ function TaskWorkspaceBody({
         />
       ) : null}
 
+      {showChiefGipSummary && entity && record ? (
+        <TkpReviewHardcodeSlot
+          entity={entity}
+          record={buildTkpGipSoftFillParentRecord(record, values)}
+          readOnly
+          sections={["gip"]}
+          hideExecutionDuration
+          forceShowGipCalculation
+        />
+      ) : null}
+
+      {isCommercialPriceFormTask && entity && record ? (
+        <TkpReviewHardcodeSlot
+          entity={entity}
+          record={buildTkpGipSoftFillParentRecord(record, values)}
+          readOnly={busy}
+          sections={["commercial"]}
+          forceShowCommercialPricing
+        />
+      ) : null}
+
+      {isSendToCustomerTask && entity && record ? (
+        <TkpSendToCustomerPanel
+          entity={entity}
+          record={buildTkpGipSoftFillParentRecord(record, values)}
+          readOnly={busy}
+          forceShow
+          fullyApproved
+          onCompleted={onCompleted}
+        />
+      ) : null}
+
       {!entity || !record ? (
         <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
           Запись ещё не загружена. Обновите страницу.
@@ -1189,6 +1305,9 @@ function TaskWorkspaceBody({
           tabIds={earlyViewTabIds}
           filesTabEntryIds={taskAsk.viewFilesTabEntryIds}
           filesTabAllowMove={taskAsk.viewFilesTabAllowMove}
+          omitPriceHardcodeTab={
+            isFinalCostReviewTask || isCommercialPriceFormTask
+          }
           relatedTabsWritable={
             !busy && (task.status === "pending" || task.status === "returned")
           }
@@ -1339,6 +1458,7 @@ function TaskWorkspaceBody({
                     readOnly={busy}
                     sections={["gip"]}
                     hideExecutionDuration
+                    forceShowGipCalculation
                   />
                 ) : null}
 
@@ -1417,53 +1537,65 @@ function TaskWorkspaceBody({
         </p>
       ) : null}
 
-      <footer className="flex flex-col gap-3 border-t border-border/70 pt-4">
-        <div className="flex flex-wrap gap-2">
-          {selectedOutcome ? (
-            <>
-              <Button
-                type="button"
-                disabled={busy || !record || uploadBlocksComplete}
-                className={cn(selectedOutcome.color && "hover:opacity-90")}
-                style={automationOutcomeButtonStyle(selectedOutcome.color)}
-                onClick={() => void run(selectedOutcome.id)}
-              >
-                {selectedOutcome.label}
-              </Button>
-              {!formUpfront ? (
+      {/* Send-to-customer: hardcode panel owns completion (ТЗ шаг 13). */}
+      {!isSendToCustomerTask ? (
+        <footer className="flex flex-col gap-3 border-t border-border/70 pt-4">
+          <div className="flex flex-wrap gap-2">
+            {selectedOutcome ? (
+              <>
                 <Button
                   type="button"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setSelectedOutcomeId(null);
-                    setError(null);
-                  }}
+                  disabled={busy || !record || uploadBlocksComplete}
+                  className={cn(
+                    "gap-2",
+                    selectedOutcome.color && "hover:opacity-90",
+                  )}
+                  style={automationOutcomeButtonStyle(selectedOutcome.color)}
+                  onClick={() => void run(selectedOutcome.id)}
                 >
-                  Назад
+                  {busy ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                  ) : null}
+                  {busy ? "Сохранение…" : selectedOutcome.label}
                 </Button>
-              ) : null}
-            </>
-          ) : (
-            task.config.outcomes.map((outcome) => (
-              <Button
-                key={outcome.id}
-                type="button"
-                disabled={
-                  busy ||
-                  !record ||
-                  (uploadBlocksComplete && !outcomeNeedsInput(outcome))
-                }
-                className={cn(outcome.color && "hover:opacity-90")}
-                style={automationOutcomeButtonStyle(outcome.color)}
-                onClick={() => handleOutcomeClick(outcome.id)}
-              >
-                {outcome.label}
-              </Button>
-            ))
-          )}
-        </div>
-      </footer>
+                {!formUpfront ? (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => {
+                      setSelectedOutcomeId(null);
+                      setError(null);
+                    }}
+                  >
+                    Назад
+                  </Button>
+                ) : null}
+              </>
+            ) : (
+              task.config.outcomes.map((outcome) => (
+                <Button
+                  key={outcome.id}
+                  type="button"
+                  disabled={
+                    busy ||
+                    !record ||
+                    (uploadBlocksComplete && !outcomeNeedsInput(outcome))
+                  }
+                  className={cn("gap-2", outcome.color && "hover:opacity-90")}
+                  style={automationOutcomeButtonStyle(outcome.color)}
+                  onClick={() => handleOutcomeClick(outcome.id)}
+                >
+                  {busy ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                  ) : null}
+                  {busy ? "Сохранение…" : outcome.label}
+                </Button>
+              ))
+            )}
+          </div>
+        </footer>
+      ) : null}
     </div>
   );
 }

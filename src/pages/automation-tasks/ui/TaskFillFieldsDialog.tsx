@@ -1,3 +1,4 @@
+import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Button } from "@/shared/ui/button";
@@ -45,7 +46,8 @@ import {
   RecordValue,
   resolveEntityListFieldPresentation,
   sanitizeEntityRelationDependencies,
-  updateEntityRecord,
+  acquireTaskFormWriteScope,
+  setActiveTaskFormMutationAllowances,
   useEntityConfig,
   usePageRecordScope,
   type EntityField,
@@ -78,14 +80,10 @@ import {
   mergeAutofillIntoFormValues,
 } from "@/features/automation-tasks/lib/apply-outcome-autofill";
 import { isTaskAskFieldFilled } from "@/features/automation-tasks/lib/task-field-filled";
-import {
-  buildTaskFormPersistPatch,
-  buildTaskRelatedPersistUpdates,
-  processTriggerFieldId,
-} from "@/features/automation-tasks/lib/task-form-persist";
+import { buildTaskFormMutationAllowances } from "@/features/automation-tasks/lib/task-form-mutation-allowance";
+import { persistTaskFormRecords } from "@/features/automation-tasks/lib/task-form-save";
 import {
   countMissingRelatedRequired,
-  persistRelatedAskUpdates,
   relatedAskLayoutDepKey,
   resolveLiveRelatedAskLayout,
   seedRelatedAskValues,
@@ -424,6 +422,10 @@ function TaskFillFieldsDialogBody({
     values,
   );
   const relatedRequiredKey = relatedRequiredForForm.join("\0");
+  const entitySchemaKey = entities
+    .map((item) => item.id)
+    .sort()
+    .join("\0");
   const relatedLayoutValue = useAsyncValue(
     () =>
       task
@@ -433,6 +435,7 @@ function TaskFillFieldsDialogBody({
             relatedFields: relatedFieldsForForm,
             relatedRequiredIds: relatedRequiredForForm,
             draftValues: values,
+            revealDespiteScope: true,
           })
         : Promise.resolve({ groups: [], emptyRelations: [] }),
     // Store updates and the form seed must not cancel this lookup.
@@ -444,6 +447,8 @@ function TaskFillFieldsDialogBody({
       relatedLayoutKey,
       relatedRequiredKey,
       recordsReady,
+      entitySchemaKey,
+      role?.id,
     ],
   );
   const relatedLayout =
@@ -458,6 +463,56 @@ function TaskFillFieldsDialogBody({
     entity,
     taskAsk?.viewTabIds ?? [],
   );
+
+  const persistOutcomes = useMemo(
+    () =>
+      task && formUpfront
+        ? task.config.outcomes
+        : selectedOutcome
+          ? [selectedOutcome]
+          : (task?.config.outcomes ?? []),
+    [formUpfront, selectedOutcome, task],
+  );
+
+  useEffect(() => {
+    const release = acquireTaskFormWriteScope();
+    return () => {
+      release();
+      setActiveTaskFormMutationAllowances(null);
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!task || !entity || !record) {
+      setActiveTaskFormMutationAllowances(null);
+      return;
+    }
+    void buildTaskFormMutationAllowances({
+      task,
+      triggerEntity: entity,
+      entities,
+      triggerRecordId: record.id,
+      values: { ...(record.values ?? {}), ...values },
+      outcomes: persistOutcomes,
+    }).then((allowances) => {
+      if (cancelled) return;
+      setActiveTaskFormMutationAllowances(allowances);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    task,
+    entity,
+    record,
+    entities,
+    values,
+    persistOutcomes,
+    relatedLayoutKey,
+    relatedLayout.groups.length,
+  ]);
+
   const hasRelatedAsk =
     relatedLayout.groups.length > 0 || relatedLayout.emptyRelations.length > 0;
   const relatedLayoutLoading =
@@ -488,6 +543,8 @@ function TaskFillFieldsDialogBody({
       record?.id,
       viewRelatedLayoutKey,
       recordsReady,
+      entitySchemaKey,
+      role?.id,
     ],
   );
   const viewRelatedLayout =
@@ -601,12 +658,13 @@ function TaskFillFieldsDialogBody({
     enabled: Boolean(task && entity && record),
     entityId: task?.entityId ?? "",
     recordId: task?.recordId ?? "",
-    processId: task?.processId ?? "",
     entity,
     entities,
+    task,
     outcomes: task?.config.outcomes ?? [],
     values,
     recordValues: record?.values ?? {},
+    relatedGroups: relatedLayout.groups,
   });
   const autosaveLabel = taskFormAutosaveLabel(autosave.status);
 
@@ -706,30 +764,14 @@ function TaskFillFieldsDialogBody({
     const outcomes = outcomeId
       ? task.config.outcomes.filter((item) => item.id === outcomeId)
       : task.config.outcomes;
-    // Stage/list field is applied by complete RPC — writing it here while
-    // this blocking task is still pending raises AUTOMATION_BLOCKED on itself.
-    const patch = buildTaskFormPersistPatch({
-      entity,
-      outcomes,
-      values,
-      excludeFieldIds: [processTriggerFieldId(task.processId)],
-      templateFieldAccess: task.config.fieldAccess,
-    });
-    if (patch) {
-      // Partial patch — store merges into current values (keeps files tabs etc.).
-      await updateEntityRecord(task.entityId, task.recordId, patch);
-    }
-    const related = await buildTaskRelatedPersistUpdates({
-      entity,
+    await persistTaskFormRecords({
+      task,
+      triggerEntity: entity,
       entities,
-      outcomes,
+      triggerRecord: record,
       values,
-      triggerRecordId: record.id,
-    });
-    await persistRelatedAskUpdates(related, {
-      entities,
-      parentEntity: entity,
-      parentRecord: buildTkpGipSoftFillParentRecord(record, values),
+      outcomes,
+      relatedGroups: relatedLayout.groups,
     });
   }
 
@@ -810,27 +852,28 @@ function TaskFillFieldsDialogBody({
   }
 
   async function handleComplete(outcomeId: string) {
-    const validationError = await validateForOutcome(outcomeId);
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-    if (uploadBlocksComplete) {
-      setError("Прикрепите файлы в папку задания, чтобы завершить его.");
-      return;
-    }
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
+      const validationError = await validateForOutcome(outcomeId);
+      if (validationError) {
+        setError(validationError);
+        return;
+      }
+      if (uploadBlocksComplete) {
+        setError("Прикрепите файлы в папку задания, чтобы завершить его.");
+        return;
+      }
       const completed = task!;
+      autosave.cancelPending();
       await assertAutomationTimeTrackingReady({
         taskId: completed.id,
         userId: sessionUser?.id ?? null,
         materials: completed.config.materials,
       });
-      await autosave.flush();
-      await persistValues(outcomeId);
       await flushRelatedAskPersists();
+      await persistValues(outcomeId);
       await completeAutomationTask(
         completed.id,
         outcomeId,
@@ -1210,11 +1253,17 @@ function TaskFillFieldsDialogBody({
               disabled={
                 busy || loading || !task || !record || uploadBlocksComplete
               }
-              className={cn(selectedOutcome.color && "hover:opacity-90")}
+              className={cn(
+                "gap-2",
+                selectedOutcome.color && "hover:opacity-90",
+              )}
               style={automationOutcomeButtonStyle(selectedOutcome.color)}
               onClick={() => void handleComplete(selectedOutcome.id)}
             >
-              {selectedOutcome.label}
+              {busy ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden />
+              ) : null}
+              {busy ? "Сохранение…" : selectedOutcome.label}
             </Button>
             {!formUpfront ? (
               <Button
@@ -1243,11 +1292,14 @@ function TaskFillFieldsDialogBody({
                   !record ||
                   (uploadBlocksComplete && !outcomeNeedsInput(outcome))
                 }
-                className={cn(outcome.color && "hover:opacity-90")}
+                className={cn("gap-2", outcome.color && "hover:opacity-90")}
                 style={automationOutcomeButtonStyle(outcome.color)}
                 onClick={() => handleOutcomeClick(outcome)}
               >
-                {outcome.label}
+                {busy ? (
+                  <Loader2 className="size-4 animate-spin" aria-hidden />
+                ) : null}
+                {busy ? "Сохранение…" : outcome.label}
               </Button>
             ))}
           </div>
