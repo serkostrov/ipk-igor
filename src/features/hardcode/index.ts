@@ -83,7 +83,13 @@ export {
 } from "./dept-calculations/model/assignee-records";
 
 export {
+  resolveDdsAmountToneClass,
+  DDS_EXPENSE_AMOUNT_CLASS,
+  DDS_INCOME_AMOUNT_CLASS,
+} from "./dds/amount-tone";
+export {
   buildDdsWalletSummaryRows,
+  resolveDdsCashFlowConfig,
   resolveDdsWalletSummarySetup,
   type DdsWalletSummarySetup,
 } from "./dds/wallet-summary/model";

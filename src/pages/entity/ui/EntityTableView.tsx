@@ -104,6 +104,7 @@ import {
   isDeptCalculationsEntity,
   isTkpDepartmentHeadRole,
   isTkpDeptCalculationsBrowseOnlyRole,
+  resolveDdsAmountToneClass,
 } from "@/features/hardcode";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { pluralRu } from "@/shared/lib/plural";
@@ -1797,10 +1798,30 @@ function EntityTableViewInner({
                                       entity={entity}
                                       record={record}
                                       field={field}
-                                      className="text-[13px]"
+                                      className={cn(
+                                        "text-[13px]",
+                                        cellTitle !== "—"
+                                          ? resolveDdsAmountToneClass(
+                                              schemaEntity,
+                                              record,
+                                              schemaField,
+                                            )
+                                          : null,
+                                      )}
                                     />
                                   ) : (
-                                    <span className="block truncate">
+                                    <span
+                                      className={cn(
+                                        "block truncate",
+                                        cellTitle !== "—"
+                                          ? resolveDdsAmountToneClass(
+                                              schemaEntity,
+                                              record,
+                                              schemaField,
+                                            )
+                                          : null,
+                                      )}
+                                    >
                                       {cellTitle}
                                     </span>
                                   )}
