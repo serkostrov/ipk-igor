@@ -243,6 +243,7 @@ export {
 } from "./tkp-review/lib/tkp-approval";
 export {
   assertTkpSendToCustomer,
+  buildTkpSendClearedPatch,
   buildTkpSendToCustomerPatch,
   isTkpSendToCustomerAutomationTask,
   TKP_SEND_AT_KEY,
