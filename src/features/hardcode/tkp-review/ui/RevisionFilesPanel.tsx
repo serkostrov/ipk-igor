@@ -150,8 +150,8 @@ export function RevisionFilesPanel({
           </p>
           {canEdit && isLatest ? (
             <p className="max-w-sm text-[11px] text-muted-foreground/80">
-              Согласование запускается автоматизацией после сохранения цены и
-              загрузки файлов.
+              Без файла ТКП задание завершить нельзя. Согласование запускается
+              после сохранения цены и загрузки файлов.
             </p>
           ) : null}
         </div>

@@ -287,6 +287,7 @@ export { registerTkpApprovalAfterCompleteHook } from "./tkp-review/lib/register-
 import "./tkp-gip/gip-filling-phase";
 import "./dept-calculations/lib/assert-dept-calc-lines";
 import "./tkp-review/lib/assert-tkp-calc-deadline";
+import "./tkp-review/lib/assert-tkp-revision-files";
 import { registerTkpNoVolumeAfterCompleteHook as __registerTkpNoVolume } from "./tkp-volumes/lib/register-no-volume-hook";
 import { registerTkpApprovalAfterCompleteHook as __registerTkpApproval } from "./tkp-review/lib/register-tkp-approval-hook";
 __registerTkpNoVolume();
