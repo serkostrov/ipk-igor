@@ -34,6 +34,7 @@ import { GipCostSummary } from "../../tkp-gip-cost/ui/GipCostSummary";
 import {
   appendTkpPriceRevision,
   fetchTkpPriceRevisions,
+  updateTkpPriceRevision,
 } from "../../tkp-commercial/api/price-revisions-api";
 import type { TkpPriceRevisionSummary } from "../../tkp-commercial/model/types";
 import {
@@ -61,8 +62,10 @@ import {
 } from "../lib/tkp-approval";
 import {
   countTkpRevisionFilesById,
+  deleteTkpRevisionFile,
   listTkpRevisionFiles,
   readTkpDocumentFileEntries,
+  replaceTkpRevisionFile,
   uploadTkpRevisionFiles,
 } from "../lib/revision-files";
 import { isTkpFullyApproved } from "../lib/tkp-approval-progress";
@@ -350,6 +353,29 @@ export function TkpReviewHardcodeSlot({
     await reloadHistory();
   }
 
+  async function handleUpdateRevision(input: CommercialPricingPanelSaveInput) {
+    const latest = history[0];
+    if (!latest) {
+      throw new Error("Нет ревизии для редактирования");
+    }
+    const authorName = currentUserId
+      ? (getSystemUserName(entities, currentUserId) ?? null)
+      : null;
+    await updateTkpPriceRevision({
+      revisionId: latest.id,
+      priceMode: input.mode,
+      saleCoefficient:
+        input.mode === "coefficient" ? input.saleCoefficient : null,
+      manualTotalBeforeVat:
+        input.mode === "manual" ? input.manualTotalBeforeVat : null,
+      retroAmount: input.retroAmount ?? 0,
+      calculation: input.calculation,
+      gipCalculation,
+      createdByName: authorName,
+    });
+    await reloadHistory();
+  }
+
   async function handleStartNewPriceVersion() {
     await updateEntityRecord(liveEntity.id, liveRecord.id, {
       [PENDING_NEW_PRICE_KEY]: "1",
@@ -374,6 +400,33 @@ export function TkpReviewHardcodeSlot({
     if (result.approvalStarted) {
       toast.success("Запущено согласование новой версии ТКП");
     }
+    await reloadHistory();
+  }
+
+  async function handleDeleteRevisionFile(revisionId: string, entryId: string) {
+    await deleteTkpRevisionFile({
+      entity: liveEntity,
+      record: liveRecord,
+      entities,
+      revisionId,
+      entryId,
+    });
+    await reloadHistory();
+  }
+
+  async function handleReplaceRevisionFile(
+    revisionId: string,
+    entryId: string,
+    file: File,
+  ) {
+    await replaceTkpRevisionFile({
+      entity: liveEntity,
+      record: liveRecord,
+      entities,
+      revisionId,
+      entryId,
+      file,
+    });
     await reloadHistory();
   }
 
@@ -438,6 +491,11 @@ export function TkpReviewHardcodeSlot({
             latestRevision={history[0] ?? null}
             history={history}
             onSaveRevision={handleSaveRevision}
+            onUpdateRevision={
+              canEditCommercial && !approvalInProgress
+                ? handleUpdateRevision
+                : undefined
+            }
             onStartNewPriceVersion={
               canEditCommercial ? handleStartNewPriceVersion : undefined
             }
@@ -447,21 +505,37 @@ export function TkpReviewHardcodeSlot({
             approvalSubmittedAt={approvalState.submittedAt}
             fileCountByRevisionId={fileCountByRevisionId}
             autoExpandRevisionId={autoExpandRevisionId}
-            renderRevisionFiles={(entry) => (
-              <RevisionFilesPanel
-                revisionId={entry.id}
-                revisionNumber={entry.revisionNumber}
-                files={listTkpRevisionFiles(revisionFileEntries, entry.id)}
-                canEdit={canEditCommercial}
-                highlightUpload={autoExpandRevisionId === entry.id}
-                isLatest={history[0]?.id === entry.id}
-                onUpload={
-                  canEditCommercial
-                    ? (files) => handleUploadRevisionFiles(entry.id, files)
-                    : undefined
-                }
-              />
-            )}
+            renderRevisionFiles={(entry) => {
+              const isLatest = history[0]?.id === entry.id;
+              const canMutateLatest =
+                canEditCommercial && isLatest && !approvalInProgress;
+              return (
+                <RevisionFilesPanel
+                  revisionId={entry.id}
+                  revisionNumber={entry.revisionNumber}
+                  files={listTkpRevisionFiles(revisionFileEntries, entry.id)}
+                  canEdit={canMutateLatest}
+                  highlightUpload={autoExpandRevisionId === entry.id}
+                  isLatest={isLatest}
+                  onUpload={
+                    canMutateLatest
+                      ? (files) => handleUploadRevisionFiles(entry.id, files)
+                      : undefined
+                  }
+                  onDelete={
+                    canMutateLatest
+                      ? (entryId) => handleDeleteRevisionFile(entry.id, entryId)
+                      : undefined
+                  }
+                  onReplace={
+                    canMutateLatest
+                      ? (entryId, file) =>
+                          handleReplaceRevisionFile(entry.id, entryId, file)
+                      : undefined
+                  }
+                />
+              );
+            }}
           />
           {historyLoading ? (
             <p className="text-xs text-muted-foreground">

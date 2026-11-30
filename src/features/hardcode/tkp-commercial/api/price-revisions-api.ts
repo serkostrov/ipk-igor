@@ -94,3 +94,35 @@ export async function appendTkpPriceRevision(
   const row = data as TkpPriceRevisionRow;
   return mapRow(row);
 }
+
+export type UpdateTkpPriceRevisionInput = {
+  revisionId: string;
+  priceMode: TkpSalePriceMode;
+  saleCoefficient?: number | null;
+  manualTotalBeforeVat?: number | null;
+  retroAmount?: number;
+  calculation: TkpCommercialCalculation;
+  gipCalculation?: ReviewGipCostCalculation | null;
+  createdByName?: string | null;
+};
+
+/** Overwrite the latest revision (must be max revision_number for the record). */
+export async function updateTkpPriceRevision(
+  input: UpdateTkpPriceRevisionInput,
+): Promise<TkpPriceRevisionSummary> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("update_tkp_price_revision", {
+    p_revision_id: input.revisionId,
+    p_price_mode: input.priceMode,
+    p_sale_coefficient: input.saleCoefficient ?? null,
+    p_manual_total_before_vat: input.manualTotalBeforeVat ?? null,
+    p_retro_amount: input.retroAmount ?? 0,
+    p_calculation_snapshot: input.calculation,
+    p_gip_calculation_snapshot: input.gipCalculation ?? null,
+    p_created_by_name: input.createdByName ?? null,
+  });
+
+  if (error) throw error;
+  const row = data as TkpPriceRevisionRow;
+  return mapRow(row);
+}

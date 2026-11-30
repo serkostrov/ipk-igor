@@ -6,6 +6,7 @@
 import {
   getEntityRecordById,
   DEFAULT_ENTITY_FOLDER_COLOR,
+  deleteEntityFileObject,
   getEntityConfig,
   getEntityTabFilesValueKey,
   normalizeListColor,
@@ -285,4 +286,88 @@ export async function uploadTkpRevisionFiles(input: {
     createdFilesTab: target.createdTab,
     approvalStarted,
   };
+}
+
+async function readLiveTkpFilesEntries(input: {
+  entity: Entity;
+  record: EntityRecord;
+  entities: readonly Entity[];
+}): Promise<{
+  entity: Entity;
+  recordId: string;
+  valueKey: string;
+  entries: EntityTabFileEntry[];
+}> {
+  const target = await resolveTkpDocumentFilesTarget({
+    entity: input.entity,
+    record: input.record,
+    entities: input.entities,
+  });
+  const valueKey = getEntityTabFilesValueKey(target.tab.id);
+  const liveValues =
+    (
+      await getEntityRecordById(
+        getEntityConfig().entities.find((item) => item.id === target.entity.id),
+        target.record.id,
+      )
+    )?.values ?? target.record.values;
+  return {
+    entity: target.entity,
+    recordId: target.record.id,
+    valueKey,
+    entries: parseEntityTabFileEntries(liveValues[valueKey]),
+  };
+}
+
+/** Remove one file bound to a revision (storage + tab entry). */
+export async function deleteTkpRevisionFile(input: {
+  entity: Entity;
+  record: EntityRecord;
+  entities: readonly Entity[];
+  revisionId: string;
+  entryId: string;
+}): Promise<void> {
+  const live = await readLiveTkpFilesEntries(input);
+  const entry = live.entries.find((item) => item.id === input.entryId);
+  if (!entry || entry.kind !== "file") {
+    throw new Error("Файл не найден");
+  }
+  if (entry.priceHistoryId !== input.revisionId) {
+    throw new Error("Файл не принадлежит этой ревизии");
+  }
+  if (entry.storagePath) {
+    await deleteEntityFileObject(entry.storagePath);
+  }
+  const next = live.entries.filter((item) => item.id !== entry.id);
+  await updateEntityRecord(live.entity.id, live.recordId, {
+    [live.valueKey]: serializeEntityTabFileEntries(next),
+  });
+}
+
+/**
+ * Replace one revision file: delete the old object, upload a new one with the
+ * same priceHistoryId (keeps folder / bind semantics).
+ */
+export async function replaceTkpRevisionFile(input: {
+  entity: Entity;
+  record: EntityRecord;
+  entities: readonly Entity[];
+  revisionId: string;
+  entryId: string;
+  file: File;
+}): Promise<void> {
+  await deleteTkpRevisionFile({
+    entity: input.entity,
+    record: input.record,
+    entities: input.entities,
+    revisionId: input.revisionId,
+    entryId: input.entryId,
+  });
+  await uploadTkpRevisionFiles({
+    entity: input.entity,
+    record: input.record,
+    entities: input.entities,
+    revisionId: input.revisionId,
+    files: [input.file],
+  });
 }

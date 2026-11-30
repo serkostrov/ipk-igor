@@ -144,11 +144,13 @@ export {
   TKP_COMMERCIAL_MAX_MONEY,
   TKP_COMMERCIAL_VAT_RATE,
   tkpSalePriceModeLabel,
+  updateTkpPriceRevision,
   type CommercialPricingPanelSaveInput,
   type TkpCommercialCalculation,
   type TkpCommercialInput,
   type TkpPriceRevisionSummary,
   type TkpSalePriceMode,
+  type UpdateTkpPriceRevisionInput,
 } from "./tkp-commercial";
 
 export {
@@ -261,8 +263,10 @@ export {
 export { resolveTkpDocumentFilesTarget } from "./tkp-review/lib/resolve-tkp-files-target";
 export {
   countTkpRevisionFilesById,
+  deleteTkpRevisionFile,
   listTkpRevisionFiles,
   readTkpDocumentFileEntries,
+  replaceTkpRevisionFile,
   uploadTkpRevisionFiles,
 } from "./tkp-review/lib/revision-files";
 export { RevisionFilesPanel } from "./tkp-review/ui/RevisionFilesPanel";
