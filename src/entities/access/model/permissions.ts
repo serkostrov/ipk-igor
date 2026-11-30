@@ -23,6 +23,7 @@ import {
   getEntityRecordById,
   isTkpAnalysisEntity,
   isTkpLeadChiefUser,
+  isTkpLeadManagerUser,
   primeEntityRecordsByIds,
   matchesEntityConditions,
   recordMatchesDepartmentScope,
@@ -37,6 +38,7 @@ import {
 } from "@/entities/entity";
 import {
   ROLE_ADMIN_ID,
+  isGeneralDirectorRole,
   normalizeEntityAccess,
   type DataScope,
   type EntityAccess,
@@ -240,8 +242,8 @@ export async function canViewRecordForDataScope(
 
   // Department head: «Разбор ТКП» opens when their department calc row is in
   // scope — even if they are not on a TKP user field (scope «own»).
-  // Chief engineer: opens when listed as «Главный инженер» on the linked lead
-  // (same idea as GIP filter «где указан»).
+  // Chief / project manager: open when listed on the linked lead
+  // (TKP has Users lookups for ГИП, not for «Менеджер»).
   if (isTkpAnalysisEntity(entity) && !visiting.has(visitKey)) {
     if (options.tkpIdsViaDeptCalc?.has(record.id)) return true;
     visiting.add(visitKey);
@@ -265,6 +267,16 @@ export async function canViewRecordForDataScope(
     for (const userId of viewerIds) {
       if (
         await isTkpLeadChiefUser({
+          hostEntity: entity,
+          hostValues: record.values,
+          entities: options.entities,
+          userId,
+        })
+      ) {
+        return true;
+      }
+      if (
+        await isTkpLeadManagerUser({
           hostEntity: entity,
           hostValues: record.values,
           entities: options.entities,
@@ -403,7 +415,24 @@ export function canDeleteAutomationTasks(
 /** Visibility scope for automation tasks list / task page. */
 export function automationTasksScope(role: Role | null | undefined): DataScope {
   if (!role || isAdminRole(role)) return "all";
+  // Business rule: ГД always sees only tasks where they are the assignee —
+  // even if Role Editor was left on «Все задания» (wide TKP record ACL
+  // must not open every process step in the inbox).
+  if (isGeneralDirectorRole(role)) return "own";
   return role.permissions.automationTasksScope ?? "all";
+}
+
+/**
+ * Auth id + Users record id for «Только свои» task fetches.
+ * Empty when neither identity is known yet.
+ */
+export function viewerAutomationAssigneeUserIds(options: {
+  authUserId: string | null | undefined;
+  userRecordId: string | null | undefined;
+}): string[] {
+  return [options.authUserId ?? null, options.userRecordId ?? null].filter(
+    (id): id is string => Boolean(id?.trim()),
+  );
 }
 
 export function automationTasksScopeFilter(
