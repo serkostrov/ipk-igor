@@ -83,10 +83,7 @@ export function TaskDeptCalculationsReviewPanel({
   const isGeneralDirector = isGeneralDirectorRole(role);
   const forceLeadGip = !readOnly && isTkpLeadGipRole(role);
   const forceShowAllDepartments =
-    forceShowAll ||
-    isTkpGipRole(role) ||
-    isChiefEngineer ||
-    isGeneralDirector;
+    forceShowAll || isTkpGipRole(role) || isChiefEngineer || isGeneralDirector;
   const [editingDeptRecord, setEditingDeptRecord] =
     useState<EntityRecord | null>(null);
 
@@ -198,11 +195,13 @@ export function TaskDeptCalculationsReviewPanel({
               : editableRecordIds
           }
           onEditRecord={
-            readOnly ? undefined : (record) => setEditingDeptRecord(record)
+            readOnly || restrictToOwnDepartments
+              ? undefined
+              : (record) => setEditingDeptRecord(record)
           }
         />
       )}
-      {editingDeptRecord ? (
+      {editingDeptRecord && !restrictToOwnDepartments ? (
         <EntityRecordDialog
           open
           onOpenChange={(open) => {

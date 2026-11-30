@@ -2341,7 +2341,9 @@ export function RecordEntityTabPanel({
               leadParent={deptCalcLeadParent}
               editableRecordIds={readOnly ? new Set() : editableDeptRecordIds}
               onEditRecord={
-                readOnly ? undefined : (record) => setDialogRecord(record)
+                readOnly || restrictDeptToOwn
+                  ? undefined
+                  : (record) => setDialogRecord(record)
               }
             />
           </div>
