@@ -249,24 +249,24 @@ export async function uploadTkpRevisionFiles(input: {
 
   let approvalStarted = false;
 
-  // After new price version + file: soft approval keys always; Status →
-  // «На согласовании ГИПа» only when no blocking «Сформировать ТКП» is open
-  // (that gate must move via task complete, not a direct stage write).
+  // After new price version + file: kick approval only when there is no open
+  // «Сформировать ТКП». Soft keys alone would lock the price UI while the
+  // form task is still open/returned — do not set them until Status moves.
   if (wasNewPriceVersion && input.files.length > 0) {
-    patch[TKP_APPROVAL_REVISION_KEY] = input.revisionId;
-    patch[TKP_APPROVAL_SUBMITTED_AT_KEY] = new Date().toISOString();
-    Object.assign(
-      patch,
-      buildTkpApprovalResubmitPatch({
-        values: liveValues,
-        revisionId: input.revisionId,
-      }),
-    );
     const openFormTask = await findOpenCommercialFormTask(
       target.entity.id,
       target.record.id,
     );
     if (!openFormTask) {
+      patch[TKP_APPROVAL_REVISION_KEY] = input.revisionId;
+      patch[TKP_APPROVAL_SUBMITTED_AT_KEY] = new Date().toISOString();
+      Object.assign(
+        patch,
+        buildTkpApprovalResubmitPatch({
+          values: liveValues,
+          revisionId: input.revisionId,
+        }),
+      );
       const approve = resolveTkpApproveGipStatusOptionId(
         target.entity,
         input.entities,

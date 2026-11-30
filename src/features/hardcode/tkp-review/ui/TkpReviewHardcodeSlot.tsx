@@ -55,7 +55,9 @@ import {
   BIND_PRICE_REVISION_KEY,
   PENDING_NEW_PRICE_KEY,
 } from "../lib/tkp-file-bind";
+import { findOpenCommercialFormTask } from "../lib/find-open-commercial-form-task";
 import {
+  buildTkpApprovalClearedPatch,
   isTkpApprovalInProgress,
   readTkpApprovalState,
   resolveTkpSentStatusOptionId,
@@ -246,7 +248,16 @@ export function TkpReviewHardcodeSlot({
   const pendingNewPriceVersion =
     liveRecord.values[PENDING_NEW_PRICE_KEY] === "1";
   const approvalState = readTkpApprovalState(liveRecord.values);
+  const openFormTaskValue = useAsyncValue(
+    () => findOpenCommercialFormTask(liveEntity.id, liveRecord.id),
+    [liveEntity.id, liveRecord.id],
+  );
+  const openCommercialFormTask =
+    openFormTaskValue.status === "ready" ? openFormTaskValue.value : null;
+  /** Manager is still forming / reworking the price — unlock edit. */
+  const reworkUnlocked = openCommercialFormTask != null;
   const approvalInProgress = useMemo(() => {
+    if (reworkUnlocked) return false;
     const sent = resolveTkpSentStatusOptionId(liveEntity, entities);
     if (sent) {
       const current =
@@ -272,7 +283,32 @@ export function TkpReviewHardcodeSlot({
     history,
     liveEntity,
     liveRecord.values,
+    reworkUnlocked,
   ]);
+
+  // Soft keys from an earlier upload can leave a false «На согласовании»
+  // banner while «Сформировать ТКП» is still open/returned — clear them.
+  useEffect(() => {
+    if (!reworkUnlocked) return;
+    if (!approvalState.revisionId && !approvalState.submittedAt) return;
+    const timer = window.setTimeout(() => {
+      void updateEntityRecord(
+        liveEntity.id,
+        liveRecord.id,
+        buildTkpApprovalClearedPatch(),
+      ).catch((error: unknown) => {
+        console.error("[tkp] clear approval soft keys failed", error);
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [
+    approvalState.revisionId,
+    approvalState.submittedAt,
+    liveEntity.id,
+    liveRecord.id,
+    reworkUnlocked,
+  ]);
+
   const revisionFileEntries = useMemo(
     () =>
       readTkpDocumentFileEntries({
@@ -456,6 +492,14 @@ export function TkpReviewHardcodeSlot({
     !forceShowGipCalculation &&
     (visibility.showGipCalculation || visibility.showCommercialPricing);
 
+  // Prefer an explicit expand (after save); otherwise open the latest row so
+  // replace/delete controls are visible while editing is allowed.
+  const expandRevisionId =
+    autoExpandRevisionId ??
+    (!approvalInProgress && canEditCommercial
+      ? (history[0]?.id ?? null)
+      : null);
+
   if (!showGipBlock && !showCommercialBlock) {
     return null;
   }
@@ -504,7 +548,7 @@ export function TkpReviewHardcodeSlot({
             approvalRevisionId={approvalState.revisionId}
             approvalSubmittedAt={approvalState.submittedAt}
             fileCountByRevisionId={fileCountByRevisionId}
-            autoExpandRevisionId={autoExpandRevisionId}
+            autoExpandRevisionId={expandRevisionId}
             renderRevisionFiles={(entry) => {
               const isLatest = history[0]?.id === entry.id;
               const canMutateLatest =

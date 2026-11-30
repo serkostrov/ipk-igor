@@ -621,7 +621,7 @@ export function CommercialPricingPanel({
             </p>
           ) : editingLatest ? (
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Редактирование последней ревизии
+              Можно изменить параметры ниже или файлы в строке ревизии
               {latestRevision?.revisionNumber != null
                 ? ` #${latestRevision.revisionNumber}`
                 : ""}
@@ -646,8 +646,22 @@ export function CommercialPricingPanel({
       </header>
 
       {priceEditorVisible ? (
-        <footer className="space-y-3 border-b border-border/70 bg-muted/25 px-4 py-3.5 sm:px-5">
-          <p className="text-sm font-medium text-foreground">Параметры цены</p>
+        <footer
+          className="space-y-3 border-b border-border/70 bg-muted/25 px-4 py-3.5 sm:px-5"
+          data-testid="tkp-price-params-editor"
+        >
+          <div className="space-y-0.5">
+            <p className="text-sm font-medium text-foreground">
+              Параметры цены
+            </p>
+            {editingLatest ? (
+              <p className="text-[11px] text-muted-foreground">
+                Меняйте коэффициент / сумму и нажмите «Сохранить изменения».
+                Файлы ТКП — в раскрытой строке истории ниже (загрузить,
+                заменить, удалить).
+              </p>
+            ) : null}
+          </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             <div className="space-y-1.5">
               <Label className="text-xs font-medium">Режим</Label>
