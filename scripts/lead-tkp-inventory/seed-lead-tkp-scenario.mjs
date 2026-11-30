@@ -387,6 +387,7 @@ async function ensureGeneralDirectorRole(token) {
   const docs = await api(token, "app_documents?key=eq.roles&select=value");
   const value = docs[0]?.value || { roles: [] };
   const roles = Array.isArray(value.roles) ? [...value.roles] : [];
+  let rolesChanged = false;
   if (!roles.some((role) => role.id === ROLE_GD)) {
     const employee =
       roles.find((role) => role.id === "role-system-employee") || {};
@@ -396,7 +397,75 @@ async function ensureGeneralDirectorRole(token) {
       name: "Генеральный директор",
       isSystem: false,
       description: "Единственный согласующий финальной версии ТКП",
+      permissions: {
+        ...(employee.permissions || {}),
+        canAccessAutomationTasks: true,
+        automationTasksScope: "own",
+        automationTasksScopeEntityId: undefined,
+        automationTasksScopeFilter: undefined,
+      },
     });
+    rolesChanged = true;
+  } else {
+    // Keep ГД inbox assignee-only even if Role Editor was left on «all».
+    for (const role of roles) {
+      if (role.id !== ROLE_GD) continue;
+      const scope = role.permissions?.automationTasksScope;
+      const canAccess = role.permissions?.canAccessAutomationTasks === true;
+      if (scope === "own" && canAccess) break;
+      role.permissions = {
+        ...(role.permissions || {}),
+        canAccessAutomationTasks: true,
+        automationTasksScope: "own",
+        automationTasksScopeEntityId: undefined,
+        automationTasksScopeFilter: undefined,
+      };
+      rolesChanged = true;
+      break;
+    }
+  }
+
+  // GD reviews dept calcs in tasks view-only (no create/update/delete).
+  for (const role of roles) {
+    if (role.id !== ROLE_GD) continue;
+    const entities = role.permissions?.entities;
+    if (!Array.isArray(entities)) break;
+    let next = [...entities];
+    let entityChanged = false;
+    for (const entityId of [
+      NEW.deptCalcEntity,
+      "entity-dept-calc-lines-seed",
+    ]) {
+      const patch = {
+        entityId,
+        read: true,
+        create: false,
+        update: false,
+        delete: false,
+        scope: "all",
+        fields: "*",
+        tabs: "*",
+      };
+      const idx = next.findIndex((item) => item?.entityId === entityId);
+      if (idx < 0) {
+        next.push(patch);
+        entityChanged = true;
+        continue;
+      }
+      const prev = next[idx];
+      const merged = { ...prev, ...patch };
+      if (JSON.stringify(prev) !== JSON.stringify(merged)) {
+        next[idx] = merged;
+        entityChanged = true;
+      }
+    }
+    if (entityChanged) {
+      role.permissions = { ...role.permissions, entities: next };
+      rolesChanged = true;
+    }
+    break;
+  }
+  if (rolesChanged) {
     await api(token, "app_documents?on_conflict=key", {
       method: "POST",
       prefer: "resolution=merge-duplicates,return=minimal",

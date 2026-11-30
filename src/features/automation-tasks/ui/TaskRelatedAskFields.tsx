@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { useCurrentRole } from "@/entities/access";
+import { isGeneralDirectorRole, useCurrentRole } from "@/entities/access";
 import {
   collectDeptCalculationSiblingRecords,
   collectTkpStageDepartmentPairs,
@@ -236,9 +236,10 @@ export function TaskRelatedAskFields({
   const currentUserRecordId = useCurrentUserRecordId();
   const restrictToOwnDepartments = isTkpDepartmentHeadRole(role);
   const isChiefEngineer = isTkpChiefEngineerRole(role);
-  /** Lead GIP may edit «ГИП» rows; chief engineer is view-only on all rows. */
+  const isGeneralDirector = isGeneralDirectorRole(role);
+  /** Lead GIP may edit «ГИП» rows; chief / GD are view-only on all rows. */
   const forceLeadGip = isTkpLeadGipRole(role);
-  const forceShowAllDepartments = isTkpGipRole(role);
+  const forceShowAllDepartments = isTkpGipRole(role) || isGeneralDirector;
   const viewerUserIds = useMemo(() => {
     const sessionId = getSessionUser()?.id ?? null;
     return [assigneeUserId, currentUserRecordId, sessionId].filter(
@@ -309,8 +310,8 @@ export function TaskRelatedAskFields({
 
   const editableDeptRecordIdsValue = useAsyncValue(async () => {
     if (!deptBundle) return null;
-    // Chief engineer: every department is visible, none editable (ТЗ step 9).
-    if (isChiefEngineer) return new Set<string>();
+    // Chief / GD: every department is visible, none editable.
+    if (isChiefEngineer || isGeneralDirector) return new Set<string>();
     const live =
       entities.find((item) => item.id === deptBundle.entity.id) ??
       deptBundle.entity;
@@ -331,6 +332,7 @@ export function TaskRelatedAskFields({
     entities,
     forceLeadGip,
     isChiefEngineer,
+    isGeneralDirector,
     restrictToOwnDepartments,
     softFillParent,
     viewerUserIds,
