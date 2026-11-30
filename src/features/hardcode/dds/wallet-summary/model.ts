@@ -76,7 +76,7 @@ function findListOptionIds(
 /**
  * Prefer pageLayout cashFlow; otherwise infer from typical DDS field names.
  */
-function resolveCashFlowConfig(
+export function resolveDdsCashFlowConfig(
   entity: Entity,
 ): EntityPageAggregateCashFlow | null {
   const panel = entity.pageLayout?.panels.find(
@@ -136,7 +136,7 @@ export function resolveDdsWalletSummarySetup(
 ): DdsWalletSummarySetup | null {
   if (!isDdsOperationsEntity(entity)) return null;
 
-  const cashFlow = resolveCashFlowConfig(entity);
+  const cashFlow = resolveDdsCashFlowConfig(entity);
   if (!cashFlow) return null;
 
   const walletFieldId = findWalletFieldId(entity, entities);
