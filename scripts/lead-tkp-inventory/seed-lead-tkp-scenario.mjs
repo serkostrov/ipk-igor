@@ -1740,8 +1740,8 @@ async function main() {
     }),
   );
 
-  // Step 8 — GIP final calc (hardcode «Расчёт ГИПа»; «Общий срок расчёта»
-  // is required via assertTkpGipExecutionDurationForComplete).
+  // Step 8 — GIP final calc (hardcode «Расчёт ГИПа» + «Расчёты отделов»
+  // table via related asks; «Общий срок» required by assert).
   tkpTemplates.push(
     template({
       id: "atpl-tkp-gip-final",
@@ -1758,7 +1758,8 @@ async function main() {
       },
       sla: { hours: 4, calendar: "247" },
       materials: ["requireTimeTracking"],
-      field_access: emptyAccess(),
+      // Same linked table as step 7 — nothing required (heads already filled).
+      field_access: deptCalcAsk(false),
       actions: [viewTabs(TKP_CONTEXT_TABS)],
       view_fields_placement: "beforeOutcomes",
       outcomes: [
