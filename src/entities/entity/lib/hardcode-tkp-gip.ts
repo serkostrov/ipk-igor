@@ -155,6 +155,11 @@ const GIP_FILLING_STAGE_MARKERS = ["гип"] as const;
 const GIP_FILLING_STAGE_CONTEXT = ["заполн"] as const;
 /** Exact «лид» / «лиды» — not «Главный инженер» or other people fields. */
 const LEAD_FIELD_KEYS = ["Лид", "Лиды"] as const;
+/** Lead «Главный инженер» — not GIP / manager. */
+const CHIEF_ENGINEER_KEYS = [
+  "Главный инженер",
+  "Главный инженер ЦИПК",
+] as const;
 const MANAGER_KEYS = ["Руководитель", "Руководители"] as const;
 const PERFORMER_KEYS = ["Исполнитель", "Исполнители"] as const;
 
@@ -541,6 +546,62 @@ export async function isTkpLeadGipUser(options: {
   const userId = options.userId?.trim() ?? "";
   if (!userId) return false;
   return (await resolveTkpGipUserIdsFromHost(options)).includes(userId);
+}
+
+/** Users-relation «Главный инженер» on the Lead (never «ГИП»). */
+export function findLeadChiefEngineerUserField(
+  leadEntity: Entity,
+): EntityField | null {
+  return (
+    leadEntity.fields.find(
+      (field) =>
+        isUsersRelationField(field) &&
+        fieldNameMatches(field, CHIEF_ENGINEER_KEYS),
+    ) ??
+    leadEntity.fields.find((field) => {
+      if (!isUsersRelationField(field)) return false;
+      const name = normalizeName(getEntityFieldDisplayName(field));
+      return name.includes("главн") && name.includes("инженер");
+    }) ??
+    null
+  );
+}
+
+/**
+ * «Главный инженер» user ids for a TKP: hop «Разбор ТКП» → «лид» →
+ * «Главный инженер» (same shape as GIP resolution, different people field).
+ */
+export async function resolveTkpChiefUserIdsFromHost(options: {
+  hostEntity: Entity;
+  hostValues: Record<string, string | undefined>;
+  entities: readonly Entity[];
+}): Promise<string[]> {
+  const { hostEntity, hostValues, entities } = options;
+  const leadField = findTkpLeadRelationField(hostEntity, entities);
+  if (!leadField) return [];
+  const leadEntityId = getEntityRelationTargetId(leadField);
+  if (!leadEntityId) return [];
+  const leadEntity = entities.find((item) => item.id === leadEntityId);
+  if (!leadEntity) return [];
+  const chiefField = findLeadChiefEngineerUserField(leadEntity);
+  if (!chiefField) return [];
+  const leadRecordId = parseEntityRelationIds(hostValues[leadField.id])[0];
+  if (!leadRecordId) return [];
+  const leadRecord = await getEntityRecordById(leadEntity, leadRecordId);
+  if (!leadRecord) return [];
+  return parseEntityRelationIds(leadRecord.values[chiefField.id]);
+}
+
+/** Whether `userId` is the lead’s chief engineer for this TKP. */
+export async function isTkpLeadChiefUser(options: {
+  hostEntity: Entity;
+  hostValues: Record<string, string | undefined>;
+  entities: readonly Entity[];
+  userId: string | null | undefined;
+}): Promise<boolean> {
+  const userId = options.userId?.trim() ?? "";
+  if (!userId) return false;
+  return (await resolveTkpChiefUserIdsFromHost(options)).includes(userId);
 }
 
 /**
