@@ -1687,9 +1687,10 @@ async function main() {
     }),
   );
 
-  // Step 7 — dept calc parallel (managers of non-ГИП rows only; runtime
-  // excludes «ГИП» linked children from fanOut so the stage closes when
-  // all department heads finish — GIP reviews on step 8).
+  // Step 7 — dept calc parallel (managers of non-ГИП rows only; client +
+  // SQL `automation_resolve_assignees` exclude «ГИП» linked children from
+  // fanOut so the stage closes when all department heads finish —
+  // GIP work is the next sequential stage).
   tkpTemplates.push(
     template({
       id: "atpl-tkp-dept-calc",

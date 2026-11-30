@@ -4,7 +4,7 @@
  * («Проверить и утвердить итоговый расчет ТКП»), а не параллельно с отделами.
  *
  * Runtime excludes «ГИП» linked children from dept-calc fanOut
- * (`resolve-assignee` + `childValuesSelectGipDepartment`).
+ * (client `resolve-assignee` + SQL `automation_resolve_assignees`).
  *
  * This restore:
  * 1) Puts `requireTimeTracking` on `atpl-tkp-gip-final` materials (seed source of truth).
