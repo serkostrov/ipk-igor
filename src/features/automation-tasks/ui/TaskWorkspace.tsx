@@ -1274,14 +1274,24 @@ function TaskWorkspaceBody({
       ) : null}
 
       {showChiefGipSummary && entity && record ? (
-        <TkpReviewHardcodeSlot
-          entity={entity}
-          record={buildTkpGipSoftFillParentRecord(record, values)}
-          readOnly
-          sections={["gip"]}
-          hideExecutionDuration
-          forceShowGipCalculation
-        />
+        <div className="flex flex-col gap-4">
+          <TkpReviewHardcodeSlot
+            entity={entity}
+            record={buildTkpGipSoftFillParentRecord(record, values)}
+            readOnly
+            sections={["gip"]}
+            hideExecutionDuration
+            forceShowGipCalculation
+          />
+          {/* Chief reviews above tabs (not «Заполнить») — full dept table. */}
+          <TaskDeptCalculationsReviewPanel
+            parentEntity={entity}
+            parentRecord={buildTkpGipSoftFillParentRecord(record, values)}
+            assigneeUserId={task.assigneeUserId}
+            readOnly
+            forceShowAll
+          />
+        </div>
       ) : null}
 
       {isCommercialPriceFormTask && entity && record ? (
@@ -1473,7 +1483,9 @@ function TaskWorkspaceBody({
                   />
                 ) : null}
 
-                {isFinalCostReviewTask && entity && record && !hasRelatedAsk ? (
+                {/* GIP fill fallback when template has no related asks.
+                    Chief table is rendered with the summary above the tabs. */}
+                {isGipFillTask && entity && record && !hasRelatedAsk ? (
                   <TaskDeptCalculationsReviewPanel
                     parentEntity={entity}
                     parentRecord={buildTkpGipSoftFillParentRecord(
@@ -1481,7 +1493,8 @@ function TaskWorkspaceBody({
                       values,
                     )}
                     assigneeUserId={task.assigneeUserId}
-                    readOnly={busy || !isGipFillTask}
+                    readOnly={busy}
+                    forceShowAll
                   />
                 ) : null}
 

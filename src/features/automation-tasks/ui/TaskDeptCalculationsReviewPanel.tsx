@@ -65,19 +65,24 @@ export function TaskDeptCalculationsReviewPanel({
   parentRecord,
   assigneeUserId = null,
   readOnly = false,
+  /** Chief / GIP final review: every department, not assignee-scoped. */
+  forceShowAll = false,
 }: {
   parentEntity: Entity;
   parentRecord: EntityRecord;
   assigneeUserId?: string | null;
   readOnly?: boolean;
+  forceShowAll?: boolean;
 }) {
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
   const currentUserRecordId = useCurrentUserRecordId();
-  const restrictToOwnDepartments = isTkpDepartmentHeadRole(role);
+  const restrictToOwnDepartments =
+    !forceShowAll && isTkpDepartmentHeadRole(role);
   const isChiefEngineer = isTkpChiefEngineerRole(role);
-  const forceLeadGip = isTkpLeadGipRole(role);
-  const forceShowAllDepartments = isTkpGipRole(role) || isChiefEngineer;
+  const forceLeadGip = !readOnly && isTkpLeadGipRole(role);
+  const forceShowAllDepartments =
+    forceShowAll || isTkpGipRole(role) || isChiefEngineer;
   const [editingDeptRecord, setEditingDeptRecord] =
     useState<EntityRecord | null>(null);
 
