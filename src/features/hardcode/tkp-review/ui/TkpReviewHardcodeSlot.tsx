@@ -65,7 +65,6 @@ import {
   readTkpDocumentFileEntries,
   uploadTkpRevisionFiles,
 } from "../lib/revision-files";
-import { submitTkpDocumentForApproval } from "../lib/submit-tkp-document";
 import { isTkpFullyApproved } from "../lib/tkp-approval-progress";
 import { collectTkpMissingSourceFromDeptRows } from "../../tkp-volumes/model/missing-source-data";
 import { TkpNoVolumeBanner } from "../../tkp-volumes/ui/TkpNoVolumeBanner";
@@ -377,25 +376,6 @@ export function TkpReviewHardcodeSlot({
     await reloadHistory();
   }
 
-  async function handleSubmitDocumentForApproval() {
-    const revision = history[0];
-    if (!revision) {
-      throw new Error("Сначала сохраните цену продажи ТКП");
-    }
-    const result = await submitTkpDocumentForApproval({
-      entity: liveEntity,
-      record: liveRecord,
-      revision,
-      entities,
-    });
-    toast.success(
-      result.approvalFieldUpdated
-        ? `Документ «${result.fileName}» сформирован — запущено согласование`
-        : `Документ «${result.fileName}» сохранён в «${result.filesTabName}»`,
-    );
-    await reloadHistory();
-  }
-
   const wantGip = sections.includes("gip");
   const wantCommercial = sections.includes("commercial");
   const onCommercialStage = isTkpHostOnCommercialPriceStage(
@@ -459,9 +439,6 @@ export function TkpReviewHardcodeSlot({
             onSaveRevision={handleSaveRevision}
             onStartNewPriceVersion={
               canEditCommercial ? handleStartNewPriceVersion : undefined
-            }
-            onSubmitDocumentForApproval={
-              canEditCommercial ? handleSubmitDocumentForApproval : undefined
             }
             pendingNewPriceVersion={pendingNewPriceVersion}
             approvalInProgress={approvalInProgress}
