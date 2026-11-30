@@ -25,12 +25,18 @@ import {
 } from "@/entities/entity/model/types";
 import { FEED_ITEM_ID, HISTORY_ITEM_ID, OPIU_ITEM_ID } from "@/entities/menu";
 import {
+  automationTasksScope,
   canMenuItem,
   canViewAutomationTask,
   canViewRecordForDataScope,
 } from "./permissions";
 import { inspectAutomationTaskAccess } from "./explain-automation-task-access";
-import { createEmployeeRole, type EntityAccess, type Role } from "./types";
+import {
+  createEmployeeRole,
+  isGeneralDirectorRole,
+  type EntityAccess,
+  type Role,
+} from "./types";
 
 function field(
   partial: Pick<EntityField, "id" | "name" | "type"> &
@@ -569,8 +575,85 @@ async function main() {
 
   await automationTaskDenialReasons();
   await tkpViaDeptCalcVisibility();
+  await tkpViaLeadManagerVisibility();
 
   console.log("ok: own scope, parent visibility, locked tabs, menu items");
+}
+
+/** Project manager sees «Разбор ТКП» when listed as «Менеджер» on the lead. */
+async function tkpViaLeadManagerVisibility() {
+  const users = entity({
+    id: SYSTEM_USERS_ENTITY_ID,
+    name: "Пользователи",
+    fields: [field({ id: "field-user-name", name: "Имя", type: "text" })],
+    records: [
+      record("user-me", { "field-user-name": "Я" }),
+      record("user-other", { "field-user-name": "Другой" }),
+    ],
+  });
+  const leadManager = field({
+    id: "field-lead-manager",
+    name: "Менеджер",
+    type: "relation",
+    relationEntityId: SYSTEM_USERS_ENTITY_ID,
+  });
+  const leads = entity({
+    id: "entity-leads",
+    name: "Лиды",
+    fields: [leadManager],
+    records: [
+      record("lead-mine", { "field-lead-manager": "user-me" }),
+      record("lead-other", { "field-lead-manager": "user-other" }),
+    ],
+  });
+  const tkpLead = field({
+    id: "field-tkp-lead",
+    name: "Лид",
+    type: "relation",
+    relationEntityId: leads.id,
+  });
+  const tkp = entity({
+    id: "entity-tkp",
+    name: "Разбор ТКП",
+    fields: [
+      field({ id: "field-tkp-name", name: "Название", type: "text" }),
+      tkpLead,
+    ],
+    records: [
+      record("tkp-mine", {
+        "field-tkp-name": "Мой",
+        "field-tkp-lead": "lead-mine",
+      }),
+      record("tkp-other", {
+        "field-tkp-name": "Чужой",
+        "field-tkp-lead": "lead-other",
+      }),
+    ],
+  });
+
+  const entities = [users, leads, tkp];
+  const role = roleFor([
+    entityAccess(tkp.id, true, "own"),
+    entityAccess(leads.id, true, "own"),
+    entityAccess(users.id, true, "all"),
+  ]);
+  role.name = "Менеджер проекта";
+
+  const opts = {
+    entities,
+    authUserId: null as string | null,
+    currentUserRecordId: "user-me",
+    valueContext: getEntityValueContext(entities, "user-me"),
+  };
+
+  assert(
+    await canViewRecordForDataScope(role, tkp, tkp.records[0]!, opts),
+    "tkp whose lead lists me as manager is visible",
+  );
+  assert(
+    !(await canViewRecordForDataScope(role, tkp, tkp.records[1]!, opts)),
+    "tkp whose lead lists another manager stays hidden",
+  );
 }
 
 /** Department head sees «Разбор ТКП» only via their department calc rows. */
@@ -780,6 +863,22 @@ async function automationTaskDenialReasons() {
   const ownReport = await inspectAutomationTaskAccess(ownTasks, task, options);
   assert(!ownReport.allowed, "another assignee is denied");
   assert(ownReport.reason.includes("Только свои"), ownReport.reason);
+
+  // ГД: even with automationTasksScope «all» in the document, runtime is own.
+  const gd = roleFor([entityAccess(leads.id, true, "all")]);
+  gd.id = "role-general-director";
+  gd.name = "Генеральный директор";
+  gd.permissions.canAccessAutomationTasks = true;
+  gd.permissions.automationTasksScope = "all";
+  assert(isGeneralDirectorRole(gd), "GD role id/name is recognized");
+  assert(
+    automationTasksScope(gd) === "own",
+    "GD automation task scope is forced to own",
+  );
+  assert(
+    !(await canViewAutomationTask(gd, task, options)),
+    "GD does not see another assignee's task",
+  );
   assert(ownReport.reason.includes("user-other"), ownReport.reason);
   assert(
     ownReport.allowed ===

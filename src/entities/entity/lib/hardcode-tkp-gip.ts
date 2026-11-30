@@ -160,6 +160,8 @@ const CHIEF_ENGINEER_KEYS = [
   "Главный инженер",
   "Главный инженер ЦИПК",
 ] as const;
+/** Lead «Менеджер» (project manager) — not «Руководитель» / GIP. */
+const LEAD_MANAGER_KEYS = ["Менеджер", "Менеджеры"] as const;
 const MANAGER_KEYS = ["Руководитель", "Руководители"] as const;
 const PERFORMER_KEYS = ["Исполнитель", "Исполнители"] as const;
 
@@ -602,6 +604,56 @@ export async function isTkpLeadChiefUser(options: {
   const userId = options.userId?.trim() ?? "";
   if (!userId) return false;
   return (await resolveTkpChiefUserIdsFromHost(options)).includes(userId);
+}
+
+/** Users-relation «Менеджер» on the Lead (project manager, not department head). */
+export function findLeadManagerUserField(
+  leadEntity: Entity,
+): EntityField | null {
+  return (
+    leadEntity.fields.find(
+      (field) =>
+        isUsersRelationField(field) &&
+        fieldNameMatches(field, LEAD_MANAGER_KEYS),
+    ) ?? null
+  );
+}
+
+/**
+ * «Менеджер» user ids for a TKP: hop «Разбор ТКП» → «лид» → «Менеджер»
+ * (TKP has no direct Users «Менеджер» field — only «Отдел менеджера»).
+ */
+export async function resolveTkpManagerUserIdsFromHost(options: {
+  hostEntity: Entity;
+  hostValues: Record<string, string | undefined>;
+  entities: readonly Entity[];
+}): Promise<string[]> {
+  const { hostEntity, hostValues, entities } = options;
+  const leadField = findTkpLeadRelationField(hostEntity, entities);
+  if (!leadField) return [];
+  const leadEntityId = getEntityRelationTargetId(leadField);
+  if (!leadEntityId) return [];
+  const leadEntity = entities.find((item) => item.id === leadEntityId);
+  if (!leadEntity) return [];
+  const managerField = findLeadManagerUserField(leadEntity);
+  if (!managerField) return [];
+  const leadRecordId = parseEntityRelationIds(hostValues[leadField.id])[0];
+  if (!leadRecordId) return [];
+  const leadRecord = await getEntityRecordById(leadEntity, leadRecordId);
+  if (!leadRecord) return [];
+  return parseEntityRelationIds(leadRecord.values[managerField.id]);
+}
+
+/** Whether `userId` is the lead’s project manager for this TKP. */
+export async function isTkpLeadManagerUser(options: {
+  hostEntity: Entity;
+  hostValues: Record<string, string | undefined>;
+  entities: readonly Entity[];
+  userId: string | null | undefined;
+}): Promise<boolean> {
+  const userId = options.userId?.trim() ?? "";
+  if (!userId) return false;
+  return (await resolveTkpManagerUserIdsFromHost(options)).includes(userId);
 }
 
 /**
