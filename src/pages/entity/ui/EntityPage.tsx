@@ -54,6 +54,7 @@ import { EntityTimelineSettingsDialog } from "@/features/manage-entities";
 import {
   isDeptCalculationsEntity,
   isTkpDepartmentHeadRole,
+  isTkpDeptCalculationsBrowseOnlyRole,
 } from "@/features/hardcode";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { EntityRecordPage } from "./EntityRecordPage";
@@ -159,7 +160,8 @@ export function EntityPage({
   const canCreateEntity = useCanEntity(entityId, "create");
   const canInvite = useCanInviteUsers();
   const canOpenEntitySettings = useCanSettingsTab("entities");
-  const deptCalcBrowseReadOnly = isTkpDepartmentHeadRole(role);
+  const deptCalcBrowseReadOnly =
+    isTkpDepartmentHeadRole(role) || isTkpDeptCalculationsBrowseOnlyRole(role);
   const locationView =
     location.type === "entity" && location.entityId === entityId
       ? location.view
@@ -273,7 +275,10 @@ export function EntityPage({
   const isUsersEntity = currentEntity.systemKey === SYSTEM_ENTITY_KEY_USERS;
   const canOpenRecord = currentEntity.fields.length > 0;
   const canCreateRecord =
-    canOpenRecord && canCreateEntity && (!isUsersEntity || canInvite);
+    canOpenRecord &&
+    canCreateEntity &&
+    !(isDeptCalculationsEntity(currentEntity) && deptCalcBrowseReadOnly) &&
+    (!isUsersEntity || canInvite);
 
   if (!isInternal && recordId) {
     return (

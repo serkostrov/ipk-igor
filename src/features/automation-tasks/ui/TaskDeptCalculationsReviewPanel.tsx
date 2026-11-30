@@ -5,7 +5,7 @@
 
 import { useMemo, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { isGeneralDirectorRole, useCurrentRole } from "@/entities/access";
+import { useCurrentRole } from "@/entities/access";
 import {
   collectDeptCalculationRecordsForParent,
   getEntityRecordsLinkedByField,
@@ -23,8 +23,8 @@ import { getSessionUser } from "@/entities/session";
 import {
   filterDeptCalculationRecordsForAssignee,
   isTkpAnalysisEntity,
-  isTkpChiefEngineerRole,
   isTkpDepartmentHeadRole,
+  isTkpDeptCalculationsBrowseOnlyRole,
   isTkpGipRole,
   isTkpLeadGipRole,
   resolveEditableDeptCalculationRecordIds,
@@ -79,11 +79,10 @@ export function TaskDeptCalculationsReviewPanel({
   const currentUserRecordId = useCurrentUserRecordId();
   const restrictToOwnDepartments =
     !forceShowAll && isTkpDepartmentHeadRole(role);
-  const isChiefEngineer = isTkpChiefEngineerRole(role);
-  const isGeneralDirector = isGeneralDirectorRole(role);
+  const browseOnlyDeptCalcs = isTkpDeptCalculationsBrowseOnlyRole(role);
   const forceLeadGip = !readOnly && isTkpLeadGipRole(role);
   const forceShowAllDepartments =
-    forceShowAll || isTkpGipRole(role) || isChiefEngineer || isGeneralDirector;
+    forceShowAll || isTkpGipRole(role) || browseOnlyDeptCalcs;
   const [editingDeptRecord, setEditingDeptRecord] =
     useState<EntityRecord | null>(null);
 
@@ -134,7 +133,7 @@ export function TaskDeptCalculationsReviewPanel({
 
   const editableIdsValue = useAsyncValue(async () => {
     if (!deptEntity || !softFillParent) return new Set<string>();
-    if (readOnly || isChiefEngineer || isGeneralDirector) {
+    if (readOnly || browseOnlyDeptCalcs) {
       return new Set<string>();
     }
     return resolveEditableDeptCalculationRecordIds({
@@ -149,11 +148,10 @@ export function TaskDeptCalculationsReviewPanel({
     });
   }, [
     assigneeUserId,
+    browseOnlyDeptCalcs,
     deptEntity,
     entities,
     forceLeadGip,
-    isChiefEngineer,
-    isGeneralDirector,
     readOnly,
     records,
     restrictToOwnDepartments,
@@ -161,7 +159,11 @@ export function TaskDeptCalculationsReviewPanel({
     viewerUserIds,
   ]);
   const editableRecordIds =
-    editableIdsValue.status === "ready" ? editableIdsValue.value : null;
+    editableIdsValue.status === "ready"
+      ? editableIdsValue.value
+      : browseOnlyDeptCalcs || restrictToOwnDepartments
+        ? new Set<string>()
+        : null;
 
   if (!deptEntity || !softFillParent) return null;
 
@@ -195,13 +197,15 @@ export function TaskDeptCalculationsReviewPanel({
               : editableRecordIds
           }
           onEditRecord={
-            readOnly || restrictToOwnDepartments
+            readOnly || restrictToOwnDepartments || browseOnlyDeptCalcs
               ? undefined
               : (record) => setEditingDeptRecord(record)
           }
         />
       )}
-      {editingDeptRecord && !restrictToOwnDepartments ? (
+      {editingDeptRecord &&
+      !restrictToOwnDepartments &&
+      !browseOnlyDeptCalcs ? (
         <EntityRecordDialog
           open
           onOpenChange={(open) => {

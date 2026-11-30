@@ -2,6 +2,7 @@ import {
   explicitTabEdit,
   explicitTabView,
   isAdminRole,
+  isGeneralDirectorRole,
   type Role,
 } from "@/entities/access";
 import { TKP_PRICE_HARDCODE_TAB_ID } from "./price-tab";
@@ -61,6 +62,36 @@ export function isTkpChiefEngineerRole(role: Role | null | undefined): boolean {
   if (isAdminRole(role)) return false;
   const name = normalizeRoleName(role?.name ?? "");
   return name.includes("главн") && name.includes("инженер");
+}
+
+/**
+ * Role is commercial group head («руководитель коммерческой группы»).
+ * Not a project department head — must not match isTkpDepartmentHeadRole.
+ */
+export function isTkpCommercialGroupHeadRole(
+  role: Role | null | undefined,
+): boolean {
+  if (isAdminRole(role)) return false;
+  const name = normalizeRoleName(role?.name ?? "");
+  return (
+    name.includes("руковод") &&
+    name.includes("коммерч") &&
+    name.includes("групп")
+  );
+}
+
+/**
+ * Approve/browse roles for «Расчёты отделов»: see every department row,
+ * never edit / «+ Строка» (unlike project department heads who fill in tasks).
+ */
+export function isTkpDeptCalculationsBrowseOnlyRole(
+  role: Role | null | undefined,
+): boolean {
+  return (
+    isTkpChiefEngineerRole(role) ||
+    isGeneralDirectorRole(role) ||
+    isTkpCommercialGroupHeadRole(role)
+  );
 }
 
 /**
