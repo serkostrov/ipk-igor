@@ -531,7 +531,39 @@ export async function inspectAutomationTaskAccess(
     detail: "Доступ к заданиям включён.",
   });
 
-  if (viewerIsAutomationTaskAssignee(task.assigneeUserId, options)) {
+  const taskScope = automationTasksScope(role);
+  const isAssignee = viewerIsAutomationTaskAssignee(
+    task.assigneeUserId,
+    options,
+  );
+
+  // «Только свои» — only the assignee; do not fall through to record scope.
+  if (taskScope === "own") {
+    if (isAssignee) {
+      checks.push({
+        name: "Исполнитель",
+        passed: true,
+        detail: "Задание назначено вам (область заданий «Только свои»).",
+      });
+      return reportOf(
+        true,
+        "Доступ есть: вы исполнитель задания.",
+        role,
+        task,
+        options,
+        checks,
+      );
+    }
+    const detail = await describeTaskScopeMiss(role, task, options);
+    checks.push({
+      name: `Область заданий «${DATA_SCOPE_LABELS[taskScope]}»`,
+      passed: false,
+      detail,
+    });
+    return deny(detail);
+  }
+
+  if (isAssignee) {
     checks.push({
       name: "Исполнитель",
       passed: true,
@@ -548,7 +580,6 @@ export async function inspectAutomationTaskAccess(
     );
   }
 
-  const taskScope = automationTasksScope(role);
   if (!(await taskMatchesAutomationScope(role, task, options))) {
     const detail = await describeTaskScopeMiss(role, task, options);
     checks.push({

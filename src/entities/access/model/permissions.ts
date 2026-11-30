@@ -577,9 +577,22 @@ export async function canViewAutomationTask(
   },
 ): Promise<boolean> {
   if (!canAccessAutomationTasks(role)) return false;
-  // The work queue is the assignment. Catalog scope (свои лиды, юрлица,
-  // фильтр заданий) must not hide a task from the person who has to do it.
-  if (viewerIsAutomationTaskAssignee(task.assigneeUserId, options)) return true;
+
+  const isAssignee = viewerIsAutomationTaskAssignee(
+    task.assigneeUserId,
+    options,
+  );
+
+  // «Только свои» — строго задания, где зритель исполнитель.
+  // Do not fall through to entity record scope (e.g. TKP «все записи»),
+  // or ГД / similar roles would see every process step on visible records.
+  if (automationTasksScope(role) === "own") {
+    return isAssignee;
+  }
+
+  // Wider task scopes: the assignee always sees their work queue even when
+  // the linked record is outside catalog scope (свои лиды, юрлица, …).
+  if (isAssignee) return true;
   if (!(await taskMatchesAutomationScope(role, task, options))) return false;
 
   const entity = options.entities.find((item) => item.id === task.entityId);

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Clock3, RotateCcw } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
+  automationTasksScope,
   filterAutomationTasksForRole,
   useCurrentRole,
 } from "@/entities/access";
@@ -16,7 +17,7 @@ import {
   type AutomationTask,
 } from "@/entities/automation";
 import {
-  getCurrentUserRecordId,
+  useCurrentUserRecordId,
   useEnsureRecordsByIds,
   useEntityConfig,
   useEntityValueContext,
@@ -34,6 +35,7 @@ export function TaskInbox({
 }) {
   const sessionUser = useSessionUser();
   const role = useCurrentRole();
+  const userRecordId = useCurrentUserRecordId();
   const { entities } = useEntityConfig();
   const valueContext = useEntityValueContext();
   const [tasks, setTasks] = useState<AutomationTask[]>([]);
@@ -47,12 +49,12 @@ export function TaskInbox({
         (
           await filterAutomationTasksForRole(role, tasks, {
             authUserId: sessionUser?.id ?? null,
-            userRecordId: getCurrentUserRecordId(),
+            userRecordId,
             entities,
             valueContext,
           })
         ).filter((task) => !isAutomationSilentTaskKind(task.config.kind)))(),
-    [role, tasks, sessionUser?.id, entities, valueContext],
+    [role, tasks, sessionUser?.id, userRecordId, entities, valueContext],
   );
 
   // By-id working-set load for each task's subject record, so inbox rows resolve
@@ -70,8 +72,19 @@ export function TaskInbox({
         setLoading(true);
         setError(null);
         try {
+          const ownOnly = automationTasksScope(role) === "own";
+          const assigneeUserIds = ownOnly
+            ? [sessionUser?.id ?? null, userRecordId].filter(
+                (id): id is string => Boolean(id?.trim()),
+              )
+            : null;
+          if (ownOnly && (!assigneeUserIds || assigneeUserIds.length === 0)) {
+            if (!cancelled) setTasks([]);
+            return;
+          }
           const next = await fetchAutomationTasks({
             status: ["pending", "returned"],
+            ...(assigneeUserIds ? { assigneeUserIds } : {}),
           });
           if (!cancelled) setTasks(next);
         } catch (err: unknown) {
@@ -91,7 +104,7 @@ export function TaskInbox({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [reloadToken]);
+  }, [reloadToken, role, sessionUser?.id, userRecordId]);
 
   // Mark overdue tasks once on mount — not inside the reload path, where the
   // write would echo back via realtime and retrigger an endless reload loop.

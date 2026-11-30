@@ -82,6 +82,8 @@ function mapTaskRow(row: Record<string, unknown>): AutomationTask | null {
 
 export async function fetchAutomationTasks(options?: {
   assigneeUserId?: string | null;
+  /** Auth id and/or Users record id — tasks assigned to any of these. */
+  assigneeUserIds?: readonly string[] | null;
   status?: AutomationTaskStatus | AutomationTaskStatus[];
   recordId?: string;
   recordIds?: readonly string[];
@@ -105,14 +107,23 @@ export async function fetchAutomationTasks(options?: {
     }
     return out;
   }
+  const assigneeIds = [
+    ...new Set(
+      [...(options?.assigneeUserIds ?? []), options?.assigneeUserId ?? ""]
+        .map((id) => id.trim())
+        .filter(Boolean),
+    ),
+  ];
   let query = supabase
     .from("automation_tasks")
     .select("*")
     .order("created_at", {
       ascending: false,
     });
-  if (options?.assigneeUserId) {
-    query = query.eq("assignee_user_id", options.assigneeUserId);
+  if (assigneeIds.length === 1) {
+    query = query.eq("assignee_user_id", assigneeIds[0]!);
+  } else if (assigneeIds.length > 1) {
+    query = query.in("assignee_user_id", assigneeIds);
   }
   if (recordIds.length > 0) {
     query = query.in("record_id", recordIds);
