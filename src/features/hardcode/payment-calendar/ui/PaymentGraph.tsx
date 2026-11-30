@@ -326,7 +326,7 @@ export function PaymentGraph({
   const monthBands = useMemo(() => getGraphMonthBands(columns), [columns]);
   const showBand = monthBands.length > 0;
   const headerHeight = HEADER_ROW * (showBand ? 3 : 2);
-  const columnWidth = TIMELINE_COLUMN_WIDTH * (showDeviations ? 3 : 2);
+  const columnWidth = TIMELINE_COLUMN_WIDTH * 3;
   const chartWidth = columns.length * columnWidth;
   const amountGridColumns = showDeviations ? "grid-cols-3" : "grid-cols-2";
 
