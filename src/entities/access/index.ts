@@ -10,16 +10,19 @@ export type {
   SettingsTabId,
 } from "./model/types";
 export {
+  AUTOMATION_TASKS_SCOPE_LABELS,
   DATA_SCOPE_DESCRIPTIONS,
   DATA_SCOPE_LABELS,
   ROLE_ADMIN_ID,
   ROLE_EMPLOYEE_ID,
+  ROLE_GENERAL_DIRECTOR_ID,
   SETTINGS_TAB_IDS,
   createAdminRole,
   createEmptyEntityAccess,
   createEmployeeRole,
   createFullEntityAccess,
   isDataScope,
+  isGeneralDirectorRole,
   isSettingsTabId,
   normalizeEntityAccess,
 } from "./model/types";
@@ -56,6 +59,7 @@ export {
   isAdminRole,
   roleLegalEntityIds,
   roleMenuFlat,
+  viewerAutomationAssigneeUserIds,
 } from "./model/permissions";
 export {
   inspectAutomationTaskAccess,

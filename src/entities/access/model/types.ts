@@ -51,6 +51,14 @@ export const DATA_SCOPE_DESCRIPTIONS: Record<DataScope, string> = {
   filter: "Только записи, у которых поля совпадают с условиями",
 };
 
+/** Labels for automation-task visibility (not entity catalog scope). */
+export const AUTOMATION_TASKS_SCOPE_LABELS: Record<DataScope, string> = {
+  all: "Все задания",
+  own: "Только свои (исполнитель)",
+  department: "Своего отдела",
+  filter: "По полям записи",
+};
+
 export function isDataScope(value: string): value is DataScope {
   return (
     value === "all" ||
@@ -129,6 +137,18 @@ export type FieldAccessMode = "view" | "edit";
 
 export const ROLE_ADMIN_ID = "role-system-admin";
 export const ROLE_EMPLOYEE_ID = "role-system-employee";
+/** Canonical «Генеральный директор» role id (ЦИПК seed / TKP approval). */
+export const ROLE_GENERAL_DIRECTOR_ID = "role-general-director";
+
+/** True for the seeded GD role and any role named «генеральн…директор». */
+export function isGeneralDirectorRole(
+  role: Pick<Role, "id" | "name"> | null | undefined,
+): boolean {
+  if (!role) return false;
+  if (role.id === ROLE_GENERAL_DIRECTOR_ID) return true;
+  const name = role.name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+  return name.includes("генеральн") && name.includes("директор");
+}
 
 export const SETTINGS_TAB_IDS: SettingsTabId[] = [
   "menu",
