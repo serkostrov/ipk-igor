@@ -30,6 +30,7 @@ type DdsWalletTimelineSectionProps = {
   chartWidth: number;
   columnWidth: number;
   rowHeight: number;
+  sectionLabel?: string;
   /** Weekend tint for day scale. */
   isWeekendColumn?: (column: TimelineColumn) => boolean;
   /** Align actual balances with the calendar's plan/fact header. */
@@ -96,6 +97,7 @@ export function DdsWalletTimelineSection({
   chartWidth,
   columnWidth,
   rowHeight,
+  sectionLabel = "Баланс по кошелькам",
   isWeekendColumn,
   showInFactColumn = false,
 }: DdsWalletTimelineSectionProps) {
@@ -340,7 +342,7 @@ export function DdsWalletTimelineSection({
     <>
       {renderAmountRow(
         "hardcode-dds-wallets-header",
-        "Баланс по кошелькам",
+        sectionLabel,
         0,
         totalsByColumn,
         "opening",

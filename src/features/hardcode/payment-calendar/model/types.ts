@@ -96,9 +96,6 @@ export type PaymentCalendar = {
   unallocated: UnallocatedReceipt[];
 };
 
-/** `"unallocated"` — отдельный раздел: поступления без планового платежа. */
-export type PaymentCalendarSection = PaymentStatus | "unallocated";
-
 export type PaymentCalendarFilters = {
   search: string;
   /** Границы периода (`YYYY-MM-DD`), пустая строка — не задано. */
@@ -108,7 +105,7 @@ export type PaymentCalendarFilters = {
   counterpartyId: string | null;
   contractId: string | null;
   stageId: string | null;
-  section: PaymentCalendarSection | null;
+  status: PaymentStatus | null;
 };
 
 export type PaymentCalendarSummary = {
@@ -118,5 +115,4 @@ export type PaymentCalendarSummary = {
   overdue: number;
   partial: number;
   unpaidCount: number;
-  unallocated: PaymentAmount;
 };

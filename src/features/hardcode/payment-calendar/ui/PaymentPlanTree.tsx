@@ -14,10 +14,7 @@ import { DealRecordLink } from "../../deal-card/ui/shared";
 import { paymentDeviation } from "../model/amounts";
 import { buildPaymentPlanTree, type PaymentPlanNode } from "../model/plan-tree";
 import type { PaymentRow } from "../model/types";
-import {
-  PaymentAmountBreakdown,
-  PaymentDeviationValue,
-} from "./PaymentAmountBreakdown";
+import { PaymentDeviationValue } from "./PaymentDeviationValue";
 import { tableCellClass, tableHeadClass } from "./table-styles";
 import type { OpenRecord } from "./types";
 
@@ -82,22 +79,18 @@ export function PaymentPlanTree({
             )}
           </div>
         </TableCell>
-        <TableCell className={tableCellClass}>
-          <PaymentAmountBreakdown amount={node.planned} />
+        <TableCell className={`${tableCellClass} text-xs tabular-nums`}>
+          {moneyOrDash(node.planned.amount)}
         </TableCell>
-        <TableCell className={tableCellClass}>
-          <PaymentAmountBreakdown amount={node.received} />
+        <TableCell className={`${tableCellClass} text-xs tabular-nums`}>
+          {moneyOrDash(node.received.amount)}
         </TableCell>
-        <TableCell
-          className={`${tableCellClass} text-right text-xs tabular-nums`}
-        >
+        <TableCell className={`${tableCellClass} text-xs tabular-nums`}>
           <PaymentDeviationValue
             value={paymentDeviation(node.planned.amount, node.received.amount)}
           />
         </TableCell>
-        <TableCell
-          className={`${tableCellClass} text-right text-xs tabular-nums`}
-        >
+        <TableCell className={`${tableCellClass} text-xs tabular-nums`}>
           {moneyOrDash(node.remaining)}
         </TableCell>
       </TableRow>

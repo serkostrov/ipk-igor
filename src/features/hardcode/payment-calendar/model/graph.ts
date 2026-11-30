@@ -24,11 +24,33 @@ export function parseGraphScale(value: unknown): GraphScale | null {
 export type GraphColumn = {
   key: string;
   label: string;
+  dateRange: string;
   /** Подпись месяца над колонками дней / недель (пусто для месяцев и лет). */
   band: string;
   start: number;
   days: number;
 };
+
+export type GraphPeriod = { from: string; to: string };
+
+export function getGraphMonthBands(columns: readonly GraphColumn[]) {
+  const bands: { label: string; startIndex: number; count: number }[] = [];
+  columns.forEach(({ band }, index) => {
+    if (!band) return;
+    const last = bands.at(-1);
+    if (last?.label === band) last.count += 1;
+    else bands.push({ label: band, startIndex: index, count: 1 });
+  });
+  return bands;
+}
+
+export function matchesGraphPeriod(
+  date: string | null,
+  { from, to }: GraphPeriod,
+) {
+  if (!from && !to) return true;
+  return date != null && (!from || date >= from) && (!to || date <= to);
+}
 
 const MONTHS = [
   "Январь",
@@ -45,7 +67,7 @@ const MONTHS = [
   "Декабрь",
 ] as const;
 
-/** Запас дней до / после данных, чтобы было куда прокручивать. */
+/** Запас дней до и после данных, пока пользователь не выбрал период. */
 const RANGE_PAD: Record<GraphScale, number> = {
   day: 56,
   week: 126,
@@ -53,7 +75,7 @@ const RANGE_PAD: Record<GraphScale, number> = {
   year: 365 * 3,
 };
 
-/** Предел ширины графика (в днях). */
+/** Предел ширины графика без фильтра периода (в днях). */
 const RANGE_MAX_SPAN: Record<GraphScale, number> = {
   day: 450,
   week: 900,
@@ -91,51 +113,61 @@ function dayLabel(day: number) {
   return formatDateDisplay(fromDayNumber(day)).slice(0, 5);
 }
 
-/** Ограниченное окно графика, которое всегда содержит выбранную дату. */
+/** Колонки выбранного периода или диапазона видимых операций с запасом. */
 export function buildGraphColumns(
   scale: GraphScale,
   dates: readonly string[],
-  focusDate = todayIsoDate(),
+  period: GraphPeriod,
+  today = todayIsoDate(),
 ): GraphColumn[] {
-  const focus = toDayNumber(focusDate) ?? toDayNumber(todayIsoDate())!;
-  let min = focus;
-  let max = focus;
+  const from = toDayNumber(period.from);
+  const to = toDayNumber(period.to);
+  const todayDay = toDayNumber(today) ?? toDayNumber(todayIsoDate())!;
+  let min: number | null = null;
+  let max: number | null = null;
   for (const iso of dates) {
     const day = toDayNumber(iso);
-    if (day == null) continue;
-    min = Math.min(min, day);
-    max = Math.max(max, day);
+    if (day == null || !matchesGraphPeriod(iso, period)) continue;
+    min = min == null ? day : Math.min(min, day);
+    max = max == null ? day : Math.max(max, day);
   }
 
-  let start = alignStart(min - RANGE_PAD[scale], scale);
-  let end = max + RANGE_PAD[scale];
-  const maxSpan = RANGE_MAX_SPAN[scale];
-  if (end - start > maxSpan) {
-    const centeredStart = focus - Math.floor(maxSpan / 2);
-    start = alignStart(
-      Math.max(start, Math.min(end - maxSpan, centeredStart)),
-      scale,
-    );
-    end = start + maxSpan;
+  let start = from ?? min ?? to ?? todayDay;
+  let end = to ?? max ?? from ?? todayDay;
+  if (start > end) return [];
+
+  if (from == null && to == null) {
+    const pad = RANGE_PAD[scale];
+    start = alignStart(Math.min(start, todayDay) - pad, scale);
+    end = Math.max(end, todayDay) + pad;
+    const maxSpan = RANGE_MAX_SPAN[scale];
+    if (end - start > maxSpan) {
+      const centeredStart = todayDay - Math.floor(maxSpan / 2);
+      start = alignStart(
+        Math.max(start, Math.min(end - maxSpan, centeredStart)),
+        scale,
+      );
+      end = start + maxSpan;
+    }
   }
 
   const columns: GraphColumn[] = [];
-  let day = start;
+  let day = scale === "day" ? start : alignStart(start, scale);
   while (day <= end) {
     let next: number;
-    let label: string;
+    let label = "";
     let key: string;
     let band = "";
+    const first = from == null ? day : Math.max(day, from);
     if (scale === "day") {
       next = day + 1;
       key = String(day);
       label = dayLabel(day);
-      band = bandLabel(day);
+      band = bandLabel(first);
     } else if (scale === "week") {
       next = day + 7;
       key = String(day);
-      label = `${dayLabel(day)}–${dayLabel(next - 1)}`;
-      band = bandLabel(day);
+      band = bandLabel(first);
     } else if (scale === "month") {
       const { year, month } = parseYearMonth(day);
       next =
@@ -148,7 +180,21 @@ export function buildGraphColumns(
       key = String(year);
       label = String(year);
     }
-    columns.push({ key, label, band, start: day, days: next - day });
+    const last = to == null ? next - 1 : Math.min(next - 1, to);
+    const firstDate = formatDateDisplay(fromDayNumber(first));
+    if (scale === "week") label = firstDate;
+    const dateRange =
+      first === last
+        ? firstDate
+        : `${firstDate}–${formatDateDisplay(fromDayNumber(last))}`;
+    columns.push({
+      key,
+      label,
+      dateRange,
+      band,
+      start: first,
+      days: last - first + 1,
+    });
     day = next;
   }
   return columns;

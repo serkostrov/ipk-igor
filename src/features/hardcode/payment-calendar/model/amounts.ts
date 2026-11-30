@@ -1,6 +1,23 @@
 import { roundMoney } from "../../deal-card/model/calculations";
 import type { PaymentAmount, PaymentRow } from "./types";
 
+export const PAYMENT_AMOUNT_MODES = [
+  { value: "gross", label: "С НДС" },
+  { value: "net", label: "Без НДС" },
+] as const;
+
+export type PaymentAmountMode = (typeof PAYMENT_AMOUNT_MODES)[number]["value"];
+
+export function getPaymentAmountValue(
+  amount:
+    | { amount: number | null; amountWithoutVat: number | null }
+    | null
+    | undefined,
+  mode: PaymentAmountMode,
+): number | null {
+  return (mode === "gross" ? amount?.amount : amount?.amountWithoutVat) ?? null;
+}
+
 export const ZERO_PAYMENT_AMOUNT: PaymentAmount = {
   amount: 0,
   amountWithoutVat: 0,
@@ -27,10 +44,16 @@ export function paymentDeviation(plan: number, fact: number): number {
   return roundMoney(fact - plan) || 0;
 }
 
-export function paymentVat(amount: PaymentAmount): number | null {
-  return amount.amountWithoutVat == null
-    ? null
-    : roundMoney(amount.amount - amount.amountWithoutVat);
+export function getPaymentRemaining(
+  row: PaymentRow,
+  mode: PaymentAmountMode,
+): number | null {
+  if (mode === "gross" || row.remaining === 0) return row.remaining;
+  if (row.amountWithoutVat == null || row.paidWithoutVat == null) return null;
+  return Math.max(
+    0,
+    paymentDeviation(row.paidWithoutVat, row.amountWithoutVat),
+  );
 }
 
 export function resolveAmountWithoutVat(

@@ -19,7 +19,7 @@ import type { PaymentCalendarSummary, PaymentRow } from "../model/types";
 import { cn } from "@/shared/lib/cn";
 import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
 import { DealRecordLink, DealStatusBadge } from "../../deal-card/ui/shared";
-import { getPaidAmount, paymentDeviation } from "../model/amounts";
+import { paymentDeviation } from "../model/amounts";
 import { KIND_LABELS, STATUS_VIEW } from "../model/labels";
 import { lastReceiptDate } from "../model/schedule";
 import {
@@ -32,10 +32,7 @@ import {
   tableHeadClass,
 } from "./table-styles";
 import type { PaymentTableProps } from "./types";
-import {
-  PaymentAmountBreakdown,
-  PaymentDeviationValue,
-} from "./PaymentAmountBreakdown";
+import { PaymentDeviationValue } from "./PaymentDeviationValue";
 
 const PLAN_COLUMN = 8;
 const FACT_COLUMN = 10;
@@ -65,8 +62,8 @@ export function PaymentTable({
   onReceive?: (row: PaymentRow) => void;
 }) {
   const footTotals: Partial<Record<number, ReactNode>> = {
-    [PLAN_COLUMN]: <PaymentAmountBreakdown amount={totals.planned} />,
-    [FACT_COLUMN]: <PaymentAmountBreakdown amount={totals.received} />,
+    [PLAN_COLUMN]: moneyOrDash(totals.planned.amount),
+    [FACT_COLUMN]: moneyOrDash(totals.received.amount),
     [DEVIATION_COLUMN]: (
       <PaymentDeviationValue
         value={paymentDeviation(totals.planned.amount, totals.received.amount)}
@@ -156,13 +153,13 @@ export function PaymentTable({
                   : "—"}
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
-                <PaymentAmountBreakdown amount={row} />
+                {moneyOrDash(row.amount)}
               </TableCell>
               <TableCell className={tableCellClass}>
                 {dateOrDash(lastReceiptDate(row, receiptsById))}
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
-                <PaymentAmountBreakdown amount={getPaidAmount(row)} />
+                {moneyOrDash(row.paid)}
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
                 <PaymentDeviationValue
@@ -220,9 +217,9 @@ export function PaymentTable({
                                       {dateOrDash(item?.date)}
                                     </p>
                                   </div>
-                                  <div className="w-36 shrink-0">
-                                    <PaymentAmountBreakdown amount={share} />
-                                  </div>
+                                  <span className="shrink-0 tabular-nums">
+                                    {moneyOrDash(share.amount)}
+                                  </span>
                                 </li>
                               );
                             })}

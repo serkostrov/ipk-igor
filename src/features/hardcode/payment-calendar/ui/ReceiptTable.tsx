@@ -11,7 +11,6 @@ import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
 import { DealRecordLink } from "../../deal-card/ui/shared";
 import { KIND_LABELS } from "../model/labels";
 import type { ReceiptRow, summarizeReceiptRows } from "../model/receipt-rows";
-import { PaymentAmountBreakdown } from "./PaymentAmountBreakdown";
 import {
   tableCellClass,
   tableFootLabelClass,
@@ -65,8 +64,8 @@ export function ReceiptTable({
                 onOpenRelation={onOpenRecord}
               />
             </TableCell>
-            <TableCell className={tableCellClass}>
-              <PaymentAmountBreakdown amount={receipt} />
+            <TableCell className={`${tableCellClass} tabular-nums`}>
+              {moneyOrDash(receipt.amount)}
             </TableCell>
             <TableCell className={tableCellClass}>
               {links.length > 0 ? (
@@ -95,8 +94,8 @@ export function ReceiptTable({
                 <span className="text-muted-foreground">—</span>
               )}
             </TableCell>
-            <TableCell className={tableCellClass}>
-              <PaymentAmountBreakdown amount={unallocated} />
+            <TableCell className={`${tableCellClass} tabular-nums`}>
+              {moneyOrDash(unallocated.amount)}
             </TableCell>
           </TableRow>
         ))}
@@ -109,12 +108,12 @@ export function ReceiptTable({
           >
             По строкам
           </TableCell>
-          <TableCell className={tableCellClass}>
-            <PaymentAmountBreakdown amount={totals.received} />
+          <TableCell className={`${tableCellClass} tabular-nums`}>
+            {moneyOrDash(totals.received.amount)}
           </TableCell>
           <TableCell />
-          <TableCell className={tableCellClass}>
-            <PaymentAmountBreakdown amount={totals.unallocated} />
+          <TableCell className={`${tableCellClass} tabular-nums`}>
+            {moneyOrDash(totals.unallocated.amount)}
           </TableCell>
         </TableRow>
       </TableFooter>

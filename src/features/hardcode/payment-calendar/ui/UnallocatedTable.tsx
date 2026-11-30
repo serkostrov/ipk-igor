@@ -6,11 +6,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/table";
-import { dateOrDash } from "../../deal-card/model/format";
+import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
 import { DealRecordLink } from "../../deal-card/ui/shared";
 import type { UnallocatedReceipt } from "../model/types";
-import { PaymentAmountBreakdown } from "./PaymentAmountBreakdown";
-import { tableHeadClass } from "./table-styles";
+import { tableCellClass, tableHeadClass } from "./table-styles";
 import type { OpenRecord } from "./types";
 
 /** Incoming DDS operations that no planned payment covers. */
@@ -24,12 +23,29 @@ export function UnallocatedTable({
   onOpenRecord?: OpenRecord;
 }) {
   return (
-    <Table className="text-[13px]" containerClassName="overflow-visible">
+    <Table
+      aria-label="Нераспределённые поступления"
+      className="table-fixed text-[13px]"
+      containerClassName="overflow-visible"
+    >
       <TableHeader>
         <TableRow className="border-0 hover:bg-transparent">
-          <TableHead className={tableHeadClass}>Дата</TableHead>
-          <TableHead className={tableHeadClass}>Операция ДДС</TableHead>
-          <TableHead className={`${tableHeadClass} w-48`}>
+          <TableHead
+            scope="col"
+            className={`${tableHeadClass} w-[min(28%,8rem)] whitespace-normal`}
+          >
+            Дата
+          </TableHead>
+          <TableHead
+            scope="col"
+            className={`${tableHeadClass} whitespace-normal`}
+          >
+            Операция ДДС
+          </TableHead>
+          <TableHead
+            scope="col"
+            className={`${tableHeadClass} w-[min(34%,12rem)] wrap-anywhere whitespace-normal`}
+          >
             Нераспределено
           </TableHead>
         </TableRow>
@@ -37,8 +53,14 @@ export function UnallocatedTable({
       <TableBody>
         {items.map((item) => (
           <TableRow key={item.receipt.id}>
-            <TableCell>{dateOrDash(item.receipt.date)}</TableCell>
-            <TableCell>
+            <TableCell
+              className={`${tableCellClass} wrap-anywhere whitespace-normal`}
+            >
+              {dateOrDash(item.receipt.date)}
+            </TableCell>
+            <TableCell
+              className={`${tableCellClass} wrap-anywhere whitespace-normal [&>button]:max-w-full`}
+            >
               <DealRecordLink
                 entityId={ddsEntityId}
                 recordId={item.receipt.id}
@@ -46,8 +68,10 @@ export function UnallocatedTable({
                 onOpenRelation={onOpenRecord}
               />
             </TableCell>
-            <TableCell className="tabular-nums">
-              <PaymentAmountBreakdown amount={item} />
+            <TableCell
+              className={`${tableCellClass} wrap-anywhere whitespace-normal tabular-nums`}
+            >
+              {moneyOrDash(item.amount)}
             </TableCell>
           </TableRow>
         ))}

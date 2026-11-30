@@ -1,14 +1,19 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ChartGantt, ChevronDown, ChevronRight } from "lucide-react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import {
-  isWeekendDayNumber,
-  todayIsoDate,
-  toDayNumber,
-} from "@/shared/lib/business-days";
+import { isWeekendDayNumber, toDayNumber } from "@/shared/lib/business-days";
 import { cn } from "@/shared/lib/cn";
-import { DatePicker } from "@/shared/ui/date-picker";
+import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import {
+  formatEntityDecimalTotal,
+  getEntityFieldValueKind,
   getEntityListOption,
   getEntityTimelineDates,
   getEntityTimelineSetup,
@@ -25,7 +30,6 @@ import {
   timelineItemInColumn,
   type TimelineGroup,
   type TimelineItem,
-  type TimelineSegment,
 } from "@/pages/entity/lib/timeline-layout";
 import {
   EntityBrowseFilters,
@@ -42,11 +46,20 @@ import {
   getCalendarArticleGroupField,
   type PaymentCalendarSources,
 } from "../match";
-import { paymentDeviation } from "../model/amounts";
+import {
+  getPaymentAmountValue,
+  PAYMENT_AMOUNT_MODES,
+  paymentDeviation,
+  type PaymentAmountMode,
+} from "../model/amounts";
 import { createDdsOperationReader } from "../model/collect";
 import {
   buildGraphColumns,
   findGraphColumn,
+  getGraphMonthBands,
+  matchesGraphPeriod,
+  type GraphColumn,
+  type GraphPeriod,
   type GraphScale,
 } from "../model/graph";
 import { STATUS_COLORS, STATUS_VIEW } from "../model/labels";
@@ -55,17 +68,13 @@ import { createPlanRecordFactory } from "../model/plan-records";
 import type { CalendarReceipt, PaymentRow } from "../model/types";
 import { GraphCellDetails, type GraphCellSelection } from "./GraphCellDetails";
 import { CalendarSection } from "./CalendarSection";
-import {
-  PaymentAmountBreakdown,
-  PaymentDeviationValue,
-} from "./PaymentAmountBreakdown";
+import { PaymentDeviationValue } from "./PaymentDeviationValue";
 import type { OpenRecord } from "./types";
 
-const ROW_HEIGHT = 60;
-const WALLET_ROW_HEIGHT = 28;
+const ROW_HEIGHT = 28;
 const HEADER_ROW = 24;
 const LIST_WIDTH = 280;
-const COLUMN_WIDTH = 420;
+const COLUMN_WIDTH = 336;
 const DEFAULT_CELL_COLOR = "#3b82f6";
 const FACT_COLOR = "#10b981";
 const ROW_LABEL_CLASS =
@@ -74,16 +83,6 @@ const LABEL_STICKY_CLASS =
   "sticky left-0 z-10 flex h-full shrink-0 items-center gap-1.5 border-r border-border pr-2 text-left shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]";
 const EMPTY_GROUPS: TimelineGroup[] = [];
 const EMPTY_RECORD_IDS: readonly string[] = [];
-
-function filtersWithoutField(
-  filters: EntityFiltersState,
-  fieldId: string,
-): EntityFiltersState {
-  if (!(fieldId in filters)) return filters;
-  const next = { ...filters };
-  delete next[fieldId];
-  return next;
-}
 
 type DisplayRow = {
   key: string;
@@ -96,16 +95,16 @@ type DisplayRow = {
   /** Muted row («Без значения»). */
   empty?: boolean;
   onLabelClick?: () => void;
-  renderCell: (column: TimelineSegment) => ReactNode;
+  renderCell: (column: GraphColumn) => ReactNode;
 };
 
 function CellValue({
-  children,
+  value,
   color,
   title,
   onClick,
 }: {
-  children: ReactNode;
+  value: number | null;
   color: string;
   title?: string;
   onClick: () => void;
@@ -113,12 +112,14 @@ function CellValue({
   return (
     <button
       type="button"
-      className="size-full min-w-0 cursor-pointer border-0 px-1.5 text-foreground outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      className="flex size-full min-w-0 cursor-pointer items-center justify-center border-0 px-1.5 text-[11px] leading-none text-foreground tabular-nums outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
       style={{ backgroundColor: `${color}28` }}
       title={title}
       onClick={onClick}
     >
-      {children}
+      <span className="truncate">
+        {value == null ? "—" : formatEntityDecimalTotal(value)}
+      </span>
     </button>
   );
 }
@@ -160,8 +161,9 @@ export function PaymentGraph({
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolledWindow = useRef<string | null>(null);
-  const [focusDate, setFocusDate] = useState(todayIsoDate);
+  const [period, setPeriod] = useState<GraphPeriod>({ from: "", to: "" });
   const [search, setSearch] = useState("");
+  const [amountMode, setAmountMode] = useState<PaymentAmountMode>("net");
   const [filters, setFilters] = useState<EntityFiltersState>({});
   const [selection, setSelection] = useState<GraphCellSelection | null>(null);
   const [browse, setBrowse] = useState<{
@@ -171,8 +173,11 @@ export function PaymentGraph({
   } | null>(null);
 
   const filterFields = useMemo(
-    () => getEntityBrowseFilterFields(entity),
-    [entity],
+    () =>
+      getEntityBrowseFilterFields(entity).filter(
+        (field) => getEntityFieldValueKind(entity, field, entities) !== "date",
+      ),
+    [entity, entities],
   );
 
   const filteredRecords = useMemo(
@@ -206,7 +211,7 @@ export function PaymentGraph({
     const planRecords: EntityRecord[] = [];
     const planArticleIds = new Map<string, string[]>();
     for (const row of rows) {
-      if (!row.dueDate) continue;
+      if (!row.dueDate || !matchesGraphPeriod(row.dueDate, period)) continue;
       const record = planRecordOf(row);
       if (
         !recordMatchesSearch(valueContext, entity, record, search) ||
@@ -234,6 +239,7 @@ export function PaymentGraph({
     search,
     filterFields,
     filters,
+    period,
     articleGroupField,
   ]);
 
@@ -241,9 +247,13 @@ export function PaymentGraph({
     () =>
       filteredRecords.filter((record) => {
         const receipt = receiptsById.get(record.id);
-        return !receipt || receipt.date <= today;
+        if (receipt && receipt.date > today) return false;
+        const date = setup
+          ? getEntityTimelineDates(setup, record)?.start
+          : null;
+        return matchesGraphPeriod(date ?? null, period);
       }),
-    [filteredRecords, receiptsById, today],
+    [filteredRecords, period, receiptsById, setup, today],
   );
   const factIds = useMemo(
     () => new Set(factRecords.map((record) => record.id)),
@@ -261,38 +271,18 @@ export function PaymentGraph({
       }),
     );
   }, [factRecords, receiptsById, sources, valueContext]);
+  const formatFactAmount = useCallback(
+    (record: EntityRecord) =>
+      moneyOrDash(
+        getPaymentAmountValue(factOperations.get(record.id), amountMode),
+      ),
+    [amountMode, factOperations],
+  );
 
   const walletSetup = useMemo(
     () => resolveDdsWalletSummarySetup(entity, entities),
     [entity, entities],
   );
-  const walletHistoryRecords = useMemo(() => {
-    if (!walletSetup) return [];
-    const historyFilters = filtersWithoutField(
-      filters,
-      walletSetup.cashFlow.dateFieldId,
-    );
-    return records.filter(
-      (record) =>
-        recordMatchesSearch(valueContext, entity, record, search) &&
-        recordMatchesFilters(
-          valueContext,
-          entity,
-          record,
-          filterFields,
-          historyFilters,
-        ),
-    );
-  }, [
-    walletSetup,
-    entity,
-    filterFields,
-    filters,
-    records,
-    search,
-    valueContext,
-  ]);
-
   const groupsValue = useAsyncValue(
     () =>
       setup
@@ -314,25 +304,33 @@ export function PaymentGraph({
     if (setup) {
       for (const record of factRecords) {
         const range = getEntityTimelineDates(setup, record);
-        if (range) dates.push(range.start, range.end);
+        if (!range) continue;
+        dates.push(range.start);
+        if (!period.from && !period.to) dates.push(range.end);
       }
     }
     for (const row of plansById.values()) {
       if (row.dueDate) dates.push(row.dueDate);
     }
-    return buildGraphColumns(scale, dates, focusDate);
-  }, [scale, focusDate, setup, factRecords, plansById]);
+    return buildGraphColumns(scale, dates, period, today);
+  }, [scale, period, today, setup, factRecords, plansById]);
 
-  const showBand = scale === "day" || scale === "week";
+  const monthBands = useMemo(() => getGraphMonthBands(columns), [columns]);
+  const showBand = monthBands.length > 0;
   const headerHeight = HEADER_ROW * (showBand ? 3 : 2);
   const chartWidth = columns.length * COLUMN_WIDTH;
 
   useEffect(() => {
-    const windowKey = `${scale}:${focusDate}:${columns[0]?.key ?? ""}`;
-    if (scrolledWindow.current === windowKey || columns.length === 0) return;
+    const first = columns[0];
+    if (!first) return;
+    const windowKey = `${scale}:${period.from}:${period.to}:${first.key}:${columns.at(-1)?.key}`;
+    if (scrolledWindow.current === windowKey) return;
     const root = scrollRef.current;
-    const focusColumn = findGraphColumn(columns, focusDate);
-    if (!root || !focusColumn) return;
+    if (!root) return;
+    const focusColumn =
+      period.from || period.to
+        ? first
+        : (findGraphColumn(columns, today) ?? first);
     const visibleWidth = root.clientWidth - LIST_WIDTH;
     const offset = Math.max(0, (visibleWidth - COLUMN_WIDTH) / 2);
     root.scrollLeft = Math.max(
@@ -340,7 +338,7 @@ export function PaymentGraph({
       columns.indexOf(focusColumn) * COLUMN_WIDTH - offset,
     );
     scrolledWindow.current = windowKey;
-  }, [columns, focusDate, scale]);
+  }, [columns, period, scale, today]);
 
   function toggle(setter: typeof setCollapsedKeys, key: string) {
     setter((current) => {
@@ -368,7 +366,7 @@ export function PaymentGraph({
 
   function renderPaymentCell(
     items: TimelineItem[],
-    column: TimelineSegment,
+    column: GraphColumn,
     label: string,
     factColor?: string,
   ) {
@@ -383,12 +381,15 @@ export function PaymentGraph({
 
     const plan = summarizePlanCell(planRows);
     if (!plan && facts.length === 0) return null;
+    const cellPeriod = scale === "week" ? column.dateRange : column.label;
     const { total: fact, comparable } = summarizeFactCell(
       facts.map(({ record }) => factOperations.get(record.id)),
     );
+    const planAmount = plan ? getPaymentAmountValue(plan, amountMode) : 0;
+    const factAmount = getPaymentAmountValue(fact, amountMode);
     const deviation =
-      comparable && fact
-        ? paymentDeviation(plan?.amount ?? 0, fact.amount)
+      comparable && planAmount != null && factAmount != null
+        ? paymentDeviation(planAmount, factAmount)
         : null;
     return (
       <div className="grid size-full grid-cols-3">
@@ -396,30 +397,28 @@ export function PaymentGraph({
           {plan ? (
             <CellValue
               color={STATUS_COLORS[plan.status]}
-              title={`План: ${moneyOrDash(plan.amount)} · ${STATUS_VIEW[plan.status].label}`}
+              value={planAmount}
+              title={`План: ${moneyOrDash(planAmount)} · ${STATUS_VIEW[plan.status].label}`}
               onClick={() =>
-                setSelection({ rows: planRows, label, period: column.label })
+                setSelection({ rows: planRows, label, period: cellPeriod })
               }
-            >
-              <PaymentAmountBreakdown amount={plan} compact />
-            </CellValue>
+            />
           ) : null}
         </div>
         <div className="min-w-0 border-r border-border/30">
           {facts.length > 0 ? (
             <CellValue
               color={factColor ?? cellColor(facts[0]!.record)}
-              title={`Факт: ${moneyOrDash(fact?.amount)}`}
+              value={factAmount}
+              title={`Факт: ${moneyOrDash(factAmount)}`}
               onClick={() =>
                 setBrowse({
                   recordIds: facts.map((item) => item.record.id),
                   title: label,
-                  cellLabel: `Факт · ${column.label} · ${moneyOrDash(fact?.amount)}`,
+                  cellLabel: `Факт · ${cellPeriod} · ${moneyOrDash(factAmount)}`,
                 })
               }
-            >
-              <PaymentAmountBreakdown amount={fact} compact />
-            </CellValue>
+            />
           ) : null}
         </div>
         <div
@@ -518,33 +517,30 @@ export function PaymentGraph({
     }
   }
 
-  const todayDay = toDayNumber(today);
-
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex shrink-0 flex-wrap items-start gap-2">
-        <CalendarSection
-          title="Фильтры"
-          storageKey="payment-calendar:graph-filters-open"
-          defaultOpen
-          className="min-w-0 flex-1"
-        >
-          <EntityBrowseFilters
-            entity={entity}
-            fields={filterFields}
-            entities={entities}
-            search={search}
-            onSearchChange={setSearch}
-            filters={filters}
-            onFiltersChange={setFilters}
-          />
-        </CalendarSection>
-        <DatePicker
-          aria-label="Перейти к дате графика"
-          value={focusDate}
-          onChange={(date) => setFocusDate(date || todayIsoDate())}
+      <CalendarSection
+        title="Фильтры"
+        storageKey="payment-calendar:graph-filters-open"
+        defaultOpen
+      >
+        <EntityBrowseFilters
+          entity={entity}
+          fields={filterFields}
+          entities={entities}
+          search={search}
+          onSearchChange={setSearch}
+          filters={filters}
+          onFiltersChange={setFilters}
+          periodFilter={{
+            id: "payment-graph-period",
+            label: "Период",
+            from: period.from,
+            to: period.to,
+            onChange: (from, to) => setPeriod({ from, to }),
+          }}
         />
-      </div>
+      </CalendarSection>
 
       <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
         <span className="inline-flex items-center gap-1.5">
@@ -567,13 +563,45 @@ export function PaymentGraph({
             График ДДС не настроен — фактические операции ДДС не показаны.
           </span>
         ) : null}
+        <Tabs
+          className="ml-auto"
+          value={amountMode}
+          onValueChange={(next) => {
+            if (next === "gross" || next === "net") setAmountMode(next);
+          }}
+        >
+          <TabsList
+            aria-label="Отображение НДС на графике"
+            className="!h-7 gap-0.5 p-0.5"
+          >
+            {PAYMENT_AMOUNT_MODES.map(({ value, label }) => (
+              <TabsTrigger
+                key={value}
+                value={value}
+                className="h-full px-2 text-xs"
+              >
+                {label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
       </div>
 
       <div
         ref={scrollRef}
         className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs"
       >
-        <div className="relative" style={{ width: LIST_WIDTH + chartWidth }}>
+        {columns.length === 0 ? (
+          <p className="p-4 text-sm text-muted-foreground">
+            Дата начала периода должна быть раньше даты окончания или совпадать
+            с ней.
+          </p>
+        ) : null}
+        <div
+          hidden={columns.length === 0}
+          className="relative"
+          style={{ width: LIST_WIDTH + chartWidth }}
+        >
           <div
             className="sticky top-0 z-20 flex border-b border-border bg-card"
             style={{ height: headerHeight }}
@@ -585,36 +613,33 @@ export function PaymentGraph({
               Записи
             </div>
             <div className="relative shrink-0" style={{ width: chartWidth }}>
-              {showBand
-                ? columns.map((column, index) =>
-                    index > 0 &&
-                    columns[index - 1]!.band === column.band ? null : (
-                      <div
-                        key={`band-${column.key}`}
-                        className="absolute top-0 flex items-center border-l border-border/70 px-2 text-[11px] font-medium text-foreground/80"
-                        style={{
-                          left: index * COLUMN_WIDTH,
-                          height: HEADER_ROW,
-                        }}
-                      >
-                        <span className="truncate">{column.band}</span>
-                      </div>
-                    ),
-                  )
-                : null}
+              {monthBands.map(({ label, startIndex, count }) => (
+                <div
+                  key={label}
+                  className="absolute top-0 flex items-center border-l border-border/70 px-2 text-[11px] font-medium text-foreground/80"
+                  style={{
+                    left: startIndex * COLUMN_WIDTH,
+                    width: count * COLUMN_WIDTH,
+                    height: HEADER_ROW,
+                  }}
+                >
+                  <span
+                    className="sticky truncate"
+                    style={{ left: LIST_WIDTH + 8 }}
+                  >
+                    {label}
+                  </span>
+                </div>
+              ))}
               {columns.map((column, index) => (
                 <div
                   key={column.key}
                   className={cn(
-                    "absolute flex items-center justify-center border-l border-border/60 text-[11px] text-muted-foreground tabular-nums",
+                    "absolute grid grid-rows-2 border-l border-border/60 text-[11px] text-muted-foreground tabular-nums",
                     showBand && "border-t",
                     scale === "day" &&
                       isWeekendDayNumber(column.start) &&
                       "bg-muted/50",
-                    todayDay != null &&
-                      todayDay >= column.start &&
-                      todayDay < column.start + column.days &&
-                      "font-semibold text-foreground",
                   )}
                   style={{
                     top: showBand ? HEADER_ROW : 0,
@@ -623,24 +648,25 @@ export function PaymentGraph({
                     height: HEADER_ROW * 2,
                   }}
                 >
-                  <div className="flex size-full flex-col text-center">
-                    <span className="flex flex-1 items-center justify-center">
-                      {column.label}
+                  <span
+                    className="flex min-w-0 items-center px-2 font-normal"
+                    title={column.dateRange}
+                  >
+                    {column.label}
+                  </span>
+                  <div className="grid grid-cols-3 items-stretch border-t border-border/50 text-[10px] font-normal text-muted-foreground">
+                    <span className="flex items-center justify-center border-r border-border/30">
+                      План
                     </span>
-                    <div className="grid flex-1 grid-cols-3 items-stretch border-t border-border/50 text-[10px] font-normal text-muted-foreground">
-                      <span className="flex items-center justify-center border-r border-border/30">
-                        План
-                      </span>
-                      <span className="flex items-center justify-center border-r border-border/30">
-                        Факт
-                      </span>
-                      <span
-                        className="flex items-center justify-center"
-                        title="Факт минус план по поступлениям"
-                      >
-                        Отклонение
-                      </span>
-                    </div>
+                    <span className="flex items-center justify-center border-r border-border/30">
+                      Факт
+                    </span>
+                    <span
+                      className="flex items-center justify-center"
+                      title="Факт минус план по поступлениям"
+                    >
+                      Отклонение
+                    </span>
                   </div>
                 </div>
               ))}
@@ -648,16 +674,17 @@ export function PaymentGraph({
           </div>
 
           <div className="relative">
-            {walletSetup ? (
+            {walletSetup && columns.length > 0 ? (
               <DdsWalletTimelineSection
                 showInFactColumn
+                sectionLabel="Фактический баланс кошельков"
                 entity={entity}
-                historyRecords={walletHistoryRecords}
+                historyRecords={filteredRecords}
                 columns={columns}
                 listWidth={LIST_WIDTH}
                 chartWidth={chartWidth}
                 columnWidth={COLUMN_WIDTH}
-                rowHeight={WALLET_ROW_HEIGHT}
+                rowHeight={ROW_HEIGHT}
                 isWeekendColumn={
                   scale === "day"
                     ? (column) => isWeekendDayNumber(column.start)
@@ -744,6 +771,7 @@ export function PaymentGraph({
       {selection && (
         <GraphCellDetails
           selection={selection}
+          amountMode={amountMode}
           onClose={() => setSelection(null)}
           entity={entity}
           stageEntityId={sources.stage?.id}
@@ -762,6 +790,7 @@ export function PaymentGraph({
         visibleRecords={factRecords}
         groupLabel={browse?.title ?? ""}
         cellLabel={browse?.cellLabel}
+        formatAmount={formatFactAmount}
       />
     </div>
   );
