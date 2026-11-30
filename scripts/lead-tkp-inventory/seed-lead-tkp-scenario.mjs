@@ -194,7 +194,6 @@ function deptCalcAsk(requireDeadline) {
         required: false,
       },
     ],
-    { requireTimeTracking: true },
   );
 }
 
@@ -1212,10 +1211,8 @@ async function main() {
       kind: "decision",
       assignee: { type: "field", fieldId: NEW.leadChief },
       sla: { hours: 24, calendar: "247" },
-      field_access: {
-        ...emptyAccess(),
-        requireTimeTracking: true,
-      },
+      materials: ["requireTimeTracking"],
+      field_access: emptyAccess(),
       outcomes: [
         outcome(
           "Берем в работу",
@@ -1663,7 +1660,8 @@ async function main() {
         fieldId: F.leadGip,
         fanOut: false,
       },
-      field_access: { ...emptyAccess(), requireTimeTracking: true },
+      materials: ["requireTimeTracking"],
+      field_access: emptyAccess(),
       outcomes: [
         outcome(
           "Готово",
@@ -1731,6 +1729,8 @@ async function main() {
         completeWhen: "all",
       },
       sla: { hours: 4, calendar: "247" },
+      // Runtime reads materials (not field_access) for TaskTimeSessionsPanel.
+      materials: ["requireTimeTracking"],
       field_access: deptCalcAsk(false),
       actions: deptCalcContextActions(),
       outcomes: [
@@ -1773,7 +1773,8 @@ async function main() {
         fieldId: F.leadGip,
       },
       sla: { hours: 4, calendar: "247" },
-      field_access: { ...emptyAccess(), requireTimeTracking: true },
+      materials: ["requireTimeTracking"],
+      field_access: emptyAccess(),
       actions: [viewTabs(TKP_CONTEXT_TABS)],
       view_fields_placement: "beforeOutcomes",
       outcomes: [
@@ -1800,7 +1801,8 @@ async function main() {
         fieldId: NEW.leadChief,
       },
       sla: { hours: 2, calendar: "247" },
-      field_access: { ...emptyAccess(), requireTimeTracking: true },
+      materials: ["requireTimeTracking"],
+      field_access: emptyAccess(),
       actions: [viewTabs(TKP_CONTEXT_TABS)],
       view_fields_placement: "beforeOutcomes",
       outcomes: [
@@ -1834,7 +1836,8 @@ async function main() {
         fieldId: F.leadManager,
       },
       sla: { hours: 2, calendar: "247" },
-      field_access: { ...emptyAccess(), requireTimeTracking: true },
+      materials: ["requireTimeTracking"],
+      field_access: emptyAccess(),
       actions: [viewTabs(TKP_CONTEXT_TABS)],
       view_fields_placement: "beforeOutcomes",
       outcomes: [
