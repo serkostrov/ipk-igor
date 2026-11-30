@@ -26,6 +26,7 @@ import {
 } from "@/entities/entity";
 import {
   buildTimelineGroups,
+  TIMELINE_COLUMN_WIDTH,
   timelineItemInColumn,
   type TimelineGroup,
   type TimelineItem,
@@ -73,7 +74,6 @@ import type { OpenRecord } from "./types";
 const ROW_HEIGHT = 28;
 const HEADER_ROW = 24;
 const LIST_WIDTH = 280;
-const COLUMN_WIDTH = 336;
 const DEFAULT_CELL_COLOR = "#3b82f6";
 const FACT_COLOR = "#10b981";
 const ROW_LABEL_CLASS =
@@ -326,13 +326,14 @@ export function PaymentGraph({
   const monthBands = useMemo(() => getGraphMonthBands(columns), [columns]);
   const showBand = monthBands.length > 0;
   const headerHeight = HEADER_ROW * (showBand ? 3 : 2);
-  const chartWidth = columns.length * COLUMN_WIDTH;
+  const columnWidth = TIMELINE_COLUMN_WIDTH * (showDeviations ? 3 : 2);
+  const chartWidth = columns.length * columnWidth;
   const amountGridColumns = showDeviations ? "grid-cols-3" : "grid-cols-2";
 
   useEffect(() => {
     const first = columns[0];
     if (!first) return;
-    const windowKey = `${scale}:${period.from}:${period.to}:${first.key}:${columns.at(-1)?.key}`;
+    const windowKey = `${scale}:${columnWidth}:${period.from}:${period.to}:${first.key}:${columns.at(-1)?.key}`;
     if (scrolledWindow.current === windowKey) return;
     const root = scrollRef.current;
     if (!root) return;
@@ -341,13 +342,13 @@ export function PaymentGraph({
         ? first
         : (findGraphColumn(columns, today) ?? first);
     const visibleWidth = root.clientWidth - LIST_WIDTH;
-    const offset = Math.max(0, (visibleWidth - COLUMN_WIDTH) / 2);
+    const offset = Math.max(0, (visibleWidth - columnWidth) / 2);
     root.scrollLeft = Math.max(
       0,
-      columns.indexOf(focusColumn) * COLUMN_WIDTH - offset,
+      columns.indexOf(focusColumn) * columnWidth - offset,
     );
     scrolledWindow.current = windowKey;
-  }, [columns, period, scale, today]);
+  }, [columns, columnWidth, period, scale, today]);
 
   function toggle(setter: typeof setCollapsedKeys, key: string) {
     setter((current) => {
@@ -618,8 +619,8 @@ export function PaymentGraph({
                   key={label}
                   className="absolute top-0 flex items-center border-l border-border/70 px-2 text-[11px] font-medium text-foreground/80"
                   style={{
-                    left: startIndex * COLUMN_WIDTH,
-                    width: count * COLUMN_WIDTH,
+                    left: startIndex * columnWidth,
+                    width: count * columnWidth,
                     height: HEADER_ROW,
                   }}
                 >
@@ -643,13 +644,13 @@ export function PaymentGraph({
                   )}
                   style={{
                     top: showBand ? HEADER_ROW : 0,
-                    left: index * COLUMN_WIDTH,
-                    width: COLUMN_WIDTH,
+                    left: index * columnWidth,
+                    width: columnWidth,
                     height: HEADER_ROW * 2,
                   }}
                 >
                   <span
-                    className="flex min-w-0 items-center px-2 font-normal"
+                    className="flex min-w-0 items-center justify-center px-2 font-normal"
                     title={column.dateRange}
                   >
                     {column.label}
@@ -690,7 +691,7 @@ export function PaymentGraph({
                 columns={columns}
                 listWidth={LIST_WIDTH}
                 chartWidth={chartWidth}
-                columnWidth={COLUMN_WIDTH}
+                columnWidth={columnWidth}
                 rowHeight={ROW_HEIGHT}
                 isWeekendColumn={
                   scale === "day"
@@ -758,7 +759,7 @@ export function PaymentGraph({
                           !row.tint &&
                           "bg-muted/30",
                       )}
-                      style={{ width: COLUMN_WIDTH }}
+                      style={{ width: columnWidth }}
                     >
                       {row.renderCell(column)}
                     </div>
