@@ -36,18 +36,21 @@ function normalizeName(value: string): string {
   return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
 }
 
-/** Stage «Готово к отправке заказчику» / similar. */
+/**
+ * Stage «Готово к отправке заказчику» / similar — not yet sent.
+ * «Отправлено заказчику» is the next stage (customer decision) and must not
+ * match, or «Решение заказчика» wrongly mounts the send panel and hides
+ * outcome buttons.
+ */
 export function isTkpReadyToSendStageName(name: string): boolean {
   const normalized = normalizeName(name);
   if (!normalized) return false;
+  // Past tense «отправл*» = already sent (decision stage), not ready-to-send.
+  if (normalized.includes("отправл")) return false;
   if (normalized.includes("отправ") && normalized.includes("заказчик")) {
     return true;
   }
-  return (
-    normalized.includes("готов") &&
-    normalized.includes("отправ") &&
-    !normalized.includes("отправл")
-  );
+  return normalized.includes("готов") && normalized.includes("отправ");
 }
 
 export function isTkpReadyToSendOptionId(
@@ -86,10 +89,9 @@ export function isTkpSendToCustomerAutomationTask(options: {
 
   const name = normalizeName(options.taskName ?? "");
   if (!name || name.includes("переход")) return false;
-  return (
-    (name.includes("зафиксировать") && name.includes("отправ")) ||
-    (name.includes("отправ") && name.includes("заказчик"))
-  );
+  // Name fallback: only the fix-send task. Do not match «Решение заказчика»
+  // or other customer-facing wording that shares «заказчик».
+  return name.includes("зафиксировать") && name.includes("отправ");
 }
 
 function findFieldByNames(
