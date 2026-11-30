@@ -3,6 +3,7 @@ import {
   createAdminRole,
   createEmployeeRole,
   isDataScope,
+  isGeneralDirectorRole,
   isSettingsTabId,
   normalizeEntityAccess,
   ROLE_ADMIN_ID,
@@ -15,6 +16,29 @@ import {
   type RolesConfig,
   type SettingsTabId,
 } from "../model/types";
+
+/** ГД inbox is always assignee-only — keep the document aligned. */
+function pinGeneralDirectorAutomationTasksOwn(role: Role): Role {
+  if (!isGeneralDirectorRole(role)) return role;
+  if (
+    role.permissions.canAccessAutomationTasks === true &&
+    role.permissions.automationTasksScope === "own" &&
+    role.permissions.automationTasksScopeEntityId == null &&
+    role.permissions.automationTasksScopeFilter == null
+  ) {
+    return role;
+  }
+  return {
+    ...role,
+    permissions: {
+      ...role.permissions,
+      canAccessAutomationTasks: true,
+      automationTasksScope: "own",
+      automationTasksScopeEntityId: undefined,
+      automationTasksScopeFilter: undefined,
+    },
+  };
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -175,13 +199,13 @@ function parsePermissions(value: unknown): RolePermissions {
 }
 
 export function normalizeRole(role: Role): Role {
-  return {
+  return pinGeneralDirectorAutomationTasksOwn({
     id: role.id.trim(),
     name: role.name.trim() || "Роль",
     description: role.description.trim(),
     isSystem: role.isSystem === true,
     permissions: parsePermissions(role.permissions),
-  };
+  });
 }
 
 function parseRole(value: unknown): Role | null {
@@ -226,7 +250,25 @@ export function ensureSystemRoles(roles: Role[]): {
     }
   }
 
-  return { roles: next.map(normalizeRole), changed };
+  const normalized = next.map(normalizeRole);
+  if (
+    !changed &&
+    normalized.some((role, index) => {
+      const before = next[index]!;
+      return (
+        role.permissions.automationTasksScope !==
+          before.permissions.automationTasksScope ||
+        role.permissions.canAccessAutomationTasks !==
+          before.permissions.canAccessAutomationTasks ||
+        role.permissions.automationTasksScopeEntityId !==
+          before.permissions.automationTasksScopeEntityId
+      );
+    })
+  ) {
+    changed = true;
+  }
+
+  return { roles: normalized, changed };
 }
 
 export function cloneDefaultRolesConfig(): RolesConfig {

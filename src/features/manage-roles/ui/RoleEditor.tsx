@@ -22,7 +22,9 @@ import {
 import { cn } from "@/shared/lib/cn";
 import {
   DATA_SCOPE_DESCRIPTIONS,
+  AUTOMATION_TASKS_SCOPE_LABELS,
   DATA_SCOPE_LABELS,
+  isGeneralDirectorRole,
   SETTINGS_TAB_IDS,
   createEmptyEntityAccess,
   createFullEntityAccess,
@@ -706,6 +708,10 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
     (id) => systemMenuItemAllowed(role, id) !== false,
   );
   const automationOpen = systemSectionOn(role, AUTOMATION_TASKS_ITEM_ID);
+  const gdAutomationOwnOnly = isGeneralDirectorRole(role);
+  const automationTasksScopeValue = gdAutomationOwnOnly
+    ? "own"
+    : role.permissions.automationTasksScope;
   const settingsAll = role.permissions.settingsTabs === "*";
   const entityAccessList = getEntityAccessList(role, entities);
   const accessByEntityId = useMemo(() => {
@@ -1407,8 +1413,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
               <Fragment>
                 <tr
                   className={
-                    automationOpen &&
-                    role.permissions.automationTasksScope === "filter"
+                    automationOpen && automationTasksScopeValue === "filter"
                       ? "border-b border-border"
                       : undefined
                   }
@@ -1417,6 +1422,9 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                     <p className="font-medium">Задания автоматизации</p>
                     <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
                       Список заданий и страница задачи. Удаление — корзина
+                      {gdAutomationOwnOnly
+                        ? ". Для гендиректора всегда только задания, где он исполнитель"
+                        : ""}
                     </p>
                   </td>
                   <PermissionCell>
@@ -1461,8 +1469,10 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                   <PermissionCell>
                     {automationOpen ? (
                       <Select
-                        value={role.permissions.automationTasksScope}
+                        value={automationTasksScopeValue}
+                        disabled={gdAutomationOwnOnly}
                         onValueChange={(value) => {
+                          if (gdAutomationOwnOnly) return;
                           if (value == null || !isDataScope(String(value))) {
                             return;
                           }
@@ -1491,27 +1501,27 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                           );
                         }}
                       >
-                        <SelectTrigger className="h-8 w-[168px]">
+                        <SelectTrigger className="h-8 w-[220px]">
                           <SelectValue>
                             {
-                              DATA_SCOPE_LABELS[
-                                role.permissions.automationTasksScope
+                              AUTOMATION_TASKS_SCOPE_LABELS[
+                                automationTasksScopeValue
                               ]
                             }
                           </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                           <SelectItem value="all">
-                            {DATA_SCOPE_LABELS.all}
+                            {AUTOMATION_TASKS_SCOPE_LABELS.all}
                           </SelectItem>
                           <SelectItem value="own">
-                            {DATA_SCOPE_LABELS.own}
+                            {AUTOMATION_TASKS_SCOPE_LABELS.own}
                           </SelectItem>
                           <SelectItem value="department">
-                            {DATA_SCOPE_LABELS.department}
+                            {AUTOMATION_TASKS_SCOPE_LABELS.department}
                           </SelectItem>
                           <SelectItem value="filter">
-                            {DATA_SCOPE_LABELS.filter}
+                            {AUTOMATION_TASKS_SCOPE_LABELS.filter}
                           </SelectItem>
                         </SelectContent>
                       </Select>
@@ -1520,8 +1530,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                     )}
                   </PermissionCell>
                 </tr>
-                {automationOpen &&
-                role.permissions.automationTasksScope === "filter" ? (
+                {automationOpen && automationTasksScopeValue === "filter" ? (
                   <tr>
                     <td colSpan={6} className="px-3 py-3">
                       <div className="space-y-3">

@@ -6,6 +6,7 @@ import {
   automationTasksScope,
   filterAutomationTasksForRole,
   useCurrentRole,
+  viewerAutomationAssigneeUserIds,
 } from "@/entities/access";
 import {
   completeAutomationTask,
@@ -72,13 +73,20 @@ export function TaskInbox({
         setLoading(true);
         setError(null);
         try {
+          // Wait for role — null defaults scope to «all» and would pull
+          // every open task before ACL can hide them.
+          if (!role) {
+            if (!cancelled) setTasks([]);
+            return;
+          }
           const ownOnly = automationTasksScope(role) === "own";
           const assigneeUserIds = ownOnly
-            ? [sessionUser?.id ?? null, userRecordId].filter(
-                (id): id is string => Boolean(id?.trim()),
-              )
+            ? viewerAutomationAssigneeUserIds({
+                authUserId: sessionUser?.id,
+                userRecordId,
+              })
             : null;
-          if (ownOnly && (!assigneeUserIds || assigneeUserIds.length === 0)) {
+          if (ownOnly && (assigneeUserIds?.length ?? 0) === 0) {
             if (!cancelled) setTasks([]);
             return;
           }
