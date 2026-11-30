@@ -301,6 +301,11 @@ export function RecordFieldControl({
   emptyNumberPlaceholder = false,
   /** Create dialog: spawn-per-user fields allow multi-pick to fan out. */
   creating = false,
+  /**
+   * Task form write: do not hide catalog relation options by entity data-scope
+   * (e.g. «Шаблоны работ» under own-scope). Field relationFilter still applies.
+   */
+  bypassCatalogAcl = false,
   onOpenRelation,
   maxDate,
 }: {
@@ -322,6 +327,7 @@ export function RecordFieldControl({
    * «Расчёты отделов») — used by product hardcodes.
    */
   softFillParent?: { entity: Entity; record: EntityRecord } | null;
+  bypassCatalogAcl?: boolean;
   /** Ask mode for `relationGroups` (items / nested / full). */
   relationGroupsMode?: EntityRelationGroupsMode;
   showColors?: boolean;
@@ -360,6 +366,7 @@ export function RecordFieldControl({
     : undefined;
   const role = useCurrentRole();
   const visibleRelationIds = useAsyncValue(async () => {
+    if (bypassCatalogAcl) return null;
     if (field.type !== "relation" && field.type !== "belonging") return null;
     const catalog =
       field.type === "belonging"
@@ -368,7 +375,7 @@ export function RecordFieldControl({
     if (!catalog || !role) return new Set<string>();
     const visible = await readVisibleEntityRecords(catalog);
     return new Set(visible.map((record) => record.id));
-  }, [entities, entity, field.type, role, target]);
+  }, [bypassCatalogAcl, entities, entity, field.type, role, target]);
 
   const labelNode = (
     <Label htmlFor={id}>
@@ -464,9 +471,13 @@ export function RecordFieldControl({
           }
           relationGroupsMode={relationGroupsMode}
           softFillParent={softFillParent}
+          bypassCatalogAcl={bypassCatalogAcl}
           recordId={recordId}
           required={required}
           emptyNumberPlaceholder={softManualNumber}
+          creating={creating}
+          onOpenRelation={onOpenRelation}
+          maxDate={maxDate}
         />
       );
     }
@@ -633,16 +644,17 @@ export function RecordFieldControl({
                 belongingTarget,
                 entities,
               );
-              const allowed =
-                visibleRelationIds.status === "ready"
-                  ? visibleRelationIds.value
-                  : null;
+              // Task write / bypass: relationFilter already scopes the catalog
+              // (e.g. templates by department) — do not re-cut by data-scope.
+              if (bypassCatalogAcl) return options;
+              // While ACL visibility loads, keep filter-matched options visible
+              // (selected-only would flash «Ничего не найдено» on create).
+              if (visibleRelationIds.status !== "ready") return options;
+              const allowed = visibleRelationIds.value;
+              if (!allowed) return options;
               const selected = new Set(
                 parseEntityRelationIds(relationParentEmpty ? "" : value),
               );
-              if (!allowed) {
-                return options.filter((option) => selected.has(option.id));
-              }
               return options.filter(
                 (option) => allowed.has(option.id) || selected.has(option.id),
               );
