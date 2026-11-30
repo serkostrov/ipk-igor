@@ -636,8 +636,21 @@ function buildLinesDef() {
         tableOrder: 13,
         decimals: 2,
         defaultValue: { kind: "literal", value: "1.2" },
-        // Only for «Сумма»; hours lines do not use a coefficient.
-        visibilityConditions: visibilityForCalcType(OPT.calcSum),
+        // «Сумма» + categories that use a coefficient (not «без коэффициента»).
+        visibilityConditions: [
+          ...visibilityForCalcType(OPT.calcSum),
+          {
+            id: "condition-line-coeff-category",
+            fieldId: IDS.lineCategory,
+            operator: "in",
+            values: [
+              OPT.catSurvey,
+              OPT.catExpertise,
+              OPT.catOtherCoeff,
+              OPT.catContract,
+            ],
+          },
+        ],
       }),
       baseField({
         id: IDS.lineCostTax,
@@ -661,6 +674,20 @@ function buildLinesDef() {
           decimals: 2,
           expression: `{{${IDS.lineCostTax}}} * {{${IDS.lineCoeff}}}`,
         },
+        visibilityConditions: [
+          ...visibilityForCalcType(OPT.calcSum),
+          {
+            id: "condition-line-cost-coeff-category",
+            fieldId: IDS.lineCategory,
+            operator: "in",
+            values: [
+              OPT.catSurvey,
+              OPT.catExpertise,
+              OPT.catOtherCoeff,
+              OPT.catContract,
+            ],
+          },
+        ],
       }),
       baseField({
         id: IDS.lineComment,
