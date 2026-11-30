@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useCurrentRole } from "@/entities/access";
 import {
   Check,
   ChevronRight,
@@ -52,7 +53,10 @@ import {
   formatTimestampDisplay,
 } from "@/shared/lib/format-date";
 import { cn } from "@/shared/lib/cn";
-import { isTkpAnalysisEntity } from "@/features/hardcode";
+import {
+  filterFilesTabEntriesForDepartmentHead,
+  isTkpAnalysisEntity,
+} from "@/features/hardcode";
 import {
   clearTkpPriceBindKeys,
   resolveTkpFilePriceHistoryId,
@@ -183,10 +187,17 @@ export function RecordFilesTabPanel({
   tab,
   readOnly = false,
 }: RecordFilesTabPanelProps) {
+  const role = useCurrentRole();
   const valueKey = getEntityTabFilesValueKey(tab.id);
-  const entries = useMemo(
+  // Keep the full store list for writes — visibility filter must not wipe
+  // hidden «Менеджер» / «ТКП» folders when a department head uploads/renames.
+  const allEntries = useMemo(
     () => parseEntityTabFileEntries(record.values[valueKey]),
     [record.values, valueKey],
+  );
+  const entries = useMemo(
+    () => filterFilesTabEntriesForDepartmentHead(allEntries, role),
+    [allEntries, role],
   );
   const [folderId, setFolderId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -331,7 +342,7 @@ export function RecordFilesTabPanel({
     let grew = true;
     while (grew) {
       grew = false;
-      for (const entry of entries) {
+      for (const entry of allEntries) {
         if (entry.parentId && ids.has(entry.parentId) && !ids.has(entry.id)) {
           ids.add(entry.id);
           grew = true;
@@ -355,7 +366,7 @@ export function RecordFilesTabPanel({
       createdAt: new Date().toISOString(),
       color: resolveFolderColor(folderColor),
     };
-    persist([...entries, entry]);
+    persist([...allEntries, entry]);
     setFolderName("");
     setFolderColor(DEFAULT_ENTITY_FOLDER_COLOR);
     setFolderDialogOpen(false);
@@ -368,11 +379,11 @@ export function RecordFilesTabPanel({
     setError(null);
 
     try {
-      const next = [...entries];
+      const next = [...allEntries];
       const names = siblingNames.slice();
       const bindPriceHistoryId = isTkpAnalysisEntity(entity)
         ? resolveTkpFilePriceHistoryId({
-            entries,
+            entries: allEntries,
             parentId: resolvedFolderId,
             recordValues: record.values,
           })
@@ -475,14 +486,14 @@ export function RecordFilesTabPanel({
         }
       }
 
-      const removed = entries.filter((entry) => removeIds.has(entry.id));
+      const removed = allEntries.filter((entry) => removeIds.has(entry.id));
       for (const entry of removed) {
         if (entry.kind === "file" && entry.storagePath) {
           await deleteEntityFileObject(entry.storagePath);
         }
       }
 
-      persist(entries.filter((entry) => !removeIds.has(entry.id)));
+      persist(allEntries.filter((entry) => !removeIds.has(entry.id)));
       setSelectedIds((current) => current.filter((id) => !removeIds.has(id)));
 
       if (resolvedFolderId && removeIds.has(resolvedFolderId)) {
@@ -500,7 +511,7 @@ export function RecordFilesTabPanel({
     const nextName = renameState.name.trim();
     if (!nextName) return;
 
-    const conflict = entries.some(
+    const conflict = allEntries.some(
       (entry) =>
         entry.id !== renameState.entry.id &&
         entry.parentId === renameState.entry.parentId &&
@@ -512,7 +523,7 @@ export function RecordFilesTabPanel({
     }
 
     persist(
-      entries.map((entry) => {
+      allEntries.map((entry) => {
         if (entry.id !== renameState.entry.id) return entry;
         if (entry.kind === "folder") {
           return {

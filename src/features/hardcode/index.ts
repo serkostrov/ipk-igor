@@ -179,6 +179,11 @@ export {
 } from "./tkp-review/model/visibility";
 export type { TkpReviewCostVisibility } from "./tkp-review/model/visibility";
 export {
+  filterFilesTabEntriesForDepartmentHead,
+  isDepartmentHeadHiddenFilesFolder,
+  isManagerDocumentsFolder,
+} from "./tkp-review/lib/files-folder-visibility";
+export {
   TKP_PRICE_HARDCODE_TAB_ID,
   TKP_PRICE_HARDCODE_TAB_NAME,
   createTkpPriceHardcodeTab,
