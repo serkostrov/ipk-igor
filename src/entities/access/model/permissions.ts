@@ -22,6 +22,7 @@ import {
   getSystemUsersEntity,
   getEntityRecordById,
   isTkpAnalysisEntity,
+  isTkpLeadChiefUser,
   primeEntityRecordsByIds,
   matchesEntityConditions,
   recordMatchesDepartmentScope,
@@ -239,6 +240,8 @@ export async function canViewRecordForDataScope(
 
   // Department head: «Разбор ТКП» opens when their department calc row is in
   // scope — even if they are not on a TKP user field (scope «own»).
+  // Chief engineer: opens when listed as «Главный инженер» on the linked lead
+  // (same idea as GIP filter «где указан»).
   if (isTkpAnalysisEntity(entity) && !visiting.has(visitKey)) {
     if (options.tkpIdsViaDeptCalc?.has(record.id)) return true;
     visiting.add(visitKey);
@@ -255,6 +258,22 @@ export async function canViewRecordForDataScope(
       },
     });
     if (viaDeptCalc) return true;
+
+    const viewerIds = [options.currentUserRecordId, options.authUserId].filter(
+      (id): id is string => Boolean(id?.trim()),
+    );
+    for (const userId of viewerIds) {
+      if (
+        await isTkpLeadChiefUser({
+          hostEntity: entity,
+          hostValues: record.values,
+          entities: options.entities,
+          userId,
+        })
+      ) {
+        return true;
+      }
+    }
   }
 
   return recordMatchesParentVisibility(

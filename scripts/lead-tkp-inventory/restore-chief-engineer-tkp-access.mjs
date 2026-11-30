@@ -1,10 +1,11 @@
 /**
- * ТЗ: «Главный инженер» sees all «Разбор ТКП» and department subtasks
- * read-only (same table as GIP, without edit).
+ * ТЗ: «Главный инженер» sees «Разбор ТКП» where they are listed as chief on
+ * the linked lead (runtime `isTkpLeadChiefUser`, same idea as GIP filter).
+ * Also needs read on department calculations / lines for the review table.
  *
  * Patches app_documents.roles for every role whose name matches
  * «главн…инженер»:
- *  - Разбор ТКП → scope=all, read=true
+ *  - Разбор ТКП → read/create/update (keeps existing scope — visibility via lead)
  *  - Расчёты отделов → scope=all, read=true, create/update/delete=false
  *  - Подзадачи отдела → scope=all, read=true, create/update/delete=false
  *
@@ -86,7 +87,7 @@ function isChiefEngineerName(name) {
   return n.includes("главн") && n.includes("инженер");
 }
 
-function ensureEntityAccess(entities, patch) {
+function ensureEntityAccess(entities, patch, { preserveScope = false } = {}) {
   const list = Array.isArray(entities) ? [...entities] : [];
   const idx = list.findIndex((item) => item?.entityId === patch.entityId);
   if (idx < 0) {
@@ -96,7 +97,7 @@ function ensureEntityAccess(entities, patch) {
       create: false,
       update: false,
       delete: false,
-      scope: "all",
+      scope: patch.scope ?? "own",
       fields: "*",
       tabs: "*",
       ...patch,
@@ -110,6 +111,7 @@ function ensureEntityAccess(entities, patch) {
     // Keep explicit field/tab matrices when present.
     fields: prev.fields ?? "*",
     tabs: prev.tabs ?? "*",
+    ...(preserveScope && prev.scope ? { scope: prev.scope } : {}),
   };
   const same = JSON.stringify(prev) === JSON.stringify(next);
   if (!same) list[idx] = next;
@@ -138,33 +140,41 @@ async function main() {
     }
     let changed = false;
     let next = entities;
-    for (const patch of [
+    const patches = [
       {
-        entityId: TKP,
-        read: true,
-        create: true,
-        update: true,
-        delete: false,
-        scope: "all",
+        patch: {
+          entityId: TKP,
+          read: true,
+          create: true,
+          update: true,
+          delete: false,
+        },
+        // Keep department/own/filter — runtime opens TKPs where chief is on the lead.
+        preserveScope: true,
       },
       {
-        entityId: DEPT_CALC,
-        read: true,
-        create: false,
-        update: false,
-        delete: false,
-        scope: "all",
+        patch: {
+          entityId: DEPT_CALC,
+          read: true,
+          create: false,
+          update: false,
+          delete: false,
+          scope: "all",
+        },
       },
       {
-        entityId: LINES,
-        read: true,
-        create: false,
-        update: false,
-        delete: false,
-        scope: "all",
+        patch: {
+          entityId: LINES,
+          read: true,
+          create: false,
+          update: false,
+          delete: false,
+          scope: "all",
+        },
       },
-    ]) {
-      const result = ensureEntityAccess(next, patch);
+    ];
+    for (const { patch, preserveScope } of patches) {
+      const result = ensureEntityAccess(next, patch, { preserveScope });
       next = result.list;
       if (result.changed) changed = true;
     }
@@ -174,7 +184,11 @@ async function main() {
     }
     role.permissions = { ...role.permissions, entities: next };
     changedRoles += 1;
-    console.log(`${role.id} (${role.name}): patched TKP + dept calc access`);
+    const tkp = next.find((item) => item.entityId === TKP);
+    const dept = next.find((item) => item.entityId === DEPT_CALC);
+    console.log(
+      `${role.id} (${role.name}): TKP scope=${tkp?.scope} read=${tkp?.read}; deptCalc read=${dept?.read}`,
+    );
   }
 
   if (changedRoles === 0) {
