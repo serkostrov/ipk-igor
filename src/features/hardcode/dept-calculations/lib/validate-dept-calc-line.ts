@@ -43,8 +43,14 @@ export function validateDeptCalcLineValues(options: {
     categoryLabel === "—" ? "" : categoryLabel,
   );
 
-  if (!isHours && fields.category && !category) {
-    return "Укажите категорию расходов для каждой суммы — иначе подрядные блоки попадут в расходы";
+  if (!isHours && fields.category) {
+    const raw = categoryLabel.toLocaleLowerCase("ru").replaceAll("ё", "е");
+    if (raw.includes("трудозатрат")) {
+      return "Для типа «Сумма» выберите категорию расходов — «Трудозатраты» только для типа «Часы»";
+    }
+    if (!category) {
+      return "Укажите категорию расходов для каждой суммы — иначе подрядные блоки попадут в расходы";
+    }
   }
 
   if (category !== "subcontractor") return null;
