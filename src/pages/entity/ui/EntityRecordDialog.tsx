@@ -291,14 +291,25 @@ function EntityRecordForm({
     [editableFields, isEdit],
   );
   const initialValues = useMemo(() => {
+    // Prefill hidden sources (e.g. «Отдел» for template relationFilter) even
+    // when those fields are not editable / not shown on create.
+    const baseValues = buildRecordValues(
+      editableFields,
+      record?.values,
+      presetValues,
+      currentUserRecordId,
+    );
+    if (presetValues) {
+      for (const field of entity.fields) {
+        const preset = presetValues[field.id];
+        if (preset === undefined) continue;
+        if ((baseValues[field.id] ?? "").trim()) continue;
+        baseValues[field.id] = normalizeEntityFieldInputValue(field, preset);
+      }
+    }
     const sanitized = sanitizeEntityRelationDependencies(
       entity,
-      buildRecordValues(
-        editableFields,
-        record?.values,
-        presetValues,
-        currentUserRecordId,
-      ),
+      baseValues,
       entities,
     );
     // «ГИП» manager/performer overlay is async — applied via effect below.
@@ -595,6 +606,7 @@ function EntityRecordForm({
         required={field.required}
         softFillParent={softFillParent}
         creating={!isEdit}
+        bypassCatalogAcl={bypassCatalogAcl}
         onOpenRelation={onOpenRelation}
       />
     );
