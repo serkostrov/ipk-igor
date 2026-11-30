@@ -29,6 +29,7 @@ import {
   listNativeFilesTabs,
   resolveTkpDocumentFilesTarget,
 } from "./resolve-tkp-files-target";
+import { findOpenCommercialFormTask } from "./find-open-commercial-form-task";
 import {
   resolveTkpApproveGipStatusOptionId,
   TKP_APPROVAL_REVISION_KEY,
@@ -238,13 +239,18 @@ export async function uploadTkpRevisionFiles(input: {
     Boolean((liveValues[BIND_PRICE_REVISION_KEY] ?? "").trim());
 
   // Patch only files + bind keys (same pattern as task files-tab upload).
+  // Never spread a full form overlay — that rewrites stage → AUTOMATION_BLOCKED.
   const patch: Record<string, string> = {
     [valueKey]: serializeEntityTabFileEntries(entries),
     [PENDING_NEW_PRICE_KEY]: "",
     [BIND_PRICE_REVISION_KEY]: "",
   };
 
-  // After new price version + file — kick Status → approve GIP so automation runs.
+  let approvalStarted = false;
+
+  // After new price version + file: soft approval keys always; Status →
+  // «На согласовании ГИПа» only when no blocking «Сформировать ТКП» is open
+  // (that gate must move via task complete, not a direct stage write).
   if (wasNewPriceVersion && input.files.length > 0) {
     patch[TKP_APPROVAL_REVISION_KEY] = input.revisionId;
     patch[TKP_APPROVAL_SUBMITTED_AT_KEY] = new Date().toISOString();
@@ -255,12 +261,19 @@ export async function uploadTkpRevisionFiles(input: {
         revisionId: input.revisionId,
       }),
     );
-    const approve = resolveTkpApproveGipStatusOptionId(
-      target.entity,
-      input.entities,
+    const openFormTask = await findOpenCommercialFormTask(
+      target.entity.id,
+      target.record.id,
     );
-    if (approve) {
-      patch[approve.fieldId] = approve.optionId;
+    if (!openFormTask) {
+      const approve = resolveTkpApproveGipStatusOptionId(
+        target.entity,
+        input.entities,
+      );
+      if (approve) {
+        patch[approve.fieldId] = approve.optionId;
+        approvalStarted = true;
+      }
     }
   }
 
@@ -270,6 +283,6 @@ export async function uploadTkpRevisionFiles(input: {
     uploadedCount: input.files.length,
     filesTabName: target.tab.name.trim() || "Файлы",
     createdFilesTab: target.createdTab,
-    approvalStarted: wasNewPriceVersion && input.files.length > 0,
+    approvalStarted,
   };
 }

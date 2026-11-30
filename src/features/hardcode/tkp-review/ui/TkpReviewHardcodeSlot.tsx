@@ -370,8 +370,9 @@ export function TkpReviewHardcodeSlot({
     if (result.createdFilesTab) {
       toast.message(`Создана вкладка «${result.filesTabName}»`);
     }
+    // RevisionFilesPanel already toasts the file bind; only add approval kick.
     if (result.approvalStarted) {
-      toast.success("Файлы загружены — запущено согласование новой версии ТКП");
+      toast.success("Запущено согласование новой версии ТКП");
     }
     await reloadHistory();
   }
