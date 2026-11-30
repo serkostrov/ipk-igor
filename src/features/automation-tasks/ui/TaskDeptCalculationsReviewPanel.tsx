@@ -5,7 +5,7 @@
 
 import { useMemo, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { useCurrentRole } from "@/entities/access";
+import { isGeneralDirectorRole, useCurrentRole } from "@/entities/access";
 import {
   collectDeptCalculationRecordsForParent,
   getEntityRecordsLinkedByField,
@@ -80,9 +80,13 @@ export function TaskDeptCalculationsReviewPanel({
   const restrictToOwnDepartments =
     !forceShowAll && isTkpDepartmentHeadRole(role);
   const isChiefEngineer = isTkpChiefEngineerRole(role);
+  const isGeneralDirector = isGeneralDirectorRole(role);
   const forceLeadGip = !readOnly && isTkpLeadGipRole(role);
   const forceShowAllDepartments =
-    forceShowAll || isTkpGipRole(role) || isChiefEngineer;
+    forceShowAll ||
+    isTkpGipRole(role) ||
+    isChiefEngineer ||
+    isGeneralDirector;
   const [editingDeptRecord, setEditingDeptRecord] =
     useState<EntityRecord | null>(null);
 
@@ -133,7 +137,9 @@ export function TaskDeptCalculationsReviewPanel({
 
   const editableIdsValue = useAsyncValue(async () => {
     if (!deptEntity || !softFillParent) return new Set<string>();
-    if (readOnly || isChiefEngineer) return new Set<string>();
+    if (readOnly || isChiefEngineer || isGeneralDirector) {
+      return new Set<string>();
+    }
     return resolveEditableDeptCalculationRecordIds({
       entity: deptEntity,
       records,
@@ -150,6 +156,7 @@ export function TaskDeptCalculationsReviewPanel({
     entities,
     forceLeadGip,
     isChiefEngineer,
+    isGeneralDirector,
     readOnly,
     records,
     restrictToOwnDepartments,

@@ -116,6 +116,7 @@ import {
   filterVisibleEntityRecords,
   readVisibleEntityRecords,
   useCurrentRole,
+  isGeneralDirectorRole,
   useDisplayValueContext,
   type Role,
 } from "@/entities/access";
@@ -1951,6 +1952,15 @@ export function RecordEntityTabPanel({
   const canDelete = canEntity(role, linkedEntity.id, "delete");
   const currentUserRecordId = useCurrentUserRecordId();
   const restrictDeptToOwn = isTkpDepartmentHeadRole(role);
+  /** Dept-calc table: approve/browse roles must not add rows even if ACL drifts. */
+  const canAddLinked =
+    canCreate &&
+    !(
+      isDeptCalculationsEntity(linkedEntity) &&
+      (isTkpChiefEngineerRole(role) ||
+        isTkpDepartmentHeadRole(role) ||
+        isGeneralDirectorRole(role))
+    );
   const parentLinkFieldId =
     resolveLinkedTabParentLinkFieldId(tab, linkedEntity, parentEntityId) ??
     tab.parentLinkFieldId;
@@ -2166,7 +2176,7 @@ export function RecordEntityTabPanel({
     linkedEntity.parentEntityId === parentEntityId;
 
   function openAdd() {
-    if (atSingleRecordLimit || !canCreate) return;
+    if (atSingleRecordLimit || !canAddLinked) return;
     setCreateHierarchy(null);
     if (ownsLinkedRecords) {
       setDialogRecord("new");
@@ -2176,7 +2186,7 @@ export function RecordEntityTabPanel({
   }
 
   function openAddInHierarchy(groupId: string, subgroupId?: string) {
-    if (atSingleRecordLimit || !canCreate) return;
+    if (atSingleRecordLimit || !canAddLinked) return;
     setCreateHierarchy({
       groupId,
       ...(subgroupId != null && subgroupId !== "" ? { subgroupId } : {}),
@@ -2201,13 +2211,17 @@ export function RecordEntityTabPanel({
 
   /**
    * Constrain row edits for lead GIP (only «ГИП» rows).
-   * Department heads and chief engineer: browse/card is view-only
-   * (heads fill in their automation task, not here).
+   * Department heads, chief engineer, and GD: view-only on this table
+   * (heads fill in their automation task; GD/chief only approve).
    * Admins / managers keep full edit (`null`).
    */
   const editableDeptRecordIdsValue = useAsyncValue(async () => {
     if (!isDeptCalculationsEntity(linkedEntity)) return null;
-    if (isTkpChiefEngineerRole(role) || isTkpDepartmentHeadRole(role)) {
+    if (
+      isTkpChiefEngineerRole(role) ||
+      isTkpDepartmentHeadRole(role) ||
+      isGeneralDirectorRole(role)
+    ) {
       return new Set<string>();
     }
     const forceLeadGip = isTkpLeadGipRole(role);
@@ -2273,7 +2287,7 @@ export function RecordEntityTabPanel({
               {records.length} записей
             </span>
           )}
-          {!readOnly && !atSingleRecordLimit && canCreate ? (
+          {!readOnly && !atSingleRecordLimit && canAddLinked ? (
             <Button
               type="button"
               size="sm"
@@ -2301,7 +2315,7 @@ export function RecordEntityTabPanel({
                       : "Добавьте первую запись, чтобы она появилась здесь."))}
               </p>
             </div>
-            {!readOnly && !atSingleRecordLimit && canCreate ? (
+            {!readOnly && !atSingleRecordLimit && canAddLinked ? (
               <Button
                 type="button"
                 size="sm"
