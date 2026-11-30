@@ -1770,7 +1770,8 @@ async function main() {
     }),
   );
 
-  // Step 9 — chief reviews the same GIP summary (ТЗ: итоговая таблица ГИПа)
+  // Step 9 — chief reviews GIP summary + «Расчёты отделов» above tabs
+  // (TaskWorkspace showChiefGipSummary — not related asks / «Заполнить»).
   tkpTemplates.push(
     template({
       id: "atpl-tkp-chief-approve",
