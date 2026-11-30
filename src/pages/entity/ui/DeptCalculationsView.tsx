@@ -1073,7 +1073,8 @@ function DepartmentBlock({
         <TableCell className={cellClass}>
           {canEdit ? (
             <div className="flex items-center justify-end gap-0.5">
-              {nested ? (
+              {/* One «Строка» control: row when collapsed, panel when open. */}
+              {nested && !expanded ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -1148,12 +1149,16 @@ function DepartmentBlock({
                     type="button"
                     variant="outline"
                     size="sm"
-                    className="h-8 shrink-0 gap-1"
+                    className={cn(
+                      "h-8 shrink-0 gap-1",
+                      !canAddLines && "opacity-60",
+                    )}
                     title={
                       canAddLines
                         ? "Добавить подзадачу"
                         : "Сначала укажите срок выполнения работы"
                     }
+                    aria-disabled={!canAddLines}
                     onClick={handleAddLineClick}
                   >
                     <Plus className="size-3.5" data-icon="inline-start" />
