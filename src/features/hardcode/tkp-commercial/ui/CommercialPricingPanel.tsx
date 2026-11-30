@@ -448,6 +448,7 @@ export function CommercialPricingPanel({
   latestRevision = null,
   history,
   onSaveRevision,
+  onUpdateRevision,
   onStartNewPriceVersion,
   pendingNewPriceVersion = false,
   approvalInProgress = false,
@@ -463,6 +464,8 @@ export function CommercialPricingPanel({
   latestRevision?: TkpPriceRevisionSummary | null;
   history: TkpPriceRevisionSummary[];
   onSaveRevision: (input: CommercialPricingPanelSaveInput) => Promise<void>;
+  /** Overwrite the latest revision (before approval / new version). */
+  onUpdateRevision?: (input: CommercialPricingPanelSaveInput) => Promise<void>;
   onStartNewPriceVersion?: () => Promise<void>;
   pendingNewPriceVersion?: boolean;
   /** Host list status is «На согласовании» — hide price params for everyone. */
@@ -528,20 +531,39 @@ export function CommercialPricingPanel({
   const visibleCalculation =
     preview.calculation ?? latestRevision?.calculation ?? null;
   /**
-   * «Параметры цены» — only manager/sysadmin while creating a version:
-   * first price (empty history) or explicit «Новая версия цены».
-   * Hidden for everyone while approval is in progress (unless creating N+1).
+   * «Параметры цены» — manager/sysadmin while:
+   * - first price (empty history), or
+   * - explicit «Новая версия цены», or
+   * - editing the latest revision before approval.
+   * Hidden while approval is in progress (unless creating N+1).
    */
+  const editingLatest =
+    Boolean(onUpdateRevision) &&
+    history.length > 0 &&
+    !pendingNewPriceVersion &&
+    !approvalInProgress;
   const priceEditorVisible =
     canEdit &&
-    (pendingNewPriceVersion || (history.length === 0 && !approvalInProgress));
+    (pendingNewPriceVersion ||
+      editingLatest ||
+      (history.length === 0 && !approvalInProgress));
 
   async function handleSave() {
     if (!input || !preview.calculation) return;
     setSaving(true);
     try {
-      await onSaveRevision({ ...input, calculation: preview.calculation });
-      toast.success("Новая неизменяемая ревизия цены сохранена");
+      const payload = { ...input, calculation: preview.calculation };
+      if (editingLatest && onUpdateRevision) {
+        await onUpdateRevision(payload);
+        toast.success("Ревизия цены обновлена");
+      } else {
+        await onSaveRevision(payload);
+        toast.success(
+          pendingNewPriceVersion
+            ? "Новая версия цены сохранена"
+            : "Ревизия цены сохранена",
+        );
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Ошибка");
     } finally {
@@ -596,6 +618,13 @@ export function CommercialPricingPanel({
           ) : pendingNewPriceVersion ? (
             <p className="mt-0.5 text-xs text-muted-foreground">
               Новая версия цены
+            </p>
+          ) : editingLatest ? (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              Редактирование последней ревизии
+              {latestRevision?.revisionNumber != null
+                ? ` #${latestRevision.revisionNumber}`
+                : ""}
             </p>
           ) : null}
         </div>
@@ -731,7 +760,9 @@ export function CommercialPricingPanel({
                 ? "Сохранение…"
                 : pendingNewPriceVersion
                   ? "Создать версию цены"
-                  : "Сохранить ревизию"}
+                  : editingLatest
+                    ? "Сохранить изменения"
+                    : "Сохранить ревизию"}
             </Button>
           </div>
         </footer>

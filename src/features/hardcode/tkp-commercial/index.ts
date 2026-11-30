@@ -25,7 +25,9 @@ export type { TkpPriceRevisionSummary } from "./model/types";
 export {
   appendTkpPriceRevision,
   fetchTkpPriceRevisions,
+  updateTkpPriceRevision,
   type AppendTkpPriceRevisionInput,
+  type UpdateTkpPriceRevisionInput,
 } from "./api/price-revisions-api";
 
 export {
