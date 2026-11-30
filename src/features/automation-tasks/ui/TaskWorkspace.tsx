@@ -114,6 +114,7 @@ import {
 } from "@/features/hardcode";
 import { maybeHealTkpStageDepartmentRoots } from "@/features/hardcode/tkp-gip/heal-tkp-stage-roots";
 import { TaskCreateRecordAsk } from "./TaskCreateRecordAsk";
+import { TaskDeptCalculationsReviewPanel } from "./TaskDeptCalculationsReviewPanel";
 import { TaskRelatedAskFields } from "./TaskRelatedAskFields";
 import { TaskViewContextFields } from "./TaskViewContextFields";
 import { TaskViewTabsPreview } from "./TaskViewTabsPreview";
@@ -1469,6 +1470,18 @@ function TaskWorkspaceBody({
                     sections={["gip"]}
                     hideExecutionDuration
                     forceShowGipCalculation
+                  />
+                ) : null}
+
+                {isFinalCostReviewTask && entity && record && !hasRelatedAsk ? (
+                  <TaskDeptCalculationsReviewPanel
+                    parentEntity={entity}
+                    parentRecord={buildTkpGipSoftFillParentRecord(
+                      record,
+                      values,
+                    )}
+                    assigneeUserId={task.assigneeUserId}
+                    readOnly={busy || !isGipFillTask}
                   />
                 ) : null}
 
