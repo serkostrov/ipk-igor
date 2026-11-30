@@ -271,16 +271,37 @@ function calcTypeOptions() {
   ];
 }
 
+/**
+ * Category depends on «Тип расчёта»:
+ * - Часы → only «Трудозатраты»
+ * - Сумма → expense categories (not labor — labor is hours)
+ */
 function categoryOptions() {
   return [
-    listOpt(OPT.catLabor, "Трудозатраты", "#6b7280"),
-    listOpt(OPT.catContract, "Подрядные работы", "#a855f7"),
-    listOpt(OPT.catManager, "Расходы менеджера", "#f59e0b"),
-    listOpt(OPT.catTravel, "Командировочные расходы", "#f97316"),
-    listOpt(OPT.catSurvey, "Изыскания", "#38bdf8"),
-    listOpt(OPT.catExpertise, "Экспертиза", "#6366f1"),
-    listOpt(OPT.catOtherCoeff, "Прочие с коэффициентом", "#ec4899"),
-    listOpt(OPT.catOtherPlain, "Прочие без коэффициента", "#6b7280"),
+    listOpt(OPT.catLabor, "Трудозатраты", "#6b7280", {
+      parentOptionId: OPT.calcHours,
+    }),
+    listOpt(OPT.catContract, "Подрядные работы", "#a855f7", {
+      parentOptionId: OPT.calcSum,
+    }),
+    listOpt(OPT.catManager, "Расходы менеджера", "#f59e0b", {
+      parentOptionId: OPT.calcSum,
+    }),
+    listOpt(OPT.catTravel, "Командировочные расходы", "#f97316", {
+      parentOptionId: OPT.calcSum,
+    }),
+    listOpt(OPT.catSurvey, "Изыскания", "#38bdf8", {
+      parentOptionId: OPT.calcSum,
+    }),
+    listOpt(OPT.catExpertise, "Экспертиза", "#6366f1", {
+      parentOptionId: OPT.calcSum,
+    }),
+    listOpt(OPT.catOtherCoeff, "Прочие с коэффициентом", "#ec4899", {
+      parentOptionId: OPT.calcSum,
+    }),
+    listOpt(OPT.catOtherPlain, "Прочие без коэффициента", "#6b7280", {
+      parentOptionId: OPT.calcSum,
+    }),
   ];
 }
 
@@ -355,6 +376,7 @@ function buildWorkTemplatesDef() {
         type: "list",
         required: true,
         tableOrder: 4,
+        listDependsOnFieldId: IDS.workCalcType,
         listOptions: categoryOptions(),
         defaultValue: { kind: "literal", value: OPT.catLabor },
       }),
@@ -566,8 +588,9 @@ function buildLinesDef() {
         name: "Категория расходов",
         type: "list",
         tableOrder: 8,
+        listDependsOnFieldId: IDS.lineCalcType,
         listOptions: categoryOptions(),
-        hint: "Обязательна для типа «Сумма». Для подрядных работ — ещё налоговый статус и налог %",
+        hint: "Для «Часы» — трудозатраты; для «Сумма» — категория расходов. Подряд: ещё налоговый статус и налог %",
         showInTable: true,
       }),
       baseField({
