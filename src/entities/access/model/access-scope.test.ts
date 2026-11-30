@@ -864,20 +864,25 @@ async function automationTaskDenialReasons() {
   assert(!ownReport.allowed, "another assignee is denied");
   assert(ownReport.reason.includes("Только свои"), ownReport.reason);
 
-  // ГД: even with automationTasksScope «all» in the document, runtime is own.
+  // ГД / any role: scope comes from Role Editor, not a hardcode.
   const gd = roleFor([entityAccess(leads.id, true, "all")]);
   gd.id = "role-general-director";
   gd.name = "Генеральный директор";
   gd.permissions.canAccessAutomationTasks = true;
-  gd.permissions.automationTasksScope = "all";
+  gd.permissions.automationTasksScope = "own";
   assert(isGeneralDirectorRole(gd), "GD role id/name is recognized");
   assert(
     automationTasksScope(gd) === "own",
-    "GD automation task scope is forced to own",
+    "GD with «Только свои» uses own scope",
   );
   assert(
     !(await canViewAutomationTask(gd, task, options)),
-    "GD does not see another assignee's task",
+    "GD with own scope does not see another assignee's task",
+  );
+  gd.permissions.automationTasksScope = "all";
+  assert(
+    automationTasksScope(gd) === "all",
+    "GD scope is editable — «Все задания» is respected",
   );
   assert(ownReport.reason.includes("user-other"), ownReport.reason);
   assert(

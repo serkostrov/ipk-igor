@@ -24,7 +24,6 @@ import {
   DATA_SCOPE_DESCRIPTIONS,
   AUTOMATION_TASKS_SCOPE_LABELS,
   DATA_SCOPE_LABELS,
-  isGeneralDirectorRole,
   SETTINGS_TAB_IDS,
   createEmptyEntityAccess,
   createFullEntityAccess,
@@ -708,10 +707,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
     (id) => systemMenuItemAllowed(role, id) !== false,
   );
   const automationOpen = systemSectionOn(role, AUTOMATION_TASKS_ITEM_ID);
-  const gdAutomationOwnOnly = isGeneralDirectorRole(role);
-  const automationTasksScopeValue = gdAutomationOwnOnly
-    ? "own"
-    : role.permissions.automationTasksScope;
+  const automationTasksScopeValue = role.permissions.automationTasksScope;
   const settingsAll = role.permissions.settingsTabs === "*";
   const entityAccessList = getEntityAccessList(role, entities);
   const accessByEntityId = useMemo(() => {
@@ -1422,9 +1418,6 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                     <p className="font-medium">Задания автоматизации</p>
                     <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
                       Список заданий и страница задачи. Удаление — корзина
-                      {gdAutomationOwnOnly
-                        ? ". Для гендиректора всегда только задания, где он исполнитель"
-                        : ""}
                     </p>
                   </td>
                   <PermissionCell>
@@ -1470,9 +1463,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                     {automationOpen ? (
                       <Select
                         value={automationTasksScopeValue}
-                        disabled={gdAutomationOwnOnly}
                         onValueChange={(value) => {
-                          if (gdAutomationOwnOnly) return;
                           if (value == null || !isDataScope(String(value))) {
                             return;
                           }
