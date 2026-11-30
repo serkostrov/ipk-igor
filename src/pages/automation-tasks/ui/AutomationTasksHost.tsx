@@ -1,6 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
+  automationTasksScope,
+  useCurrentRole,
+  viewerAutomationAssigneeUserIds,
+} from "@/entities/access";
+import {
   completePendingSilentAutomationTasks,
   fetchAutomationTasks,
   isAutomationSilentTaskKind,
@@ -41,6 +46,7 @@ const SILENT_ERROR_TOAST_ID = "automation-silent-complete-error";
 /** Opens fill-fields dialog when a matching automation task arrives. */
 export function AutomationTasksHost() {
   const sessionUser = useSessionUser();
+  const role = useCurrentRole();
   const { entities } = useEntityConfig();
   const appLocation = useAppLocation();
   const { openRecord, openTask } = useAppNavigate();
@@ -79,6 +85,12 @@ export function AutomationTasksHost() {
   const profileRecordId = sessionUser?.id
     ? (findSystemUserByAuthId(entities, sessionUser.id)?.id ?? null)
     : null;
+  const ownOnly = role != null && automationTasksScope(role) === "own";
+  const ownAssigneeIds = viewerAutomationAssigneeUserIds({
+    authUserId: sessionUser?.id,
+    userRecordId: profileRecordId,
+  });
+  const ownAssigneeIdsKey = ownAssigneeIds.join("\0");
 
   useEffect(() => {
     if (!sessionUser?.id) {
@@ -87,9 +99,25 @@ export function AutomationTasksHost() {
       clearMyOpenAutomationTaskCount();
       return;
     }
+    // Role still loading — avoid pulling the global pending queue for ГД/own.
+    if (!role) {
+      clearMyOpenAutomationTaskCount();
+      return;
+    }
+    const assigneeIds = ownAssigneeIdsKey ? ownAssigneeIdsKey.split("\0") : [];
+    if (ownOnly && assigneeIds.length === 0) {
+      clearMyOpenAutomationTaskCount();
+      return;
+    }
 
-    const ids = new Set<string>([sessionUser.id]);
-    if (profileRecordId) ids.add(profileRecordId);
+    const ids = new Set<string>(assigneeIds);
+    const fetchOpts: {
+      status: AutomationTask["status"][];
+      assigneeUserIds?: string[];
+    } = {
+      status: ["pending", "returned"],
+      ...(ownOnly ? { assigneeUserIds: assigneeIds } : {}),
+    };
 
     let cancelled = false;
 
@@ -100,9 +128,7 @@ export function AutomationTasksHost() {
       }
       syncingRef.current = true;
       try {
-        let tasks = await fetchAutomationTasks({
-          status: ["pending", "returned"],
-        });
+        let tasks = await fetchAutomationTasks(fetchOpts);
         if (cancelled) return;
 
         const hadSilent = tasks.some((task) =>
@@ -119,9 +145,7 @@ export function AutomationTasksHost() {
 
         // Silent complete may spawn the next sequential interactive task
         // and/or move the stage — re-read before picking what to open.
-        tasks = await fetchAutomationTasks({
-          status: ["pending", "returned"],
-        });
+        tasks = await fetchAutomationTasks(fetchOpts);
         if (cancelled) return;
 
         const interactiveTasks = tasks.filter(
@@ -209,7 +233,7 @@ export function AutomationTasksHost() {
     };
     // Intentionally omit `entities`: record creates during silent complete would
     // re-subscribe the effect and toast in an infinite loop.
-  }, [sessionUser?.id, profileRecordId, openTask]);
+  }, [sessionUser?.id, role, ownOnly, ownAssigneeIdsKey, openTask]);
 
   return (
     <TaskFillFieldsDialog

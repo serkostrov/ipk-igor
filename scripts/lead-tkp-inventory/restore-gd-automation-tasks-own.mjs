@@ -94,10 +94,6 @@ async function main() {
 
   for (const role of roles) {
     if (!isGeneralDirectorRole(role)) continue;
-    if (role.permissions?.entities === "*") {
-      console.log(`${role.id} (${role.name}): entities=* — skip`);
-      continue;
-    }
     const prev = role.permissions?.automationTasksScope;
     const canAccess = role.permissions?.canAccessAutomationTasks === true;
     if (prev === "own" && canAccess) {

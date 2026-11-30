@@ -42,6 +42,7 @@ import {
   filterAutomationTasksForRole,
   useCanDeleteAutomationTasks,
   useCurrentRole,
+  viewerAutomationAssigneeUserIds,
 } from "@/entities/access";
 import {
   deleteAutomationTask,
@@ -361,11 +362,14 @@ export function TaskTableView({
     setReloadToken((token) => token + 1);
   }, []);
 
+  // null = role not ready; string[] = «Только свои»; undefined = full queue.
   const ownAssigneeIds = useMemo(() => {
-    if (automationTasksScope(role) !== "own") return null;
-    return [sessionUser?.id ?? null, userRecordId].filter((id): id is string =>
-      Boolean(id?.trim()),
-    );
+    if (!role) return null;
+    if (automationTasksScope(role) !== "own") return undefined;
+    return viewerAutomationAssigneeUserIds({
+      authUserId: sessionUser?.id,
+      userRecordId,
+    });
   }, [role, sessionUser?.id, userRecordId]);
 
   useEffect(() => {
@@ -375,9 +379,14 @@ export function TaskTableView({
         setLoading(true);
         setError(null);
         try {
-          // «Только свои»: do not pull every open task then hide them in UI —
-          // ask the API for this assignee only (auth id + Users record).
-          if (ownAssigneeIds && ownAssigneeIds.length === 0) {
+          // Role not resolved yet — do not fetch the global queue.
+          if (ownAssigneeIds === null) {
+            if (!cancelled) setTasks([]);
+            return;
+          }
+          // «Только свои»: ask the API for this assignee only
+          // (auth id + Users record), do not pull every open task.
+          if (Array.isArray(ownAssigneeIds) && ownAssigneeIds.length === 0) {
             if (!cancelled) setTasks([]);
             return;
           }
@@ -389,7 +398,9 @@ export function TaskTableView({
                 : statusFilter;
           const next = await fetchAutomationTasks({
             ...(status ? { status } : {}),
-            ...(ownAssigneeIds ? { assigneeUserIds: ownAssigneeIds } : {}),
+            ...(Array.isArray(ownAssigneeIds)
+              ? { assigneeUserIds: ownAssigneeIds }
+              : {}),
           });
           if (!cancelled) setTasks(next);
         } catch (err: unknown) {
