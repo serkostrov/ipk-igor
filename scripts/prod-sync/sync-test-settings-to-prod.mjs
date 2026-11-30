@@ -415,15 +415,18 @@ async function syncAppDocument(test, prod, key, report) {
     prodUpdatedAt: p?.updated_at ?? null,
   });
   if (dryRun) return;
-  await rest(prod.url, prod.key, "app_documents?on_conflict=key", {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify({
-      key,
-      value: t.value,
-      updated_at: new Date().toISOString(),
-    }),
-  });
+  // Write via /pg/query — PostgREST upsert can leave jsonb partially stale.
+  await pgQuery(
+    prod.url,
+    prod.key,
+    `
+insert into public.app_documents(key, value, updated_at)
+values (${sqlLiteral(key)}, ${sqlJson(t.value)}, now())
+on conflict (key) do update
+set value = excluded.value,
+    updated_at = now();
+`,
+  );
 }
 
 async function syncTableById(test, prod, table, reportKey, report, options = {}) {
@@ -516,15 +519,18 @@ async function syncSettingsRow(test, prod, table, report) {
     status: same ? "unchanged" : dryRun ? "would_upsert" : "upsert",
   });
   if (dryRun || same) return;
-  await rest(prod.url, prod.key, `${table}?on_conflict=id`, {
-    method: "POST",
-    headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
-    body: JSON.stringify({
-      id: t.id || "default",
-      config: t.config,
-      updated_at: new Date().toISOString(),
-    }),
-  });
+  const id = t.id || "default";
+  await pgQuery(
+    prod.url,
+    prod.key,
+    `
+insert into public.${table}(id, config, updated_at)
+values (${sqlLiteral(id)}, ${sqlJson(t.config)}, now())
+on conflict (id) do update
+set config = excluded.config,
+    updated_at = now();
+`,
+  );
 }
 
 async function remapAutomationTaskTemplates(prod, report) {
