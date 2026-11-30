@@ -13,6 +13,7 @@ import {
   resolveEntityFileUrl,
   type EntityTabFileEntry,
 } from "@/entities/entity";
+import { getAutomationErrorMessage } from "@/shared/lib/error-message";
 import { cn } from "@/shared/lib/cn";
 import { pluralRu } from "@/shared/lib/plural";
 import { Button } from "@/shared/ui/button";
@@ -56,9 +57,7 @@ export function RevisionFilesPanel({
           : `${next.length} ${pluralRu(next.length, "файл", "файла", "файлов")} привязаны к ревизии ${revisionLabel}`,
       );
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : "Не удалось загрузить файл",
-      );
+      toast.error(getAutomationErrorMessage(err, "Не удалось загрузить файл"));
     } finally {
       setBusy(false);
       if (inputRef.current) inputRef.current.value = "";
