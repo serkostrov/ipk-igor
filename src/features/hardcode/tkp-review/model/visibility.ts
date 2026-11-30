@@ -43,11 +43,32 @@ export function isTkpDepartmentHeadRole(
   );
 }
 
-/** Role is lead GIP («ГИП» / главный инженер). */
-export function isTkpGipRole(role: Role | null | undefined): boolean {
+/** Role is lead GIP («ГИП») — not «главный инженер». */
+export function isTkpLeadGipRole(role: Role | null | undefined): boolean {
   if (isAdminRole(role)) return false;
   const name = normalizeRoleName(role?.name ?? "");
-  return name === "гип" || (name.includes("главн") && name.includes("инженер"));
+  if (name.includes("главн") && name.includes("инженер")) return false;
+  return (
+    name === "гип" ||
+    name.startsWith("гип ") ||
+    name.endsWith(" гип") ||
+    name.includes(" гип ")
+  );
+}
+
+/** Role is chief engineer («главный инженер»). */
+export function isTkpChiefEngineerRole(role: Role | null | undefined): boolean {
+  if (isAdminRole(role)) return false;
+  const name = normalizeRoleName(role?.name ?? "");
+  return name.includes("главн") && name.includes("инженер");
+}
+
+/**
+ * Lead GIP or chief engineer — both see «Расчёт ГИПа».
+ * Editability of department rows differs (see isTkpLeadGipRole / chief).
+ */
+export function isTkpGipRole(role: Role | null | undefined): boolean {
+  return isTkpLeadGipRole(role) || isTkpChiefEngineerRole(role);
 }
 
 function isTkpCommercialPricingEditorRole(

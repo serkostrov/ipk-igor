@@ -123,8 +123,9 @@ import { getSessionUser } from "@/entities/session";
 import {
   isDeptCalculationsEntity,
   isTkpAnalysisEntity,
+  isTkpChiefEngineerRole,
   isTkpDepartmentHeadRole,
-  isTkpGipRole,
+  isTkpLeadGipRole,
   TkpReviewHardcodeSlot,
 } from "@/features/hardcode";
 import { cn } from "@/shared/lib/cn";
@@ -2189,12 +2190,14 @@ export function RecordEntityTabPanel({
   }, [currentUserRecordId]);
 
   /**
-   * Constrain row edits for heads (own depts) and GIP (only «ГИП» rows).
+   * Constrain row edits for heads (own depts) and lead GIP (only «ГИП» rows).
+   * Chief engineer: all rows visible, none editable.
    * Admins / managers keep full edit (`null`).
    */
   const editableDeptRecordIdsValue = useAsyncValue(async () => {
     if (!isDeptCalculationsEntity(linkedEntity)) return null;
-    const forceLeadGip = isTkpGipRole(role);
+    if (isTkpChiefEngineerRole(role)) return new Set<string>();
+    const forceLeadGip = isTkpLeadGipRole(role);
     if (!restrictDeptToOwn && !forceLeadGip) return null;
     return resolveEditableDeptCalculationRecordIds({
       entity: linkedEntity,
