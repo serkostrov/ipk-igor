@@ -20,6 +20,7 @@ import {
   getRelationGroupsLevelEntityId,
   getSystemUsersEntity,
   findEntityManagerUserField,
+  childValuesSelectGipDepartment,
   isEntityRelationLikeFieldType,
   parseEntityRelationGroups,
   parseEntityRelationIds,
@@ -132,11 +133,32 @@ async function collectLinkedChildCursors(
     triggerRecordId,
   );
   const pick = fanOut ? children : children.slice(0, 1);
-  return pick.map((record) => ({
-    entity: childEntity,
-    values: record.values,
-    recordId: record.id,
-  }));
+  const cursors: Array<{
+    entity: Entity;
+    values: Record<string, string | undefined>;
+    recordId: string;
+  }> = [];
+  for (const record of pick) {
+    // ТЗ: руководители отделов заполняют параллельно; ГИП — на следующем
+    // этапе («Проверить и утвердить…»). Строки «ГИП» в «Расчётах отделов»
+    // не должны порождать задание «Заполнить разбор ТКП».
+    if (
+      fanOut &&
+      (await childValuesSelectGipDepartment({
+        childEntity,
+        childValues: record.values,
+        entities,
+      }))
+    ) {
+      continue;
+    }
+    cursors.push({
+      entity: childEntity,
+      values: record.values,
+      recordId: record.id,
+    });
+  }
+  return cursors;
 }
 
 async function resolveRelatedFieldUserIds(

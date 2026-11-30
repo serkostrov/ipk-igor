@@ -170,31 +170,29 @@ function askAccess(items, extra = {}) {
 
 /** Step 7: department table (срок / описание / комментарий) on the task. */
 function deptCalcAsk(requireDeadline) {
-  return askAccess(
-    [
-      {
-        id: "rel-deptcalc-deadline",
-        linkedTabId: NEW.tkpDeptTab,
-        relationFieldId: "",
-        fieldId: NEW.deptCalcDeadline,
-        required: requireDeadline,
-      },
-      {
-        id: "rel-deptcalc-description",
-        linkedTabId: NEW.tkpDeptTab,
-        relationFieldId: "",
-        fieldId: NEW.deptCalcDescription,
-        required: false,
-      },
-      {
-        id: "rel-deptcalc-comment",
-        linkedTabId: NEW.tkpDeptTab,
-        relationFieldId: "",
-        fieldId: NEW.deptCalcComment,
-        required: false,
-      },
-    ],
-  );
+  return askAccess([
+    {
+      id: "rel-deptcalc-deadline",
+      linkedTabId: NEW.tkpDeptTab,
+      relationFieldId: "",
+      fieldId: NEW.deptCalcDeadline,
+      required: requireDeadline,
+    },
+    {
+      id: "rel-deptcalc-description",
+      linkedTabId: NEW.tkpDeptTab,
+      relationFieldId: "",
+      fieldId: NEW.deptCalcDescription,
+      required: false,
+    },
+    {
+      id: "rel-deptcalc-comment",
+      linkedTabId: NEW.tkpDeptTab,
+      relationFieldId: "",
+      fieldId: NEW.deptCalcComment,
+      required: false,
+    },
+  ]);
 }
 
 function uid(prefix) {
@@ -1689,7 +1687,9 @@ async function main() {
     }),
   );
 
-  // Step 7 — dept calc parallel
+  // Step 7 — dept calc parallel (managers of non-ГИП rows only; runtime
+  // excludes «ГИП» linked children from fanOut so the stage closes when
+  // all department heads finish — GIP reviews on step 8).
   tkpTemplates.push(
     template({
       id: "atpl-tkp-dept-calc",
@@ -1740,7 +1740,8 @@ async function main() {
     }),
   );
 
-  // Step 8 — GIP final calc (hardcode «Расчёт ГИПа» + protocol / files tabs)
+  // Step 8 — GIP final calc (hardcode «Расчёт ГИПа»; «Общий срок расчёта»
+  // is required via assertTkpGipExecutionDurationForComplete).
   tkpTemplates.push(
     template({
       id: "atpl-tkp-gip-final",
