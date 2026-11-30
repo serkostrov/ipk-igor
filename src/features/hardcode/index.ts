@@ -171,8 +171,10 @@ export {
   writeTkpGipExecutionDurationPatch,
 } from "./tkp-review/model/match-related";
 export {
+  isTkpChiefEngineerRole,
   isTkpDepartmentHeadRole,
   isTkpGipRole,
+  isTkpLeadGipRole,
   resolveTkpReviewCostVisibility,
 } from "./tkp-review/model/visibility";
 export type { TkpReviewCostVisibility } from "./tkp-review/model/visibility";

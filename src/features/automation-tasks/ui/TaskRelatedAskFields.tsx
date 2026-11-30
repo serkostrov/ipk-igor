@@ -27,7 +27,9 @@ import {
   filterDeptCalculationRecordsForAssignee,
   isTkpAnalysisEntity,
   isTkpDepartmentHeadRole,
+  isTkpChiefEngineerRole,
   isTkpGipRole,
+  isTkpLeadGipRole,
   resolveDeptCalculationsHostFields,
   resolveEditableDeptCalculationRecordIds,
   TkpGipExecutionDurationAsk,
@@ -233,7 +235,10 @@ export function TaskRelatedAskFields({
   const role = useCurrentRole();
   const currentUserRecordId = useCurrentUserRecordId();
   const restrictToOwnDepartments = isTkpDepartmentHeadRole(role);
-  const forceLeadGip = isTkpGipRole(role);
+  const isChiefEngineer = isTkpChiefEngineerRole(role);
+  /** Lead GIP may edit «ГИП» rows; chief engineer is view-only on all rows. */
+  const forceLeadGip = isTkpLeadGipRole(role);
+  const forceShowAllDepartments = isTkpGipRole(role);
   const viewerUserIds = useMemo(() => {
     const sessionId = getSessionUser()?.id ?? null;
     return [assigneeUserId, currentUserRecordId, sessionId].filter(
@@ -286,11 +291,13 @@ export function TaskRelatedAskFields({
       assigneeUserIds: viewerUserIds,
       leadParent: softFillParent,
       restrictToOwnDepartments,
+      forceShowAllDepartments,
     });
   }, [
     assigneeUserId,
     deptBundle,
     entities,
+    forceShowAllDepartments,
     restrictToOwnDepartments,
     softFillParent,
     viewerUserIds,
@@ -302,6 +309,8 @@ export function TaskRelatedAskFields({
 
   const editableDeptRecordIdsValue = useAsyncValue(async () => {
     if (!deptBundle) return null;
+    // Chief engineer: every department is visible, none editable (ТЗ step 9).
+    if (isChiefEngineer) return new Set<string>();
     const live =
       entities.find((item) => item.id === deptBundle.entity.id) ??
       deptBundle.entity;
@@ -321,6 +330,7 @@ export function TaskRelatedAskFields({
     deptTableRecords,
     entities,
     forceLeadGip,
+    isChiefEngineer,
     restrictToOwnDepartments,
     softFillParent,
     viewerUserIds,

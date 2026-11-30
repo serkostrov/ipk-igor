@@ -1789,6 +1789,11 @@ export async function filterDeptCalculationRecordsForAssignee(options: {
    * full lead-GIP table even if the user is listed on «ГИП».
    */
   restrictToOwnDepartments?: boolean;
+  /**
+   * Chief engineer (and similar): show every department row read-only.
+   * Editability is decided separately via resolveEditableDeptCalculationRecordIds.
+   */
+  forceShowAllDepartments?: boolean;
 }): Promise<EntityRecord[]> {
   const {
     entity,
@@ -1796,9 +1801,15 @@ export async function filterDeptCalculationRecordsForAssignee(options: {
     entities,
     leadParent = null,
     restrictToOwnDepartments = false,
+    forceShowAllDepartments = false,
   } = options;
   const rawUserIds = collectAssigneeUserIds(options);
   const userIds = expandAssigneeUserIds(entities, rawUserIds);
+
+  // Chief engineer / forced full table: every department is visible.
+  if (forceShowAllDepartments && !restrictToOwnDepartments) {
+    return [...records];
+  }
 
   const assigneeIsGip = await resolveAssigneeIsLeadGip({
     entity,
