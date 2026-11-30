@@ -568,8 +568,130 @@ async function main() {
   );
 
   await automationTaskDenialReasons();
+  await tkpViaDeptCalcVisibility();
 
   console.log("ok: own scope, parent visibility, locked tabs, menu items");
+}
+
+/** Department head sees «Разбор ТКП» only via their department calc rows. */
+async function tkpViaDeptCalcVisibility() {
+  const users = entity({
+    id: SYSTEM_USERS_ENTITY_ID,
+    name: "Пользователи",
+    fields: [
+      field({ id: "field-user-name", name: "Имя", type: "text" }),
+      field({
+        id: "field-user-dept",
+        name: "Отдел",
+        type: "relation",
+        relationEntityId: "entity-depts",
+      }),
+    ],
+    records: [
+      record("user-me", {
+        "field-user-name": "Я",
+        "field-user-dept": "dept-mpo",
+      }),
+      record("user-other", {
+        "field-user-name": "Другой",
+        "field-user-dept": "dept-other",
+      }),
+    ],
+  });
+  const depts = entity({
+    id: "entity-depts",
+    name: "Отделы",
+    fields: [
+      field({ id: "field-dept-name", name: "Название", type: "text" }),
+      field({
+        id: "field-dept-head",
+        name: "Руководитель",
+        type: "relation",
+        relationEntityId: SYSTEM_USERS_ENTITY_ID,
+      }),
+    ],
+    records: [
+      record("dept-mpo", {
+        "field-dept-name": "МРО",
+        "field-dept-head": "user-me",
+      }),
+      record("dept-other", {
+        "field-dept-name": "КИПиА",
+        "field-dept-head": "user-other",
+      }),
+    ],
+  });
+  const tkp = entity({
+    id: "entity-tkp",
+    name: "Разбор ТКП",
+    fields: [field({ id: "field-tkp-name", name: "Название", type: "text" })],
+    records: [
+      record("tkp-mine", { "field-tkp-name": "Мой" }),
+      record("tkp-other", { "field-tkp-name": "Чужой" }),
+    ],
+  });
+  const calcs = entity({
+    id: "entity-dept-calculations-seed",
+    name: "Расчёты отделов",
+    fields: [
+      field({
+        id: "field-parent",
+        name: "Разбор ТКП",
+        type: "relation",
+        relationEntityId: tkp.id,
+      }),
+      field({
+        id: "field-dept",
+        name: "Отдел",
+        type: "relation",
+        relationEntityId: depts.id,
+      }),
+      field({
+        id: "field-mgr",
+        name: "Руководитель",
+        type: "relation",
+        relationEntityId: SYSTEM_USERS_ENTITY_ID,
+      }),
+    ],
+    records: [
+      record("calc-mine", {
+        "field-parent": "tkp-mine",
+        "field-dept": "dept-mpo",
+        "field-mgr": "user-me",
+      }),
+      record("calc-other", {
+        "field-parent": "tkp-other",
+        "field-dept": "dept-other",
+        "field-mgr": "user-other",
+      }),
+    ],
+  });
+  calcs.parentEntityId = tkp.id;
+
+  const entities = [users, depts, tkp, calcs];
+  const role = roleFor([
+    entityAccess(tkp.id, true, "own"),
+    entityAccess(calcs.id, true, "department"),
+    entityAccess(depts.id, true, "all"),
+    entityAccess(users.id, true, "all"),
+  ]);
+  role.name = "Руководитель отдела";
+
+  const opts = {
+    entities,
+    authUserId: null as string | null,
+    currentUserRecordId: "user-me",
+    valueContext: getEntityValueContext(entities, "user-me"),
+  };
+
+  assert(
+    await canViewRecordForDataScope(role, tkp, tkp.records[0]!, opts),
+    "tkp with my department calc is visible to the head",
+  );
+  assert(
+    !(await canViewRecordForDataScope(role, tkp, tkp.records[1]!, opts)),
+    "tkp without my department calc stays hidden",
+  );
 }
 
 function entityAccess(

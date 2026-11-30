@@ -660,6 +660,8 @@ export {
   encodeTkpStageDepartmentPair,
   collectDeptCalculationRecordsForParent,
   collectDeptCalculationSiblingRecords,
+  collectTkpIdsVisibleViaDeptCalculations,
+  tkpRecordVisibleViaDeptCalculationScope,
   ensureTkpGipDepartmentInGroupsValue,
   serializeTkpStageDepartmentPairs,
   unionTkpStageDepartmentGroupsValues,

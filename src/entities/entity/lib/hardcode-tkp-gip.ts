@@ -870,6 +870,71 @@ export async function collectDeptCalculationRecordsForParent(
 }
 
 /**
+ * «Разбор ТКП» is visible to a department head when at least one linked
+ * «Расчёты отделов» row matches their direct data scope (department / own).
+ * Avoids requiring the head on a TKP user field (creator is usually GIP).
+ */
+export async function tkpRecordVisibleViaDeptCalculationScope(options: {
+  tkpEntity: Entity;
+  tkpRecord: EntityRecord;
+  entities: readonly Entity[];
+  isDeptCalcInScope: (
+    deptCalcEntity: Entity,
+    record: EntityRecord,
+  ) => Promise<boolean>;
+}): Promise<boolean> {
+  if (!isTkpAnalysisEntity(options.tkpEntity)) return false;
+  const deptCalcEntity =
+    options.entities.find((item) => isDeptCalculationsEntity(item)) ?? null;
+  if (!deptCalcEntity) return false;
+
+  const children = await collectDeptCalculationRecordsForParent(
+    deptCalcEntity,
+    {
+      entity: options.tkpEntity,
+      recordId: options.tkpRecord.id,
+    },
+  );
+  for (const child of children) {
+    if (await options.isDeptCalcInScope(deptCalcEntity, child)) return true;
+  }
+  return false;
+}
+
+/**
+ * Parent TKP ids that have at least one «Расчёты отделов» row in scope.
+ * Built once per list pass so each TKP row does not re-query children.
+ */
+export async function collectTkpIdsVisibleViaDeptCalculations(options: {
+  entities: readonly Entity[];
+  isDeptCalcInScope: (
+    deptCalcEntity: Entity,
+    record: EntityRecord,
+  ) => Promise<boolean>;
+}): Promise<ReadonlySet<string>> {
+  const deptCalcEntity =
+    options.entities.find((item) => isDeptCalculationsEntity(item)) ?? null;
+  if (!deptCalcEntity) return new Set();
+
+  const linkFields = deptCalculationParentLinkFields(deptCalcEntity, [
+    ...options.entities,
+  ]);
+  if (linkFields.length === 0) return new Set();
+
+  const rows = await getEntityRecords(deptCalcEntity);
+  const ids = new Set<string>();
+  for (const row of rows) {
+    if (!(await options.isDeptCalcInScope(deptCalcEntity, row))) continue;
+    for (const field of linkFields) {
+      for (const parentId of parseEntityRelationIds(row.values[field.id])) {
+        if (parentId) ids.add(parentId);
+      }
+    }
+  }
+  return ids;
+}
+
+/**
  * All «Расчёты отделов» rows that share a parent with any seed id —
  * used when the ask layout only discovered a subset of fan-out siblings.
  *

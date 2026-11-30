@@ -10,6 +10,7 @@ import {
 import {
   collectDepartmentScopeLinkIds,
   collectOwnScopeLinkIds,
+  collectTkpIdsVisibleViaDeptCalculations,
   readOwnScopeLinkedRecord,
   collectUserDepartmentIds,
   collectViewerDepartmentIds,
@@ -20,12 +21,14 @@ import {
   getEntityValueContext,
   getSystemUsersEntity,
   getEntityRecordById,
+  isTkpAnalysisEntity,
   primeEntityRecordsByIds,
   matchesEntityConditions,
   recordMatchesDepartmentScope,
   recordMatchesLegalEntityScope,
   recordMatchesOwnScope,
   recordMatchesParentVisibility,
+  tkpRecordVisibleViaDeptCalculationScope,
   type Entity,
   type EntityCondition,
   type EntityRecord,
@@ -145,6 +148,11 @@ type RecordDataScopeOptions = {
    * catalog of thousands of rows cannot issue one request per record.
    */
   resolveMissing?: boolean;
+  /**
+   * TKP ids that have a «Расчёты отделов» row in the viewer’s scope.
+   * Filled once per «Разбор ТКП» list pass.
+   */
+  tkpIdsViaDeptCalc?: ReadonlySet<string>;
 };
 
 /** Direct entity scope only (no parent inheritance). */
@@ -227,6 +235,28 @@ export async function canViewRecordForDataScope(
   }
 
   const visiting = options.parentVisit ?? new Set<string>();
+  const visitKey = `${entity.id}:${record.id}`;
+
+  // Department head: «Разбор ТКП» opens when their department calc row is in
+  // scope — even if they are not on a TKP user field (scope «own»).
+  if (isTkpAnalysisEntity(entity) && !visiting.has(visitKey)) {
+    if (options.tkpIdsViaDeptCalc?.has(record.id)) return true;
+    visiting.add(visitKey);
+    const viaDeptCalc = await tkpRecordVisibleViaDeptCalculationScope({
+      tkpEntity: entity,
+      tkpRecord: record,
+      entities: options.entities,
+      isDeptCalcInScope: async (deptCalcEntity, child) => {
+        if (!canEntity(role, deptCalcEntity.id, "read")) return false;
+        return matchesRecordDataScopeDirect(role, deptCalcEntity, child, {
+          ...options,
+          parentVisit: visiting,
+        });
+      },
+    });
+    if (viaDeptCalc) return true;
+  }
+
   return recordMatchesParentVisibility(
     entity,
     record,
@@ -689,6 +719,40 @@ async function withDepartmentListOptions(
   };
 }
 
+/**
+ * For «Разбор ТКП» lists: collect parent ids once from in-scope department
+ * calculation rows so each TKP does not re-query children.
+ */
+async function withTkpDeptCalcListOptions(
+  role: Role | null | undefined,
+  entity: Entity,
+  options: RecordDataScopeOptions,
+): Promise<RecordDataScopeOptions> {
+  if (!role || isAdminRole(role)) return options;
+  if (!isTkpAnalysisEntity(entity)) return options;
+  if (options.tkpIdsViaDeptCalc) return options;
+  if (!canEntity(role, entity.id, "read")) return options;
+
+  const viewerDepartmentIds =
+    options.viewerDepartmentIds ??
+    collectViewerDepartmentIds(options.entities, {
+      authUserId: options.authUserId,
+      currentUserRecordId: options.currentUserRecordId,
+    });
+  const base = {
+    ...options,
+    viewerDepartmentIds,
+  };
+  const tkpIdsViaDeptCalc = await collectTkpIdsVisibleViaDeptCalculations({
+    entities: options.entities,
+    isDeptCalcInScope: async (deptCalcEntity, child) => {
+      if (!canEntity(role, deptCalcEntity.id, "read")) return false;
+      return matchesRecordDataScopeDirect(role, deptCalcEntity, child, base);
+    },
+  });
+  return { ...base, tkpIdsViaDeptCalc };
+}
+
 /** Records the role may see (data scope, ownership parent, legal entities). */
 export async function filterVisibleEntityRecords(
   role: Role | null | undefined,
@@ -696,11 +760,15 @@ export async function filterVisibleEntityRecords(
   records: readonly EntityRecord[],
   options: RecordDataScopeOptions,
 ): Promise<EntityRecord[]> {
-  const scoped = await withDepartmentListOptions(
+  const scoped = await withTkpDeptCalcListOptions(
     role,
     entity,
-    records,
-    await withOwnListOptions(role, entity, records, options),
+    await withDepartmentListOptions(
+      role,
+      entity,
+      records,
+      await withOwnListOptions(role, entity, records, options),
+    ),
   );
   const visible = await Promise.all(
     records.map(async (record) => {
