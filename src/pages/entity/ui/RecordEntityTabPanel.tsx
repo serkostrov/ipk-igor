@@ -157,6 +157,12 @@ type RecordEntityTabPanelProps = {
   onOpenRelation?: (entityId: string, recordId: string) => void;
   /** Task / preview: same layout, no add / edit / delete. */
   readOnly?: boolean;
+  /**
+   * Task «Просмотреть вкладки»: show linked rows even when role scope
+   * (own / department / filter) would hide them outside the task.
+   * Same idea as related-ask `revealDespiteScope`.
+   */
+  revealDespiteScope?: boolean;
   /** Empty list copy. Writable tasks explain that create stays in the task. */
   emptyHint?: string;
 };
@@ -1936,6 +1942,7 @@ export function RecordEntityTabPanel({
   entities,
   onOpenRelation,
   readOnly = false,
+  revealDespiteScope = false,
   emptyHint,
 }: RecordEntityTabPanelProps) {
   const valueContext = useEntityValueContext();
@@ -2039,6 +2046,8 @@ export function RecordEntityTabPanel({
         restrictToOwnDepartments: true,
       });
     }
+    // Assigned task viewTabs already grant context — do not re-hide by scope.
+    if (revealDespiteScope) return rows;
     return await filterVisibleEntityRecords(role, linkedEntity, rows, {
       entities,
       authUserId: sessionId,
@@ -2054,6 +2063,7 @@ export function RecordEntityTabPanel({
     parentRecord,
     parentRecordId,
     restrictDeptToOwn,
+    revealDespiteScope,
     role,
     valueContext,
     tab,

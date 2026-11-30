@@ -72,6 +72,7 @@ import {
   formatTimestampDisplay,
 } from "@/shared/lib/format-date";
 import { toLocalDatetime } from "@/shared/lib/datetime";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { pluralRu } from "@/shared/lib/plural";
 import { cn } from "@/shared/lib/cn";
 import {
@@ -956,6 +957,9 @@ function LinkedEntityPreview({
       parentRecordId={parentRecordId}
       entities={entities}
       readOnly={readOnly}
+      // Task viewTabs are the grant — protocol / linked rows stay visible
+      // even when the assignee’s entity scope is «own» (менеджер ≠ создатель).
+      revealDespiteScope
       emptyHint={
         readOnly
           ? undefined
@@ -982,6 +986,23 @@ function MirrorPreview({
     entities,
   );
 
+  // Page scope may only have the task host (ТКП); lead files/comments need
+  // an explicit fetch of the mirrored record.
+  const sourceRecordValue = useAsyncValue(async () => {
+    if (!resolved?.sourceRecordId) return null;
+    if (resolved.sourceRecord) return resolved.sourceRecord;
+    return (
+      (await getEntityRecordById(
+        resolved.sourceEntity,
+        resolved.sourceRecordId,
+      )) ?? null
+    );
+  }, [
+    resolved?.sourceEntity,
+    resolved?.sourceRecord,
+    resolved?.sourceRecordId,
+  ]);
+
   if (!resolved) {
     return (
       <EmptyPreview>
@@ -990,7 +1011,20 @@ function MirrorPreview({
     );
   }
 
-  const { relationField, sourceEntity, sourceTab, sourceRecord } = resolved;
+  const { relationField, sourceEntity, sourceTab } = resolved;
+  if (!resolved.sourceRecordId) {
+    return (
+      <EmptyPreview>
+        В поле «{getEntityFieldDisplayName(relationField)}» не выбрана запись
+      </EmptyPreview>
+    );
+  }
+
+  if (sourceRecordValue.status !== "ready") {
+    return <EmptyPreview>Загрузка…</EmptyPreview>;
+  }
+
+  const sourceRecord = sourceRecordValue.value;
   if (!sourceRecord) {
     return (
       <EmptyPreview>
