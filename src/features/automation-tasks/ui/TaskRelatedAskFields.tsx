@@ -452,7 +452,9 @@ export function TaskRelatedAskFields({
               record={softFillParent.record}
               readOnly={disabled}
               sections={["gip"]}
-              hideExecutionDuration={showGipDurationAsk}
+              // «Общий срок» only via pinned ask on GIP fill — never in the
+              // summary footer on department «Заполнить разбор ТКП».
+              hideExecutionDuration
             />
           ) : null}
           <div className="flex flex-col gap-0.5">
