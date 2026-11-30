@@ -823,9 +823,9 @@ export function Sidebar({
               <p className="truncate text-xs font-medium text-sidebar-foreground">
                 {currentUser.name}
               </p>
-              {currentUser.email ? (
+              {role?.name?.trim() ? (
                 <p className="mt-0.5 truncate text-[10px] text-sidebar-foreground/55">
-                  {currentUser.email}
+                  {role.name.trim()}
                 </p>
               ) : null}
             </div>
