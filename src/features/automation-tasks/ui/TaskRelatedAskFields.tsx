@@ -340,7 +340,10 @@ export function TaskRelatedAskFields({
   const editableDeptRecordIds =
     editableDeptRecordIdsValue.status === "ready"
       ? editableDeptRecordIdsValue.value
-      : null;
+      : // Avoid flashing full-edit controls while the async set resolves.
+        isChiefEngineer || isGeneralDirector || restrictToOwnDepartments
+        ? new Set<string>()
+        : null;
 
   const flatGroups = useMemo(() => {
     if (!deptBundle) return displayGroups;
@@ -478,12 +481,18 @@ export function TaskRelatedAskFields({
               records={deptTableRecords}
               leadParent={softFillParent}
               editableRecordIds={disabled ? new Set() : editableDeptRecordIds}
+              // Heads fill lines inline («Строка»); the card pencil opens the
+              // full host dialog and must stay hidden for that role.
               onEditRecord={
-                disabled ? undefined : (record) => setEditingDeptRecord(record)
+                disabled || restrictToOwnDepartments
+                  ? undefined
+                  : (record) => setEditingDeptRecord(record)
               }
             />
           )}
-          {deptEntityForEdit && editingDeptRecord ? (
+          {deptEntityForEdit &&
+          editingDeptRecord &&
+          !restrictToOwnDepartments ? (
             <EntityRecordDialog
               open
               onOpenChange={(open) => {
