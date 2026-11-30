@@ -413,7 +413,6 @@ export function CommercialPricingPanel({
   history,
   onSaveRevision,
   onStartNewPriceVersion,
-  onSubmitDocumentForApproval,
   pendingNewPriceVersion = false,
   approvalInProgress = false,
   approvalRevisionId = null,
@@ -429,8 +428,6 @@ export function CommercialPricingPanel({
   history: TkpPriceRevisionSummary[];
   onSaveRevision: (input: CommercialPricingPanelSaveInput) => Promise<void>;
   onStartNewPriceVersion?: () => Promise<void>;
-  /** Generate HTML TKP doc + kick approval (ТЗ шаг 11). */
-  onSubmitDocumentForApproval?: () => Promise<void>;
   pendingNewPriceVersion?: boolean;
   /** Host list status is «На согласовании» — hide price params for everyone. */
   approvalInProgress?: boolean;
@@ -466,7 +463,6 @@ export function CommercialPricingPanel({
   );
   const [saving, setSaving] = useState(false);
   const [startingVersion, setStartingVersion] = useState(false);
-  const [submittingDocument, setSubmittingDocument] = useState(false);
 
   const input = useMemo(
     () => buildPriceInput(mode, coefficient, manualTotalBeforeVat, retroAmount),
@@ -544,25 +540,6 @@ export function CommercialPricingPanel({
     !approvalInProgress &&
     history.length > 0;
 
-  const canSubmitDocument =
-    canEdit &&
-    Boolean(onSubmitDocumentForApproval) &&
-    Boolean(latestRevision) &&
-    !pendingNewPriceVersion &&
-    !approvalInProgress;
-
-  async function handleSubmitDocument() {
-    if (!onSubmitDocumentForApproval) return;
-    setSubmittingDocument(true);
-    try {
-      await onSubmitDocumentForApproval();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Ошибка");
-    } finally {
-      setSubmittingDocument(false);
-    }
-  }
-
   return (
     <section
       id="review-sale-price"
@@ -586,22 +563,8 @@ export function CommercialPricingPanel({
             </p>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {canSubmitDocument ? (
-            <Button
-              type="button"
-              size="sm"
-              className="h-8 shrink-0"
-              onClick={() => void handleSubmitDocument()}
-              disabled={submittingDocument || !canEdit}
-              data-testid="submit-tkp-document-for-approval"
-            >
-              {submittingDocument
-                ? "Формирование…"
-                : "Сформировать документ и на согласование"}
-            </Button>
-          ) : null}
-          {canStartNewPriceVersion ? (
+        {canStartNewPriceVersion ? (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               type="button"
               size="sm"
@@ -613,8 +576,8 @@ export function CommercialPricingPanel({
             >
               {startingVersion ? "Создание…" : "Новая версия цены"}
             </Button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </header>
 
       {priceEditorVisible ? (
