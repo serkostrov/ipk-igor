@@ -7,9 +7,10 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/table";
-import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
+import { dateOrDash } from "../../deal-card/model/format";
 import { DealRecordLink } from "../../deal-card/ui/shared";
 import { KIND_LABELS } from "../model/labels";
+import type { PaymentAmountMode } from "../model/amounts";
 import type { ReceiptRow, summarizeReceiptRows } from "../model/receipt-rows";
 import {
   tableCellClass,
@@ -18,16 +19,19 @@ import {
   tableHeadClass,
 } from "./table-styles";
 import type { OpenRecord } from "./types";
+import { formatPaymentAmount } from "./format-payment-amount";
 
 export function ReceiptTable({
   rows,
   totals,
+  amountMode,
   ddsEntityId,
   stageEntityId,
   onOpenRecord,
 }: {
   rows: readonly ReceiptRow[];
   totals: ReturnType<typeof summarizeReceiptRows>;
+  amountMode: PaymentAmountMode;
   ddsEntityId?: string;
   stageEntityId?: string;
   onOpenRecord?: OpenRecord;
@@ -65,7 +69,7 @@ export function ReceiptTable({
               />
             </TableCell>
             <TableCell className={`${tableCellClass} tabular-nums`}>
-              {moneyOrDash(receipt.amount)}
+              {formatPaymentAmount(receipt, amountMode)}
             </TableCell>
             <TableCell className={tableCellClass}>
               {links.length > 0 ? (
@@ -82,7 +86,7 @@ export function ReceiptTable({
                         {[
                           payment.stage.contract?.name,
                           KIND_LABELS[payment.kind],
-                          moneyOrDash(share.amount),
+                          formatPaymentAmount(share, amountMode),
                         ]
                           .filter(Boolean)
                           .join(" · ")}
@@ -95,7 +99,7 @@ export function ReceiptTable({
               )}
             </TableCell>
             <TableCell className={`${tableCellClass} tabular-nums`}>
-              {moneyOrDash(unallocated.amount)}
+              {formatPaymentAmount(unallocated, amountMode)}
             </TableCell>
           </TableRow>
         ))}
@@ -109,11 +113,11 @@ export function ReceiptTable({
             По строкам
           </TableCell>
           <TableCell className={`${tableCellClass} tabular-nums`}>
-            {moneyOrDash(totals.received.amount)}
+            {formatPaymentAmount(totals.received, amountMode)}
           </TableCell>
           <TableCell />
           <TableCell className={`${tableCellClass} tabular-nums`}>
-            {moneyOrDash(totals.unallocated.amount)}
+            {formatPaymentAmount(totals.unallocated, amountMode)}
           </TableCell>
         </TableRow>
       </TableFooter>

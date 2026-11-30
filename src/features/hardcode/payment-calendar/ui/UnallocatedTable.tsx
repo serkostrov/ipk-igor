@@ -6,19 +6,23 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/table";
-import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
+import { dateOrDash } from "../../deal-card/model/format";
 import { DealRecordLink } from "../../deal-card/ui/shared";
 import type { UnallocatedReceipt } from "../model/types";
+import type { PaymentAmountMode } from "../model/amounts";
 import { tableCellClass, tableHeadClass } from "./table-styles";
 import type { OpenRecord } from "./types";
+import { formatPaymentAmount } from "./format-payment-amount";
 
 /** Incoming DDS operations that no planned payment covers. */
 export function UnallocatedTable({
   items,
+  amountMode = "gross",
   ddsEntityId,
   onOpenRecord,
 }: {
   items: readonly UnallocatedReceipt[];
+  amountMode?: PaymentAmountMode;
   ddsEntityId: string | undefined;
   onOpenRecord?: OpenRecord;
 }) {
@@ -71,7 +75,7 @@ export function UnallocatedTable({
             <TableCell
               className={`${tableCellClass} wrap-anywhere whitespace-normal tabular-nums`}
             >
-              {moneyOrDash(item.amount)}
+              {formatPaymentAmount(item, amountMode)}
             </TableCell>
           </TableRow>
         ))}

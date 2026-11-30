@@ -35,6 +35,7 @@ import type {
 const NOT_FOUND = "Запись не найдена";
 const MOVEMENT_NAMES = ["Тип движения", "Движение", "Вид движения"] as const;
 const INCOME_MARKERS = ["поступ", "приход", "доход"] as const;
+const EXPENSE_MARKERS = ["выбыти", "расход", "затрат"] as const;
 
 /**
  * Record behind a relation value. The field's declared target wins; otherwise
@@ -304,7 +305,7 @@ function readStages(
 }
 
 export type DdsOperationDraft = {
-  income: boolean;
+  direction: "income" | "expense" | null;
   date: string | null;
   amount: number | null;
   amountWithoutVat: number | null;
@@ -353,7 +354,9 @@ export function createDdsOperationReader(
 
   // Movement lives on the operation, or on its article when the operation
   // itself has none.
-  const isIncome = (record: EntityRecord) => {
+  const readDirection = (
+    record: EntityRecord,
+  ): DdsOperationDraft["direction"] => {
     let text = readText(ctx, entity, record, movement);
     if (!text && article && articleMovement && articleLink) {
       const articleId = getRecordFieldIds(ctx, entity, record, articleLink)[0];
@@ -365,7 +368,11 @@ export function createDdsOperationReader(
       }
     }
     const value = text.toLocaleLowerCase("ru");
-    return INCOME_MARKERS.some((marker) => value.includes(marker));
+    if (INCOME_MARKERS.some((marker) => value.includes(marker)))
+      return "income";
+    if (EXPENSE_MARKERS.some((marker) => value.includes(marker)))
+      return "expense";
+    return null;
   };
 
   return (record) => {
@@ -373,7 +380,7 @@ export function createDdsOperationReader(
       readNumber(ctx, entity, record, field);
     const sum = number(amount);
     return {
-      income: isIncome(record),
+      direction: readDirection(record),
       date: extractIsoDate(readRaw(record, date)),
       amount: sum,
       amountWithoutVat:
@@ -407,7 +414,7 @@ function readReceipts(
   for (const record of ctx.getRecords(entity.id)) {
     const draft = read(record);
     if (
-      !draft.income ||
+      draft.direction !== "income" ||
       !draft.date ||
       draft.amount == null ||
       draft.amount <= 0

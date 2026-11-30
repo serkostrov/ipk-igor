@@ -1,4 +1,5 @@
 import { canEntity, useCurrentRole } from "@/entities/access";
+import { PAYMENT_CALENDAR_LABEL } from "@/entities/menu";
 import { paymentReceiptPreset } from "../model/plan-records";
 import type { PlanLinkItem } from "../model/plan-links";
 import type { PaymentRow } from "../model/types";
@@ -20,11 +21,13 @@ import {
   parseEntityTablePageSize,
 } from "@/entities/entity";
 import { DealEmptyState } from "../../deal-card/ui/shared";
-import { moneyOrDash } from "../../deal-card/model/format";
 import { useCalendarSection } from "../lib/use-calendar-section";
 import { usePaymentCalendar } from "../lib/use-payment-calendar";
 import { listMissingPaymentCalendarSources } from "../match";
-import { paymentDeviation } from "../model/amounts";
+import {
+  getPaymentAmountDeviation,
+  type PaymentAmountMode,
+} from "../model/amounts";
 import {
   countByStatus,
   EMPTY_PAYMENT_FILTERS,
@@ -44,6 +47,8 @@ import {
   CalendarSectionToggle,
 } from "./CalendarSection";
 import { PaymentDeviationValue } from "./PaymentDeviationValue";
+import { PaymentDisplayControls } from "./PaymentDisplayControls";
+import { formatPaymentAmount } from "./format-payment-amount";
 import { PaymentGraph } from "./PaymentGraph";
 import { PaymentTable } from "./PaymentTable";
 import { PaymentPlanTree } from "./PaymentPlanTree";
@@ -123,6 +128,8 @@ export function PaymentCalendarPage({
   const { records: ddsRecords } = useEntityRecordScope(sources?.dds ?? null);
   const [view, setView] = useState<CalendarView>("table");
   const [tableMode, setTableMode] = useState<TableMode>("plan");
+  const [amountMode, setAmountMode] = useState<PaymentAmountMode>("net");
+  const [showDeviations, setShowDeviations] = useState(false);
   const [scale, setScale] = useState<GraphScale>("week");
   const [filters, setFilters] = useState<PaymentCalendarFilters>(
     EMPTY_PAYMENT_FILTERS,
@@ -270,7 +277,7 @@ export function PaymentCalendarPage({
         <div className="flex shrink-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="truncate text-2xl font-semibold tracking-tight">
-              Платёжный календарь
+              {PAYMENT_CALENDAR_LABEL}
             </h1>
             <TabsList className="!h-8 gap-0.5 p-0.5">
               {VIEW_OPTIONS.map(({ value, label, Icon }) => (
@@ -310,6 +317,10 @@ export function PaymentCalendarPage({
               today={today}
               onReceive={receive}
               scale={scale}
+              amountMode={amountMode}
+              onAmountModeChange={setAmountMode}
+              showDeviations={showDeviations}
+              onShowDeviationsChange={setShowDeviations}
               onOpenRecord={onOpenRecord}
             />
           ) : null
@@ -318,7 +329,7 @@ export function PaymentCalendarPage({
             <div className="flex h-full min-w-0 flex-col gap-3">
               <div
                 role="group"
-                aria-label="Блоки платёжного календаря"
+                aria-label="Блоки платежного календаря"
                 className="flex shrink-0 items-center gap-1 overflow-x-auto"
               >
                 <CalendarSectionToggle
@@ -363,6 +374,8 @@ export function PaymentCalendarPage({
                 <CalendarSectionContent section={planSection}>
                   <PaymentPlanTree
                     rows={filteredRows}
+                    amountMode={amountMode}
+                    showDeviations={showDeviations}
                     stageEntityId={tableProps.stageEntityId}
                     onOpenRecord={onOpenRecord}
                   />
@@ -378,33 +391,59 @@ export function PaymentCalendarPage({
                       ? ([
                           [
                             "План за период",
-                            moneyOrDash(periodSummary.planned.amount),
+                            formatPaymentAmount(
+                              periodSummary.planned,
+                              amountMode,
+                            ),
                           ],
+                          ...(showDeviations
+                            ? ([
+                                [
+                                  "Отклонение",
+                                  <PaymentDeviationValue
+                                    value={getPaymentAmountDeviation(
+                                      periodSummary.planned,
+                                      periodSummary.received,
+                                      amountMode,
+                                    )}
+                                  />,
+                                ],
+                              ] as const)
+                            : []),
                           [
                             "Факт за период",
-                            moneyOrDash(periodSummary.received.amount),
+                            formatPaymentAmount(
+                              periodSummary.received,
+                              amountMode,
+                            ),
                           ],
                           [
-                            "Отклонение",
-                            <PaymentDeviationValue
-                              value={paymentDeviation(
-                                periodSummary.planned.amount,
-                                periodSummary.received.amount,
-                              )}
-                            />,
+                            "Ожидается",
+                            formatPaymentAmount(
+                              periodSummary.expected,
+                              amountMode,
+                            ),
                           ],
-                          ["Ожидается", moneyOrDash(periodSummary.expected)],
-                          ["Просрочено", moneyOrDash(periodSummary.overdue)],
+                          [
+                            "Просрочено",
+                            formatPaymentAmount(
+                              periodSummary.overdue,
+                              amountMode,
+                            ),
+                          ],
                           [
                             "Оплачено частично",
-                            moneyOrDash(periodSummary.partial),
+                            formatPaymentAmount(
+                              periodSummary.partial,
+                              amountMode,
+                            ),
                           ],
                           ["Неоплаченных платежей", periodSummary.unpaidCount],
                         ] as const)
                       : ([
                           [
                             "Нераспределено за период",
-                            moneyOrDash(unallocatedTotal),
+                            formatPaymentAmount(unallocatedTotal, amountMode),
                           ],
                         ] as const)
                     ).map(([label, value]) => (
@@ -422,7 +461,7 @@ export function PaymentCalendarPage({
               )}
 
               <div className="flex min-h-[min(24rem,60dvh)] flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-                <div className="flex shrink-0 justify-end border-b border-border px-3 py-2">
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
                   <Tabs
                     className="min-w-0"
                     value={tableMode}
@@ -437,7 +476,7 @@ export function PaymentCalendarPage({
                   >
                     <TabsList
                       aria-label="Режим таблицы"
-                      className="!h-auto min-h-8 max-w-full flex-wrap justify-end gap-0.5 p-0.5"
+                      className="!h-auto min-h-8 max-w-full flex-wrap justify-start gap-0.5 p-0.5"
                     >
                       {TABLE_MODES.map(({ value, label }) => (
                         <TabsTrigger
@@ -450,6 +489,15 @@ export function PaymentCalendarPage({
                       ))}
                     </TabsList>
                   </Tabs>
+                  <PaymentDisplayControls
+                    className="ml-auto"
+                    amountMode={amountMode}
+                    onAmountModeChange={setAmountMode}
+                    showDeviations={showDeviations}
+                    onShowDeviationsChange={
+                      isPlanMode ? setShowDeviations : undefined
+                    }
+                  />
                 </div>
                 <div className="min-h-0 min-w-0 flex-1 overflow-auto">
                   {total === 0 ? (
@@ -464,6 +512,7 @@ export function PaymentCalendarPage({
                     </div>
                   ) : isReceiptMode ? (
                     <ReceiptTable
+                      amountMode={amountMode}
                       ddsEntityId={tableProps.ddsEntityId}
                       stageEntityId={tableProps.stageEntityId}
                       onOpenRecord={onOpenRecord}
@@ -472,6 +521,7 @@ export function PaymentCalendarPage({
                     />
                   ) : isUnallocatedMode ? (
                     <UnallocatedTable
+                      amountMode={amountMode}
                       items={filteredUnallocated.slice(pageStart, pageEnd)}
                       ddsEntityId={tableProps.ddsEntityId}
                       onOpenRecord={onOpenRecord}
@@ -479,6 +529,8 @@ export function PaymentCalendarPage({
                   ) : (
                     <PaymentTable
                       {...tableProps}
+                      amountMode={amountMode}
+                      showDeviations={showDeviations}
                       rows={filteredRows.slice(pageStart, pageEnd)}
                       totals={totals}
                     />

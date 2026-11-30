@@ -34,7 +34,7 @@ type DdsWalletTimelineSectionProps = {
   /** Weekend tint for day scale. */
   isWeekendColumn?: (column: TimelineColumn) => boolean;
   /** Align actual balances with the calendar's plan/fact header. */
-  showInFactColumn?: boolean;
+  paymentColumnCount?: 2 | 3;
 };
 
 type WalletColumnCashFlow = {
@@ -99,7 +99,7 @@ export function DdsWalletTimelineSection({
   rowHeight,
   sectionLabel = "Баланс по кошелькам",
   isWeekendColumn,
-  showInFactColumn = false,
+  paymentColumnCount,
 }: DdsWalletTimelineSectionProps) {
   const { entities } = useEntityConfig();
   const valueContext = useEntityValueContext();
@@ -321,11 +321,18 @@ export function DdsWalletTimelineSection({
                 )}
                 style={{ width: columnWidth }}
               >
-                {showInFactColumn ? (
-                  <div className="grid size-full grid-cols-3">
+                {paymentColumnCount ? (
+                  <div
+                    className={cn(
+                      "grid size-full",
+                      paymentColumnCount === 3 ? "grid-cols-3" : "grid-cols-2",
+                    )}
+                  >
                     <div className="border-r border-border/30" />
+                    {paymentColumnCount === 3 ? (
+                      <div className="border-r border-border/30" />
+                    ) : null}
                     <CellAmount value={value} title={title} />
-                    <div className="border-l border-border/30" />
                   </div>
                 ) : (
                   <CellAmount value={value} title={title} />

@@ -25,21 +25,25 @@ export function summarizePlanCell(rows: readonly PaymentRow[]) {
 
 type FactOperation = Pick<
   DdsOperationDraft,
-  "amount" | "amountWithoutVat" | "income"
+  "amount" | "amountWithoutVat" | "direction"
 >;
 
 export function summarizeFactCell(
   operations: readonly (FactOperation | undefined)[],
-) {
+  signed = false,
+): PaymentAmount | null {
   let total: PaymentAmount = ZERO_PAYMENT_AMOUNT;
-  let comparable = true;
   for (const operation of operations) {
-    if (operation?.amount == null) return { total: null, comparable: false };
+    if (operation?.amount == null || (signed && !operation.direction))
+      return null;
+    const sign = operation.direction === "expense" ? -1 : 1;
     total = addPaymentAmounts(total, {
-      amount: operation.amount,
-      amountWithoutVat: operation.amountWithoutVat,
+      amount: signed ? sign * Math.abs(operation.amount) : operation.amount,
+      amountWithoutVat:
+        signed && operation.amountWithoutVat != null
+          ? sign * Math.abs(operation.amountWithoutVat)
+          : operation.amountWithoutVat,
     });
-    comparable &&= operation.income;
   }
-  return { total, comparable };
+  return total;
 }

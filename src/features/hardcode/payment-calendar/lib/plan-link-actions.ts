@@ -36,7 +36,7 @@ export async function validatePaymentPlanLinks(
     form.recordId,
     form.values,
   );
-  if (!operation?.income)
+  if (operation?.direction !== "income")
     return "Выберите тип движения или статью ДДС для поступления.";
   if (!operation.date) return "Укажите дату поступления.";
   if (operation.amount == null || operation.amount <= 0)
@@ -60,7 +60,7 @@ export async function savePaymentPlanLinks(
     form.values,
   );
   if (!operation) return;
-  const links = operation.income ? items : [];
+  const links = operation.direction === "income" ? items : [];
   await savePaymentAllocations(
     form.recordId,
     operation.amount,

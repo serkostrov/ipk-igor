@@ -40,20 +40,32 @@ export function getPaidAmount(row: PaymentRow): PaymentAmount {
   return { amount: row.paid, amountWithoutVat: row.paidWithoutVat };
 }
 
-export function paymentDeviation(plan: number, fact: number): number {
+export function paymentDeviation(
+  plan: number | null,
+  fact: number | null,
+): number | null {
+  if (plan == null || fact == null) return null;
   return roundMoney(fact - plan) || 0;
 }
 
-export function getPaymentRemaining(
-  row: PaymentRow,
+export function getPaymentAmountDeviation(
+  plan: PaymentAmount,
+  fact: PaymentAmount,
   mode: PaymentAmountMode,
 ): number | null {
-  if (mode === "gross" || row.remaining === 0) return row.remaining;
-  if (row.amountWithoutVat == null || row.paidWithoutVat == null) return null;
-  return Math.max(
-    0,
-    paymentDeviation(row.paidWithoutVat, row.amountWithoutVat),
+  return paymentDeviation(
+    getPaymentAmountValue(plan, mode),
+    getPaymentAmountValue(fact, mode),
   );
+}
+
+export function getRemainingAmount(row: PaymentRow): PaymentAmount {
+  if (row.remaining === 0) return ZERO_PAYMENT_AMOUNT;
+  const net = paymentDeviation(row.paidWithoutVat, row.amountWithoutVat);
+  return {
+    amount: row.remaining,
+    amountWithoutVat: net == null ? null : Math.max(0, net),
+  };
 }
 
 export function resolveAmountWithoutVat(

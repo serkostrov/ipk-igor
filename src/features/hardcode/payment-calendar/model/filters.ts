@@ -1,11 +1,12 @@
-import { roundMoney } from "../../deal-card/model/calculations";
 import {
   addPaymentAmounts,
   getPaidAmount,
+  getRemainingAmount,
   ZERO_PAYMENT_AMOUNT,
 } from "./amounts";
 import type { ReceiptRow } from "./receipt-rows";
 import type {
+  PaymentAmount,
   PaymentCalendar,
   PaymentCalendarFilters,
   PaymentCalendarSummary,
@@ -110,7 +111,7 @@ export function filterUnallocated(
 }
 
 export function summarizeUnallocated(items: readonly UnallocatedReceipt[]) {
-  return roundMoney(items.reduce((total, item) => total + item.amount, 0));
+  return items.reduce(addPaymentAmounts, ZERO_PAYMENT_AMOUNT);
 }
 
 export function filterReceiptRows(
@@ -150,8 +151,14 @@ export function countByStatus(
   return counts;
 }
 
-function sum(rows: readonly PaymentRow[], pick: (row: PaymentRow) => number) {
-  return roundMoney(rows.reduce((total, row) => total + pick(row), 0));
+function sum(
+  rows: readonly PaymentRow[],
+  pick: (row: PaymentRow) => PaymentAmount,
+) {
+  return rows.reduce(
+    (total, row) => addPaymentAmounts(total, pick(row)),
+    ZERO_PAYMENT_AMOUNT,
+  );
 }
 
 export function summarizePayments(
@@ -160,21 +167,18 @@ export function summarizePayments(
   const unpaid = rows.filter((row) => row.remaining > 0);
   return {
     planned: rows.reduce(addPaymentAmounts, ZERO_PAYMENT_AMOUNT),
-    received: rows.reduce(
-      (total, row) => addPaymentAmounts(total, getPaidAmount(row)),
-      ZERO_PAYMENT_AMOUNT,
-    ),
+    received: sum(rows, getPaidAmount),
     expected: sum(
       unpaid.filter((row) => row.status !== "overdue"),
-      (row) => row.remaining,
+      getRemainingAmount,
     ),
     overdue: sum(
       unpaid.filter((row) => row.status === "overdue"),
-      (row) => row.remaining,
+      getRemainingAmount,
     ),
     partial: sum(
       unpaid.filter((row) => row.paid > 0),
-      (row) => row.paid,
+      getPaidAmount,
     ),
     unpaidCount: unpaid.length,
   };

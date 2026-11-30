@@ -111,8 +111,8 @@ export type PaymentCalendarFilters = {
 export type PaymentCalendarSummary = {
   planned: PaymentAmount;
   received: PaymentAmount;
-  expected: number;
-  overdue: number;
-  partial: number;
+  expected: PaymentAmount;
+  overdue: PaymentAmount;
+  partial: PaymentAmount;
   unpaidCount: number;
 };

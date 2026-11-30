@@ -1,7 +1,7 @@
-import { roundMoney } from "../../deal-card/model/calculations";
 import {
   addPaymentAmounts,
   getPaidAmount,
+  getRemainingAmount,
   ZERO_PAYMENT_AMOUNT,
 } from "./amounts";
 import type { PaymentAmount, PaymentRow, RecordRef } from "./types";
@@ -12,7 +12,7 @@ export type PaymentPlanNode = {
   ref: RecordRef | null;
   planned: PaymentAmount;
   received: PaymentAmount;
-  remaining: number;
+  remaining: PaymentAmount;
   children: PaymentPlanNode[];
 };
 
@@ -27,7 +27,7 @@ function createNode(
     ref,
     planned: ZERO_PAYMENT_AMOUNT,
     received: ZERO_PAYMENT_AMOUNT,
-    remaining: 0,
+    remaining: ZERO_PAYMENT_AMOUNT,
     children: [],
   };
 }
@@ -74,10 +74,11 @@ export function buildPaymentPlanTree(
       parent = node;
     }
     const received = getPaidAmount(row);
+    const remaining = getRemainingAmount(row);
     for (const node of path) {
       node.planned = addPaymentAmounts(node.planned, row);
       node.received = addPaymentAmounts(node.received, received);
-      node.remaining = roundMoney(node.remaining + Math.max(0, row.remaining));
+      node.remaining = addPaymentAmounts(node.remaining, remaining);
     }
   }
   return root;
