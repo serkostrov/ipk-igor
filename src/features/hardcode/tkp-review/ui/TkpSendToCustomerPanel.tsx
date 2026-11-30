@@ -23,6 +23,7 @@ import { fetchTkpPriceRevisions } from "../../tkp-commercial/api/price-revisions
 import { readTkpApprovalState } from "../lib/tkp-approval";
 import {
   assertTkpSendToCustomer,
+  buildTkpSendClearedPatch,
   buildTkpSendToCustomerPatch,
   isTkpSendToCustomerAutomationTask,
   resolveLeadCustomerApprovalOptionId,
@@ -84,7 +85,8 @@ function toDateInputValue(iso: string | undefined): string | null {
 
 /**
  * Manager fixes send-to-customer after full approval chain (ТЗ шаг 13).
- * On the dedicated send task, pass `forceShow` so the panel is always visible.
+ * On the dedicated send task, pass `forceShow` so the panel is always visible
+ * and editable on a second loop after return (stale send soft keys are cleared).
  */
 export function TkpSendToCustomerPanel({
   entity,
@@ -117,6 +119,9 @@ export function TkpSendToCustomerPanel({
   const approval = readTkpApprovalState(live.values);
   const sentRevisionId = (live.values[TKP_SEND_REVISION_KEY] ?? "").trim();
   const alreadySent = Boolean(sentRevisionId);
+  // Open send task (pending/returned, second loop): form as in settings, not
+  // the static «Отправка зафиксирована» left from the previous round.
+  const showRecorded = alreadySent && !forceShow;
 
   const [fallbackRevisionId, setFallbackRevisionId] = useState("");
   const [sentAt, setSentAt] = useState(() => {
@@ -134,8 +139,24 @@ export function TkpSendToCustomerPanel({
   });
   const [busy, setBusy] = useState(false);
 
+  // Soft keys from the previous send leave a false «Отправка зафиксирована»
+  // while «Зафиксировать отправку» is still open/returned — clear them.
   useEffect(() => {
-    if (alreadySent || revisionId?.trim() || approval.revisionId) return;
+    if (!forceShow || !alreadySent) return;
+    const timer = window.setTimeout(() => {
+      void updateEntityRecord(
+        entity.id,
+        live.id,
+        buildTkpSendClearedPatch(),
+      ).catch((error: unknown) => {
+        console.error("[tkp] clear send soft keys failed", error);
+      });
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [alreadySent, entity.id, forceShow, live.id]);
+
+  useEffect(() => {
+    if (showRecorded || revisionId?.trim() || approval.revisionId) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -149,13 +170,14 @@ export function TkpSendToCustomerPanel({
     return () => {
       cancelled = true;
     };
-  }, [alreadySent, approval.revisionId, entity.id, live.id, revisionId]);
+  }, [approval.revisionId, entity.id, live.id, revisionId, showRecorded]);
 
   const effectiveRevisionId =
     revisionId?.trim() ||
     approval.revisionId ||
-    sentRevisionId ||
     fallbackRevisionId ||
+    // Prefer latest revision when re-opening; fall back to previous send id.
+    sentRevisionId ||
     "";
   const canSend = forceShow || fullyApproved || alreadySent;
 
@@ -169,9 +191,29 @@ export function TkpSendToCustomerPanel({
     }
     setBusy(true);
     try {
+      const liveEntity = entities.find((item) => item.id === entity.id);
+      let fresh =
+        (liveEntity ? await getEntityRecordById(liveEntity, live.id) : null) ??
+        live;
+
+      // Second loop: clear stale send soft keys before assert (race-safe).
+      if (forceShow && (fresh.values[TKP_SEND_REVISION_KEY] ?? "").trim()) {
+        await updateEntityRecord(
+          entity.id,
+          live.id,
+          buildTkpSendClearedPatch(),
+        );
+        fresh = (liveEntity
+          ? await getEntityRecordById(liveEntity, live.id)
+          : null) ?? {
+          ...fresh,
+          values: { ...fresh.values, ...buildTkpSendClearedPatch() },
+        };
+      }
+
       await assertTkpSendToCustomer({
         entity,
-        record: live,
+        record: fresh,
         entities,
         revisionId: effectiveRevisionId,
         sentAt: new Date(sentAt).toISOString(),
@@ -196,7 +238,7 @@ export function TkpSendToCustomerPanel({
         ? getEntityRelationTargetId(leadField)
         : null;
       const leadId = leadField
-        ? parseEntityRelationIds(live.values[leadField.id])[0]
+        ? parseEntityRelationIds(fresh.values[leadField.id])[0]
         : null;
       const leadEntity = leadEntityId
         ? entities.find((item) => item.id === leadEntityId)
@@ -253,7 +295,7 @@ export function TkpSendToCustomerPanel({
       <p className="text-sm font-semibold text-foreground">
         Отправка ТКП заказчику
       </p>
-      {alreadySent ? (
+      {showRecorded ? (
         <p className="text-sm text-muted-foreground">Отправка зафиксирована</p>
       ) : (
         <>
@@ -276,6 +318,7 @@ export function TkpSendToCustomerPanel({
               className="h-9"
               disabled={busy || !effectiveRevisionId}
               onClick={() => void handleSubmit()}
+              data-testid="tkp-send-to-customer-submit"
             >
               {busy ? "Сохранение…" : "Зафиксировать отправку"}
             </Button>

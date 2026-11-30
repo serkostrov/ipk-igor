@@ -32,6 +32,15 @@ export const TKP_SEND_REVISION_KEY = "__tkp_sent_revision_id__";
 export const TKP_SEND_AT_KEY = "__tkp_sent_at__";
 export const TKP_SEND_CALL_AT_KEY = "__tkp_next_call_at__";
 
+/** Clear send soft keys for a second-loop «Зафиксировать отправку» task. */
+export function buildTkpSendClearedPatch(): Record<string, string> {
+  return {
+    [TKP_SEND_REVISION_KEY]: "",
+    [TKP_SEND_AT_KEY]: "",
+    [TKP_SEND_CALL_AT_KEY]: "",
+  };
+}
+
 function normalizeName(value: string): string {
   return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
 }
