@@ -1,4 +1,11 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import {
+  Fragment,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { ChevronRight, Paperclip } from "lucide-react";
 import { toast } from "sonner";
 
@@ -245,6 +252,18 @@ export function CommercialPriceHistoryTable({
   const [expandedId, setExpandedId] = useState<string | null>(
     autoExpandRevisionId,
   );
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const [scrollPortWidth, setScrollPortWidth] = useState(0);
+
+  useLayoutEffect(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const sync = () => setScrollPortWidth(el.clientWidth);
+    sync();
+    const observer = new ResizeObserver(sync);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [entries.length]);
 
   if (entries.length === 0) {
     return (
@@ -264,6 +283,7 @@ export function CommercialPriceHistoryTable({
 
   return (
     <div
+      ref={scrollerRef}
       className="overflow-x-auto rounded-xl border border-border/70"
       data-testid="review-price-history-table"
     >
@@ -388,10 +408,24 @@ export function CommercialPriceHistoryTable({
                   >
                     <td
                       colSpan={columnCount}
-                      className="px-3 py-3"
+                      className="p-0"
                       onClick={(event) => event.stopPropagation()}
                     >
-                      {renderRevisionFiles(entry)}
+                      {/*
+                        Stick the files kit to the visible scrollport so
+                        «Загрузить» stays reachable without horizontal scroll
+                        across the wide price table.
+                      */}
+                      <div
+                        className="sticky left-0 box-border px-3 py-3"
+                        style={
+                          scrollPortWidth > 0
+                            ? { width: scrollPortWidth }
+                            : undefined
+                        }
+                      >
+                        {renderRevisionFiles(entry)}
+                      </div>
                     </td>
                   </tr>
                 ) : null}
