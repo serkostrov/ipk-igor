@@ -19,6 +19,17 @@ export function PaymentDisplayControls({
     <div
       className={cn("flex flex-wrap items-center justify-end gap-2", className)}
     >
+      {onShowDeviationsChange ? (
+        <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
+          <input
+            type="checkbox"
+            checked={showDeviations}
+            onChange={(event) => onShowDeviationsChange(event.target.checked)}
+            className="size-4 accent-primary"
+          />
+          Показывать отклонения
+        </label>
+      ) : null}
       <Tabs
         value={amountMode}
         onValueChange={(next) => {
@@ -37,17 +48,6 @@ export function PaymentDisplayControls({
           ))}
         </TabsList>
       </Tabs>
-      {onShowDeviationsChange ? (
-        <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-          <input
-            type="checkbox"
-            checked={showDeviations}
-            onChange={(event) => onShowDeviationsChange(event.target.checked)}
-            className="size-4 accent-primary"
-          />
-          Показывать отклонения
-        </label>
-      ) : null}
     </div>
   );
 }
