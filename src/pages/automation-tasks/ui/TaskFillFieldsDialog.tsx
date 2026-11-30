@@ -143,6 +143,8 @@ function TaskFillFieldsDialogBody({
     null,
   );
   const [busy, setBusy] = useState(false);
+  /** Which outcome is in-flight — only that button shows «Сохранение…». */
+  const [pendingOutcomeId, setPendingOutcomeId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -858,6 +860,7 @@ function TaskFillFieldsDialogBody({
   async function handleComplete(outcomeId: string) {
     if (busy) return;
     setBusy(true);
+    setPendingOutcomeId(outcomeId);
     setError(null);
     try {
       const validationError = await validateForOutcome(outcomeId);
@@ -921,6 +924,7 @@ function TaskFillFieldsDialogBody({
       );
     } finally {
       setBusy(false);
+      setPendingOutcomeId(null);
     }
   }
 
@@ -928,47 +932,54 @@ function TaskFillFieldsDialogBody({
     return automationOutcomeNeedsInput(outcome);
   }
 
-  async function handleOutcomeClick(outcome: AutomationOutcome) {
-    setError(null);
-    if (!outcomeNeedsInput(outcome)) {
-      void handleComplete(outcome.id);
-      return;
-    }
-    setSelectedOutcomeId(outcome.id);
-    if (!entity || !record || !task) return;
-    const actions = getTaskSetFieldAutofillActions(
-      task.config.actions,
-      outcome,
-    );
-    const relatedFields =
-      getAutomationOutcomeAskFields(outcome).relatedVisibleFields;
-    if (actions.length === 0 && relatedFields.length === 0) return;
-    const actorUserId = sessionUser?.id ?? getCurrentUserRecordId() ?? null;
-    if (actions.length > 0) autosave.markDirty();
-    let next = values;
-    if (actions.length > 0) {
-      const merged = { ...record.values, ...next };
-      const filled = await applyAutomationSetFieldAutofill({
-        entity,
-        entities,
-        values: merged,
-        actions,
-        actorUserId,
-        triggerRecordId: record.id,
-      });
-      next = mergeAutofillIntoFormValues(next, record.values, filled, actions);
-    }
-    if (relatedFields.length > 0) {
-      next = await seedRelatedAskValues({
-        triggerEntity: entity,
-        entities,
-        relatedFields,
-        triggerValues: { ...record.values, ...next },
-        triggerRecordId: record.id,
-        currentValues: next,
-      });
-    }
-    setValues(next);
+  function handleOutcomeClick(outcome: AutomationOutcome) {
+    void (async () => {
+      setError(null);
+      if (!outcomeNeedsInput(outcome)) {
+        await handleComplete(outcome.id);
+        return;
+      }
+      setSelectedOutcomeId(outcome.id);
+      if (!entity || !record || !task) return;
+      const actions = getTaskSetFieldAutofillActions(
+        task.config.actions,
+        outcome,
+      );
+      const relatedFields =
+        getAutomationOutcomeAskFields(outcome).relatedVisibleFields;
+      if (actions.length === 0 && relatedFields.length === 0) return;
+      const actorUserId = sessionUser?.id ?? getCurrentUserRecordId() ?? null;
+      if (actions.length > 0) autosave.markDirty();
+      let next = values;
+      if (actions.length > 0) {
+        const merged = { ...record.values, ...next };
+        const filled = await applyAutomationSetFieldAutofill({
+          entity,
+          entities,
+          values: merged,
+          actions,
+          actorUserId,
+          triggerRecordId: record.id,
+        });
+        next = mergeAutofillIntoFormValues(
+          next,
+          record.values,
+          filled,
+          actions,
+        );
+      }
+      if (relatedFields.length > 0) {
+        next = await seedRelatedAskValues({
+          triggerEntity: entity,
+          entities,
+          relatedFields,
+          triggerValues: { ...record.values, ...next },
+          triggerRecordId: record.id,
+          currentValues: next,
+        });
+      }
+      setValues(next);
+    })();
   }
 
   return (
@@ -1254,6 +1265,7 @@ function TaskFillFieldsDialogBody({
           <div className="flex w-full flex-wrap gap-2">
             <Button
               type="button"
+              loading={false}
               disabled={
                 busy || loading || !task || !record || uploadBlocksComplete
               }
@@ -1262,16 +1274,21 @@ function TaskFillFieldsDialogBody({
                 selectedOutcome.color && "hover:opacity-90",
               )}
               style={automationOutcomeButtonStyle(selectedOutcome.color)}
-              onClick={() => void handleComplete(selectedOutcome.id)}
+              onClick={() => {
+                void handleComplete(selectedOutcome.id);
+              }}
             >
-              {busy ? (
+              {busy && pendingOutcomeId === selectedOutcome.id ? (
                 <Loader2 className="size-4 animate-spin" aria-hidden />
               ) : null}
-              {busy ? "Сохранение…" : selectedOutcome.label}
+              {busy && pendingOutcomeId === selectedOutcome.id
+                ? "Сохранение…"
+                : selectedOutcome.label}
             </Button>
             {!formUpfront ? (
               <Button
                 type="button"
+                loading={false}
                 variant="outline"
                 disabled={busy || loading}
                 onClick={() => {
@@ -1285,27 +1302,33 @@ function TaskFillFieldsDialogBody({
           </div>
         ) : (
           <div className="flex w-full flex-wrap gap-2">
-            {(task?.config.outcomes ?? []).map((outcome) => (
-              <Button
-                key={outcome.id}
-                type="button"
-                disabled={
-                  busy ||
-                  loading ||
-                  !task ||
-                  !record ||
-                  (uploadBlocksComplete && !outcomeNeedsInput(outcome))
-                }
-                className={cn("gap-2", outcome.color && "hover:opacity-90")}
-                style={automationOutcomeButtonStyle(outcome.color)}
-                onClick={() => handleOutcomeClick(outcome)}
-              >
-                {busy ? (
-                  <Loader2 className="size-4 animate-spin" aria-hidden />
-                ) : null}
-                {busy ? "Сохранение…" : outcome.label}
-              </Button>
-            ))}
+            {(task?.config.outcomes ?? []).map((outcome) => {
+              const saving = busy && pendingOutcomeId === outcome.id;
+              return (
+                <Button
+                  key={outcome.id}
+                  type="button"
+                  loading={false}
+                  disabled={
+                    busy ||
+                    loading ||
+                    !task ||
+                    !record ||
+                    (uploadBlocksComplete && !outcomeNeedsInput(outcome))
+                  }
+                  className={cn("gap-2", outcome.color && "hover:opacity-90")}
+                  style={automationOutcomeButtonStyle(outcome.color)}
+                  onClick={() => {
+                    handleOutcomeClick(outcome);
+                  }}
+                >
+                  {saving ? (
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                  ) : null}
+                  {saving ? "Сохранение…" : outcome.label}
+                </Button>
+              );
+            })}
           </div>
         )}
         <div className="flex w-full flex-wrap gap-2">

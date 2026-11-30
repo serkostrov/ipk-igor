@@ -475,6 +475,8 @@ function TaskWorkspaceBody({
   }, [entity, entities, record, task.id, task.triggerOptionId]);
 
   const [busy, setBusy] = useState(false);
+  /** Which outcome is in-flight — only that button shows «Сохранение…». */
+  const [pendingOutcomeId, setPendingOutcomeId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const requireTime = automationRequiresTimeTracking(task.config.materials);
   const uploadTarget = resolveEffectiveUploadTarget({
@@ -1086,6 +1088,7 @@ function TaskWorkspaceBody({
   async function run(outcomeId: string) {
     if (busy) return;
     setBusy(true);
+    setPendingOutcomeId(outcomeId);
     setError(null);
     try {
       const validationError = await validateForOutcome(outcomeId);
@@ -1137,6 +1140,7 @@ function TaskWorkspaceBody({
       );
     } finally {
       setBusy(false);
+      setPendingOutcomeId(null);
     }
   }
 
@@ -1581,22 +1585,28 @@ function TaskWorkspaceBody({
               <>
                 <Button
                   type="button"
+                  loading={false}
                   disabled={busy || !record || uploadBlocksComplete}
                   className={cn(
                     "gap-2",
                     selectedOutcome.color && "hover:opacity-90",
                   )}
                   style={automationOutcomeButtonStyle(selectedOutcome.color)}
-                  onClick={() => void run(selectedOutcome.id)}
+                  onClick={() => {
+                    void run(selectedOutcome.id);
+                  }}
                 >
-                  {busy ? (
+                  {busy && pendingOutcomeId === selectedOutcome.id ? (
                     <Loader2 className="size-4 animate-spin" aria-hidden />
                   ) : null}
-                  {busy ? "Сохранение…" : selectedOutcome.label}
+                  {busy && pendingOutcomeId === selectedOutcome.id
+                    ? "Сохранение…"
+                    : selectedOutcome.label}
                 </Button>
                 {!formUpfront ? (
                   <Button
                     type="button"
+                    loading={false}
                     variant="outline"
                     disabled={busy}
                     onClick={() => {
@@ -1609,25 +1619,31 @@ function TaskWorkspaceBody({
                 ) : null}
               </>
             ) : (
-              task.config.outcomes.map((outcome) => (
-                <Button
-                  key={outcome.id}
-                  type="button"
-                  disabled={
-                    busy ||
-                    !record ||
-                    (uploadBlocksComplete && !outcomeNeedsInput(outcome))
-                  }
-                  className={cn("gap-2", outcome.color && "hover:opacity-90")}
-                  style={automationOutcomeButtonStyle(outcome.color)}
-                  onClick={() => handleOutcomeClick(outcome.id)}
-                >
-                  {busy ? (
-                    <Loader2 className="size-4 animate-spin" aria-hidden />
-                  ) : null}
-                  {busy ? "Сохранение…" : outcome.label}
-                </Button>
-              ))
+              task.config.outcomes.map((outcome) => {
+                const saving = busy && pendingOutcomeId === outcome.id;
+                return (
+                  <Button
+                    key={outcome.id}
+                    type="button"
+                    loading={false}
+                    disabled={
+                      busy ||
+                      !record ||
+                      (uploadBlocksComplete && !outcomeNeedsInput(outcome))
+                    }
+                    className={cn("gap-2", outcome.color && "hover:opacity-90")}
+                    style={automationOutcomeButtonStyle(outcome.color)}
+                    onClick={() => {
+                      handleOutcomeClick(outcome.id);
+                    }}
+                  >
+                    {saving ? (
+                      <Loader2 className="size-4 animate-spin" aria-hidden />
+                    ) : null}
+                    {saving ? "Сохранение…" : outcome.label}
+                  </Button>
+                );
+              })
             )}
           </div>
         </footer>
