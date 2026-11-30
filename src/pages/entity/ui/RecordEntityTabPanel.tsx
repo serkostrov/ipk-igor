@@ -2200,15 +2200,18 @@ export function RecordEntityTabPanel({
   }, [currentUserRecordId]);
 
   /**
-   * Constrain row edits for heads (own depts) and lead GIP (only «ГИП» rows).
-   * Chief engineer: all rows visible, none editable.
+   * Constrain row edits for lead GIP (only «ГИП» rows).
+   * Department heads and chief engineer: browse/card is view-only
+   * (heads fill in their automation task, not here).
    * Admins / managers keep full edit (`null`).
    */
   const editableDeptRecordIdsValue = useAsyncValue(async () => {
     if (!isDeptCalculationsEntity(linkedEntity)) return null;
-    if (isTkpChiefEngineerRole(role)) return new Set<string>();
+    if (isTkpChiefEngineerRole(role) || isTkpDepartmentHeadRole(role)) {
+      return new Set<string>();
+    }
     const forceLeadGip = isTkpLeadGipRole(role);
-    if (!restrictDeptToOwn && !forceLeadGip) return null;
+    if (!forceLeadGip) return null;
     return resolveEditableDeptCalculationRecordIds({
       entity: linkedEntity,
       records,
@@ -2216,7 +2219,7 @@ export function RecordEntityTabPanel({
       assigneeUserId: currentUserRecordId,
       assigneeUserIds: deptCalcViewerUserIds,
       leadParent: deptCalcLeadParent,
-      restrictToOwnDepartments: restrictDeptToOwn,
+      restrictToOwnDepartments: false,
       forceLeadGip,
     });
   }, [

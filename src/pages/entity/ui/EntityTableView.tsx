@@ -326,11 +326,16 @@ function DeptCalculationsEntityTableView({
       : EMPTY_DEPT_CALCULATION_RECORDS
     : records;
 
+  // Heads browse their own rows read-only; fill happens in the automation task.
+  // Admin (`isTkpDepartmentHeadRole` → false) keeps full edit.
+  const editableRecordIds = needsFilter ? new Set<string>() : null;
+
   return (
     <DeptCalculationsView
       entity={entity}
       records={visibleRecords}
-      onEditRecord={onEditRecord}
+      editableRecordIds={editableRecordIds}
+      onEditRecord={needsFilter ? undefined : onEditRecord}
     />
   );
 }

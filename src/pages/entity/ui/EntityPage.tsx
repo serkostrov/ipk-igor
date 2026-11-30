@@ -40,6 +40,7 @@ import {
   useCanEntity,
   useCanInviteUsers,
   useCanSettingsTab,
+  useCurrentRole,
 } from "@/entities/access";
 import { isSupabaseConfigured } from "@/shared/api/supabase";
 import {
@@ -50,7 +51,10 @@ import {
   useAppNavigate,
 } from "@/shared/lib/navigation";
 import { EntityTimelineSettingsDialog } from "@/features/manage-entities";
-import { isDeptCalculationsEntity } from "@/features/hardcode";
+import {
+  isDeptCalculationsEntity,
+  isTkpDepartmentHeadRole,
+} from "@/features/hardcode";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { EntityRecordPage } from "./EntityRecordPage";
 import { EntityKanbanView } from "./EntityKanbanView";
@@ -150,10 +154,12 @@ export function EntityPage({
   const location = useAppLocation();
   const { go, replace, back, openRecord } = useAppNavigate();
   const locationState = useAppLocationState();
+  const role = useCurrentRole();
   const canReadEntity = useCanEntity(entityId, "read");
   const canCreateEntity = useCanEntity(entityId, "create");
   const canInvite = useCanInviteUsers();
   const canOpenEntitySettings = useCanSettingsTab("entities");
+  const deptCalcBrowseReadOnly = isTkpDepartmentHeadRole(role);
   const locationView =
     location.type === "entity" && location.entityId === entityId
       ? location.view
@@ -421,7 +427,14 @@ export function EntityPage({
           <DeptCalculationsView
             entity={currentEntity}
             records={scope.records}
-            onEditRecord={canOpenRecord ? editRecordLocal : undefined}
+            editableRecordIds={
+              deptCalcBrowseReadOnly ? new Set<string>() : null
+            }
+            onEditRecord={
+              canOpenRecord && !deptCalcBrowseReadOnly
+                ? editRecordLocal
+                : undefined
+            }
           />
         );
       }
