@@ -301,26 +301,9 @@ const TKP_CONTEXT_TABS = [
 ];
 
 function deptCalcContextActions() {
-  return [
-    viewField(
-      [NEW.tkpCalcDeadline, NEW.tkpHeadsComment],
-      [
-        {
-          id: "view-lead-gip-comment",
-          linkedTabId: "",
-          relationFieldId: F.tkpLead,
-          fieldId: NEW.leadGipComment,
-        },
-        {
-          id: "view-lead-comment",
-          linkedTabId: "",
-          relationFieldId: F.tkpLead,
-          fieldId: F.leadComment,
-        },
-      ],
-    ),
-    viewTabs(TKP_CONTEXT_TABS),
-  ];
+  // Step 7: only «Срок расчёта» for viewing — heads / GIP / manager comments
+  // clutter the fill form (ТЗ: department rows + deadline context).
+  return [viewField([NEW.tkpCalcDeadline]), viewTabs(TKP_CONTEXT_TABS)];
 }
 
 function approveContextActions() {
