@@ -38,7 +38,6 @@ import {
 } from "@/entities/entity";
 import {
   ROLE_ADMIN_ID,
-  isGeneralDirectorRole,
   normalizeEntityAccess,
   type DataScope,
   type EntityAccess,
@@ -415,10 +414,7 @@ export function canDeleteAutomationTasks(
 /** Visibility scope for automation tasks list / task page. */
 export function automationTasksScope(role: Role | null | undefined): DataScope {
   if (!role || isAdminRole(role)) return "all";
-  // Business rule: ГД always sees only tasks where they are the assignee —
-  // even if Role Editor was left on «Все задания» (wide TKP record ACL
-  // must not open every process step in the inbox).
-  if (isGeneralDirectorRole(role)) return "own";
+  // Source of truth: Role Editor → «Задания автоматизации» scope.
   return role.permissions.automationTasksScope ?? "all";
 }
 

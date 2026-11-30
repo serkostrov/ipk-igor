@@ -1,6 +1,9 @@
 /**
- * Pin automationTasksScope=own for General Director roles so the automation
- * task inbox/table only loads tasks assigned to the signed-in user.
+ * Default seed: set automationTasksScope=own for General Director roles so
+ * the inbox only loads tasks assigned to the signed-in user.
+ *
+ * Scope is editable in Role Editor (not a runtime hardcode). This script only
+ * aligns the stand document when the role was left on «Все задания».
  *
  * Targets:
  *  - role-general-director
@@ -96,7 +99,13 @@ async function main() {
     if (!isGeneralDirectorRole(role)) continue;
     const prev = role.permissions?.automationTasksScope;
     const canAccess = role.permissions?.canAccessAutomationTasks === true;
-    if (prev === "own" && canAccess) {
+    if (
+      prev === "own" &&
+      canAccess &&
+      role.permissions?.automationTasksScopeEntityId == null &&
+      (role.permissions?.automationTasksScopeFilter == null ||
+        role.permissions?.automationTasksScopeFilter?.length === 0)
+    ) {
       console.log(`${role.id} (${role.name}): already own`);
       continue;
     }
@@ -118,20 +127,17 @@ async function main() {
     return;
   }
   if (dryRun) {
-    console.log(`[dry-run] would update ${changedRoles} role(s)`);
+    console.log(`DRY_RUN: would update ${changedRoles} role(s)`);
     return;
   }
   await api("app_documents?key=eq.roles", {
     method: "PATCH",
-    body: JSON.stringify({
-      value: doc,
-      updated_at: new Date().toISOString(),
-    }),
+    body: JSON.stringify({ value: doc }),
   });
-  console.log("ok");
+  console.log(`Updated ${changedRoles} role(s).`);
 }
 
-main().catch((err) => {
-  console.error(err);
+main().catch((error) => {
+  console.error(error);
   process.exit(1);
 });
