@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { isGeneralDirectorRole, useCurrentRole } from "@/entities/access";
+import { useCurrentRole } from "@/entities/access";
 import {
   collectDeptCalculationSiblingRecords,
   collectTkpStageDepartmentPairs,
@@ -27,7 +27,7 @@ import {
   filterDeptCalculationRecordsForAssignee,
   isTkpAnalysisEntity,
   isTkpDepartmentHeadRole,
-  isTkpChiefEngineerRole,
+  isTkpDeptCalculationsBrowseOnlyRole,
   isTkpGipRole,
   isTkpLeadGipRole,
   resolveDeptCalculationsHostFields,
@@ -235,11 +235,11 @@ export function TaskRelatedAskFields({
   const role = useCurrentRole();
   const currentUserRecordId = useCurrentUserRecordId();
   const restrictToOwnDepartments = isTkpDepartmentHeadRole(role);
-  const isChiefEngineer = isTkpChiefEngineerRole(role);
-  const isGeneralDirector = isGeneralDirectorRole(role);
-  /** Lead GIP may edit «ГИП» rows; chief / GD are view-only on all rows. */
+  /** Chief / GD / commercial head: every dept visible, none editable. */
+  const browseOnlyDeptCalcs = isTkpDeptCalculationsBrowseOnlyRole(role);
+  /** Lead GIP may edit «ГИП» rows; browse-only roles stay view-only. */
   const forceLeadGip = isTkpLeadGipRole(role);
-  const forceShowAllDepartments = isTkpGipRole(role) || isGeneralDirector;
+  const forceShowAllDepartments = isTkpGipRole(role) || browseOnlyDeptCalcs;
   const viewerUserIds = useMemo(() => {
     const sessionId = getSessionUser()?.id ?? null;
     return [assigneeUserId, currentUserRecordId, sessionId].filter(
@@ -310,8 +310,8 @@ export function TaskRelatedAskFields({
 
   const editableDeptRecordIdsValue = useAsyncValue(async () => {
     if (!deptBundle) return null;
-    // Chief / GD: every department is visible, none editable.
-    if (isChiefEngineer || isGeneralDirector) return new Set<string>();
+    // Browse-only roles: every department is visible, none editable.
+    if (browseOnlyDeptCalcs) return new Set<string>();
     const live =
       entities.find((item) => item.id === deptBundle.entity.id) ??
       deptBundle.entity;
@@ -327,12 +327,11 @@ export function TaskRelatedAskFields({
     });
   }, [
     assigneeUserId,
+    browseOnlyDeptCalcs,
     deptBundle,
     deptTableRecords,
     entities,
     forceLeadGip,
-    isChiefEngineer,
-    isGeneralDirector,
     restrictToOwnDepartments,
     softFillParent,
     viewerUserIds,
@@ -341,7 +340,7 @@ export function TaskRelatedAskFields({
     editableDeptRecordIdsValue.status === "ready"
       ? editableDeptRecordIdsValue.value
       : // Avoid flashing full-edit controls while the async set resolves.
-        isChiefEngineer || isGeneralDirector || restrictToOwnDepartments
+        browseOnlyDeptCalcs || restrictToOwnDepartments
         ? new Set<string>()
         : null;
 
@@ -484,7 +483,7 @@ export function TaskRelatedAskFields({
               // Heads fill lines inline («Строка»); the card pencil opens the
               // full host dialog and must stay hidden for that role.
               onEditRecord={
-                disabled || restrictToOwnDepartments
+                disabled || restrictToOwnDepartments || browseOnlyDeptCalcs
                   ? undefined
                   : (record) => setEditingDeptRecord(record)
               }
@@ -492,7 +491,8 @@ export function TaskRelatedAskFields({
           )}
           {deptEntityForEdit &&
           editingDeptRecord &&
-          !restrictToOwnDepartments ? (
+          !restrictToOwnDepartments &&
+          !browseOnlyDeptCalcs ? (
             <EntityRecordDialog
               open
               onOpenChange={(open) => {

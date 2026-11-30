@@ -103,6 +103,7 @@ import { getSessionUser } from "@/entities/session";
 import {
   isDeptCalculationsEntity,
   isTkpDepartmentHeadRole,
+  isTkpDeptCalculationsBrowseOnlyRole,
 } from "@/features/hardcode";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { pluralRu } from "@/shared/lib/plural";
@@ -304,6 +305,7 @@ function DeptCalculationsEntityTableView({
   const { entities } = useEntityConfig();
   const currentUserRecordId = useCurrentUserRecordId();
   const needsFilter = isTkpDepartmentHeadRole(role);
+  const browseOnly = isTkpDeptCalculationsBrowseOnlyRole(role);
   const filtered = useAsyncValue(() => {
     if (!needsFilter) return Promise.resolve(records);
     const sessionId = getSessionUser()?.id ?? null;
@@ -326,16 +328,17 @@ function DeptCalculationsEntityTableView({
       : EMPTY_DEPT_CALCULATION_RECORDS
     : records;
 
-  // Heads browse their own rows read-only; fill happens in the automation task.
-  // Admin (`isTkpDepartmentHeadRole` → false) keeps full edit.
-  const editableRecordIds = needsFilter ? new Set<string>() : null;
+  // Heads / browse-only roles: read-only here; heads fill in the task.
+  // Admin keeps full edit (`null`).
+  const readOnlyBrowse = needsFilter || browseOnly;
+  const editableRecordIds = readOnlyBrowse ? new Set<string>() : null;
 
   return (
     <DeptCalculationsView
       entity={entity}
       records={visibleRecords}
       editableRecordIds={editableRecordIds}
-      onEditRecord={needsFilter ? undefined : onEditRecord}
+      onEditRecord={readOnlyBrowse ? undefined : onEditRecord}
     />
   );
 }

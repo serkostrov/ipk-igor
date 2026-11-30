@@ -116,7 +116,6 @@ import {
   filterVisibleEntityRecords,
   readVisibleEntityRecords,
   useCurrentRole,
-  isGeneralDirectorRole,
   useDisplayValueContext,
   type Role,
 } from "@/entities/access";
@@ -124,8 +123,8 @@ import { getSessionUser } from "@/entities/session";
 import {
   isDeptCalculationsEntity,
   isTkpAnalysisEntity,
-  isTkpChiefEngineerRole,
   isTkpDepartmentHeadRole,
+  isTkpDeptCalculationsBrowseOnlyRole,
   isTkpLeadGipRole,
   TkpReviewHardcodeSlot,
 } from "@/features/hardcode";
@@ -1952,14 +1951,13 @@ export function RecordEntityTabPanel({
   const canDelete = canEntity(role, linkedEntity.id, "delete");
   const currentUserRecordId = useCurrentUserRecordId();
   const restrictDeptToOwn = isTkpDepartmentHeadRole(role);
+  const browseOnlyDeptCalcs = isTkpDeptCalculationsBrowseOnlyRole(role);
   /** Dept-calc table: approve/browse roles must not add rows even if ACL drifts. */
   const canAddLinked =
     canCreate &&
     !(
       isDeptCalculationsEntity(linkedEntity) &&
-      (isTkpChiefEngineerRole(role) ||
-        isTkpDepartmentHeadRole(role) ||
-        isGeneralDirectorRole(role))
+      (browseOnlyDeptCalcs || restrictDeptToOwn)
     );
   const parentLinkFieldId =
     resolveLinkedTabParentLinkFieldId(tab, linkedEntity, parentEntityId) ??
@@ -2211,17 +2209,13 @@ export function RecordEntityTabPanel({
 
   /**
    * Constrain row edits for lead GIP (only «ГИП» rows).
-   * Department heads, chief engineer, and GD: view-only on this table
-   * (heads fill in their automation task; GD/chief only approve).
+   * Department heads + browse-only roles (chief / GD / commercial head):
+   * view-only on this table (heads fill in their automation task).
    * Admins / managers keep full edit (`null`).
    */
   const editableDeptRecordIdsValue = useAsyncValue(async () => {
     if (!isDeptCalculationsEntity(linkedEntity)) return null;
-    if (
-      isTkpChiefEngineerRole(role) ||
-      isTkpDepartmentHeadRole(role) ||
-      isGeneralDirectorRole(role)
-    ) {
+    if (browseOnlyDeptCalcs || restrictDeptToOwn) {
       return new Set<string>();
     }
     const forceLeadGip = isTkpLeadGipRole(role);
@@ -2237,6 +2231,7 @@ export function RecordEntityTabPanel({
       forceLeadGip,
     });
   }, [
+    browseOnlyDeptCalcs,
     currentUserRecordId,
     deptCalcLeadParent,
     deptCalcViewerUserIds,
@@ -2249,7 +2244,9 @@ export function RecordEntityTabPanel({
   const editableDeptRecordIds =
     editableDeptRecordIdsValue.status === "ready"
       ? editableDeptRecordIdsValue.value
-      : null;
+      : browseOnlyDeptCalcs || restrictDeptToOwn
+        ? new Set<string>()
+        : null;
 
   /** Hardcode: GIP cost summary above the departments table on TKP. */
   const tkpGipSummary =
@@ -2341,7 +2338,7 @@ export function RecordEntityTabPanel({
               leadParent={deptCalcLeadParent}
               editableRecordIds={readOnly ? new Set() : editableDeptRecordIds}
               onEditRecord={
-                readOnly || restrictDeptToOwn
+                readOnly || restrictDeptToOwn || browseOnlyDeptCalcs
                   ? undefined
                   : (record) => setDialogRecord(record)
               }

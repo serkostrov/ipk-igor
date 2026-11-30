@@ -172,7 +172,9 @@ export {
 } from "./tkp-review/model/match-related";
 export {
   isTkpChiefEngineerRole,
+  isTkpCommercialGroupHeadRole,
   isTkpDepartmentHeadRole,
+  isTkpDeptCalculationsBrowseOnlyRole,
   isTkpGipRole,
   isTkpLeadGipRole,
   resolveTkpReviewCostVisibility,
