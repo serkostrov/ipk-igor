@@ -37,6 +37,7 @@ DECLARE
   max_revision integer;
   calc jsonb := p_calculation_snapshot;
   updated public.tkp_price_revisions%ROWTYPE;
+  revision_uuid uuid;
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Необходима авторизация';
@@ -45,6 +46,13 @@ BEGIN
   IF p_revision_id IS NULL OR btrim(p_revision_id) = '' THEN
     RAISE EXCEPTION 'revision_id обязателен';
   END IF;
+
+  BEGIN
+    revision_uuid := btrim(p_revision_id)::uuid;
+  EXCEPTION
+    WHEN invalid_text_representation THEN
+      RAISE EXCEPTION 'Некорректный идентификатор ревизии';
+  END;
 
   IF p_price_mode NOT IN ('coefficient', 'manual') THEN
     RAISE EXCEPTION 'Некорректный режим цены';
@@ -57,7 +65,7 @@ BEGIN
   SELECT *
   INTO target
   FROM public.tkp_price_revisions
-  WHERE id = btrim(p_revision_id)
+  WHERE id = revision_uuid
   FOR UPDATE;
 
   IF NOT FOUND THEN

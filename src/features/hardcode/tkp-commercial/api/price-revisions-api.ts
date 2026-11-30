@@ -122,7 +122,14 @@ export async function updateTkpPriceRevision(
     p_created_by_name: input.createdByName ?? null,
   });
 
-  if (error) throw error;
+  if (error) {
+    const message = error.message?.trim() || "Не удалось обновить ревизию цены";
+    throw new Error(
+      /could not find the function|PGRST202/i.test(message)
+        ? "Обновление ревизии недоступно на сервере. Обновите базу (update_tkp_price_revision)."
+        : message,
+    );
+  }
   const row = data as TkpPriceRevisionRow;
   return mapRow(row);
 }
