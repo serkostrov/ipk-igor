@@ -87,6 +87,10 @@ function bandLabel(day: number) {
   return `${MONTHS[month - 1]} ${year}`;
 }
 
+function dayLabel(day: number) {
+  return formatDateDisplay(fromDayNumber(day)).slice(0, 5);
+}
+
 /** Ограниченное окно графика, которое всегда содержит выбранную дату. */
 export function buildGraphColumns(
   scale: GraphScale,
@@ -125,12 +129,12 @@ export function buildGraphColumns(
     if (scale === "day") {
       next = day + 1;
       key = String(day);
-      label = fromDayNumber(day).slice(8, 10);
+      label = dayLabel(day);
       band = bandLabel(day);
     } else if (scale === "week") {
       next = day + 7;
       key = String(day);
-      label = formatDateDisplay(fromDayNumber(day));
+      label = `${dayLabel(day)}–${dayLabel(next - 1)}`;
       band = bandLabel(day);
     } else if (scale === "month") {
       const { year, month } = parseYearMonth(day);

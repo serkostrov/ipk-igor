@@ -11,8 +11,13 @@ import {
 } from "@/shared/ui/table";
 import { moneyOrDash } from "../../deal-card/model/format";
 import { DealRecordLink } from "../../deal-card/ui/shared";
+import { paymentDeviation } from "../model/amounts";
 import { buildPaymentPlanTree, type PaymentPlanNode } from "../model/plan-tree";
 import type { PaymentRow } from "../model/types";
+import {
+  PaymentAmountBreakdown,
+  PaymentDeviationValue,
+} from "./PaymentAmountBreakdown";
 import { tableCellClass, tableHeadClass } from "./table-styles";
 import type { OpenRecord } from "./types";
 
@@ -77,14 +82,24 @@ export function PaymentPlanTree({
             )}
           </div>
         </TableCell>
-        {[node.amount, node.paid, node.remaining].map((value, index) => (
-          <TableCell
-            key={index}
-            className={`${tableCellClass} text-right text-xs tabular-nums`}
-          >
-            {moneyOrDash(value)}
-          </TableCell>
-        ))}
+        <TableCell className={tableCellClass}>
+          <PaymentAmountBreakdown amount={node.planned} />
+        </TableCell>
+        <TableCell className={tableCellClass}>
+          <PaymentAmountBreakdown amount={node.received} />
+        </TableCell>
+        <TableCell
+          className={`${tableCellClass} text-right text-xs tabular-nums`}
+        >
+          <PaymentDeviationValue
+            value={paymentDeviation(node.planned.amount, node.received.amount)}
+          />
+        </TableCell>
+        <TableCell
+          className={`${tableCellClass} text-right text-xs tabular-nums`}
+        >
+          {moneyOrDash(node.remaining)}
+        </TableCell>
       </TableRow>
     );
   }
@@ -107,17 +122,17 @@ export function PaymentPlanTree({
         <Table
           className="table-fixed"
           containerClassName="overflow-visible"
-          style={{ minWidth: 640 }}
+          style={{ minWidth: 880 }}
         >
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead className={tableHeadClass}>
                 Плановые поступления
               </TableHead>
-              {["План", "Факт", "Остаток"].map((label) => (
+              {["План", "Факт", "Отклонение", "Остаток"].map((label, index) => (
                 <TableHead
                   key={label}
-                  className={`${tableHeadClass} w-32 text-right`}
+                  className={`${tableHeadClass} ${index < 2 ? "w-44" : "w-32"}`}
                 >
                   {label}
                 </TableHead>

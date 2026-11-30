@@ -23,15 +23,18 @@ import { DealEmptyState } from "../../deal-card/ui/shared";
 import { moneyOrDash } from "../../deal-card/model/format";
 import { usePaymentCalendar } from "../lib/use-payment-calendar";
 import { listMissingPaymentCalendarSources } from "../match";
+import { paymentDeviation } from "../model/amounts";
 import {
   countByStatus,
   EMPTY_PAYMENT_FILTERS,
   filterPaymentRows,
+  filterReceiptRows,
   filterUnallocated,
   summarizePayments,
   summarizePaymentPeriod,
 } from "../model/filters";
 import { GRAPH_SCALES, parseGraphScale, type GraphScale } from "../model/graph";
+import { buildReceiptRows, summarizeReceiptRows } from "../model/receipt-rows";
 import type {
   PaymentCalendarFilters,
   PaymentCalendarSection,
@@ -39,13 +42,20 @@ import type {
 } from "../model/types";
 import { PaymentFilterBar } from "./PaymentFilterBar";
 import { CalendarSection } from "./CalendarSection";
+import {
+  PaymentAmountBreakdown,
+  PaymentDeviationValue,
+} from "./PaymentAmountBreakdown";
 import { PaymentGraph } from "./PaymentGraph";
 import { PaymentTable } from "./PaymentTable";
 import { PaymentPlanTree } from "./PaymentPlanTree";
+import { ReceiptTable } from "./ReceiptTable";
+import { PAYMENT_TABLE_MIN_WIDTH } from "./table-styles";
 import { UnallocatedTable } from "./UnallocatedTable";
 import type { OpenRecord } from "./types";
 
 type CalendarView = "table" | "graph";
+type TableMode = "plan" | "receipts";
 
 const VIEW_OPTIONS = [
   { value: "table", label: "Таблица", Icon: Table2 },
@@ -108,6 +118,7 @@ export function PaymentCalendarPage({
   const { sources, ready, calendar, today } = usePaymentCalendar();
   const { records: ddsRecords } = useEntityRecordScope(sources?.dds ?? null);
   const [view, setView] = useState<CalendarView>("table");
+  const [tableMode, setTableMode] = useState<TableMode>("plan");
   const [scale, setScale] = useState<GraphScale>("month");
   const [filters, setFilters] = useState<PaymentCalendarFilters>(
     EMPTY_PAYMENT_FILTERS,
@@ -121,6 +132,19 @@ export function PaymentCalendarPage({
 
   const rows = useMemo(() => calendar?.rows ?? [], [calendar]);
   const unallocated = useMemo(() => calendar?.unallocated ?? [], [calendar]);
+  const isReceiptMode = view === "table" && tableMode === "receipts";
+  const receiptRows = useMemo(
+    () => (isReceiptMode && calendar ? buildReceiptRows(calendar) : []),
+    [calendar, isReceiptMode],
+  );
+  const filteredReceipts = useMemo(
+    () => filterReceiptRows(receiptRows, filters),
+    [receiptRows, filters],
+  );
+  const receiptTotals = useMemo(
+    () => summarizeReceiptRows(filteredReceipts),
+    [filteredReceipts],
+  );
 
   const filteredRows = useMemo(
     () => filterPaymentRows(rows, filters),
@@ -130,14 +154,10 @@ export function PaymentCalendarPage({
     () => filterUnallocated(unallocated, filters),
     [unallocated, filters],
   );
-  const totals = useMemo(() => {
-    const sums = summarizePayments(filteredRows, []);
-    return {
-      planned: sums.planned,
-      received: sums.received,
-      remaining: sums.expected + sums.overdue,
-    };
-  }, [filteredRows]);
+  const totals = useMemo(
+    () => summarizePayments(filteredRows, []),
+    [filteredRows],
+  );
   const periodSummary = useMemo(
     () => (calendar ? summarizePaymentPeriod(calendar, filters) : null),
     [calendar, filters],
@@ -180,12 +200,25 @@ export function PaymentCalendarPage({
     [filters.contractId, rows, sources?.stage?.id],
   );
 
-  const showUnallocated = filters.section === "unallocated";
-  const total = showUnallocated
-    ? filteredUnallocated.length
-    : filteredRows.length;
+  const onlyUnallocated = filters.section === "unallocated";
+  const includeUnallocated = filters.section == null || onlyUnallocated;
+  const plannedCount = onlyUnallocated ? 0 : filteredRows.length;
+  const total = isReceiptMode
+    ? filteredReceipts.length
+    : plannedCount + (includeUnallocated ? filteredUnallocated.length : 0);
   const currentPage = Math.min(page, Math.max(1, Math.ceil(total / pageSize)));
   const pageStart = (currentPage - 1) * pageSize;
+  const pageEnd = pageStart + pageSize;
+  const pageRows = filteredRows.slice(
+    pageStart,
+    Math.min(pageEnd, plannedCount),
+  );
+  const pageUnallocated = includeUnallocated
+    ? filteredUnallocated.slice(
+        Math.max(0, pageStart - plannedCount),
+        Math.max(0, pageEnd - plannedCount),
+      )
+    : [];
 
   const patchFilters = (patch: Partial<PaymentCalendarFilters>) => {
     setFilters((current) => ({ ...current, ...patch }));
@@ -289,12 +322,18 @@ export function PaymentCalendarPage({
                 counterpartyOptions={counterpartyOptions}
                 contractOptions={contractOptions}
                 stageOptions={stageOptions}
-                sectionCounts={sectionCounts}
+                sectionCounts={isReceiptMode ? undefined : sectionCounts}
                 onChange={patchFilters}
-                onReset={() => patchFilters(EMPTY_PAYMENT_FILTERS)}
+                onReset={() =>
+                  patchFilters(
+                    isReceiptMode
+                      ? { search: "", dateFrom: "", dateTo: "" }
+                      : EMPTY_PAYMENT_FILTERS,
+                  )
+                }
               />
             </CalendarSection>
-            {!showUnallocated && (
+            {!isReceiptMode && !onlyUnallocated && (
               <CalendarSection
                 title="Плановые поступления"
                 storageKey="payment-calendar:plan-tree-open"
@@ -306,7 +345,7 @@ export function PaymentCalendarPage({
                 />
               </CalendarSection>
             )}
-            {periodSummary && (
+            {!isReceiptMode && periodSummary && (
               <CalendarSection
                 title="Итоги за период"
                 storageKey="payment-calendar:period-summary-open"
@@ -315,15 +354,41 @@ export function PaymentCalendarPage({
                   aria-label="Итоги за период"
                   className="flex flex-wrap gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2"
                 >
-                  {[
-                    ["План за период", moneyOrDash(periodSummary.planned)],
-                    ["Факт за период", moneyOrDash(periodSummary.received)],
-                    ["Ожидается", moneyOrDash(periodSummary.expected)],
-                    ["Просрочено", moneyOrDash(periodSummary.overdue)],
-                    ["Оплачено частично", moneyOrDash(periodSummary.partial)],
-                    ["Неоплаченных платежей", periodSummary.unpaidCount],
-                    ["Нераспределено", moneyOrDash(periodSummary.unallocated)],
-                  ].map(([label, value]) => (
+                  {(
+                    [
+                      [
+                        "План за период",
+                        <PaymentAmountBreakdown
+                          amount={periodSummary.planned}
+                        />,
+                      ],
+                      [
+                        "Факт за период",
+                        <PaymentAmountBreakdown
+                          amount={periodSummary.received}
+                        />,
+                      ],
+                      [
+                        "Отклонение",
+                        <PaymentDeviationValue
+                          value={paymentDeviation(
+                            periodSummary.planned.amount,
+                            periodSummary.received.amount,
+                          )}
+                        />,
+                      ],
+                      ["Ожидается", moneyOrDash(periodSummary.expected)],
+                      ["Просрочено", moneyOrDash(periodSummary.overdue)],
+                      ["Оплачено частично", moneyOrDash(periodSummary.partial)],
+                      ["Неоплаченных платежей", periodSummary.unpaidCount],
+                      [
+                        "Нераспределено",
+                        <PaymentAmountBreakdown
+                          amount={periodSummary.unallocated}
+                        />,
+                      ],
+                    ] as const
+                  ).map(([label, value]) => (
                     <div key={label} className="min-w-0">
                       <dt className="text-xs text-muted-foreground">{label}</dt>
                       <dd className="text-sm font-medium tabular-nums">
@@ -336,51 +401,93 @@ export function PaymentCalendarPage({
             )}
 
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-              {
-                <>
-                  <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-                    {total === 0 ? (
-                      <div className="p-4">
-                        <DealEmptyState>
-                          {showUnallocated
-                            ? "Нет нераспределённых поступлений."
-                            : "Нет плановых платежей. План строится по этапам договоров с суммой."}
-                        </DealEmptyState>
-                      </div>
-                    ) : showUnallocated ? (
-                      <UnallocatedTable
-                        items={filteredUnallocated.slice(
-                          pageStart,
-                          pageStart + pageSize,
-                        )}
-                        ddsEntityId={tableProps.ddsEntityId}
-                        onOpenRecord={onOpenRecord}
-                      />
-                    ) : (
+              <div className="shrink-0 border-b border-border px-3 py-2">
+                <Tabs
+                  value={tableMode}
+                  onValueChange={(next) => {
+                    if (next !== "plan" && next !== "receipts") return;
+                    setTableMode(next);
+                    setPage(1);
+                  }}
+                >
+                  <TabsList
+                    aria-label="Режим таблицы"
+                    className="!h-8 gap-0.5 p-0.5"
+                  >
+                    <TabsTrigger
+                      value="plan"
+                      className="h-full flex-none px-2.5 text-xs"
+                    >
+                      По плану
+                    </TabsTrigger>
+                    <TabsTrigger
+                      value="receipts"
+                      className="h-full flex-none px-2.5 text-xs"
+                    >
+                      По поступлениям
+                    </TabsTrigger>
+                  </TabsList>
+                </Tabs>
+              </div>
+              <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+                {total === 0 ? (
+                  <div className="p-4">
+                    <DealEmptyState>
+                      {isReceiptMode
+                        ? "Поступления не найдены."
+                        : onlyUnallocated
+                          ? "Нет нераспределённых поступлений."
+                          : includeUnallocated
+                            ? "Платежи и нераспределённые поступления не найдены."
+                            : "Нет плановых платежей с выбранным статусом."}
+                    </DealEmptyState>
+                  </div>
+                ) : isReceiptMode ? (
+                  <ReceiptTable
+                    ddsEntityId={tableProps.ddsEntityId}
+                    stageEntityId={tableProps.stageEntityId}
+                    onOpenRecord={onOpenRecord}
+                    rows={filteredReceipts.slice(pageStart, pageEnd)}
+                    totals={receiptTotals}
+                  />
+                ) : (
+                  <div style={{ minWidth: PAYMENT_TABLE_MIN_WIDTH }}>
+                    {pageRows.length > 0 ? (
                       <PaymentTable
                         {...tableProps}
-                        rows={filteredRows.slice(
-                          pageStart,
-                          pageStart + pageSize,
-                        )}
+                        rows={pageRows}
                         totals={totals}
                       />
-                    )}
+                    ) : null}
+                    {pageUnallocated.length > 0 ? (
+                      <section aria-label="Нераспределённые поступления">
+                        {!onlyUnallocated ? (
+                          <h2 className="border-t border-border px-3 py-2 text-sm font-medium">
+                            Нераспределённые поступления
+                          </h2>
+                        ) : null}
+                        <UnallocatedTable
+                          items={pageUnallocated}
+                          ddsEntityId={tableProps.ddsEntityId}
+                          onOpenRecord={onOpenRecord}
+                        />
+                      </section>
+                    ) : null}
                   </div>
-                  <TablePagination
-                    page={currentPage}
-                    pageSize={pageSize}
-                    pageSizes={ENTITY_TABLE_PAGE_SIZES}
-                    total={total}
-                    onPageChange={setPage}
-                    onPageSizeChange={(size) => {
-                      if (!isEntityTablePageSize(size)) return;
-                      setPageSize(size);
-                      setPage(1);
-                    }}
-                  />
-                </>
-              }
+                )}
+              </div>
+              <TablePagination
+                page={currentPage}
+                pageSize={pageSize}
+                pageSizes={ENTITY_TABLE_PAGE_SIZES}
+                total={total}
+                onPageChange={setPage}
+                onPageSizeChange={(size) => {
+                  if (!isEntityTablePageSize(size)) return;
+                  setPageSize(size);
+                  setPage(1);
+                }}
+              />
             </div>
           </>
         )}

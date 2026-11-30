@@ -8,19 +8,23 @@ import {
   TableRow,
 } from "@/shared/ui/table";
 import { Button } from "@/shared/ui/button";
+import type { ReactNode } from "react";
 import {
   Popover,
   PopoverContent,
   PopoverTitle,
   PopoverTrigger,
 } from "@/shared/ui/popover";
-import type { PaymentRow } from "../model/types";
+import type { PaymentCalendarSummary, PaymentRow } from "../model/types";
 import { cn } from "@/shared/lib/cn";
 import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
 import { DealRecordLink, DealStatusBadge } from "../../deal-card/ui/shared";
+import { getPaidAmount, paymentDeviation } from "../model/amounts";
 import { KIND_LABELS, STATUS_VIEW } from "../model/labels";
 import { lastReceiptDate } from "../model/schedule";
 import {
+  PAYMENT_TABLE_COLUMNS,
+  PAYMENT_TABLE_MIN_WIDTH,
   tableCellClass,
   tableFootCellClass,
   tableFootLabelClass,
@@ -28,42 +32,21 @@ import {
   tableHeadClass,
 } from "./table-styles";
 import type { PaymentTableProps } from "./types";
+import {
+  PaymentAmountBreakdown,
+  PaymentDeviationValue,
+} from "./PaymentAmountBreakdown";
 
-const COLUMNS = [
-  { label: "План. дата", width: 112 },
-  { label: "Договор", width: 224 },
-  { label: "Этап", width: 224 },
-  { label: "Юрлицо", width: 176 },
-  { label: "Контрагент", width: 192 },
-  { label: "Тип", width: 112 },
-  { label: "Приёмка", width: 128 },
-  { label: "Отсрочка", width: 128 },
-  { label: "План", width: 144 },
-  { label: "Факт. дата", width: 112 },
-  { label: "Факт", width: 144 },
-  { label: "Остаток", width: 144 },
-  { label: "Просрочка, дн.", width: 128 },
-  { label: "Статус", width: 160 },
-  { label: "Операции ДДС", width: 224 },
-  { label: "Поступление", width: 140 },
-] as const;
-
-const TABLE_WIDTH = COLUMNS.reduce((sum, column) => sum + column.width, 0);
 const PLAN_COLUMN = 8;
 const FACT_COLUMN = 10;
-const REMAINING_COLUMN = 11;
+const DEVIATION_COLUMN = 11;
+const REMAINING_COLUMN = 12;
 
 /** «5 раб. дн.» / «10 кал. дн.»; «—», когда срок не задан. */
 function formatPeriod(days: number, kind: "calendar" | "business") {
   if (days <= 0) return "—";
   return `${days} ${kind === "business" ? "раб." : "кал."} дн.`;
 }
-
-export type PaymentTableTotals = {
-  planned: number;
-  received: number;
-  remaining: number;
-};
 
 /** One flat row per payment — the same table look as the DDS section. */
 export function PaymentTable({
@@ -75,24 +58,32 @@ export function PaymentTable({
   onReceive,
   onOpenRecord,
 }: PaymentTableProps & {
-  totals: PaymentTableTotals;
+  totals: Pick<
+    PaymentCalendarSummary,
+    "planned" | "received" | "expected" | "overdue"
+  >;
   onReceive?: (row: PaymentRow) => void;
 }) {
-  const footTotals: Record<number, number> = {
-    [PLAN_COLUMN]: totals.planned,
-    [FACT_COLUMN]: totals.received,
-    [REMAINING_COLUMN]: totals.remaining,
+  const footTotals: Partial<Record<number, ReactNode>> = {
+    [PLAN_COLUMN]: <PaymentAmountBreakdown amount={totals.planned} />,
+    [FACT_COLUMN]: <PaymentAmountBreakdown amount={totals.received} />,
+    [DEVIATION_COLUMN]: (
+      <PaymentDeviationValue
+        value={paymentDeviation(totals.planned.amount, totals.received.amount)}
+      />
+    ),
+    [REMAINING_COLUMN]: moneyOrDash(totals.expected + totals.overdue),
   };
 
   return (
     <Table
       className="table-fixed text-[13px]"
       containerClassName="overflow-visible"
-      style={{ width: TABLE_WIDTH, minWidth: "100%" }}
+      style={{ minWidth: PAYMENT_TABLE_MIN_WIDTH }}
     >
       <TableHeader>
         <TableRow className="border-0 hover:bg-transparent">
-          {COLUMNS.map((column) => (
+          {PAYMENT_TABLE_COLUMNS.map((column) => (
             <TableHead
               key={column.label}
               className={tableHeadClass}
@@ -165,13 +156,18 @@ export function PaymentTable({
                   : "—"}
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
-                {moneyOrDash(row.amount)}
+                <PaymentAmountBreakdown amount={row} />
               </TableCell>
               <TableCell className={tableCellClass}>
                 {dateOrDash(lastReceiptDate(row, receiptsById))}
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
-                {moneyOrDash(row.paid)}
+                <PaymentAmountBreakdown amount={getPaidAmount(row)} />
+              </TableCell>
+              <TableCell className={cn(tableCellClass, "tabular-nums")}>
+                <PaymentDeviationValue
+                  value={paymentDeviation(row.amount, row.paid)}
+                />
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
                 {moneyOrDash(row.remaining)}
@@ -224,9 +220,9 @@ export function PaymentTable({
                                       {dateOrDash(item?.date)}
                                     </p>
                                   </div>
-                                  <span className="shrink-0 tabular-nums">
-                                    {moneyOrDash(share.amount)}
-                                  </span>
+                                  <div className="w-36 shrink-0">
+                                    <PaymentAmountBreakdown amount={share} />
+                                  </div>
                                 </li>
                               );
                             })}
@@ -256,15 +252,16 @@ export function PaymentTable({
       </TableBody>
       <TableFooter className={tableFooterClass}>
         <TableRow className="h-9 hover:bg-transparent">
-          {COLUMNS.map((column, index) => (
-            <TableCell key={column.label} className={tableFootCellClass}>
+          {PAYMENT_TABLE_COLUMNS.map((column, index) => (
+            <TableCell
+              key={column.label}
+              className={cn(tableFootCellClass, "py-1 tabular-nums")}
+            >
               {index === 0 ? (
                 <span className={tableFootLabelClass}>По строкам</span>
-              ) : index in footTotals ? (
-                <span className="block truncate tabular-nums">
-                  {moneyOrDash(footTotals[index])}
-                </span>
-              ) : null}
+              ) : (
+                footTotals[index]
+              )}
             </TableCell>
           ))}
         </TableRow>

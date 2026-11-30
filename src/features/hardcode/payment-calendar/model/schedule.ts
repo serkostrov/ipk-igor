@@ -1,5 +1,10 @@
 import { parseIsoDate } from "@/shared/lib/business-days";
 import { roundMoney } from "../../deal-card/model/calculations";
+import {
+  addPaymentAmounts,
+  splitPaymentAmount,
+  ZERO_PAYMENT_AMOUNT,
+} from "./amounts";
 import { buildStageParts } from "./plan";
 import type {
   CalendarReceipt,
@@ -99,10 +104,15 @@ export function buildPaymentCalendar(input: {
     part: PlannedPart,
     receipt: CalendarReceipt,
     amount: number,
+    rest: number,
     manual = false,
   ) => {
     const list = shares.get(part.key) ?? [];
-    list.push({ receiptId: receipt.id, amount, manual });
+    list.push({
+      receiptId: receipt.id,
+      ...splitPaymentAmount(receipt, amount, roundMoney(receipt.amount - rest)),
+      manual,
+    });
     shares.set(part.key, list);
     open.set(part.key, roundMoney((open.get(part.key) ?? 0) - amount));
   };
@@ -117,7 +127,7 @@ export function buildPaymentCalendar(input: {
     const rest = manualRest.get(receipt.id) ?? receipt.amount;
     const part = partByKey.get(`${allocation.stageId}:${allocation.partKind}`);
     const amount = Math.min(rest, allocation.amount);
-    if (part && amount > 0) assign(part, receipt, amount, true);
+    if (part && amount > 0) assign(part, receipt, amount, rest, true);
     manualRest.set(
       receipt.id,
       part && amount > 0 ? roundMoney(rest - amount) : rest,
@@ -160,22 +170,27 @@ export function buildPaymentCalendar(input: {
             : undefined;
       if (match) {
         const amount = Math.min(rest, open.get(match.key) ?? 0);
-        assign(match, receipt, amount);
+        assign(match, receipt, amount, rest);
         rest = roundMoney(rest - amount);
       }
     }
-    if (rest > 0) unallocated.push({ receipt, amount: rest });
+    if (rest > 0) {
+      unallocated.push({
+        receipt,
+        ...splitPaymentAmount(receipt, rest, roundMoney(receipt.amount - rest)),
+      });
+    }
   }
 
   const rows = parts.map((part): PaymentRow => {
     const receipts = shares.get(part.key) ?? [];
-    const paid = roundMoney(
-      receipts.reduce((sum, share) => sum + share.amount, 0),
-    );
+    const received = receipts.reduce(addPaymentAmounts, ZERO_PAYMENT_AMOUNT);
+    const paid = roundMoney(received.amount);
     const status = resolveStatus(part, paid, input.today);
     return {
       ...part,
       paid,
+      paidWithoutVat: received.amountWithoutVat,
       remaining: roundMoney(Math.max(0, part.amount - paid)),
       overdueDays:
         status === "overdue" && part.dueDate

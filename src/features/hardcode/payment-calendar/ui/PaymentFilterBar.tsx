@@ -85,7 +85,7 @@ export function PaymentFilterBar({
   contractOptions: readonly RecordRef[];
   stageOptions: readonly RecordRef[];
   /** Количество платежей по статусам и нераспределённых операций. */
-  sectionCounts: Record<PaymentCalendarSection, number>;
+  sectionCounts?: Record<PaymentCalendarSection, number>;
   onChange: (patch: Partial<PaymentCalendarFilters>) => void;
   onReset: () => void;
 }) {
@@ -93,11 +93,12 @@ export function PaymentFilterBar({
     filters.search.trim() !== "" ||
     filters.dateFrom !== "" ||
     filters.dateTo !== "" ||
-    filters.legalId != null ||
-    filters.counterpartyId != null ||
-    filters.contractId != null ||
-    filters.stageId != null ||
-    filters.section != null;
+    (sectionCounts != null &&
+      (filters.legalId != null ||
+        filters.counterpartyId != null ||
+        filters.contractId != null ||
+        filters.stageId != null ||
+        filters.section != null));
   const sectionLabel = (section: PaymentCalendarSection) =>
     section === "unallocated" ? UNALLOCATED_LABEL : STATUS_VIEW[section].label;
   const selectedSection = filters.section;
@@ -128,65 +129,73 @@ export function PaymentFilterBar({
         to={filters.dateTo}
         onChange={(dateFrom, dateTo) => onChange({ dateFrom, dateTo })}
       />
-      <RefFilter
-        id="payment-calendar-legal"
-        label="Юрлицо"
-        value={filters.legalId}
-        options={legalOptions}
-        onChange={(legalId) => onChange({ legalId })}
-      />
-      <RefFilter
-        id="payment-calendar-counterparty"
-        label="Контрагент"
-        value={filters.counterpartyId}
-        options={counterpartyOptions}
-        onChange={(counterpartyId) => onChange({ counterpartyId })}
-      />
-      <RefFilter
-        id="payment-calendar-contract"
-        label="Договор"
-        value={filters.contractId}
-        options={contractOptions}
-        onChange={(contractId) => onChange({ contractId, stageId: null })}
-      />
-      <RefFilter
-        id="payment-calendar-stage"
-        label="Этап"
-        value={filters.stageId}
-        options={stageOptions}
-        onChange={(stageId) => onChange({ stageId })}
-      />
-      <Select
-        value={selectedSection ?? ALL}
-        onValueChange={(next) =>
-          onChange({
-            section:
-              next === ALL ? null : (String(next) as PaymentCalendarSection),
-          })
-        }
-      >
-        <SelectTrigger
-          id="payment-calendar-status"
-          size="sm"
-          className={filterControlClass}
-          aria-label="Фильтр: Статус"
-        >
-          <SelectValue>
-            <FilterValueLabel
-              label="Статус"
-              value={selectedSection ? sectionLabel(selectedSection) : "все"}
-            />
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={ALL}>Все</SelectItem>
-          {SECTION_ORDER.map((section) => (
-            <SelectItem key={section} value={section}>
-              {sectionLabel(section)} ({sectionCounts[section]})
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      {sectionCounts ? (
+        <>
+          <RefFilter
+            id="payment-calendar-legal"
+            label="Юрлицо"
+            value={filters.legalId}
+            options={legalOptions}
+            onChange={(legalId) => onChange({ legalId })}
+          />
+          <RefFilter
+            id="payment-calendar-counterparty"
+            label="Контрагент"
+            value={filters.counterpartyId}
+            options={counterpartyOptions}
+            onChange={(counterpartyId) => onChange({ counterpartyId })}
+          />
+          <RefFilter
+            id="payment-calendar-contract"
+            label="Договор"
+            value={filters.contractId}
+            options={contractOptions}
+            onChange={(contractId) => onChange({ contractId, stageId: null })}
+          />
+          <RefFilter
+            id="payment-calendar-stage"
+            label="Этап"
+            value={filters.stageId}
+            options={stageOptions}
+            onChange={(stageId) => onChange({ stageId })}
+          />
+          <Select
+            value={selectedSection ?? ALL}
+            onValueChange={(next) =>
+              onChange({
+                section:
+                  next === ALL
+                    ? null
+                    : (String(next) as PaymentCalendarSection),
+              })
+            }
+          >
+            <SelectTrigger
+              id="payment-calendar-status"
+              size="sm"
+              className={filterControlClass}
+              aria-label="Фильтр: Статус"
+            >
+              <SelectValue>
+                <FilterValueLabel
+                  label="Статус"
+                  value={
+                    selectedSection ? sectionLabel(selectedSection) : "все"
+                  }
+                />
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Все</SelectItem>
+              {SECTION_ORDER.map((section) => (
+                <SelectItem key={section} value={section}>
+                  {sectionLabel(section)} ({sectionCounts[section]})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </>
+      ) : null}
       {hasActive ? (
         <Button
           type="button"

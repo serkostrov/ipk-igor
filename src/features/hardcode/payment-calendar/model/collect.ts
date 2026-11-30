@@ -23,6 +23,7 @@ import {
   getCalendarArticleGroupField,
   type PaymentCalendarSources,
 } from "../match";
+import { resolveAmountWithoutVat } from "./amounts";
 import type {
   CalendarReceipt,
   CalendarStage,
@@ -129,6 +130,7 @@ function readStages(
     order: field(["Порядок оплаты"]),
     costWithVat: field(["Сумма по этапу (с НДС)", "Сумма с НДС"]),
     cost: field(["Сумма по этапу (без НДС)", "Сумма без НДС"]),
+    vat: field(["Сумма НДС", "НДС"]),
     rate: findNamedField(entity, ["Ставка НДС"], ["number"]),
     advance: field(["Сумма аванса без НДС", "Сумма аванса (без НДС)"]),
     advancePercent: field(["Процент аванса", "Аванс, %"]),
@@ -259,10 +261,12 @@ function readStages(
         : defaultArticleId);
     const number = (target: EntityField | null) =>
       readNumber(ctx, entity, record, target);
-    const vatFactor = 1 + (number(columns.rate) ?? 0) / 100;
+    const rate = number(columns.rate);
+    const vatFactor = 1 + (rate ?? 0) / 100;
     const withoutVat = number(columns.cost);
+    const withVat = number(columns.costWithVat);
     const cost =
-      number(columns.costWithVat) ??
+      withVat ??
       (withoutVat != null ? roundMoney(withoutVat * vatFactor) : null);
     const advance = number(columns.advance);
 
@@ -279,7 +283,12 @@ function readStages(
       endDate: readRaw(record, columns.end) || null,
       condition: parseCondition(readText(ctx, entity, record, columns.order)),
       cost,
+      costWithoutVat:
+        cost != null && (withVat != null || rate != null)
+          ? resolveAmountWithoutVat(cost, withoutVat, number(columns.vat), rate)
+          : null,
       advanceAmount: advance != null ? roundMoney(advance * vatFactor) : null,
+      advanceAmountWithoutVat: rate != null ? advance : null,
       advancePercent: number(columns.advancePercent),
       advanceDate: readRaw(record, columns.advanceDate) || null,
       acceptanceDays: days(number(columns.acceptance)),
@@ -298,6 +307,7 @@ export type DdsOperationDraft = {
   income: boolean;
   date: string | null;
   amount: number | null;
+  amountWithoutVat: number | null;
   dealId: string | null;
   contractId: string | null;
   stageId: string | null;
@@ -326,6 +336,13 @@ export function createDdsOperationReader(
     findRelationTo(entity, article, ["Статья"]);
   const date = findNamedField(entity, ["Дата"]);
   const amount = findNamedField(entity, ["Сумма с НДС", "Сумма", "С НДС"]);
+  const withoutVat = findNamedField(entity, [
+    "Сумма без НДС",
+    "Сумма (без НДС)",
+    "Без НДС",
+  ]);
+  const vat = findNamedField(entity, ["Сумма НДС", "НДС"]);
+  const rate = findNamedField(entity, ["Ставка НДС", "НДС, %"]);
   const links = {
     deal: findRelationTo(entity, deal, ["Сделка"]),
     contract: findRelationTo(entity, contract, ["Договор"]),
@@ -352,11 +369,22 @@ export function createDdsOperationReader(
   };
 
   return (record) => {
-    const sum = readNumber(ctx, entity, record, amount);
+    const number = (field: EntityField | null) =>
+      readNumber(ctx, entity, record, field);
+    const sum = number(amount);
     return {
       income: isIncome(record),
       date: extractIsoDate(readRaw(record, date)),
       amount: sum,
+      amountWithoutVat:
+        sum == null
+          ? null
+          : resolveAmountWithoutVat(
+              sum,
+              number(withoutVat),
+              number(vat),
+              number(rate),
+            ),
       dealId: firstRelationId(record, links.deal),
       contractId: firstRelationId(record, links.contract),
       stageId: firstRelationId(record, links.stage),
@@ -390,6 +418,7 @@ function readReceipts(
       title: getEntityRecordTitle(ctx, entity, record),
       date: draft.date,
       amount: draft.amount,
+      amountWithoutVat: draft.amountWithoutVat,
       dealId: draft.dealId,
       contractId: draft.contractId,
       stageId: draft.stageId,

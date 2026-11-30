@@ -9,15 +9,10 @@ import {
 import { cn } from "@/shared/lib/cn";
 import { DatePicker } from "@/shared/ui/date-picker";
 import {
-  formatEntityDecimalTotal,
-  formatEntityFieldScalarValue,
-  formatRecordFieldValue,
-  getEntityFieldValueKind,
   getEntityListOption,
   getEntityTimelineDates,
   getEntityTimelineSetup,
   getRecordFieldIds,
-  getRecordFieldNumber,
   resolveEntityListFieldOptions,
   resolveRelationRecordLabel,
   useEntityConfig,
@@ -47,24 +42,30 @@ import {
   getCalendarArticleGroupField,
   type PaymentCalendarSources,
 } from "../match";
+import { paymentDeviation } from "../model/amounts";
+import { createDdsOperationReader } from "../model/collect";
 import {
   buildGraphColumns,
   findGraphColumn,
   type GraphScale,
 } from "../model/graph";
 import { STATUS_COLORS, STATUS_VIEW } from "../model/labels";
-import { summarizePlanCell } from "../model/plan-graph";
+import { summarizeFactCell, summarizePlanCell } from "../model/plan-graph";
 import { createPlanRecordFactory } from "../model/plan-records";
 import type { CalendarReceipt, PaymentRow } from "../model/types";
 import { GraphCellDetails, type GraphCellSelection } from "./GraphCellDetails";
 import { CalendarSection } from "./CalendarSection";
+import {
+  PaymentAmountBreakdown,
+  PaymentDeviationValue,
+} from "./PaymentAmountBreakdown";
 import type { OpenRecord } from "./types";
 
-const ROW_HEIGHT = 28;
+const ROW_HEIGHT = 60;
+const WALLET_ROW_HEIGHT = 28;
 const HEADER_ROW = 24;
 const LIST_WIDTH = 280;
-/** Wide enough for a «план | факт» pair of sums like «1 225 000». */
-const COLUMN_WIDTH = 140;
+const COLUMN_WIDTH = 420;
 const DEFAULT_CELL_COLOR = "#3b82f6";
 const FACT_COLOR = "#10b981";
 const ROW_LABEL_CLASS =
@@ -99,42 +100,26 @@ type DisplayRow = {
 };
 
 function CellValue({
-  label,
+  children,
   color,
   title,
   onClick,
 }: {
-  label: string;
+  children: ReactNode;
   color: string;
   title?: string;
-  onClick?: () => void;
+  onClick: () => void;
 }) {
-  const className = cn(
-    "flex size-full min-w-0 items-center justify-center border-0 px-1.5 text-center text-[11px] leading-none font-normal tabular-nums outline-none",
-    onClick &&
-      "cursor-pointer hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-  );
-  const style = {
-    backgroundColor: `${color}28`,
-    color: "var(--foreground)",
-  } as const;
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        className={className}
-        style={style}
-        title={title}
-        onClick={onClick}
-      >
-        <span className="min-w-0 flex-1 truncate">{label}</span>
-      </button>
-    );
-  }
   return (
-    <span className={className} style={style} title={title}>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-    </span>
+    <button
+      type="button"
+      className="size-full min-w-0 cursor-pointer border-0 px-1.5 text-foreground outline-none hover:brightness-[0.97] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+      style={{ backgroundColor: `${color}28` }}
+      title={title}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -264,6 +249,18 @@ export function PaymentGraph({
     () => new Set(factRecords.map((record) => record.id)),
     [factRecords],
   );
+  const factOperations = useMemo(() => {
+    const read = createDdsOperationReader(valueContext, sources);
+    return new Map(
+      factRecords.map((record) => {
+        const receipt = receiptsById.get(record.id);
+        return [
+          record.id,
+          receipt ? { ...receipt, income: true } : read?.(record),
+        ];
+      }),
+    );
+  }, [factRecords, receiptsById, sources, valueContext]);
 
   const walletSetup = useMemo(
     () => resolveDdsWalletSummarySetup(entity, entities),
@@ -336,11 +333,11 @@ export function PaymentGraph({
     const root = scrollRef.current;
     const focusColumn = findGraphColumn(columns, focusDate);
     if (!root || !focusColumn) return;
+    const visibleWidth = root.clientWidth - LIST_WIDTH;
+    const offset = Math.max(0, (visibleWidth - COLUMN_WIDTH) / 2);
     root.scrollLeft = Math.max(
       0,
-      LIST_WIDTH +
-        columns.indexOf(focusColumn) * COLUMN_WIDTH -
-        Math.max(root.clientWidth * 0.35, COLUMN_WIDTH * 2),
+      columns.indexOf(focusColumn) * COLUMN_WIDTH - offset,
     );
     scrolledWindow.current = windowKey;
   }, [columns, focusDate, scale]);
@@ -369,41 +366,6 @@ export function PaymentGraph({
     return resolveRelationRecordLabel(entity, record.id) ?? "Без названия";
   }
 
-  function cellLabel(record: EntityRecord) {
-    const field = setup?.labelField;
-    if (!field) return recordTitle(record);
-    const text = formatRecordFieldValue(valueContext, entity, record, field);
-    return text === "—" ? recordTitle(record) : text;
-  }
-
-  const labelField = setup?.labelField;
-  const numericLabel =
-    labelField &&
-    getEntityFieldValueKind(entity, labelField, valueContext.entities) ===
-      "number"
-      ? labelField
-      : null;
-
-  function factCellLabel(items: TimelineItem[]) {
-    if (numericLabel) {
-      let sum: number | null = null;
-      for (const { record } of items) {
-        const value = getRecordFieldNumber(
-          valueContext,
-          entity,
-          record,
-          numericLabel,
-        );
-        if (value != null) sum = (sum ?? 0) + value;
-      }
-      if (sum == null) return null;
-      const formatted = formatEntityFieldScalarValue(numericLabel, String(sum));
-      return formatted === "—" ? null : formatted;
-    }
-    if (items.length === 1) return cellLabel(items[0]!.record);
-    return items.length > 0 ? String(items.length) : null;
-  }
-
   function renderPaymentCell(
     items: TimelineItem[],
     column: TimelineSegment,
@@ -420,37 +382,55 @@ export function PaymentGraph({
     }
 
     const plan = summarizePlanCell(planRows);
-    const fact = factCellLabel(facts);
-    if (!plan && !fact) return null;
+    if (!plan && facts.length === 0) return null;
+    const { total: fact, comparable } = summarizeFactCell(
+      facts.map(({ record }) => factOperations.get(record.id)),
+    );
+    const deviation =
+      comparable && fact
+        ? paymentDeviation(plan?.amount ?? 0, fact.amount)
+        : null;
     return (
-      <div className="flex size-full">
-        <div className="flex w-1/2 min-w-0 items-stretch border-r border-border/30">
+      <div className="grid size-full grid-cols-3">
+        <div className="min-w-0 border-r border-border/30">
           {plan ? (
             <CellValue
-              label={formatEntityDecimalTotal(plan.amount)}
               color={STATUS_COLORS[plan.status]}
               title={`План: ${moneyOrDash(plan.amount)} · ${STATUS_VIEW[plan.status].label}`}
               onClick={() =>
                 setSelection({ rows: planRows, label, period: column.label })
               }
-            />
+            >
+              <PaymentAmountBreakdown amount={plan} compact />
+            </CellValue>
           ) : null}
         </div>
-        <div className="flex w-1/2 min-w-0 items-stretch">
-          {fact ? (
+        <div className="min-w-0 border-r border-border/30">
+          {facts.length > 0 ? (
             <CellValue
-              label={fact}
               color={factColor ?? cellColor(facts[0]!.record)}
-              title={`Факт: ${fact}`}
+              title={`Факт: ${moneyOrDash(fact?.amount)}`}
               onClick={() =>
                 setBrowse({
                   recordIds: facts.map((item) => item.record.id),
                   title: label,
-                  cellLabel: fact,
+                  cellLabel: `Факт · ${column.label} · ${moneyOrDash(fact?.amount)}`,
                 })
               }
-            />
+            >
+              <PaymentAmountBreakdown amount={fact} compact />
+            </CellValue>
           ) : null}
+        </div>
+        <div
+          className="flex min-w-0 items-center justify-center px-1.5 text-[11px] tabular-nums"
+          title={
+            deviation == null
+              ? "Отклонение рассчитывается по поступлениям с известными суммами"
+              : moneyOrDash(deviation)
+          }
+        >
+          <PaymentDeviationValue value={deviation} compact />
         </div>
       </div>
     );
@@ -647,12 +627,18 @@ export function PaymentGraph({
                     <span className="flex flex-1 items-center justify-center">
                       {column.label}
                     </span>
-                    <div className="grid flex-1 grid-cols-2 items-stretch border-t border-border/50 text-[10px] font-normal text-muted-foreground">
+                    <div className="grid flex-1 grid-cols-3 items-stretch border-t border-border/50 text-[10px] font-normal text-muted-foreground">
                       <span className="flex items-center justify-center border-r border-border/30">
                         План
                       </span>
-                      <span className="flex items-center justify-center">
+                      <span className="flex items-center justify-center border-r border-border/30">
                         Факт
+                      </span>
+                      <span
+                        className="flex items-center justify-center"
+                        title="Факт минус план по поступлениям"
+                      >
+                        Отклонение
                       </span>
                     </div>
                   </div>
@@ -664,14 +650,14 @@ export function PaymentGraph({
           <div className="relative">
             {walletSetup ? (
               <DdsWalletTimelineSection
-                splitPlanFact
+                showInFactColumn
                 entity={entity}
                 historyRecords={walletHistoryRecords}
                 columns={columns}
                 listWidth={LIST_WIDTH}
                 chartWidth={chartWidth}
                 columnWidth={COLUMN_WIDTH}
-                rowHeight={ROW_HEIGHT}
+                rowHeight={WALLET_ROW_HEIGHT}
                 isWeekendColumn={
                   scale === "day"
                     ? (column) => isWeekendDayNumber(column.start)

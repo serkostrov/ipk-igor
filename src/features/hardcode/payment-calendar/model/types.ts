@@ -11,6 +11,11 @@ export type DaysKind = "calendar" | "business";
 /** `entityId` — сущность, которой реально принадлежит запись (`null`, если запись не найдена). */
 export type RecordRef = { id: string; name: string; entityId: string | null };
 
+export type PaymentAmount = {
+  amount: number;
+  amountWithoutVat: number | null;
+};
+
 /** Этап договора со всеми полями, нужными для плана (суммы — с НДС). */
 export type CalendarStage = {
   id: string;
@@ -25,7 +30,9 @@ export type CalendarStage = {
   endDate: string | null;
   condition: PaymentCondition;
   cost: number | null;
+  costWithoutVat: number | null;
   advanceAmount: number | null;
+  advanceAmountWithoutVat: number | null;
   advancePercent: number | null;
   advanceDate: string | null;
   acceptanceDays: number;
@@ -35,11 +42,10 @@ export type CalendarStage = {
 };
 
 /** Фактическое поступление — приходная операция ДДС. */
-export type CalendarReceipt = {
+export type CalendarReceipt = PaymentAmount & {
   id: string;
   title: string;
   date: string;
-  amount: number;
   dealId: string | null;
   contractId: string | null;
   stageId: string | null;
@@ -47,18 +53,16 @@ export type CalendarReceipt = {
   counterpartyId: string | null;
 };
 
-export type PlannedPart = {
+export type PlannedPart = PaymentAmount & {
   key: string;
   stage: CalendarStage;
   kind: PaymentKind;
   dueDate: string | null;
-  amount: number;
 };
 
 /** `manual` — привязано пользователем (таблица распределений), а не подобрано автоматически. */
-export type ReceiptShare = {
+export type ReceiptShare = PaymentAmount & {
   receiptId: string;
-  amount: number;
   manual: boolean;
 };
 
@@ -73,6 +77,7 @@ export type PaymentAllocation = {
 
 export type PaymentRow = PlannedPart & {
   paid: number;
+  paidWithoutVat: number | null;
   remaining: number;
   /** Дней просрочки (только для статуса «Просрочен»). */
   overdueDays: number;
@@ -80,9 +85,8 @@ export type PaymentRow = PlannedPart & {
   receipts: ReceiptShare[];
 };
 
-export type UnallocatedReceipt = {
+export type UnallocatedReceipt = PaymentAmount & {
   receipt: CalendarReceipt;
-  amount: number;
 };
 
 export type PaymentCalendar = {
@@ -108,11 +112,11 @@ export type PaymentCalendarFilters = {
 };
 
 export type PaymentCalendarSummary = {
-  planned: number;
-  received: number;
+  planned: PaymentAmount;
+  received: PaymentAmount;
   expected: number;
   overdue: number;
   partial: number;
   unpaidCount: number;
-  unallocated: number;
+  unallocated: PaymentAmount;
 };

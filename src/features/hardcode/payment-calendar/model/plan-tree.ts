@@ -1,12 +1,17 @@
 import { roundMoney } from "../../deal-card/model/calculations";
-import type { PaymentRow, RecordRef } from "./types";
+import {
+  addPaymentAmounts,
+  getPaidAmount,
+  ZERO_PAYMENT_AMOUNT,
+} from "./amounts";
+import type { PaymentAmount, PaymentRow, RecordRef } from "./types";
 
 export type PaymentPlanNode = {
   key: string;
   label: string;
   ref: RecordRef | null;
-  amount: number;
-  paid: number;
+  planned: PaymentAmount;
+  received: PaymentAmount;
   remaining: number;
   children: PaymentPlanNode[];
 };
@@ -16,7 +21,15 @@ function createNode(
   label: string,
   ref: RecordRef | null,
 ): PaymentPlanNode {
-  return { key, label, ref, amount: 0, paid: 0, remaining: 0, children: [] };
+  return {
+    key,
+    label,
+    ref,
+    planned: ZERO_PAYMENT_AMOUNT,
+    received: ZERO_PAYMENT_AMOUNT,
+    remaining: 0,
+    children: [],
+  };
 }
 
 /** The former calendar hierarchy, aggregated over the filtered payment rows. */
@@ -60,9 +73,10 @@ export function buildPaymentPlanTree(
       path.push(node);
       parent = node;
     }
+    const received = getPaidAmount(row);
     for (const node of path) {
-      node.amount = roundMoney(node.amount + row.amount);
-      node.paid = roundMoney(node.paid + row.paid);
+      node.planned = addPaymentAmounts(node.planned, row);
+      node.received = addPaymentAmounts(node.received, received);
       node.remaining = roundMoney(node.remaining + Math.max(0, row.remaining));
     }
   }

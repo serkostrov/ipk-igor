@@ -1,4 +1,10 @@
 import { roundMoney } from "../../deal-card/model/calculations";
+import {
+  addPaymentAmounts,
+  getPaidAmount,
+  ZERO_PAYMENT_AMOUNT,
+} from "./amounts";
+import type { ReceiptRow } from "./receipt-rows";
 import type {
   PaymentCalendar,
   PaymentCalendarFilters,
@@ -106,6 +112,26 @@ export function filterUnallocated(
   return items.filter((item) => matchesUnallocated(item, filters));
 }
 
+export function filterReceiptRows(
+  rows: readonly ReceiptRow[],
+  filters: PaymentCalendarFilters,
+): ReceiptRow[] {
+  return rows.filter(
+    ({ receipt, links }) =>
+      inPeriod(receipt.date, filters) &&
+      matchesSearch(
+        [
+          receipt.title,
+          ...links.flatMap(({ payment: { stage } }) => [
+            stage.name,
+            stage.contract?.name,
+          ]),
+        ],
+        filters.search,
+      ),
+  );
+}
+
 export function countByStatus(
   rows: readonly PaymentRow[],
   filters: PaymentCalendarFilters,
@@ -133,8 +159,11 @@ export function summarizePayments(
 ): PaymentCalendarSummary {
   const unpaid = rows.filter((row) => row.remaining > 0);
   return {
-    planned: sum(rows, (row) => row.amount),
-    received: sum(rows, (row) => row.paid),
+    planned: rows.reduce(addPaymentAmounts, ZERO_PAYMENT_AMOUNT),
+    received: rows.reduce(
+      (total, row) => addPaymentAmounts(total, getPaidAmount(row)),
+      ZERO_PAYMENT_AMOUNT,
+    ),
     expected: sum(
       unpaid.filter((row) => row.status !== "overdue"),
       (row) => row.remaining,
@@ -148,9 +177,7 @@ export function summarizePayments(
       (row) => row.paid,
     ),
     unpaidCount: unpaid.length,
-    unallocated: roundMoney(
-      unallocated.reduce((total, item) => total + item.amount, 0),
-    ),
+    unallocated: unallocated.reduce(addPaymentAmounts, ZERO_PAYMENT_AMOUNT),
   };
 }
 
@@ -166,7 +193,7 @@ export function summarizePaymentPeriod(
   const totals = summarizePayments(plannedRows, unallocated);
   let received =
     filters.section != null && filters.section !== "unallocated"
-      ? 0
+      ? ZERO_PAYMENT_AMOUNT
       : totals.unallocated;
   if (filters.section !== "unallocated") {
     for (const row of calendar.rows) {
@@ -182,10 +209,10 @@ export function summarizePaymentPeriod(
             filters,
           )
         ) {
-          received += share.amount;
+          received = addPaymentAmounts(received, share);
         }
       }
     }
   }
-  return { ...totals, received: roundMoney(received) };
+  return { ...totals, received };
 }

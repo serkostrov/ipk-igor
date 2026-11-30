@@ -28,14 +28,7 @@ export function DealPaymentCalendarPanel({
       ) ?? [],
     [calendar, record.id],
   );
-  const totals = useMemo(() => {
-    const sums = summarizePayments(rows, []);
-    return {
-      planned: sums.planned,
-      received: sums.received,
-      remaining: sums.expected + sums.overdue,
-    };
-  }, [rows]);
+  const totals = useMemo(() => summarizePayments(rows, []), [rows]);
 
   return (
     <DealPanel

@@ -5,6 +5,7 @@ import {
 } from "@/shared/lib/business-days";
 import { isRussianBusinessDay } from "@/shared/lib/russian-business-days";
 import { roundMoney } from "../../deal-card/model/calculations";
+import { splitPaymentAmount } from "./amounts";
 import type { CalendarStage, DaysKind, PlannedPart } from "./types";
 
 function addDays(iso: string, days: number, kind: DaysKind): string {
@@ -55,6 +56,17 @@ export function buildStageParts(stage: CalendarStage): PlannedPart[] {
   const advance = resolveAdvanceAmount(stage);
   const postpay =
     stage.condition === "advance" ? 0 : roundMoney(cost - advance);
+  const net = stage.costWithoutVat;
+  const advanceNet =
+    advance === 0
+      ? 0
+      : advance === cost
+        ? net
+        : advance === stage.advanceAmount &&
+            stage.advanceAmountWithoutVat != null
+          ? stage.advanceAmountWithoutVat
+          : splitPaymentAmount({ amount: cost, amountWithoutVat: net }, advance)
+              .amountWithoutVat;
 
   const parts: PlannedPart[] = [];
   if (advance > 0) {
@@ -64,6 +76,7 @@ export function buildStageParts(stage: CalendarStage): PlannedPart[] {
       kind: "advance",
       dueDate: extractIsoDate(stage.advanceDate),
       amount: advance,
+      amountWithoutVat: advanceNet,
     });
   }
   if (postpay > 0) {
@@ -73,6 +86,8 @@ export function buildStageParts(stage: CalendarStage): PlannedPart[] {
       kind: "postpay",
       dueDate: resolvePostpayDate(stage),
       amount: postpay,
+      amountWithoutVat:
+        net == null || advanceNet == null ? null : roundMoney(net - advanceNet),
     });
   }
   return parts;
