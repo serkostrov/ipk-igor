@@ -59,6 +59,7 @@ import { useCurrentRole } from "@/entities/access";
 import { useEntityRecordEvents } from "@/entities/history";
 import { RecordEntityTabPanel } from "@/pages/entity/ui/RecordEntityTabPanel";
 import {
+  filterFilesTabEntriesForDepartmentHead,
   isProjectGanttHardcodeTab,
   isTkpPriceHardcodeTab,
   ProjectGanttHardcodeSlot,
@@ -305,10 +306,15 @@ function FilesPreview({
   const [destinationId, setDestinationId] = useState<string>("");
   const [actionError, setActionError] = useState<string | null>(null);
 
+  const role = useCurrentRole();
   const valueKey = getEntityTabFilesValueKey(tab.id);
   const entries = useMemo(
-    () => parseEntityTabFileEntries(record.values[valueKey]),
-    [record.values, valueKey],
+    () =>
+      filterFilesTabEntriesForDepartmentHead(
+        parseEntityTabFileEntries(record.values[valueKey]),
+        role,
+      ),
+    [record.values, role, valueKey],
   );
 
   const filtered = useMemo(
