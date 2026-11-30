@@ -38,6 +38,7 @@ import {
 } from "@/shared/ui/table";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import {
+  automationTasksScope,
   filterAutomationTasksForRole,
   useCanDeleteAutomationTasks,
   useCurrentRole,
@@ -56,13 +57,13 @@ import {
   DEFAULT_ENTITY_TABLE_PAGE_SIZE,
   ENTITY_TABLE_PAGE_SIZES,
   ENTITY_TABLE_PAGE_SIZE_STORAGE_KEY,
-  getCurrentUserRecordId,
   getEntityRecordById,
   getSystemUserName,
   isEntityNameField,
   isEntityTablePageSize,
   parseEntityTablePageSize,
   resolveRelationRecordLabel,
+  useCurrentUserRecordId,
   useEntityConfig,
   useEntityValueContext,
   type EntityTablePageSize,
@@ -334,6 +335,7 @@ export function TaskTableView({
   const valueContext = useEntityValueContext();
   const role = useCurrentRole();
   const sessionUser = useSessionUser();
+  const userRecordId = useCurrentUserRecordId();
   const canDelete = useCanDeleteAutomationTasks();
   const [tasks, setTasks] = useState<AutomationTask[]>([]);
   const [loading, setLoading] = useState(true);
@@ -359,6 +361,13 @@ export function TaskTableView({
     setReloadToken((token) => token + 1);
   }, []);
 
+  const ownAssigneeIds = useMemo(() => {
+    if (automationTasksScope(role) !== "own") return null;
+    return [sessionUser?.id ?? null, userRecordId].filter((id): id is string =>
+      Boolean(id?.trim()),
+    );
+  }, [role, sessionUser?.id, userRecordId]);
+
   useEffect(() => {
     let cancelled = false;
     const timer = window.setTimeout(() => {
@@ -366,13 +375,22 @@ export function TaskTableView({
         setLoading(true);
         setError(null);
         try {
-          const next = await fetchAutomationTasks(
+          // «Только свои»: do not pull every open task then hide them in UI —
+          // ask the API for this assignee only (auth id + Users record).
+          if (ownAssigneeIds && ownAssigneeIds.length === 0) {
+            if (!cancelled) setTasks([]);
+            return;
+          }
+          const status =
             statusFilter === "active"
-              ? { status: ["pending", "returned"] }
+              ? (["pending", "returned"] as AutomationTaskStatus[])
               : statusFilter === "all"
                 ? undefined
-                : { status: statusFilter },
-          );
+                : statusFilter;
+          const next = await fetchAutomationTasks({
+            ...(status ? { status } : {}),
+            ...(ownAssigneeIds ? { assigneeUserIds: ownAssigneeIds } : {}),
+          });
           if (!cancelled) setTasks(next);
         } catch (err: unknown) {
           if (!cancelled) {
@@ -391,7 +409,7 @@ export function TaskTableView({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [reloadToken, statusFilter]);
+  }, [reloadToken, statusFilter, ownAssigneeIds]);
 
   // Mark overdue tasks once on mount — not inside the reload path, where the
   // write would echo back via realtime and retrigger an endless reload loop.
@@ -410,12 +428,12 @@ export function TaskTableView({
       (
         await filterAutomationTasksForRole(role, tasks, {
           authUserId: sessionUser?.id ?? null,
-          userRecordId: getCurrentUserRecordId(),
+          userRecordId,
           entities,
           valueContext,
         })
       ).filter((task) => !isAutomationSilentTaskKind(task.config.kind)),
-    [role, tasks, sessionUser?.id, entities, valueContext],
+    [role, tasks, sessionUser?.id, userRecordId, entities, valueContext],
   );
   if (visible.status === "error") throw visible.error;
   const scopedTasks = visible.status === "ready" ? visible.value : EMPTY_TASKS;
