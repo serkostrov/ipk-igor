@@ -1,4 +1,4 @@
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ChevronRight, Paperclip } from "lucide-react";
 import { toast } from "sonner";
 
@@ -38,8 +38,6 @@ import {
   FormulaBreakdown,
   PricingValue,
 } from "./CommercialMetricDetails";
-
-const HISTORY_COLUMN_COUNT = 14;
 
 function revisionFilesBadgeLabel(count: number): string {
   if (count <= 0) return "Нет файлов";
@@ -263,38 +261,51 @@ export function CommercialPriceHistoryTable({
     setExpandedId((current) => (current === id ? null : id));
   }
 
+  const expandedEntry =
+    filesEnabled && expandedId
+      ? (entries.find((entry) => entry.id === expandedId) ?? null)
+      : null;
+
   return (
     <div
-      className="overflow-x-auto rounded-xl border border-border/70"
+      className="rounded-xl border border-border/70"
       data-testid="review-price-history-table"
     >
-      <table className="w-full min-w-[1280px] text-xs">
-        <thead className="bg-muted/40 text-left text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
-          <tr>
-            {filesEnabled ? <th className="w-36 px-3 py-2.5">Файлы</th> : null}
-            <th className="px-3 py-2.5">Ревизия</th>
-            <th className="px-3 py-2.5">Дата и автор</th>
-            <th className="px-3 py-2.5">Режим</th>
-            <th className="px-3 py-2.5 text-right">База</th>
-            <th className="px-3 py-2.5 text-right">Эфф. коэфф.</th>
-            <th className="px-3 py-2.5 text-right">Чистая прибыль</th>
-            <th className="px-3 py-2.5 text-right">Рентабельность</th>
-            <th className="px-3 py-2.5 text-right">Налог</th>
-            <th className="px-3 py-2.5 text-right">РЭТРО</th>
-            <th className="px-3 py-2.5 text-right">РЭТРО × 1,2</th>
-            <th className="px-3 py-2.5 text-right">Без НДС</th>
-            <th className="px-3 py-2.5 text-right">НДС</th>
-            <th className="px-3 py-2.5 text-right">С НДС</th>
-          </tr>
-        </thead>
-        <tbody>
-          {entries.map((entry) => {
-            const calculation = entry.calculation;
-            const expanded = filesEnabled && expandedId === entry.id;
-            const fileCount = fileCountByRevisionId?.get(entry.id) ?? 0;
-            return (
-              <Fragment key={entry.id}>
+      {/*
+        Keep horizontal scroll on the table only. `overflow-x-auto` forces
+        overflow-y to auto as well (CSS), which nested a vertical scrollbar
+        around the expanded files panel — render files outside that scroller.
+      */}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[1280px] text-xs">
+          <thead className="bg-muted/40 text-left text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+            <tr>
+              {filesEnabled ? (
+                <th className="w-36 px-3 py-2.5">Файлы</th>
+              ) : null}
+              <th className="px-3 py-2.5">Ревизия</th>
+              <th className="px-3 py-2.5">Дата и автор</th>
+              <th className="px-3 py-2.5">Режим</th>
+              <th className="px-3 py-2.5 text-right">База</th>
+              <th className="px-3 py-2.5 text-right">Эфф. коэфф.</th>
+              <th className="px-3 py-2.5 text-right">Чистая прибыль</th>
+              <th className="px-3 py-2.5 text-right">Рентабельность</th>
+              <th className="px-3 py-2.5 text-right">Налог</th>
+              <th className="px-3 py-2.5 text-right">РЭТРО</th>
+              <th className="px-3 py-2.5 text-right">РЭТРО × 1,2</th>
+              <th className="px-3 py-2.5 text-right">Без НДС</th>
+              <th className="px-3 py-2.5 text-right">НДС</th>
+              <th className="px-3 py-2.5 text-right">С НДС</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((entry) => {
+              const calculation = entry.calculation;
+              const expanded = filesEnabled && expandedId === entry.id;
+              const fileCount = fileCountByRevisionId?.get(entry.id) ?? 0;
+              return (
                 <tr
+                  key={entry.id}
                   className={cn(
                     "border-t border-border/60 align-top",
                     filesEnabled && "cursor-pointer hover:bg-muted/20",
@@ -382,22 +393,16 @@ export function CommercialPriceHistoryTable({
                     {calculation ? fmtMoney(calculation.totalWithVat) : "—"}
                   </td>
                 </tr>
-                {expanded && renderRevisionFiles ? (
-                  <tr className="border-t border-border/40 bg-muted/10">
-                    <td
-                      colSpan={HISTORY_COLUMN_COUNT}
-                      className="px-3 py-3"
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      {renderRevisionFiles(entry)}
-                    </td>
-                  </tr>
-                ) : null}
-              </Fragment>
-            );
-          })}
-        </tbody>
-      </table>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {expandedEntry && renderRevisionFiles ? (
+        <div className="border-t border-border/40 bg-muted/10 px-3 py-3">
+          {renderRevisionFiles(expandedEntry)}
+        </div>
+      ) : null}
     </div>
   );
 }
