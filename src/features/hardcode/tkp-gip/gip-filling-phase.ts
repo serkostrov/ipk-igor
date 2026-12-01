@@ -47,12 +47,19 @@ export async function maybeEnsureDeptCalculationGipForParent(options: {
   force?: boolean;
   /** Skip selected-department fan-out (task open / non-calc stages). */
   gipOnly?: boolean;
+  /**
+   * Drop non-ГИП calc rows while still on «Выбор отделов».
+   * Must not run on after-complete — that would wipe rows just created by
+   * before-stage-spawn before the host stage value catches up.
+   */
+  pruneDeferredDepartments?: boolean;
 }): Promise<boolean> {
   const {
     parentEntity,
     parentRecord,
     entities = getEntityConfig().entities,
     gipOnly = false,
+    pruneDeferredDepartments = false,
   } = options;
   if (!isTkpAnalysisEntity(parentEntity)) return false;
 
@@ -72,6 +79,7 @@ export async function maybeEnsureDeptCalculationGipForParent(options: {
     parentEntity,
     parentRecord: { ...liveParent, values: parentRecord.values },
     gipOnly,
+    pruneDeferredDepartments,
   });
   return true;
 }
@@ -92,8 +100,13 @@ export async function maybeEnsureDeptCalculationGipAfterStageChange(options: {
   };
   const toName =
     field.listOptions.find((option) => option.id === toOptionId)?.name ?? "";
-  // Selected departments fan out only when entering «На заполнении отделами».
+  // Selected departments fan out only when entering the dept-calc stage.
   const gipOnly = !isDeptCalcStageName(toName);
+  const chooseDept = toName
+    .trim()
+    .toLocaleLowerCase("ru")
+    .replaceAll("ё", "е")
+    .includes("выбор отдел");
   await maybeEnsureDeptCalculationGipForParent({
     parentEntity: entity,
     parentRecord: { ...record, values: nextValues },
@@ -102,6 +115,7 @@ export async function maybeEnsureDeptCalculationGipAfterStageChange(options: {
     triggerFieldId: field.id,
     force: true,
     gipOnly,
+    pruneDeferredDepartments: gipOnly && chooseDept,
   });
 }
 
@@ -142,14 +156,19 @@ export async function maybeEnsureDeptCalculationGipForTask(options: {
     triggerFieldId,
     taskName,
     gipOnly: true,
+    pruneDeferredDepartments: true,
   });
 }
 
 export { tkpStageDepartmentRootsMissing } from "./heal-tkp-stage-roots";
 
+/** Stage after choose-dept «Готово» — live names vary («Расчёт отделами», …). */
 function isDeptCalcStageName(name: string): boolean {
   const normalized = name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
-  return normalized.includes("заполнении отделами");
+  if (!normalized || normalized.includes("выбор отдел")) return false;
+  if (normalized.includes("заполнении отделами")) return true;
+  if (normalized.includes("расчет отделами")) return true;
+  return normalized.includes("отделами") && normalized.includes("расчет");
 }
 
 /**
@@ -204,6 +223,9 @@ registerBeforeAutomationStageSpawnHook(async (args) => {
       ...(liveParent?.values ?? {}),
       ...args.values,
       [groupsField.id]: groupsValue,
+      // Stage has not been written yet — treat destination as current so
+      // ensure/prune logic does not think we are still on «Выбор отделов».
+      ...(stageField ? { [stageField.id]: args.destinationStageId } : null),
     },
     authUserId: liveParent?.authUserId ?? null,
     createdBy: liveParent?.createdBy ?? null,
@@ -216,6 +238,7 @@ registerBeforeAutomationStageSpawnHook(async (args) => {
     entities: getEntityConfig().entities,
     triggerOptionId: args.destinationStageId,
     force: true,
+    gipOnly: false,
   });
 
   const deptEntity = findDeptCalculationsEntity(getEntityConfig().entities);
