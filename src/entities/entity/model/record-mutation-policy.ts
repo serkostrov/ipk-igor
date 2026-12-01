@@ -103,6 +103,20 @@ export function matchesTaskFormMutationAllowance(
   );
 }
 
+/**
+ * Task-form writes may create / update freely (template field list).
+ * Deletes stay ACL-bound except fan-out prune of «Расчёты отделов»: the same
+ * task that creates stage×department rows must be able to drop unchecked ones.
+ */
+async function isDeptCalcFanOutPruneDelete(entityId: string): Promise<boolean> {
+  if (readWriteDepth() <= 0) return false;
+  const { getEntityConfig } = await import("../store/entity-store");
+  const { isDeptCalculationsEntity } = await import("../lib/hardcode-tkp-gip");
+  const entity =
+    getEntityConfig().entities.find((item) => item.id === entityId) ?? null;
+  return Boolean(entity && isDeptCalculationsEntity(entity));
+}
+
 /** When no guard is installed, allow (local/bootstrap). */
 export async function canMutateEntityRecord(
   entityId: string,
@@ -111,6 +125,9 @@ export async function canMutateEntityRecord(
   context?: EntityRecordMutationContext,
 ): Promise<boolean> {
   if (action !== "delete" && readWriteDepth() > 0) return true;
+  if (action === "delete" && (await isDeptCalcFanOutPruneDelete(entityId))) {
+    return true;
+  }
   if (
     action === "update" &&
     record &&
