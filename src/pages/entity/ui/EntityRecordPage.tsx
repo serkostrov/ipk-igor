@@ -107,6 +107,7 @@ import {
   DealLinkedTabExtras,
   getDealCardSection,
   isDealsEntity,
+  isDeptCalculationsEntity,
   isProjectGanttHardcodeTab,
   isProjectsEntity,
   isTkpPriceHardcodeTab,
@@ -1321,6 +1322,8 @@ function EntityRecordContent({
     isEntityTimeSessionsTab(tab),
   );
   const canUpdate = useCanEntity(entity.id, "update");
+  /** Host «Расчёты отделов» — edit only via lines / inline срок, never card dialog. */
+  const canEditRecord = canUpdate && !isDeptCalculationsEntity(entity);
   const canDelete = useCanEntity(entity.id, "delete");
   const canCreate = useCanEntity(entity.id, "create");
   const role = useCurrentRole();
@@ -1486,7 +1489,7 @@ function EntityRecordContent({
   }
 
   function handleListChange(fieldId: string, optionId: string) {
-    if (!canUpdate) return;
+    if (!canEditRecord) return;
     if (!canField(role, entity.id, fieldId, "edit")) return;
     const field = entity.fields.find((item) => item.id === fieldId);
     if (!field) return;
@@ -1524,7 +1527,8 @@ function EntityRecordContent({
               entities={entities}
               pendingTasks={pendingTasks}
               onListChange={
-                canUpdate && canField(role, entity.id, headerField.id, "edit")
+                canEditRecord &&
+                canField(role, entity.id, headerField.id, "edit")
                   ? handleListChange
                   : undefined
               }
@@ -1533,7 +1537,7 @@ function EntityRecordContent({
           ) : null
         }
         iconActions={<CreateRecordChatButton entity={entity} record={record} />}
-        onEdit={canUpdate ? () => setEditOpen(true) : undefined}
+        onEdit={canEditRecord ? () => setEditOpen(true) : undefined}
         onDelete={canDelete ? () => setDeleteOpen(true) : undefined}
         onDuplicate={isUsersEntity || !canCreate ? undefined : handleDuplicate}
         editLabel="Редактировать запись"
@@ -1548,7 +1552,7 @@ function EntityRecordContent({
             values={record.values}
             entity={entity}
             entities={entities}
-            onEdit={canUpdate ? () => setEditOpen(true) : undefined}
+            onEdit={canEditRecord ? () => setEditOpen(true) : undefined}
             onOpenRelation={onOpenRelation}
           />
         </div>

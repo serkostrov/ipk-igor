@@ -5208,6 +5208,7 @@ export function EntityFieldsEditor({
           tabName={subEntitySettingsTab.name}
           singleRecord={subEntitySettingsTab.singleRecord}
           tableFlat={subEntitySettingsTab.tableFlat}
+          disableCreate={subEntitySettingsTab.disableCreate}
           entity={subEntitySettingsEntity}
         />
       ) : null}

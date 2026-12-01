@@ -300,7 +300,6 @@ function FieldEmptyState({ title }: { title: string }) {
 function DeptCalculationsEntityTableView({
   entity,
   records,
-  onEditRecord,
 }: EntityTableViewProps) {
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
@@ -330,7 +329,7 @@ function DeptCalculationsEntityTableView({
     : records;
 
   // Heads / browse-only roles: read-only here; heads fill in the task.
-  // Admin keeps full edit (`null`).
+  // Admin keeps full edit (`null`). Host-row pencil is never shown.
   const readOnlyBrowse = needsFilter || browseOnly;
   const editableRecordIds = readOnlyBrowse ? new Set<string>() : null;
 
@@ -339,7 +338,6 @@ function DeptCalculationsEntityTableView({
       entity={entity}
       records={visibleRecords}
       editableRecordIds={editableRecordIds}
-      onEditRecord={readOnlyBrowse ? undefined : onEditRecord}
     />
   );
 }

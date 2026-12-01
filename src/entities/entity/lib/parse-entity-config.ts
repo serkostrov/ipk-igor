@@ -809,6 +809,7 @@ function parseTab(value: unknown): EntityTab | null {
       : [],
     singleRecord: Boolean(value.singleRecord),
     tableFlat: Boolean(value.tableFlat),
+    disableCreate: Boolean(value.disableCreate),
   });
 }
 

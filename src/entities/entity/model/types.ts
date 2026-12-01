@@ -916,6 +916,11 @@ export type EntityTab = {
    * The entity’s own browse page keeps its grouping.
    */
   tableFlat: boolean;
+  /**
+   * For `kind: "entity"` — hide create/add on this tab from the parent record
+   * page. The linked entity’s own browse page is unchanged.
+   */
+  disableCreate: boolean;
 };
 
 /** File attached to a note on a `kind: "records"` tab. */
@@ -1299,6 +1304,7 @@ export function createEntityOverviewTab(): EntityTab {
     defaultFolders: [],
     singleRecord: false,
     tableFlat: false,
+    disableCreate: false,
   };
 }
 
@@ -1553,12 +1559,14 @@ export function normalizeEntityTab(
     | "sourceTabId"
     | "singleRecord"
     | "tableFlat"
+    | "disableCreate"
   > & {
     defaultFolders?: EntityTabDefaultFolder[] | unknown;
     sourceRelationFieldId?: string | null;
     sourceTabId?: string | null;
     singleRecord?: boolean;
     tableFlat?: boolean;
+    disableCreate?: boolean;
   },
 ): EntityTab {
   const isOverview = isEntityOverviewTab(tab);
@@ -1589,6 +1597,7 @@ export function normalizeEntityTab(
       : [];
   const singleRecord = kind === "entity" && Boolean(tab.singleRecord);
   const tableFlat = kind === "entity" && Boolean(tab.tableFlat);
+  const disableCreate = kind === "entity" && Boolean(tab.disableCreate);
   return {
     id: isOverview ? ENTITY_OVERVIEW_TAB_ID : tab.id,
     name:
@@ -1606,6 +1615,7 @@ export function normalizeEntityTab(
     defaultFolders,
     singleRecord,
     tableFlat,
+    disableCreate,
   };
 }
 

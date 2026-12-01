@@ -1,5 +1,5 @@
 /**
- * Block completing «Заполнить разбор ТКП ГИПа» without «Общий срок расчёта».
+ * Block completing «Заполнить разбор ТКП ГИПа» without «Общий срок выполнения работ».
  * The control is hardcode (soft key / matched field) — not pickable in
  * automation «Запросить заполнение полей».
  */
@@ -142,7 +142,7 @@ export function assertTkpGipExecutionDurationForComplete(options: {
   const days = readTkpGipExecutionDurationDays(options.values, entity);
   if (days == null) {
     throw new Error(
-      "Укажите «Общий срок расчёта» в блоке «Расчёт ГИПа» перед завершением задания",
+      "Укажите «Общий срок выполнения работ» в блоке «Расчёт ГИПа» перед завершением задания",
     );
   }
 }

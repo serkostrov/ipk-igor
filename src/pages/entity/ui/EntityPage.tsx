@@ -435,11 +435,6 @@ export function EntityPage({
             editableRecordIds={
               deptCalcBrowseReadOnly ? new Set<string>() : null
             }
-            onEditRecord={
-              canOpenRecord && !deptCalcBrowseReadOnly
-                ? editRecordLocal
-                : undefined
-            }
           />
         );
       }

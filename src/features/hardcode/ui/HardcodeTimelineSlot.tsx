@@ -7,6 +7,7 @@ import {
   type EntityRecord,
 } from "@/entities/entity";
 import {
+  buildDdsWalletPartSummaryRows,
   buildDdsWalletSummaryRows,
   resolveDdsWalletSummarySetup,
 } from "../dds/wallet-summary/model";
@@ -47,6 +48,17 @@ export function HardcodeTimelineSlot({
     );
   }, [entity, historyRecords, period, setup, valueContext]);
 
+  const partRows = useMemo(() => {
+    if (!setup?.walletPartFieldId) return [];
+    return buildDdsWalletPartSummaryRows(
+      valueContext,
+      entity,
+      historyRecords,
+      setup,
+      period,
+    );
+  }, [entity, historyRecords, period, setup, valueContext]);
+
   if (!setup) return null;
 
   if (rows.length === 0) {
@@ -59,7 +71,11 @@ export function HardcodeTimelineSlot({
 
   return (
     <div className="shrink-0">
-      <DdsWalletSummaryTable rows={rows} />
+      <DdsWalletSummaryTable
+        rows={rows}
+        partRows={partRows}
+        enablePartBreakdown={setup.walletPartFieldId != null}
+      />
     </div>
   );
 }

@@ -34,6 +34,8 @@ type EntitySubEntitySettingsDialogProps = {
   singleRecord?: boolean;
   /** Current «плоский список на вкладке» flag from the parent tab. */
   tableFlat?: boolean;
+  /** Current «запрет добавления» flag from the parent tab. */
+  disableCreate?: boolean;
   entity: Entity;
 };
 
@@ -43,6 +45,7 @@ function EntitySubEntitySettingsForm({
   tabName,
   singleRecord: initialSingleRecord = false,
   tableFlat: initialTableFlat = false,
+  disableCreate: initialDisableCreate = false,
   entity,
   onCancel,
 }: {
@@ -51,12 +54,14 @@ function EntitySubEntitySettingsForm({
   tabName: string;
   singleRecord?: boolean;
   tableFlat?: boolean;
+  disableCreate?: boolean;
   entity: Entity;
   onCancel: () => void;
 }) {
   const [name, setName] = useState(tabName);
   const [singleRecord, setSingleRecord] = useState(initialSingleRecord);
   const [tableFlat, setTableFlat] = useState(initialTableFlat);
+  const [disableCreate, setDisableCreate] = useState(initialDisableCreate);
   const [recordsDisplay, setRecordsDisplay] = useState<EntityRecordsDisplay>(
     normalizeEntityRecordsDisplay(entity.recordsDisplay),
   );
@@ -81,6 +86,7 @@ function EntitySubEntitySettingsForm({
       name: trimmedName,
       singleRecord,
       tableFlat: showFlatToggle ? tableFlat : false,
+      disableCreate,
     });
     updateEntity(entity.id, {
       recordsDisplay,
@@ -130,6 +136,14 @@ function EntitySubEntitySettingsForm({
             setSingleRecord(next);
             if (next) setTableFlat(false);
           }}
+        />
+
+        <SettingSwitch
+          id="sub-entity-disable-create"
+          title="Запретить добавление"
+          description="Скрыть кнопку «Добавить» на этой вкладке со страницы родительской записи. На странице самой сущности добавление не меняется."
+          checked={disableCreate}
+          onCheckedChange={setDisableCreate}
         />
 
         {showFlatToggle ? (
@@ -189,6 +203,7 @@ export function EntitySubEntitySettingsDialog({
   tabName,
   singleRecord = false,
   tableFlat = false,
+  disableCreate = false,
   entity,
 }: EntitySubEntitySettingsDialogProps) {
   return (
@@ -202,6 +217,7 @@ export function EntitySubEntitySettingsDialog({
             tabName={tabName}
             singleRecord={singleRecord}
             tableFlat={tableFlat}
+            disableCreate={disableCreate}
             entity={entity}
             onCancel={() => onOpenChange(false)}
           />

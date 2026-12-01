@@ -238,12 +238,17 @@ export async function canViewRecordForDataScope(
 
   const visiting = options.parentVisit ?? new Set<string>();
   const visitKey = `${entity.id}:${record.id}`;
+  const scope = entityScope(role, entity.id);
 
-  // Department head: «Разбор ТКП» opens when their department calc row is in
-  // scope — even if they are not on a TKP user field (scope «own»).
-  // Chief / project manager: open when listed on the linked lead
-  // (TKP has Users lookups for ГИП, not for «Менеджер»).
-  if (isTkpAnalysisEntity(entity) && !visiting.has(visitKey)) {
+  // «По полям» is an explicit allow-list — do not open «Разбор ТКП» via
+  // department-calc / lead hops (that bypass made another GIP’s TKP visible
+  // whenever «Расчёты отделов» were readable under a wider child scope).
+  // Department head / chief / manager hops stay for «own» / «department».
+  if (
+    isTkpAnalysisEntity(entity) &&
+    scope !== "filter" &&
+    !visiting.has(visitKey)
+  ) {
     if (options.tkpIdsViaDeptCalc?.has(record.id)) return true;
     visiting.add(visitKey);
     const viaDeptCalc = await tkpRecordVisibleViaDeptCalculationScope({
@@ -789,6 +794,8 @@ async function withTkpDeptCalcListOptions(
   if (!isTkpAnalysisEntity(entity)) return options;
   if (options.tkpIdsViaDeptCalc) return options;
   if (!canEntity(role, entity.id, "read")) return options;
+  // Filter scope ignores dept-calc hops — skip the precompute.
+  if (entityScope(role, entity.id) === "filter") return options;
 
   const viewerDepartmentIds =
     options.viewerDepartmentIds ??

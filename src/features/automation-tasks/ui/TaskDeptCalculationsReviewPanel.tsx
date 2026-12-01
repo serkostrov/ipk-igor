@@ -3,7 +3,7 @@
  * related asks — same table as TaskRelatedAskFields, without field asks.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useCurrentRole } from "@/entities/access";
 import {
@@ -12,8 +12,6 @@ import {
   getEntityRelationTargetId,
   isDeptCalculationsEntity,
   isEntityRelationLikeFieldType,
-  runAsTaskFormWrite,
-  updateEntityRecord,
   useCurrentUserRecordId,
   useEntityConfig,
   type Entity,
@@ -30,7 +28,6 @@ import {
   resolveEditableDeptCalculationRecordIds,
 } from "@/features/hardcode";
 import { DeptCalculationsView } from "@/pages/entity/ui/DeptCalculationsView";
-import { EntityRecordDialog } from "@/pages/entity/ui/EntityRecordDialog";
 
 const EMPTY_RECORDS: EntityRecord[] = [];
 
@@ -83,8 +80,6 @@ export function TaskDeptCalculationsReviewPanel({
   const forceLeadGip = !readOnly && isTkpLeadGipRole(role);
   const forceShowAllDepartments =
     forceShowAll || isTkpGipRole(role) || browseOnlyDeptCalcs;
-  const [editingDeptRecord, setEditingDeptRecord] =
-    useState<EntityRecord | null>(null);
 
   const softFillParent = useMemo(() => {
     if (!isTkpAnalysisEntity(parentEntity)) return null;
@@ -196,37 +191,8 @@ export function TaskDeptCalculationsReviewPanel({
               ? new Set()
               : editableRecordIds
           }
-          onEditRecord={
-            readOnly || restrictToOwnDepartments || browseOnlyDeptCalcs
-              ? undefined
-              : (record) => setEditingDeptRecord(record)
-          }
         />
       )}
-      {editingDeptRecord &&
-      !restrictToOwnDepartments &&
-      !browseOnlyDeptCalcs ? (
-        <EntityRecordDialog
-          open
-          onOpenChange={(open) => {
-            if (!open) setEditingDeptRecord(null);
-          }}
-          entity={deptEntity}
-          record={editingDeptRecord}
-          entities={entities}
-          softFillParent={softFillParent}
-          onSubmit={async (nextValues) => {
-            await runAsTaskFormWrite(() =>
-              updateEntityRecord(
-                deptEntity.id,
-                editingDeptRecord.id,
-                nextValues,
-              ),
-            );
-            setEditingDeptRecord(null);
-          }}
-        />
-      ) : null}
     </div>
   );
 }

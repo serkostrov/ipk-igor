@@ -38,6 +38,7 @@ function createDealCardTab(id: string, name: string): EntityTab {
     defaultFolders: [],
     singleRecord: false,
     tableFlat: false,
+    disableCreate: false,
   };
 }
 

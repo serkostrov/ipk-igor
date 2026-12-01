@@ -1,5 +1,5 @@
 /**
- * Promotes «Общий срок расчёта» into the automation task fill form
+ * Promotes «Общий срок выполнения работ» into the automation task fill form
  * (not buried only inside the TKP «Расчёт ГИПа» card).
  */
 

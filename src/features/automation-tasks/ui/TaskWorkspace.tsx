@@ -307,7 +307,8 @@ function TaskWorkspaceBody({
       }),
     [entity, task.entityId, task.name, task.triggerOptionId],
   );
-  // Editable «Общий срок расчёта» only on GIP fill — not on chief approve.
+  // Editable «Общий срок выполнения работ» only on GIP fill.
+  // Chief approve shows the same value read-only inside «Расчёт ГИПа».
   const showPinnedGipDuration = isGipFillTask;
 
   const taskAsk = getAutomationTaskAskFields(task);
@@ -1055,7 +1056,7 @@ function TaskWorkspaceBody({
     if (isGipFillTask) {
       const days = readTkpGipExecutionDurationDays(mergedValues, entity);
       if (days == null) {
-        return "Укажите «Общий срок расчёта» перед завершением задания";
+        return "Укажите «Общий срок выполнения работ» перед завершением задания";
       }
     }
 
