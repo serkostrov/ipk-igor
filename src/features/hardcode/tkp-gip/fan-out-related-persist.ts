@@ -792,6 +792,11 @@ export async function ensureDeptCalculationGipRows(options: {
   parentRecord?: EntityRecord | null;
   /** View heal: only create missing «ГИП» rows, not other departments. */
   gipOnly?: boolean;
+  /**
+   * On «Выбор отделов» — delete non-ГИП rows so selected departments appear
+   * only after choose-dept completion. Opt-in (task open / parent tab heal).
+   */
+  pruneDeferredDepartments?: boolean;
 }): Promise<void> {
   const { entity, records, parentEntity, parentRecord } = options;
   if (!isDeptCalculationsEntity(entity)) return;
@@ -820,6 +825,7 @@ async function runEnsureDeptCalculationGipRows(options: {
   parentEntity?: Entity | null;
   parentRecord?: EntityRecord | null;
   gipOnly?: boolean;
+  pruneDeferredDepartments?: boolean;
 }): Promise<void> {
   const {
     entity,
@@ -828,6 +834,7 @@ async function runEnsureDeptCalculationGipRows(options: {
     parentEntity,
     parentRecord,
     gipOnly = false,
+    pruneDeferredDepartments = false,
   } = options;
 
   const groupsField = findDeptCalculationsGroupsField(entity);
@@ -1056,7 +1063,7 @@ async function runEnsureDeptCalculationGipRows(options: {
 
   // Unchecked departments on the parent must drop their calc rows — otherwise
   // linkedChild fan-out still spawns fill tasks for them.
-  // On «Выбор отделов» keep only «ГИП»: selected departments wait for «Готово».
+  // Deferred prune (choose-dept only) is opt-in — never on after-complete.
   if (parentEntity && parentRecord && isTkpAnalysisEntity(parentEntity)) {
     const parentGroups =
       findDeptCalculationsGroupsField(parentEntity) ??
@@ -1074,8 +1081,10 @@ async function runEnsureDeptCalculationGipRows(options: {
       const onChooseDeptStage = isTkpChooseDepartmentsStageName(
         resolveTkpHostStageOptionName(parentEntity, parentRecord),
       );
+      const deferPrune =
+        pruneDeferredDepartments && gipOnly && onChooseDeptStage;
       // Empty tree — do not wipe siblings (heal may still be filling roots).
-      if (stageRoots.length > 0 && (!gipOnly || onChooseDeptStage)) {
+      if (stageRoots.length > 0 && (!gipOnly || deferPrune)) {
         const keepPairs: Array<{ stageId: string; departmentId: string }> = [];
         const keepSeen = new Set<string>();
         const pushKeep = (stageId: string, departmentId: string) => {

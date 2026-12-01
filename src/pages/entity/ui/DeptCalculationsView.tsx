@@ -412,6 +412,7 @@ export function DeptCalculationsView({
           parentEntity,
           parentRecord,
           gipOnly: true,
+          pruneDeferredDepartments: onChooseDeptStage,
         });
         if (cancelled) return;
 
