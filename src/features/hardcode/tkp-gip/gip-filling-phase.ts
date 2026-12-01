@@ -32,6 +32,9 @@ function findDeptCalculationsEntity(
 /**
  * Create missing stage×department + stage×ГИП calculation rows for this
  * «Разбор ТКП» parent.
+ *
+ * `gipOnly: true` — heal «ГИП» only. Selected departments stay on the host
+ * «Стадия/отделы» draft until step-6 «Готово» (before-stage-spawn).
  */
 export async function maybeEnsureDeptCalculationGipForParent(options: {
   parentEntity: Entity;
@@ -42,11 +45,14 @@ export async function maybeEnsureDeptCalculationGipForParent(options: {
   triggerFieldId?: string | null;
   taskName?: string | null;
   force?: boolean;
+  /** Skip selected-department fan-out (task open / non-calc stages). */
+  gipOnly?: boolean;
 }): Promise<boolean> {
   const {
     parentEntity,
     parentRecord,
     entities = getEntityConfig().entities,
+    gipOnly = false,
   } = options;
   if (!isTkpAnalysisEntity(parentEntity)) return false;
 
@@ -65,11 +71,12 @@ export async function maybeEnsureDeptCalculationGipForParent(options: {
     entities,
     parentEntity,
     parentRecord: { ...liveParent, values: parentRecord.values },
+    gipOnly,
   });
   return true;
 }
 
-/** After a list-stage change on «Разбор ТКП» — ensure ГИП under all stages. */
+/** After a list-stage change on «Разбор ТКП» — ensure rows for the new stage. */
 export async function maybeEnsureDeptCalculationGipAfterStageChange(options: {
   entity: Entity;
   record: EntityRecord;
@@ -83,6 +90,10 @@ export async function maybeEnsureDeptCalculationGipAfterStageChange(options: {
     ...record.values,
     [field.id]: toOptionId,
   };
+  const toName =
+    field.listOptions.find((option) => option.id === toOptionId)?.name ?? "";
+  // Selected departments fan out only when entering «На заполнении отделами».
+  const gipOnly = !isDeptCalcStageName(toName);
   await maybeEnsureDeptCalculationGipForParent({
     parentEntity: entity,
     parentRecord: { ...record, values: nextValues },
@@ -90,12 +101,13 @@ export async function maybeEnsureDeptCalculationGipAfterStageChange(options: {
     triggerOptionId: toOptionId,
     triggerFieldId: field.id,
     force: true,
+    gipOnly,
   });
 }
 
 /**
- * When opening the «На заполнении ГИПа» task UI — restore selected department
- * rows and create ГИП rows before the assignee works on related asks.
+ * When opening a TKP task — heal stage roots and ensure «ГИП» rows only.
+ * Selected departments are created later on «Готово» (before-stage-spawn).
  */
 export async function maybeEnsureDeptCalculationGipForTask(options: {
   hostEntity: Entity;
@@ -129,6 +141,7 @@ export async function maybeEnsureDeptCalculationGipForTask(options: {
     triggerOptionId,
     triggerFieldId,
     taskName,
+    gipOnly: true,
   });
 }
 
@@ -230,7 +243,11 @@ registerBeforeAutomationStageSpawnHook(async (args) => {
   }
 });
 
-/** Wire task-complete → ensure ГИП (FSD: feature registers into entity hook). */
+/**
+ * After any TKP task — keep «ГИП» rows healthy.
+ * Full department fan-out stays in before-stage-spawn when entering
+ * «На заполнении отделами» (choose-dept «Готово»), not on every complete.
+ */
 registerAfterAutomationTaskCompleteHook(
   async ({ entityId, recordId, values, triggerOptionId }) => {
     const entities = getEntityConfig().entities;
@@ -252,6 +269,7 @@ registerAfterAutomationTaskCompleteHook(
       parentRecord: record,
       entities,
       triggerOptionId,
+      gipOnly: true,
     });
   },
 );
