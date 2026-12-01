@@ -31,6 +31,7 @@ import {
   parseEntityRelationIds,
   removeEntityRecord,
   resolveDepartmentEntity,
+  resolveTkpHostStageOptionId,
   serializeEntityRelationIds,
   SYSTEM_USERS_ENTITY_ID,
   updateEntityRecord,
@@ -39,6 +40,29 @@ import {
   type EntityField,
   type EntityRecord,
 } from "@/entities/entity";
+
+function isTkpChooseDepartmentsStageName(name: string): boolean {
+  const normalized = name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+  return normalized.includes("выбор отдел");
+}
+
+/** Host process-stage caption for the current list value. */
+function resolveTkpHostStageOptionName(
+  parentEntity: Entity,
+  parentRecord: EntityRecord,
+): string {
+  const optionId = resolveTkpHostStageOptionId(
+    parentEntity,
+    parentRecord.values,
+  );
+  if (!optionId) return "";
+  for (const field of parentEntity.fields) {
+    if (field.type !== "list") continue;
+    const option = field.listOptions.find((item) => item.id === optionId);
+    if (option) return option.name;
+  }
+  return "";
+}
 
 /**
  * Child→parent link fields for «Расчёты отделов».
@@ -1032,12 +1056,8 @@ async function runEnsureDeptCalculationGipRows(options: {
 
   // Unchecked departments on the parent must drop their calc rows — otherwise
   // linkedChild fan-out still spawns fill tasks for them.
-  if (
-    !gipOnly &&
-    parentEntity &&
-    parentRecord &&
-    isTkpAnalysisEntity(parentEntity)
-  ) {
+  // On «Выбор отделов» keep only «ГИП»: selected departments wait for «Готово».
+  if (parentEntity && parentRecord && isTkpAnalysisEntity(parentEntity)) {
     const parentGroups =
       findDeptCalculationsGroupsField(parentEntity) ??
       parentEntity.fields.find(
@@ -1051,8 +1071,11 @@ async function runEnsureDeptCalculationGipRows(options: {
       const stageRoots = collectTkpStageRootIds(parentValue)
         .map((stageId) => stageId.trim())
         .filter(Boolean);
+      const onChooseDeptStage = isTkpChooseDepartmentsStageName(
+        resolveTkpHostStageOptionName(parentEntity, parentRecord),
+      );
       // Empty tree — do not wipe siblings (heal may still be filling roots).
-      if (stageRoots.length > 0) {
+      if (stageRoots.length > 0 && (!gipOnly || onChooseDeptStage)) {
         const keepPairs: Array<{ stageId: string; departmentId: string }> = [];
         const keepSeen = new Set<string>();
         const pushKeep = (stageId: string, departmentId: string) => {
@@ -1061,8 +1084,10 @@ async function runEnsureDeptCalculationGipRows(options: {
           keepSeen.add(key);
           keepPairs.push({ stageId, departmentId });
         };
-        for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
-          pushKeep(pair.stageId.trim(), pair.departmentId.trim());
+        if (!gipOnly) {
+          for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
+            pushKeep(pair.stageId.trim(), pair.departmentId.trim());
+          }
         }
         if (gipId) {
           for (const stageId of stageRoots) {
