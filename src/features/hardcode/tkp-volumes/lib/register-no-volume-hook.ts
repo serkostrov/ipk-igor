@@ -30,7 +30,10 @@ let registered = false;
 export function registerTkpNoVolumeAfterCompleteHook(): void {
   if (registered) return;
   registered = true;
-  registerAfterAutomationTaskCompleteHook(handleNoVolumeAfterComplete);
+  registerAfterAutomationTaskCompleteHook(
+    handleNoVolumeAfterComplete,
+    "tkp-no-volume",
+  );
 }
 
 export async function handleNoVolumeAfterComplete(args: {

@@ -31,7 +31,6 @@ import {
   parseEntityRelationIds,
   removeEntityRecord,
   resolveDepartmentEntity,
-  resolveTkpHostStageOptionId,
   serializeEntityRelationIds,
   SYSTEM_USERS_ENTITY_ID,
   updateEntityRecord,
@@ -40,29 +39,6 @@ import {
   type EntityField,
   type EntityRecord,
 } from "@/entities/entity";
-
-function isTkpChooseDepartmentsStageName(name: string): boolean {
-  const normalized = name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
-  return normalized.includes("выбор отдел");
-}
-
-/** Host process-stage caption for the current list value. */
-function resolveTkpHostStageOptionName(
-  parentEntity: Entity,
-  parentRecord: EntityRecord,
-): string {
-  const optionId = resolveTkpHostStageOptionId(
-    parentEntity,
-    parentRecord.values,
-  );
-  if (!optionId) return "";
-  for (const field of parentEntity.fields) {
-    if (field.type !== "list") continue;
-    const option = field.listOptions.find((item) => item.id === optionId);
-    if (option) return option.name;
-  }
-  return "";
-}
 
 /**
  * Child→parent link fields for «Расчёты отделов».
@@ -792,11 +768,6 @@ export async function ensureDeptCalculationGipRows(options: {
   parentRecord?: EntityRecord | null;
   /** View heal: only create missing «ГИП» rows, not other departments. */
   gipOnly?: boolean;
-  /**
-   * On «Выбор отделов» — delete non-ГИП rows so selected departments appear
-   * only after choose-dept completion. Opt-in (task open / parent tab heal).
-   */
-  pruneDeferredDepartments?: boolean;
 }): Promise<void> {
   const { entity, records, parentEntity, parentRecord } = options;
   if (!isDeptCalculationsEntity(entity)) return;
@@ -825,7 +796,6 @@ async function runEnsureDeptCalculationGipRows(options: {
   parentEntity?: Entity | null;
   parentRecord?: EntityRecord | null;
   gipOnly?: boolean;
-  pruneDeferredDepartments?: boolean;
 }): Promise<void> {
   const {
     entity,
@@ -834,7 +804,6 @@ async function runEnsureDeptCalculationGipRows(options: {
     parentEntity,
     parentRecord,
     gipOnly = false,
-    pruneDeferredDepartments = false,
   } = options;
 
   const groupsField = findDeptCalculationsGroupsField(entity);
@@ -1063,8 +1032,12 @@ async function runEnsureDeptCalculationGipRows(options: {
 
   // Unchecked departments on the parent must drop their calc rows — otherwise
   // linkedChild fan-out still spawns fill tasks for them.
-  // Deferred prune (choose-dept only) is opt-in — never on after-complete.
-  if (parentEntity && parentRecord && isTkpAnalysisEntity(parentEntity)) {
+  if (
+    !gipOnly &&
+    parentEntity &&
+    parentRecord &&
+    isTkpAnalysisEntity(parentEntity)
+  ) {
     const parentGroups =
       findDeptCalculationsGroupsField(parentEntity) ??
       parentEntity.fields.find(
@@ -1078,13 +1051,8 @@ async function runEnsureDeptCalculationGipRows(options: {
       const stageRoots = collectTkpStageRootIds(parentValue)
         .map((stageId) => stageId.trim())
         .filter(Boolean);
-      const onChooseDeptStage = isTkpChooseDepartmentsStageName(
-        resolveTkpHostStageOptionName(parentEntity, parentRecord),
-      );
-      const deferPrune =
-        pruneDeferredDepartments && gipOnly && onChooseDeptStage;
       // Empty tree — do not wipe siblings (heal may still be filling roots).
-      if (stageRoots.length > 0 && (!gipOnly || deferPrune)) {
+      if (stageRoots.length > 0) {
         const keepPairs: Array<{ stageId: string; departmentId: string }> = [];
         const keepSeen = new Set<string>();
         const pushKeep = (stageId: string, departmentId: string) => {
@@ -1093,10 +1061,8 @@ async function runEnsureDeptCalculationGipRows(options: {
           keepSeen.add(key);
           keepPairs.push({ stageId, departmentId });
         };
-        if (!gipOnly) {
-          for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
-            pushKeep(pair.stageId.trim(), pair.departmentId.trim());
-          }
+        for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
+          pushKeep(pair.stageId.trim(), pair.departmentId.trim());
         }
         if (gipId) {
           for (const stageId of stageRoots) {

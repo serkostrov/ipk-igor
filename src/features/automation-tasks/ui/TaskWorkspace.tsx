@@ -428,8 +428,8 @@ function TaskWorkspaceBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Heal empty «Стадия/отделы» roots from protocol, then ensure «ГИП» only.
-  // Selected departments fan out on «Готово» (before-stage-spawn), not here.
+  // Heal empty «Стадия/отделы» roots from protocol, then sync ГИП + selected
+  // department rows (add on select, prune on uncheck).
   useEffect(() => {
     if (!entity || !record) return;
     const triggerOptionId = (task.triggerOptionId ?? "").trim();

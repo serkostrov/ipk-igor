@@ -149,4 +149,4 @@ export function assertTkpGipExecutionDurationForComplete(options: {
 
 registerBeforeAutomationTaskCompleteHook((args) => {
   assertTkpGipExecutionDurationForComplete(args);
-});
+}, "tkp-gip-execution-duration");

@@ -124,6 +124,7 @@ export async function assertTkpCalcDeadlineForComplete(options: {
   }
 }
 
-registerBeforeAutomationTaskCompleteHook((args) =>
-  assertTkpCalcDeadlineForComplete(args),
+registerBeforeAutomationTaskCompleteHook(
+  (args) => assertTkpCalcDeadlineForComplete(args),
+  "tkp-calc-deadline",
 );

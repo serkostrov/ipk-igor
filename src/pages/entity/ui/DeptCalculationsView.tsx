@@ -356,34 +356,14 @@ export function DeptCalculationsView({
     };
   }, [entity, entities, leadParentEntityId, leadParentRecordId, recordIdsKey]);
 
-  // Ensure «ГИП» under every parent stage. On «Выбор отделов» also prune
-  // premature department rows (they appear only after choose-dept «Готово»).
-  // Retries only when the missing-set / stage changes — never on every
-  // records mutate (that hung the UI).
+  // Ensure «ГИП» under every parent stage. Retries only when the missing-set
+  // changes — never on every records mutate (that hung the UI).
+  // Selected departments sync from the host tree via task/host ensure (!gipOnly).
   useEffect(() => {
     if (!leadParentEntityId || !leadParentRecordId) return;
-    const parentEntity =
-      entities.find((item) => item.id === leadParentEntityId) ?? null;
-    if (!parentEntity || !leadParent) return;
-    const stageName =
-      parentEntity.fields
-        .find(
-          (field) =>
-            field.type === "list" &&
-            field.listOptions.some(
-              (option) => option.id === leadParentStageKey,
-            ),
-        )
-        ?.listOptions.find((option) => option.id === leadParentStageKey)
-        ?.name ?? "";
-    const onChooseDeptStage = stageName
-      .trim()
-      .toLocaleLowerCase("ru")
-      .replaceAll("ё", "е")
-      .includes("выбор отдел");
-    if (!missingGipStagesKey && !onChooseDeptStage) return;
+    if (!missingGipStagesKey) return;
 
-    const healKey = `${entity.id}:${leadParentEntityId}:${leadParentRecordId}:${leadParentStageKey}:${missingGipStagesKey || (onChooseDeptStage ? "choose-dept-prune" : "")}`;
+    const healKey = `${entity.id}:${leadParentEntityId}:${leadParentRecordId}:${leadParentStageKey}:${missingGipStagesKey}`;
     if (
       attemptedMissingKeysRef.current.has(healKey) ||
       healInFlightRef.current.has(healKey)
@@ -391,6 +371,13 @@ export function DeptCalculationsView({
       return;
     }
     healInFlightRef.current.add(healKey);
+
+    const parentEntity =
+      entities.find((item) => item.id === leadParentEntityId) ?? null;
+    if (!parentEntity) {
+      healInFlightRef.current.delete(healKey);
+      return;
+    }
 
     let cancelled = false;
     void (async () => {
@@ -412,7 +399,6 @@ export function DeptCalculationsView({
           parentEntity,
           parentRecord,
           gipOnly: true,
-          pruneDeferredDepartments: onChooseDeptStage,
         });
         if (cancelled) return;
 
@@ -466,7 +452,6 @@ export function DeptCalculationsView({
   }, [
     entity,
     entities,
-    leadParent,
     leadParentEntityId,
     leadParentRecordId,
     leadParentStageKey,
