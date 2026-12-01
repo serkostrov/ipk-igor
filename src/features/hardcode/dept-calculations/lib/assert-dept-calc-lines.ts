@@ -134,6 +134,7 @@ export async function assertDeptCalculationLinesForComplete(options: {
   }
 }
 
-registerBeforeAutomationTaskCompleteHook((args) =>
-  assertDeptCalculationLinesForComplete(args),
+registerBeforeAutomationTaskCompleteHook(
+  (args) => assertDeptCalculationLinesForComplete(args),
+  "dept-calc-lines",
 );
