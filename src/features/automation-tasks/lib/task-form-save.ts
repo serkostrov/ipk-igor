@@ -1,11 +1,14 @@
 import type { AutomationOutcome, AutomationTask } from "@/entities/automation";
 import {
   buildTkpGipSoftFillParentRecord,
+  findDeptCalculationsGroupsField,
+  isTkpAnalysisEntity,
   runAsTaskFormWrite,
   updateEntityRecord,
   type Entity,
   type EntityRecord,
 } from "@/entities/entity";
+import { maybeEnsureDeptCalculationGipForParent } from "@/features/hardcode/tkp-gip/gip-filling-phase";
 import type { RelatedAskGroup } from "./task-related-ask";
 import {
   buildTaskFormPersistPatch,
@@ -26,6 +29,51 @@ export async function persistTaskFormRecords(options: {
   skipUnchangedRelated?: boolean;
 }): Promise<void> {
   await runAsTaskFormWrite(() => persistTaskFormRecordsUnlocked(options));
+}
+
+/**
+ * After host «Стадия/отделы» is saved, sync «Расчёты отделов» immediately
+ * (add on select, prune on uncheck). Do not wait for a React `record` refresh
+ * — deploy builds often skip that effect path.
+ */
+async function syncDeptCalcRowsAfterHostPersist(options: {
+  triggerEntity: Entity;
+  triggerRecord: EntityRecord;
+  values: Record<string, string>;
+  patch: Record<string, string> | null;
+  entities: readonly Entity[];
+}): Promise<void> {
+  const { triggerEntity, triggerRecord, values, patch, entities } = options;
+  if (!isTkpAnalysisEntity(triggerEntity)) return;
+  const groupsField =
+    findDeptCalculationsGroupsField(triggerEntity) ??
+    triggerEntity.fields.find(
+      (field) =>
+        field.type === "relationGroups" &&
+        Boolean(field.relationGroups?.levels.length),
+    ) ??
+    null;
+  if (!groupsField) return;
+  const draft = values[groupsField.id];
+  if (draft === undefined) return;
+  const persisted = patch?.[groupsField.id] !== undefined;
+  const changedVsRecord =
+    (triggerRecord.values[groupsField.id] ?? "") !== draft;
+  if (!persisted && !changedVsRecord) return;
+
+  await maybeEnsureDeptCalculationGipForParent({
+    parentEntity: triggerEntity,
+    parentRecord: {
+      ...triggerRecord,
+      values: {
+        ...triggerRecord.values,
+        ...values,
+        [groupsField.id]: draft,
+      },
+    },
+    entities,
+    force: true,
+  });
 }
 
 async function persistTaskFormRecordsUnlocked(options: {
@@ -73,5 +121,13 @@ async function persistTaskFormRecordsUnlocked(options: {
       options.triggerRecord,
       options.values,
     ),
+  });
+
+  await syncDeptCalcRowsAfterHostPersist({
+    triggerEntity: options.triggerEntity,
+    triggerRecord: options.triggerRecord,
+    values: options.values,
+    patch,
+    entities: options.entities,
   });
 }
