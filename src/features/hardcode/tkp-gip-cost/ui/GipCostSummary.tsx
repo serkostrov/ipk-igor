@@ -362,7 +362,7 @@ function SummaryShell({
   );
 }
 
-/** Standalone «Общий срок расчёта» control (task ask + GIP summary footer). */
+/** Standalone «Общий срок выполнения работ» control (task ask + GIP summary footer). */
 export function GipExecutionDurationControl({
   executionDurationDays,
   canEdit,
@@ -390,7 +390,7 @@ export function GipExecutionDurationControl({
     setError(null);
     try {
       await onSave(parsed);
-      toast.success("Общий срок расчёта сохранён");
+      toast.success("Общий срок выполнения работ сохранён");
     } catch (err) {
       const message = err instanceof Error ? err.message : "Ошибка";
       setError(message);
@@ -425,7 +425,7 @@ export function GipExecutionDurationControl({
                 : "text-sm font-medium text-foreground"
             }
           >
-            Общий срок расчёта
+            Общий срок выполнения работ
             {canEdit ? (
               <span className="ml-1 text-destructive" aria-hidden>
                 *

@@ -381,6 +381,7 @@ async function main() {
       defaultFolders: [],
       singleRecord: false,
       tableFlat: false,
+      disableCreate: false,
     } satisfies EntityTab,
   ];
   assert(
@@ -576,8 +577,112 @@ async function main() {
   await automationTaskDenialReasons();
   await tkpViaDeptCalcVisibility();
   await tkpViaLeadManagerVisibility();
+  await tkpFilterScopeIgnoresDeptCalcBypass();
 
   console.log("ok: own scope, parent visibility, locked tabs, menu items");
+}
+
+/**
+ * GIP role with «По полям: ГИП = текущий пользователь» must not see another
+ * GIP’s ТКП just because «Расчёты отделов» are readable under a wider scope.
+ */
+async function tkpFilterScopeIgnoresDeptCalcBypass() {
+  const users = entity({
+    id: SYSTEM_USERS_ENTITY_ID,
+    name: "Пользователи",
+    fields: [field({ id: "field-user-name", name: "Имя", type: "text" })],
+    records: [
+      record("user-belyaev", { "field-user-name": "Беляев" }),
+      record("user-krylova", { "field-user-name": "Крылова" }),
+    ],
+  });
+  const gipField = field({
+    id: "field-tkp-gip",
+    name: "ГИП",
+    type: "relation",
+    relationEntityId: SYSTEM_USERS_ENTITY_ID,
+  });
+  const tkp = entity({
+    id: "entity-tkp-filter",
+    name: "Разбор ТКП",
+    fields: [
+      field({ id: "field-tkp-name", name: "Название", type: "text" }),
+      gipField,
+    ],
+    records: [
+      record("tkp-belyaev", {
+        "field-tkp-name": "ТКП Беляева",
+        "field-tkp-gip": "user-belyaev",
+      }),
+      record("tkp-krylova", {
+        "field-tkp-name": "ТКП Крыловой",
+        "field-tkp-gip": "user-krylova",
+      }),
+    ],
+  });
+  const calcs = entity({
+    id: "entity-dept-calculations-filter",
+    name: "Расчёты отделов",
+    fields: [
+      field({
+        id: "field-parent",
+        name: "Разбор ТКП",
+        type: "relation",
+        relationEntityId: tkp.id,
+      }),
+      field({
+        id: "field-mgr",
+        name: "Руководитель",
+        type: "relation",
+        relationEntityId: SYSTEM_USERS_ENTITY_ID,
+      }),
+    ],
+    records: [
+      record("calc-on-krylova", {
+        "field-parent": "tkp-krylova",
+        "field-mgr": "user-krylova",
+      }),
+      record("calc-on-belyaev", {
+        "field-parent": "tkp-belyaev",
+        "field-mgr": "user-belyaev",
+      }),
+    ],
+  });
+  calcs.parentEntityId = tkp.id;
+
+  const entities = [users, tkp, calcs];
+  const role = roleFor([
+    {
+      ...entityAccess(tkp.id, true, "filter"),
+      scopeFilter: [
+        {
+          id: "cond-gip-me",
+          fieldId: gipField.id,
+          operator: "isCurrentUser",
+        },
+      ],
+    },
+    // Wider child scope previously opened every TKP that had any calc row.
+    entityAccess(calcs.id, true, "all"),
+    entityAccess(users.id, true, "all"),
+  ]);
+  role.name = "ГИП";
+
+  const opts = {
+    entities,
+    authUserId: null as string | null,
+    currentUserRecordId: "user-belyaev",
+    valueContext: getEntityValueContext(entities, "user-belyaev"),
+  };
+
+  assert(
+    await canViewRecordForDataScope(role, tkp, tkp.records[0]!, opts),
+    "filter scope shows TKP where GIP is the current user",
+  );
+  assert(
+    !(await canViewRecordForDataScope(role, tkp, tkp.records[1]!, opts)),
+    "filter scope hides another GIP’s TKP despite readable dept calcs",
+  );
 }
 
 /** Project manager sees «Разбор ТКП» when listed as «Менеджер» on the lead. */

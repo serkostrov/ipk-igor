@@ -63,20 +63,24 @@ export function findDeptCalculationsLinkedEntity(
 export const TKP_GIP_EXECUTION_DURATION_KEY =
   "__tkp_gip_execution_duration_days__";
 
+/** Field-name aliases for GIP «Общий срок выполнения работ» (legacy «…расчёта» kept). */
+const TKP_GIP_EXECUTION_DURATION_FIELD_KEYS = [
+  "общий срок выполнения работ",
+  "общий срок выполнения расчета",
+  "общий срок выполнения расчёта",
+  "общий срок расчета",
+  "общий срок расчёта",
+  "общий срок выполнения гипа",
+  "срок выполнения гипа",
+  "общий срок выполнения",
+] as const;
+
 export function readTkpGipExecutionDurationDays(
   values: Record<string, string>,
   entity: Entity,
 ): number | null {
-  const field = findField(
-    entity,
-    [
-      "общий срок расчета",
-      "общий срок расчёта",
-      "общий срок выполнения гипа",
-      "срок выполнения гипа",
-      "общий срок выполнения",
-    ],
-    (f) => isEntityNumericFieldType(f.type),
+  const field = findField(entity, TKP_GIP_EXECUTION_DURATION_FIELD_KEYS, (f) =>
+    isEntityNumericFieldType(f.type),
   );
   if (field) {
     const raw = values[field.id]?.trim();
@@ -94,16 +98,8 @@ export function writeTkpGipExecutionDurationPatch(
   entity: Entity,
   days: number,
 ): Record<string, string> {
-  const field = findField(
-    entity,
-    [
-      "общий срок расчета",
-      "общий срок расчёта",
-      "общий срок выполнения гипа",
-      "срок выполнения гипа",
-      "общий срок выполнения",
-    ],
-    (f) => isEntityNumericFieldType(f.type),
+  const field = findField(entity, TKP_GIP_EXECUTION_DURATION_FIELD_KEYS, (f) =>
+    isEntityNumericFieldType(f.type),
   );
   if (field) return { [field.id]: String(days) };
   return { [TKP_GIP_EXECUTION_DURATION_KEY]: String(days) };

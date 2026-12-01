@@ -1955,6 +1955,7 @@ export function RecordEntityTabPanel({
   /** Dept-calc table: approve/browse roles must not add rows even if ACL drifts. */
   const canAddLinked =
     canCreate &&
+    !tab.disableCreate &&
     !(
       isDeptCalculationsEntity(linkedEntity) &&
       (browseOnlyDeptCalcs || restrictDeptToOwn)
@@ -2304,7 +2305,7 @@ export function RecordEntityTabPanel({
             <div className="flex flex-col gap-1.5">
               <p className="text-sm font-medium text-foreground">Нет записей</p>
               <p className="max-w-sm text-sm text-muted-foreground">
-                {readOnly
+                {readOnly || tab.disableCreate
                   ? "Связанных записей пока нет."
                   : (emptyHint ??
                     (singleRecord
@@ -2337,11 +2338,6 @@ export function RecordEntityTabPanel({
               records={records}
               leadParent={deptCalcLeadParent}
               editableRecordIds={readOnly ? new Set() : editableDeptRecordIds}
-              onEditRecord={
-                readOnly || restrictDeptToOwn || browseOnlyDeptCalcs
-                  ? undefined
-                  : (record) => setDialogRecord(record)
-              }
             />
           </div>
         ) : (
@@ -2363,12 +2359,12 @@ export function RecordEntityTabPanel({
             }
             onOpenNested={onOpenRelation}
             onCreateNestedChild={
-              !readOnly && !tableFlat && nestedTarget
+              !readOnly && canAddLinked && !tableFlat && nestedTarget
                 ? (hostRecordId) => setNestedCreateParentId(hostRecordId)
                 : undefined
             }
             onCreateInHierarchy={
-              !readOnly && !tableFlat && tableParentField
+              !readOnly && canAddLinked && !tableFlat && tableParentField
                 ? openAddInHierarchy
                 : undefined
             }
@@ -2389,7 +2385,11 @@ export function RecordEntityTabPanel({
                   : undefined
               }
               onOpenRelation={onOpenRelation}
-              onEdit={readOnly ? undefined : () => setDialogRecord(record)}
+              onEdit={
+                readOnly || isDeptCalculationsEntity(linkedEntity)
+                  ? undefined
+                  : () => setDialogRecord(record)
+              }
               onDelete={
                 !readOnly && canDelete
                   ? () => setPendingDelete(record)

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useCurrentRole } from "@/entities/access";
 import {
@@ -15,8 +15,6 @@ import {
   parseEntityListValueIds,
   resolveEntityListFieldPresentation,
   serializeTkpStageDepartmentPairs,
-  runAsTaskFormWrite,
-  updateEntityRecord,
   useCurrentUserRecordId,
   type Entity,
   type EntityRecord,
@@ -38,7 +36,6 @@ import {
 } from "@/features/hardcode";
 import { RecordFieldControl } from "@/pages/entity/ui/RecordFieldControl";
 import { DeptCalculationsView } from "@/pages/entity/ui/DeptCalculationsView";
-import { EntityRecordDialog } from "@/pages/entity/ui/EntityRecordDialog";
 import type {
   RelatedAskEmptyRelation,
   RelatedAskGroup,
@@ -229,7 +226,7 @@ export function TaskRelatedAskFields({
   softFillParent?: { entity: Entity; record: EntityRecord } | null;
   /** Task assignee — filters «Расчёты отделов» to this head’s stages. */
   assigneeUserId?: string | null;
-  /** Pin «Общий срок расчёта» at the top of the fill form (GIP tasks). */
+  /** Pin «Общий срок выполнения работ» at the top of the fill form (GIP tasks). */
   pinGipExecutionDuration?: boolean;
 }) {
   const role = useCurrentRole();
@@ -250,9 +247,6 @@ export function TaskRelatedAskFields({
     pinGipExecutionDuration &&
     softFillParent != null &&
     isTkpAnalysisEntity(softFillParent.entity);
-  const [editingDeptRecord, setEditingDeptRecord] =
-    useState<EntityRecord | null>(null);
-
   const displayGroupsValue = useAsyncValue(
     () => collapseDeptCalculationGroups(groups, entities, softFillParent),
     [groups, entities, softFillParent],
@@ -480,40 +474,8 @@ export function TaskRelatedAskFields({
               records={deptTableRecords}
               leadParent={softFillParent}
               editableRecordIds={disabled ? new Set() : editableDeptRecordIds}
-              // Heads fill lines inline («Строка»); the card pencil opens the
-              // full host dialog and must stay hidden for that role.
-              onEditRecord={
-                disabled || restrictToOwnDepartments || browseOnlyDeptCalcs
-                  ? undefined
-                  : (record) => setEditingDeptRecord(record)
-              }
             />
           )}
-          {deptEntityForEdit &&
-          editingDeptRecord &&
-          !restrictToOwnDepartments &&
-          !browseOnlyDeptCalcs ? (
-            <EntityRecordDialog
-              open
-              onOpenChange={(open) => {
-                if (!open) setEditingDeptRecord(null);
-              }}
-              entity={deptEntityForEdit}
-              record={editingDeptRecord}
-              entities={entities}
-              softFillParent={softFillParent}
-              onSubmit={async (nextValues) => {
-                await runAsTaskFormWrite(() =>
-                  updateEntityRecord(
-                    deptEntityForEdit.id,
-                    editingDeptRecord.id,
-                    nextValues,
-                  ),
-                );
-                setEditingDeptRecord(null);
-              }}
-            />
-          ) : null}
         </div>
       ) : null}
 

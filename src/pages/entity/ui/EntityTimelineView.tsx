@@ -20,6 +20,7 @@ import {
   type EntityRecord,
 } from "@/entities/entity";
 import {
+  DdsWalletTimelinePeriodBalances,
   DdsWalletTimelineSection,
   resolveDdsWalletSummarySetup,
 } from "@/features/hardcode";
@@ -579,6 +580,8 @@ export function EntityTimelineView({
           <div className="relative">
             {ddsWalletSetup ? (
               <DdsWalletTimelineSection
+                metric="opening"
+                title="Остаток на начало периода"
                 entity={entity}
                 historyRecords={ddsWalletHistoryRecords}
                 columns={columns}
@@ -781,6 +784,22 @@ export function EntityTimelineView({
                 </div>
               );
             })}
+            {ddsWalletSetup ? (
+              <DdsWalletTimelinePeriodBalances
+                entity={entity}
+                historyRecords={ddsWalletHistoryRecords}
+                columns={columns}
+                listWidth={LIST_WIDTH}
+                chartWidth={chartWidth}
+                columnWidth={TIMELINE_COLUMN_WIDTH}
+                rowHeight={ROW_HEIGHT}
+                isWeekendColumn={
+                  scale === "day"
+                    ? (column) => isWeekendDayNumber(column.start)
+                    : undefined
+                }
+              />
+            ) : null}
           </div>
         </div>
       </div>

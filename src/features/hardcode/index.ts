@@ -88,12 +88,24 @@ export {
   DDS_INCOME_AMOUNT_CLASS,
 } from "./dds/amount-tone";
 export {
+  buildDdsWalletPartBreakdown,
+  buildDdsWalletPartSummaryRows,
   buildDdsWalletSummaryRows,
+  isDdsWalletCashFlowPanel,
   resolveDdsCashFlowConfig,
   resolveDdsWalletSummarySetup,
+  type DdsWalletCashFlow,
+  type DdsWalletPartBreakdownRow,
   type DdsWalletSummarySetup,
 } from "./dds/wallet-summary/model";
+export {
+  matchWalletPart,
+  WALLET_PART_LABELS,
+  WALLET_PARTS,
+  type WalletPart,
+} from "./dds/wallet-parts";
 export { DdsWalletSummaryTable } from "./dds/wallet-summary/ui";
+export { DdsWalletTimelinePeriodBalances } from "./dds/wallet-summary/timeline-period-balances";
 export { DdsWalletTimelineSection } from "./dds/wallet-summary/timeline-section";
 export { HardcodeTimelineSlot } from "./ui/HardcodeTimelineSlot";
 

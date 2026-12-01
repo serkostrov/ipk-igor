@@ -130,7 +130,6 @@ function departmentPresetForLine(
 type DeptCalculationsViewProps = {
   entity: Entity;
   records: EntityRecord[];
-  onEditRecord?: (record: EntityRecord) => void;
   /** Parent «Разбор ТКП» — hardcode: ГИП manager from lead. */
   leadParent?: { entity: Entity; record: EntityRecord } | null;
   /**
@@ -241,7 +240,6 @@ function StaticField({
 export function DeptCalculationsView({
   entity,
   records,
-  onEditRecord,
   leadParent = null,
   editableRecordIds = null,
 }: DeptCalculationsViewProps) {
@@ -685,11 +683,6 @@ export function DeptCalculationsView({
                           if (!deadlineOk) return;
                           setLineDialog({ mode: "create", hostId: record.id });
                         }}
-                        onEdit={
-                          canEdit && onEditRecord
-                            ? () => onEditRecord(record)
-                            : undefined
-                        }
                         onDelete={() =>
                           setDeleteTarget({ kind: "host", record })
                         }
@@ -930,7 +923,6 @@ function DepartmentBlock({
   canDeleteLine = true,
   onToggle,
   onAddLine,
-  onEdit,
   onDelete,
   deadlineField,
   deadlineInput,
@@ -967,7 +959,6 @@ function DepartmentBlock({
   canDeleteLine?: boolean;
   onToggle: () => void;
   onAddLine: () => void;
-  onEdit?: () => void;
   onDelete: () => void;
   deadlineField: boolean;
   deadlineInput: string;
@@ -1093,18 +1084,6 @@ function DepartmentBlock({
                 >
                   <Plus className="size-3.5" data-icon="inline-start" />
                   Строка
-                </Button>
-              ) : null}
-              {onEdit ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="size-7"
-                  aria-label="Редактировать"
-                  onClick={onEdit}
-                >
-                  <Pencil className="size-3.5" />
                 </Button>
               ) : null}
               {canDelete ? (
