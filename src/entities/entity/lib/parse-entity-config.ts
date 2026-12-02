@@ -67,6 +67,8 @@ const LEGACY_FIELD_TYPE_MAP: Record<string, EntityFieldType> = {
   numberUnit: "number",
   /** Removed field type — keep stored values as a plain relation. */
   template: "relation",
+  /** Merged into `timeHours` (journal + automation-task sessions). */
+  automationTimeHours: "timeHours",
 };
 
 const VIEW_TYPES = new Set<EntityView>([
@@ -409,7 +411,6 @@ function isNumberLikeType(type: EntityFieldType) {
     type === "rollup" ||
     type === "timeHours" ||
     type === "relatedTimeHours" ||
-    type === "automationTimeHours" ||
     type === "lookup"
   );
 }
@@ -460,8 +461,7 @@ export function normalizeEntityField(field: EntityField): EntityField {
     type === "number" ||
     type === "numberSum" ||
     type === "timeHours" ||
-    type === "relatedTimeHours" ||
-    type === "automationTimeHours"
+    type === "relatedTimeHours"
       ? normalizeEntityNumberDecimals(field.decimals)
       : 2;
   const sumFieldIds =
@@ -528,8 +528,7 @@ export function normalizeEntityField(field: EntityField): EntityField {
         type === "formula" ||
         type === "rollup" ||
         type === "timeHours" ||
-        type === "relatedTimeHours" ||
-        type === "automationTimeHours") &&
+        type === "relatedTimeHours") &&
       Boolean(field.includeInTotal),
     tableOrder: clampSpan(field.tableOrder, 0, 9999, 0),
     relationEntityId,

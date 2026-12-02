@@ -1,6 +1,6 @@
 /**
  * Sync cache of automation-task timer totals (hours) per host record.
- * Filled asynchronously by page hooks; read by computed field `automationTimeHours`.
+ * Filled asynchronously by page hooks; read by computed field `timeHours`.
  */
 
 const listeners = new Set<() => void>();

@@ -1936,8 +1936,7 @@ function EntityTableViewInner({
                                 field.type === "formula" ||
                                 field.type === "rollup" ||
                                 field.type === "timeHours" ||
-                                field.type === "relatedTimeHours" ||
-                                field.type === "automationTimeHours"),
+                                field.type === "relatedTimeHours"),
                           )
                           .reduce(
                             (max, field) =>

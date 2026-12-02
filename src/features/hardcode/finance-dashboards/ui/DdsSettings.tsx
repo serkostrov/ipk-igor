@@ -55,7 +55,6 @@ const NUMBER_TYPES: EntityFieldType[] = [
   "rollup",
   "timeHours",
   "relatedTimeHours",
-  "automationTimeHours",
 ];
 
 const KIND_LABELS: Record<keyof DdsArticleKinds, string> = {

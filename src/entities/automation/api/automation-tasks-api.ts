@@ -6,6 +6,7 @@ import {
   type AutomationTaskHighlightNote,
   type AutomationTaskStatus,
 } from "../model/types";
+import { notifyRunningAutomationTimersChanged } from "../model/running-automation-timers-store";
 
 function requireClient() {
   if (!isSupabaseConfigured || !supabase) {
@@ -496,6 +497,14 @@ export type AutomationTaskTimeSession = {
   seconds: number;
 };
 
+/** Open timer session for the sidebar badge (entity-style floating card). */
+export type RunningAutomationTaskTimer = {
+  sessionId: string;
+  taskId: string;
+  taskName: string;
+  startedAt: Date;
+};
+
 function mapTimeSessionRow(
   row: Record<string, unknown>,
 ): AutomationTaskTimeSession {
@@ -537,6 +546,7 @@ export async function startAutomationTaskTimeSession(input: {
     started_at: new Date().toISOString(),
   });
   if (error) throw error;
+  notifyRunningAutomationTimersChanged();
   return id;
 }
 
@@ -570,6 +580,7 @@ export async function stopAutomationTaskTimeSession(
     .eq("id", sessionId)
     .is("ended_at", null);
   if (error) throw error;
+  notifyRunningAutomationTimersChanged();
 }
 
 /** Closed manual session (already finished). */
@@ -593,7 +604,53 @@ export async function addAutomationTaskTimeSession(input: {
     seconds,
   });
   if (error) throw error;
+  notifyRunningAutomationTimersChanged();
   return id;
+}
+
+/**
+ * All open (running) timer sessions for a user — used by the sidebar badge.
+ * Includes task name for the card title.
+ */
+export async function fetchOpenAutomationTaskTimeSessionsForUser(
+  userId: string,
+): Promise<RunningAutomationTaskTimer[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const uid = userId.trim();
+  if (!uid) return [];
+
+  const { data, error } = await supabase
+    .from("automation_task_time_sessions")
+    .select("id, task_id, started_at, automation_tasks(name)")
+    .eq("user_id", uid)
+    .is("ended_at", null)
+    .order("started_at", { ascending: true });
+  if (error) throw error;
+
+  const out: RunningAutomationTaskTimer[] = [];
+  for (const row of data ?? []) {
+    const record = row as {
+      id?: unknown;
+      task_id?: unknown;
+      started_at?: unknown;
+      automation_tasks?: { name?: unknown } | { name?: unknown }[] | null;
+    };
+    const sessionId = typeof record.id === "string" ? record.id.trim() : "";
+    const taskId =
+      typeof record.task_id === "string" ? record.task_id.trim() : "";
+    if (!sessionId || !taskId) continue;
+    const startedAt = new Date(String(record.started_at ?? ""));
+    if (!Number.isFinite(startedAt.getTime())) continue;
+    const taskJoin = Array.isArray(record.automation_tasks)
+      ? record.automation_tasks[0]
+      : record.automation_tasks;
+    const taskName =
+      typeof taskJoin?.name === "string" && taskJoin.name.trim()
+        ? taskJoin.name.trim()
+        : "Задание";
+    out.push({ sessionId, taskId, taskName, startedAt });
+  }
+  return out;
 }
 
 export async function fetchOpenAutomationTaskTimeSession(

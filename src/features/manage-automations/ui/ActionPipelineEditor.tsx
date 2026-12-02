@@ -2420,7 +2420,6 @@ function fieldsCompatibleForAutoMap(
       source.type === "rollup" ||
       source.type === "timeHours" ||
       source.type === "relatedTimeHours" ||
-      source.type === "automationTimeHours" ||
       source.type === "numberSum")
   ) {
     return true;
@@ -2437,7 +2436,6 @@ function fieldsCompatibleForAutoMap(
       source.type === "rollup" ||
       source.type === "timeHours" ||
       source.type === "relatedTimeHours" ||
-      source.type === "automationTimeHours" ||
       source.type === "numberSum" ||
       source.type === "lookup" ||
       source.type === "text")

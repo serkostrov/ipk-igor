@@ -459,8 +459,8 @@ export type EntityField = {
   relationGroups?: EntityRelationGroupsConfig;
   /**
    * Computed fields (lookup / formula / rollup / numberSum / timeHours /
-   * relatedTimeHours / automationTimeHours): when the auto value is empty,
-   * allow storing a manual value in `record.values`.
+   * relatedTimeHours): when the auto value is empty, allow storing a manual
+   * value in `record.values`.
    */
   allowManualInput?: boolean;
   /** Value prefilled for new records. */
@@ -621,14 +621,12 @@ export function isEntityFieldVisibleOnCreate(
   if (field.type === "formula") {
     return field.required || field.formula?.showOnCreate === true;
   }
-  // Rollup / numberSum / timeHours / relatedTimeHours /
-  // automationTimeHours stay hidden on create.
+  // Rollup / numberSum / timeHours / relatedTimeHours stay hidden on create.
   if (
     field.type === "rollup" ||
     field.type === "numberSum" ||
     field.type === "timeHours" ||
-    field.type === "relatedTimeHours" ||
-    field.type === "automationTimeHours"
+    field.type === "relatedTimeHours"
   ) {
     return false;
   }

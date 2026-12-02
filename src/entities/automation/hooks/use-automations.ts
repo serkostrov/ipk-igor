@@ -1,4 +1,14 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
+import { useSessionUser } from "@/entities/session";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import {
+  fetchOpenAutomationTaskTimeSessionsForUser,
+  type RunningAutomationTaskTimer,
+} from "../api/automation-tasks-api";
+import {
+  getRunningAutomationTimersVersion,
+  subscribeRunningAutomationTimers,
+} from "../model/running-automation-timers-store";
 import {
   getAutomationConfig,
   getAutomationError,
@@ -6,6 +16,8 @@ import {
   initAutomationConfig,
   subscribeAutomationConfig,
 } from "../store/automation-store";
+
+const EMPTY_RUNNING_TIMERS: RunningAutomationTaskTimer[] = [];
 
 export function useAutomationConfig() {
   return useSyncExternalStore(
@@ -41,4 +53,28 @@ export function useAutomationError() {
     getAutomationError,
     getAutomationError,
   );
+}
+
+/**
+ * Open automation-task timers for the signed-in user (sidebar floating cards).
+ * Reloads on start/stop via `notifyRunningAutomationTimersChanged`.
+ */
+export function useRunningAutomationTimers(): RunningAutomationTaskTimer[] {
+  const sessionUser = useSessionUser();
+  const userId = sessionUser?.id ?? null;
+  const version = useSyncExternalStore(
+    subscribeRunningAutomationTimers,
+    getRunningAutomationTimersVersion,
+    getRunningAutomationTimersVersion,
+  );
+  const result = useAsyncValue(async () => {
+    if (!userId) return EMPTY_RUNNING_TIMERS;
+    try {
+      return await fetchOpenAutomationTaskTimeSessionsForUser(userId);
+    } catch {
+      return EMPTY_RUNNING_TIMERS;
+    }
+  }, [userId, version]);
+
+  return result.status === "ready" ? result.value : EMPTY_RUNNING_TIMERS;
 }
