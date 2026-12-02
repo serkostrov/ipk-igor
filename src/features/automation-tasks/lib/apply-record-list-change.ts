@@ -571,8 +571,8 @@ export async function applyRecordListChange(
               // that completed beforeEnter without auto stage advance).
               // Never bypass folder/file gates — empty guarantee-letter folder
               // must not reach the guarantee approval branch.
-              const folderGate = conditionsIncludeFolderGate(
-                resolution.transition?.conditions,
+              const folderGate = (resolution.transition?.branches ?? []).some(
+                (branch) => conditionsIncludeFolderGate(branch.conditions),
               );
               if (
                 !folderGate &&

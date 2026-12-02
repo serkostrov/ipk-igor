@@ -665,23 +665,110 @@ function normalizeCanvasIdList(value: unknown): string[] {
 }
 
 /**
- * Conditional gateway when leaving `fromOptionId` toward `toOptionId` («тогда»).
- * `toOptionId` may be any other stage, not only the next list option.
- * - conditions match → allow `toOptionId`
+ * One ordered «если / иначе если» arm of a stage gateway.
+ * First matching branch wins; empty conditions always match.
+ */
+export type AutomationStageTransitionBranch = {
+  id: string;
+  label: string;
+  conditions: AutomationConditions;
+  toOptionId: string;
+};
+
+/**
+ * Conditional gateway when leaving `fromOptionId` toward the primary then
+ * (`branches[0].toOptionId`). May target any other stage, not only the next
+ * list option.
+ * - branches are evaluated top-down; first match wins
  * - else → `elseOptionId` if set, otherwise block the move
  */
 export type AutomationStageTransition = {
   id: string;
   fromOptionId: string;
-  /** Success target («тогда») — any stage except `fromOptionId`. */
-  toOptionId: string;
-  conditions: AutomationConditions;
-  /** Redirect target when conditions fail; empty = forbid the transition. */
+  /** Ordered if / else-if arms; at least one. Primary then = `branches[0]`. */
+  branches: AutomationStageTransitionBranch[];
+  /** Redirect when no branch matches; empty = forbid the transition. */
   elseOptionId: string;
 };
 
 export function createAutomationStageTransitionId() {
   return `astr-${crypto.randomUUID()}`;
+}
+
+export function createAutomationStageTransitionBranchId() {
+  return `astrb-${crypto.randomUUID()}`;
+}
+
+export function createAutomationStageTransitionBranch(
+  toOptionId: string,
+  conditions: AutomationConditions = emptyAutomationConditions(),
+  label = "Если",
+): AutomationStageTransitionBranch {
+  return {
+    id: createAutomationStageTransitionBranchId(),
+    label,
+    conditions,
+    toOptionId: toOptionId.trim(),
+  };
+}
+
+/** Primary «тогда» target — lookup key for the gateway edge. */
+export function getStageTransitionPrimaryToOptionId(
+  transition: Pick<AutomationStageTransition, "branches">,
+): string {
+  return transition.branches[0]?.toOptionId.trim() ?? "";
+}
+
+export function getStageTransitionPrimaryConditions(
+  transition: Pick<AutomationStageTransition, "branches">,
+): AutomationConditions {
+  return transition.branches[0]?.conditions ?? emptyAutomationConditions();
+}
+
+/** All destination stage ids (branches + else), de-duplicated. */
+export function stageTransitionBranchTargets(
+  transition: Pick<AutomationStageTransition, "branches" | "elseOptionId">,
+): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const branch of transition.branches) {
+    const id = branch.toOptionId.trim();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  const elseId = transition.elseOptionId.trim();
+  if (elseId && !seen.has(elseId)) out.push(elseId);
+  return out;
+}
+
+function normalizeStageTransitionBranch(
+  value: unknown,
+  index: number,
+): AutomationStageTransitionBranch | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Record<string, unknown>;
+  const toOptionId =
+    typeof raw.toOptionId === "string"
+      ? raw.toOptionId.trim()
+      : typeof raw.to_option_id === "string"
+        ? raw.to_option_id.trim()
+        : "";
+  if (!toOptionId) return null;
+  const id =
+    typeof raw.id === "string" && raw.id.trim()
+      ? raw.id.trim()
+      : `astrb-${index}-${toOptionId}`;
+  const label =
+    typeof raw.label === "string" && raw.label.trim()
+      ? raw.label.trim()
+      : "Если";
+  return {
+    id,
+    label,
+    conditions: normalizeAutomationConditions(raw.conditions),
+    toOptionId,
+  };
 }
 
 export function normalizeAutomationStageTransition(
@@ -696,28 +783,67 @@ export function normalizeAutomationStageTransition(
       : typeof raw.from_option_id === "string"
         ? raw.from_option_id.trim()
         : "";
-  const toOptionId =
-    typeof raw.toOptionId === "string"
-      ? raw.toOptionId.trim()
-      : typeof raw.to_option_id === "string"
-        ? raw.to_option_id.trim()
-        : "";
-  if (!fromOptionId || !toOptionId) return null;
+  if (!fromOptionId) return null;
+
+  const branchesRaw = Array.isArray(raw.branches) ? raw.branches : null;
+  let branches: AutomationStageTransitionBranch[] = [];
+  if (branchesRaw) {
+    const seenTargets = new Set<string>();
+    branchesRaw.forEach((item, branchIndex) => {
+      const branch = normalizeStageTransitionBranch(item, branchIndex);
+      if (!branch) return;
+      if (branch.toOptionId === fromOptionId) return;
+      if (seenTargets.has(branch.toOptionId)) return;
+      seenTargets.add(branch.toOptionId);
+      branches.push(branch);
+    });
+  }
+
+  // Legacy shape: `{ toOptionId, conditions, elseOptionId }`.
+  if (branches.length === 0) {
+    const legacyTo =
+      typeof raw.toOptionId === "string"
+        ? raw.toOptionId.trim()
+        : typeof raw.to_option_id === "string"
+          ? raw.to_option_id.trim()
+          : "";
+    if (!legacyTo || legacyTo === fromOptionId) return null;
+    branches = [
+      {
+        id: `astrb-${index}-0-${legacyTo}`,
+        label: "Если",
+        conditions: normalizeAutomationConditions(raw.conditions),
+        toOptionId: legacyTo,
+      },
+    ];
+  }
+
+  const primaryTo = branches[0]?.toOptionId.trim() ?? "";
+  if (!primaryTo) return null;
+
   const id =
     typeof raw.id === "string" && raw.id.trim()
       ? raw.id.trim()
-      : `astr-${index}-${fromOptionId}-${toOptionId}`;
-  const elseOptionId =
+      : `astr-${index}-${fromOptionId}-${primaryTo}`;
+
+  let elseOptionId =
     typeof raw.elseOptionId === "string"
       ? raw.elseOptionId.trim()
       : typeof raw.else_option_id === "string"
         ? raw.else_option_id.trim()
         : "";
+  if (
+    !elseOptionId ||
+    elseOptionId === fromOptionId ||
+    branches.some((branch) => branch.toOptionId === elseOptionId)
+  ) {
+    elseOptionId = "";
+  }
+
   return {
     id,
     fromOptionId,
-    toOptionId,
-    conditions: normalizeAutomationConditions(raw.conditions),
+    branches,
     elseOptionId,
   };
 }
@@ -731,7 +857,8 @@ export function normalizeAutomationStageTransitions(
   value.forEach((item, index) => {
     const transition = normalizeAutomationStageTransition(item, index);
     if (!transition) return;
-    const key = `${transition.fromOptionId}\0${transition.toOptionId}`;
+    const primaryTo = getStageTransitionPrimaryToOptionId(transition);
+    const key = `${transition.fromOptionId}\0${primaryTo}`;
     if (seen.has(key)) return;
     seen.add(key);
     out.push(transition);

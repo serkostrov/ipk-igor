@@ -1,5 +1,8 @@
 import { matchAutomationConditions } from "./evaluate-conditions";
-import type { AutomationStageTransition } from "../model/types";
+import {
+  getStageTransitionPrimaryToOptionId,
+  type AutomationStageTransition,
+} from "../model/types";
 
 export type StageTransitionResolution =
   | { kind: "allow"; optionId: string }
@@ -17,6 +20,7 @@ export type StageTransitionResolution =
 /**
  * Resolve a requested stage move against configured edge gateways.
  * No matching transition → allow as requested.
+ * Branches are evaluated top-down; first match wins, then «иначе».
  */
 export function resolveStageTransition(input: {
   transitions: AutomationStageTransition[];
@@ -31,26 +35,39 @@ export function resolveStageTransition(input: {
     return { kind: "allow", optionId: to };
   }
 
-  const transition = input.transitions.find(
-    (item) => item.fromOptionId === from && item.toOptionId === to,
-  );
+  const transition = findStageTransition(input.transitions, from, to);
   if (!transition) {
     // No edge for this pair — allow free manual moves. Conditioned gates
-    // apply only to the exact from→to edges that were configured.
+    // apply only to the exact from→primary-then edges that were configured.
     return { kind: "allow", optionId: to };
   }
 
-  // No rules yet → edge is only a placeholder; don't block.
-  if (transition.conditions.rules.length === 0) {
+  const primary = transition.branches[0];
+  if (!primary) {
     return { kind: "allow", optionId: to };
   }
 
-  const ok = matchAutomationConditions(transition.conditions, {
+  // Single unconditional branch → placeholder edge; don't block / redirect.
+  if (
+    transition.branches.length === 1 &&
+    primary.conditions.rules.length === 0
+  ) {
+    return { kind: "allow", optionId: to };
+  }
+
+  const conditionCtx = {
     values: input.values,
     previousValues: input.previousValues,
-  });
-  if (ok) {
-    return { kind: "allow", optionId: to };
+  };
+
+  for (const branch of transition.branches) {
+    const target = branch.toOptionId.trim();
+    if (!target || target === from) continue;
+    if (!matchAutomationConditions(branch.conditions, conditionCtx)) continue;
+    if (target === to) {
+      return { kind: "allow", optionId: to };
+    }
+    return { kind: "redirect", optionId: target, transition };
   }
 
   const elseId = transition.elseOptionId.trim();
@@ -70,10 +87,13 @@ export function findStageTransition(
   fromOptionId: string,
   toOptionId: string,
 ) {
+  const from = fromOptionId.trim();
+  const to = toOptionId.trim();
   return (
     transitions.find(
       (item) =>
-        item.fromOptionId === fromOptionId && item.toOptionId === toOptionId,
+        item.fromOptionId === from &&
+        getStageTransitionPrimaryToOptionId(item) === to,
     ) ?? null
   );
 }
