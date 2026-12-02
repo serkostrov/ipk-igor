@@ -1364,8 +1364,7 @@ function buildEntityFieldFormData({
       resolvedType === "number" ||
       resolvedType === "numberSum" ||
       resolvedType === "timeHours" ||
-      resolvedType === "relatedTimeHours" ||
-      resolvedType === "automationTimeHours"
+      resolvedType === "relatedTimeHours"
         ? decimals
         : 2,
     sumFieldIds: resolvedType === "numberSum" ? sumFieldIds : [],
@@ -1398,26 +1397,16 @@ function TimeHoursFieldSettings({
   return (
     <div className="rounded-md border border-border/70 bg-muted/20 px-3 py-2.5">
       <p className="text-xs font-medium text-foreground">
-        Сумма часов из «Учёт времени»
+        Сумма часов учёта времени
       </p>
       <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-        {setup
-          ? `Складывает поле «Часы» в «${journalName}» по записям, привязанным к этой карточке. Текущий таймер без записанных часов не входит.`
-          : "Добавьте вкладку «Учёт времени» и настройте журнал — иначе поле сохранить нельзя."}
-      </p>
-    </div>
-  );
-}
-
-function AutomationTimeHoursFieldSettings() {
-  return (
-    <div className="rounded-md border border-border/70 bg-muted/20 px-3 py-2.5">
-      <p className="text-xs font-medium text-foreground">
-        Сумма часов заданий автоматизации
-      </p>
-      <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-        Складывает все закрытые серии таймера по заданиям автоматизации этой
-        записи. Текущий (идущий) таймер без зафиксированных секунд не входит.
+        Складывает закрытые часы из журнала
+        {setup ? ` «${journalName}»` : " «Учёт времени»"} и из таймеров заданий
+        автоматизации по этой записи. Идущий таймер без зафиксированных часов не
+        входит.
+        {!setup
+          ? " Журнал ещё не настроен — в сумму попадут только часы заданий."
+          : null}
       </p>
     </div>
   );
@@ -1756,8 +1745,7 @@ function EntityFieldForm({
       effectiveType === "rollup" ||
       effectiveType === "numberSum" ||
       effectiveType === "timeHours" ||
-      effectiveType === "relatedTimeHours" ||
-      effectiveType === "automationTimeHours"
+      effectiveType === "relatedTimeHours"
     ) {
       return "number";
     }
@@ -1951,11 +1939,7 @@ function EntityFieldForm({
       setSumFieldIds([]);
     }
     if (!isEntityNumericFieldType(resolved)) setIncludeInTotal(false);
-    if (
-      resolved === "timeHours" ||
-      resolved === "relatedTimeHours" ||
-      resolved === "automationTimeHours"
-    ) {
+    if (resolved === "timeHours" || resolved === "relatedTimeHours") {
       setUseUnit(true);
       setUnitSuffix((current) => current.trim() || "ч");
     } else if (!isEntityUnitFieldType(resolved)) {
@@ -2363,17 +2347,6 @@ function EntityFieldForm({
                 {type === "relatedTimeHours" ? (
                   <DecimalsSelect
                     id="entity-field-related-time-hours-decimals"
-                    value={decimals}
-                    max={ENTITY_NUMBER_DECIMALS_MAX}
-                    onChange={setDecimals}
-                  />
-                ) : null}
-                {type === "automationTimeHours" ? (
-                  <AutomationTimeHoursFieldSettings />
-                ) : null}
-                {type === "automationTimeHours" ? (
-                  <DecimalsSelect
-                    id="entity-field-automation-time-hours-decimals"
                     value={decimals}
                     max={ENTITY_NUMBER_DECIMALS_MAX}
                     onChange={setDecimals}

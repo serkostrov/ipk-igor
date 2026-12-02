@@ -316,6 +316,7 @@ export {
   fetchAutomationTasks,
   fetchAutomationNotifications,
   fetchOpenAutomationTaskTimeSession,
+  fetchOpenAutomationTaskTimeSessionsForUser,
   markAutomationNotificationRead,
   registerOverdueAutomationTasksRpc,
   startAutomationTaskTimeSession,
@@ -325,7 +326,13 @@ export {
   setAutomationTasksHighlightNote,
   completeAutomationTaskRpc,
   type AutomationTaskTimeSession,
+  type RunningAutomationTaskTimer,
 } from "./api/automation-tasks-api";
+export {
+  getRunningAutomationTimersVersion,
+  notifyRunningAutomationTimersChanged,
+  subscribeRunningAutomationTimers,
+} from "./model/running-automation-timers-store";
 export {
   initAutomationConfig,
   reloadAutomationConfig,
@@ -348,6 +355,7 @@ export {
   useAutomationConfig,
   useAutomationError,
   useAutomationStatus,
+  useRunningAutomationTimers,
 } from "./hooks/use-automations";
 export { AssigneeEditor } from "./ui/AssigneeEditor";
 export { UserFieldPathPicker } from "./ui/UserFieldPathPicker";

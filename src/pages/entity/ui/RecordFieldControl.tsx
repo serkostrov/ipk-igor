@@ -104,7 +104,7 @@ function getComputedSourceCaption(
         : "считается по связанным записям";
     }
     case "timeHours":
-      return "сумма часов из «Учёт времени»";
+      return "сумма часов «Учёт времени» и заданий";
     case "relatedTimeHours": {
       const config = field.relatedTimeHours;
       if (config?.source === "tab") {
@@ -121,8 +121,6 @@ function getComputedSourceCaption(
         ? `сумма часов по «${getEntityFieldDisplayName(relation)}»`
         : "сумма часов связанных записей";
     }
-    case "automationTimeHours":
-      return "сумма часов по заданиям автоматизации";
     case "numberSum": {
       const names = field.sumFieldIds
         .map((id) => entity.fields.find((item) => item.id === id))
@@ -413,7 +411,6 @@ export function RecordFieldControl({
         field.type === "numberSum" ||
         field.type === "timeHours" ||
         field.type === "relatedTimeHours" ||
-        field.type === "automationTimeHours" ||
         autoEmpty ||
         value.trim().length > 0);
     const manualEditField = preferManualEdit
@@ -443,8 +440,7 @@ export function RecordFieldControl({
           field.type === "rollup" ||
           field.type === "numberSum" ||
           field.type === "timeHours" ||
-          field.type === "relatedTimeHours" ||
-          field.type === "automationTimeHours");
+          field.type === "relatedTimeHours");
       return (
         <RecordFieldControl
           ctx={ctx}

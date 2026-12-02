@@ -10,18 +10,16 @@ import {
   type Entity,
 } from "@/entities/entity";
 
-/** True when the entity shows automation-task timer totals. */
+/** True when the entity needs automation-task hours in `timeHours` totals. */
 export function entityHasAutomationTimeHoursField(
   entity: Pick<Entity, "fields"> | null | undefined,
 ): boolean {
-  return Boolean(
-    entity?.fields.some((field) => field.type === "automationTimeHours"),
-  );
+  return Boolean(entity?.fields.some((field) => field.type === "timeHours"));
 }
 
 /**
  * Prefetch closed automation-task timer hours for visible host records so
- * `automationTimeHours` fields can read them synchronously.
+ * `timeHours` fields can add them to the journal total synchronously.
  */
 export function useEnsureAutomationTimeHours(
   entity: Pick<Entity, "id" | "fields"> | null | undefined,

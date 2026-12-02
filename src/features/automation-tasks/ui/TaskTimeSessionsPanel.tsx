@@ -66,7 +66,7 @@ export function TaskTimeSessionsPanel({
 }: {
   taskId: string;
   userId: string | null | undefined;
-  /** Host record of the task — refreshes `automationTimeHours` fields. */
+  /** Host record of the task — refreshes `timeHours` fields. */
   hostEntityId?: string | null;
   hostRecordId?: string | null;
   required: boolean;
