@@ -829,6 +829,14 @@ export {
 export { resolveEntityRecordClosure } from "./model/record-closure";
 export { getRecordPrimeVersion } from "./model/record-prime-store";
 export {
+  claimAutomationTimeHoursIds,
+  getAutomationTimeHours,
+  getAutomationTimeHoursVersion,
+  invalidateAutomationTimeHours,
+  setAutomationTimeHours,
+  subscribeAutomationTimeHours,
+} from "./model/automation-time-hours-store";
+export {
   useTkpGipExtrasResolver,
   useTkpGipLeadContext,
   type TkpGipLeadContext,

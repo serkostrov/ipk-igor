@@ -7,6 +7,7 @@ import {
   stopAutomationTaskTimeSession,
   type AutomationTaskTimeSession,
 } from "@/entities/automation";
+import { invalidateAutomationTimeHours } from "@/entities/entity";
 import { useNow } from "@/shared/hooks/use-now";
 import { cn } from "@/shared/lib/cn";
 import { formatElapsed } from "@/shared/lib/datetime";
@@ -56,6 +57,8 @@ function formatSessionRange(session: AutomationTaskTimeSession) {
 export function TaskTimeSessionsPanel({
   taskId,
   userId,
+  hostEntityId,
+  hostRecordId,
   required,
   disabled,
   onTotalSecondsChange,
@@ -63,6 +66,9 @@ export function TaskTimeSessionsPanel({
 }: {
   taskId: string;
   userId: string | null | undefined;
+  /** Host record of the task — refreshes `automationTimeHours` fields. */
+  hostEntityId?: string | null;
+  hostRecordId?: string | null;
   required: boolean;
   disabled?: boolean;
   onTotalSecondsChange?: (seconds: number) => void;
@@ -77,6 +83,13 @@ export function TaskTimeSessionsPanel({
   async function reload() {
     const next = await fetchAutomationTaskTimeSessions(taskId);
     setSessions(next);
+    const entityId = hostEntityId?.trim();
+    const recordId = hostRecordId?.trim();
+    if (entityId && recordId) {
+      invalidateAutomationTimeHours({ entityId, recordId });
+    } else {
+      invalidateAutomationTimeHours();
+    }
   }
 
   useEffect(() => {

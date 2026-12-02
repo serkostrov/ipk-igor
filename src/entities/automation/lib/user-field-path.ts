@@ -6,6 +6,7 @@ import {
   isEntityRelationLikeFieldType,
   isUserSpawnRelationField,
   resolveEntityLookupTarget,
+  resolveLookupUserRelationAnchor,
   SYSTEM_USERS_ENTITY_ID,
   type Entity,
   type EntityField,
@@ -93,53 +94,99 @@ export function bridgeRelationGroupsFields(fields: EntityField[]) {
   );
 }
 
+function isUsersRelationField(field: EntityField): boolean {
+  return (
+    isEntityRelationLikeFieldType(field.type) &&
+    getEntityRelationTargetId(field) === SYSTEM_USERS_ENTITY_ID
+  );
+}
+
+/**
+ * Expand a user-targeting lookup into a concrete assignee path.
+ * Honours `viaFieldId` (e.g. Инициатор → Отдел → Руководитель) and display
+ * lookups (мост → пользователь → Имя → leaf = user relation).
+ */
+export function pathFromUserLookupField(
+  host: UserFieldPathEntity,
+  field: EntityField,
+  entities: Entity[],
+): UserFieldPath | null {
+  if (field.type !== "lookup" || !field.lookup) return null;
+  const lookup = field.lookup;
+  const bridge = host.fields.find((item) => item.id === lookup.relationFieldId);
+  if (!bridge) return null;
+
+  const anchor = resolveLookupUserRelationAnchor(host, field, entities);
+  const target = resolveEntityLookupTarget(host, field, entities);
+  const leafField =
+    anchor?.field ??
+    (target && isUsersRelationField(target.field) ? target.field : null);
+  if (!leafField) return null;
+  const leafHostId = anchor?.entity.id ?? target?.entity.id;
+  if (!leafHostId) return null;
+
+  // Display lookup onto a Users relation that already lives on this record.
+  if (leafHostId === host.id) {
+    return { kind: "direct", fieldId: leafField.id };
+  }
+
+  // Assignee walker only follows relation / belonging / relationGroups hops.
+  if (
+    !isEntityRelationLikeFieldType(bridge.type) &&
+    bridge.type !== "relationGroups"
+  ) {
+    return null;
+  }
+
+  const viaFieldId = lookup.viaFieldId?.trim() ?? "";
+  const relationPath: string[] = [bridge.id];
+  const depths: Array<number | undefined> = [
+    bridge.type === "relationGroups"
+      ? (lookup.relationGroupsDepth ??
+        Math.max(0, (bridge.relationGroups?.levels.length ?? 1) - 1))
+      : undefined,
+  ];
+
+  // Via is an intermediate hop only when the user leaf sits beyond it
+  // (Отдел → Руководитель). When via itself is the Users relation
+  // (Лид → ГИП → Имя), the via field is the leaf — do not hop again.
+  if (viaFieldId && leafField.id !== viaFieldId) {
+    relationPath.push(viaFieldId);
+    depths.push(
+      lookup.viaRelationGroupsDepth != null &&
+        Number.isFinite(lookup.viaRelationGroupsDepth)
+        ? lookup.viaRelationGroupsDepth
+        : undefined,
+    );
+  }
+
+  const hasDepth = depths.some(
+    (depth) => depth != null && Number.isFinite(depth),
+  );
+  return {
+    kind: "related",
+    relationPath,
+    fieldId: leafField.id,
+    ...(hasDepth ? { relationGroupsDepths: depths } : {}),
+  };
+}
+
 /**
  * Lookup fields on `host` whose target is a Users relation —
- * including lookups through a `relationGroups` bridge («из наборов»).
- * Each option expands to a concrete related path for resolve.
+ * including lookups through a `via` hop or `relationGroups` bridge.
+ * Each option expands to a concrete path for assignee resolve.
  */
 export function userLookupPathOptions(
   host: UserFieldPathEntity | null | undefined,
   entities: Entity[],
-): Array<{ field: EntityField; path: UserFieldPathRelated }> {
+): Array<{ field: EntityField; path: UserFieldPath }> {
   if (!host) return [];
-  const result: Array<{ field: EntityField; path: UserFieldPathRelated }> = [];
+  const result: Array<{ field: EntityField; path: UserFieldPath }> = [];
   for (const field of host.fields) {
     if (field.type !== "lookup" || !field.lookup) continue;
-    const target = resolveEntityLookupTarget(host, field, entities);
-    if (!target) continue;
-    if (
-      !isEntityRelationLikeFieldType(target.field.type) ||
-      getEntityRelationTargetId(target.field) !== SYSTEM_USERS_ENTITY_ID
-    ) {
-      continue;
-    }
-    const bridge = target.relationField;
-    if (bridge.type === "relationGroups") {
-      const depth =
-        field.lookup.relationGroupsDepth ??
-        Math.max(0, (bridge.relationGroups?.levels.length ?? 1) - 1);
-      result.push({
-        field,
-        path: {
-          kind: "related",
-          relationPath: [bridge.id],
-          relationGroupsDepths: [depth],
-          fieldId: target.field.id,
-        },
-      });
-      continue;
-    }
-    if (isEntityRelationLikeFieldType(bridge.type)) {
-      result.push({
-        field,
-        path: {
-          kind: "related",
-          relationPath: [bridge.id],
-          fieldId: target.field.id,
-        },
-      });
-    }
+    const path = pathFromUserLookupField(host, field, entities);
+    if (!path) continue;
+    result.push({ field, path });
   }
   return result;
 }

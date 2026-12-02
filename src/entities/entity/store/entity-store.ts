@@ -1358,7 +1358,8 @@ export function addEntityField(
       type === "number" ||
       type === "numberSum" ||
       type === "timeHours" ||
-      type === "relatedTimeHours"
+      type === "relatedTimeHours" ||
+      type === "automationTimeHours"
         ? normalizeEntityNumberDecimals(data?.decimals)
         : 2,
     formula: data?.formula,

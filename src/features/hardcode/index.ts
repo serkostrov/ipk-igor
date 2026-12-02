@@ -91,19 +91,29 @@ export {
   buildDdsWalletPartBreakdown,
   buildDdsWalletPartSummaryRows,
   buildDdsWalletSummaryRows,
+  groupDdsWalletSummaryByLegalEntity,
   isDdsWalletCashFlowPanel,
   resolveDdsCashFlowConfig,
   resolveDdsWalletSummarySetup,
   type DdsWalletCashFlow,
   type DdsWalletPartBreakdownRow,
+  type DdsWalletSummaryLegalGroup,
   type DdsWalletSummarySetup,
 } from "./dds/wallet-summary/model";
 export {
   matchWalletPart,
+  matchWalletPartFromArticle,
   WALLET_PART_LABELS,
   WALLET_PARTS,
   type WalletPart,
 } from "./dds/wallet-parts";
+export {
+  isCreditPart,
+  isOwnCashPart,
+  OWN_CASH_PARTS,
+  partDisplayLabel,
+  usedCreditAmount,
+} from "./dds/wallet-summary/balance-engine";
 export { DdsWalletSummaryTable } from "./dds/wallet-summary/ui";
 export { DdsWalletTimelinePeriodBalances } from "./dds/wallet-summary/timeline-period-balances";
 export { DdsWalletTimelineSection } from "./dds/wallet-summary/timeline-section";

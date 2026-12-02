@@ -6,7 +6,8 @@ import {
   type EntityRecord,
 } from "@/entities/entity";
 import { cn } from "@/shared/lib/cn";
-import { WALLET_PARTS, WALLET_PART_LABELS } from "../wallet-parts";
+import { WALLET_PARTS } from "../wallet-parts";
+import { partDisplayLabel } from "./balance-engine";
 import type { DdsWalletCashFlow } from "./model";
 import {
   useDdsWalletTimelineCashFlow,
@@ -300,7 +301,7 @@ export function DdsWalletTimelineSection({
                 rows.push(
                   renderAmountRow(
                     `${idPrefix}-wallet-${row.key}:${part}`,
-                    WALLET_PART_LABELS[part],
+                    partDisplayLabel(part),
                     2,
                     partByColumn,
                   ),

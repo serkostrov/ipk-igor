@@ -1364,7 +1364,8 @@ function buildEntityFieldFormData({
       resolvedType === "number" ||
       resolvedType === "numberSum" ||
       resolvedType === "timeHours" ||
-      resolvedType === "relatedTimeHours"
+      resolvedType === "relatedTimeHours" ||
+      resolvedType === "automationTimeHours"
         ? decimals
         : 2,
     sumFieldIds: resolvedType === "numberSum" ? sumFieldIds : [],
@@ -1403,6 +1404,20 @@ function TimeHoursFieldSettings({
         {setup
           ? `Складывает поле «Часы» в «${journalName}» по записям, привязанным к этой карточке. Текущий таймер без записанных часов не входит.`
           : "Добавьте вкладку «Учёт времени» и настройте журнал — иначе поле сохранить нельзя."}
+      </p>
+    </div>
+  );
+}
+
+function AutomationTimeHoursFieldSettings() {
+  return (
+    <div className="rounded-md border border-border/70 bg-muted/20 px-3 py-2.5">
+      <p className="text-xs font-medium text-foreground">
+        Сумма часов заданий автоматизации
+      </p>
+      <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
+        Складывает все закрытые серии таймера по заданиям автоматизации этой
+        записи. Текущий (идущий) таймер без зафиксированных секунд не входит.
       </p>
     </div>
   );
@@ -1741,7 +1756,8 @@ function EntityFieldForm({
       effectiveType === "rollup" ||
       effectiveType === "numberSum" ||
       effectiveType === "timeHours" ||
-      effectiveType === "relatedTimeHours"
+      effectiveType === "relatedTimeHours" ||
+      effectiveType === "automationTimeHours"
     ) {
       return "number";
     }
@@ -1935,7 +1951,11 @@ function EntityFieldForm({
       setSumFieldIds([]);
     }
     if (!isEntityNumericFieldType(resolved)) setIncludeInTotal(false);
-    if (resolved === "timeHours" || resolved === "relatedTimeHours") {
+    if (
+      resolved === "timeHours" ||
+      resolved === "relatedTimeHours" ||
+      resolved === "automationTimeHours"
+    ) {
       setUseUnit(true);
       setUnitSuffix((current) => current.trim() || "ч");
     } else if (!isEntityUnitFieldType(resolved)) {
@@ -2343,6 +2363,17 @@ function EntityFieldForm({
                 {type === "relatedTimeHours" ? (
                   <DecimalsSelect
                     id="entity-field-related-time-hours-decimals"
+                    value={decimals}
+                    max={ENTITY_NUMBER_DECIMALS_MAX}
+                    onChange={setDecimals}
+                  />
+                ) : null}
+                {type === "automationTimeHours" ? (
+                  <AutomationTimeHoursFieldSettings />
+                ) : null}
+                {type === "automationTimeHours" ? (
+                  <DecimalsSelect
+                    id="entity-field-automation-time-hours-decimals"
                     value={decimals}
                     max={ENTITY_NUMBER_DECIMALS_MAX}
                     onChange={setDecimals}

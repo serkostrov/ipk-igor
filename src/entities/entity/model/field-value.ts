@@ -68,6 +68,7 @@ import {
   SYSTEM_USERS_FIELD_ROLE_ID,
 } from "./system-entities";
 import { resolveEntityTabParentLinkFieldId } from "./parent-visibility";
+import { getAutomationTimeHours } from "./automation-time-hours-store";
 import { getEntityTimeTracking, sumRecordTimeHours } from "./time-tracking";
 import {
   buildEntityTabDefaultFileEntries,
@@ -803,6 +804,8 @@ export function isEntityComputedAutoValueEmpty(
       return sumRecordTimeHours(entity, record.id, ctx.entities) == null;
     case "relatedTimeHours":
       return getRelatedTimeHoursResult(ctx, entity, record, field) == null;
+    case "automationTimeHours":
+      return getAutomationTimeHours(entity.id, record.id) == null;
     case "numberSum": {
       const ids = normalizeEntitySumFieldIds(field.sumFieldIds);
       return !ids.some((id) => (record.values[id] ?? "").trim().length > 0);
@@ -1012,7 +1015,8 @@ export function resolveEntityComputedManualEditField(
     field.type === "rollup" ||
     field.type === "numberSum" ||
     field.type === "timeHours" ||
-    field.type === "relatedTimeHours"
+    field.type === "relatedTimeHours" ||
+    field.type === "automationTimeHours"
   ) {
     const isScheduleDateFormula =
       field.type === "formula" &&
@@ -1119,6 +1123,7 @@ export function getEntityFieldValueKind(
     case "rollup":
     case "timeHours":
     case "relatedTimeHours":
+    case "automationTimeHours":
       return "number";
     case "formula":
       return getEntityFormulaResultType(field) === "date" ? "date" : "number";
@@ -1314,6 +1319,11 @@ export function getRecordFieldNumber(
     }
     case "relatedTimeHours": {
       const hours = getRelatedTimeHoursResult(ctx, entity, record, field);
+      if (hours != null) return hours;
+      return readManualNumberFallback(field, record);
+    }
+    case "automationTimeHours": {
+      const hours = getAutomationTimeHours(entity.id, record.id);
       if (hours != null) return hours;
       return readManualNumberFallback(field, record);
     }
@@ -1527,6 +1537,7 @@ export function getRecordFieldFormulaValue(
     case "rollup":
     case "timeHours":
     case "relatedTimeHours":
+    case "automationTimeHours":
       return getRecordFieldNumber(ctx, entity, record, field);
     case "formula":
       return resolveFormulaOperandValue(ctx, entity, record, field);
@@ -2143,6 +2154,17 @@ export function formatRecordFieldValue(
     }
     case "relatedTimeHours": {
       const hours = getRelatedTimeHoursResult(ctx, entity, record, field);
+      if (hours != null) {
+        return formatEntityComputedNumber(
+          hours,
+          normalizeEntityNumberDecimals(field.decimals),
+          field.unitSuffix,
+        );
+      }
+      return formatManualNumberDisplay(field, record, field.decimals);
+    }
+    case "automationTimeHours": {
+      const hours = getAutomationTimeHours(entity.id, record.id);
       if (hours != null) {
         return formatEntityComputedNumber(
           hours,
@@ -3526,6 +3548,7 @@ export function isRecordValueDecorated(field: EntityField) {
     field.type === "rollup" ||
     field.type === "timeHours" ||
     field.type === "relatedTimeHours" ||
+    field.type === "automationTimeHours" ||
     field.type === "lookup" ||
     field.type === "dependencies" ||
     field.type === "relationGroups" ||

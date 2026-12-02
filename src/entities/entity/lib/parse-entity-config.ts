@@ -409,6 +409,7 @@ function isNumberLikeType(type: EntityFieldType) {
     type === "rollup" ||
     type === "timeHours" ||
     type === "relatedTimeHours" ||
+    type === "automationTimeHours" ||
     type === "lookup"
   );
 }
@@ -459,7 +460,8 @@ export function normalizeEntityField(field: EntityField): EntityField {
     type === "number" ||
     type === "numberSum" ||
     type === "timeHours" ||
-    type === "relatedTimeHours"
+    type === "relatedTimeHours" ||
+    type === "automationTimeHours"
       ? normalizeEntityNumberDecimals(field.decimals)
       : 2;
   const sumFieldIds =
@@ -526,7 +528,8 @@ export function normalizeEntityField(field: EntityField): EntityField {
         type === "formula" ||
         type === "rollup" ||
         type === "timeHours" ||
-        type === "relatedTimeHours") &&
+        type === "relatedTimeHours" ||
+        type === "automationTimeHours") &&
       Boolean(field.includeInTotal),
     tableOrder: clampSpan(field.tableOrder, 0, 9999, 0),
     relationEntityId,
