@@ -369,7 +369,10 @@ function scrubScenario(
     ),
     stageTransitions: scenario.stageTransitions.map((transition) => ({
       ...transition,
-      conditions: scrubAutomationConditions(transition.conditions, fieldId),
+      branches: transition.branches.map((branch) => ({
+        ...branch,
+        conditions: scrubAutomationConditions(branch.conditions, fieldId),
+      })),
     })),
   };
 }

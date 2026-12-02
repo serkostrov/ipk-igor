@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ArrowRight, CircleCheck, GitBranch, Trash2 } from "lucide-react";
+import { ArrowRight, CircleCheck, GitBranch, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import {
   Select,
@@ -10,12 +11,14 @@ import {
   SelectValue,
 } from "@/shared/ui/select";
 import {
+  createAutomationStageTransitionBranch,
   createAutomationStageTransitionId,
   emptyAutomationConditions,
+  getStageTransitionPrimaryToOptionId,
   type AutomationStageTransition,
+  type AutomationStageTransitionBranch,
 } from "@/entities/automation";
 import type { Entity } from "@/entities/entity";
-import { cn } from "@/shared/lib/cn";
 import { pluralRu } from "@/shared/lib/plural";
 import { ConditionGroupBuilder } from "./ConditionGroupBuilder";
 
@@ -37,31 +40,6 @@ type StageTransitionInspectorProps = {
   onClear: () => void;
   onClose: () => void;
 };
-
-/** Vertical stem + split into two branches (тогда / иначе). */
-function BranchFork({ className }: { className?: string }) {
-  return (
-    <div
-      aria-hidden
-      className={cn("relative mx-auto h-10 w-full max-w-[20rem]", className)}
-    >
-      <svg
-        viewBox="0 0 200 40"
-        className="h-full w-full overflow-visible text-border"
-        preserveAspectRatio="none"
-      >
-        <path
-          d="M100 0 V14 M100 14 H36 M100 14 H164 M36 14 V40 M164 14 V40"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
-    </div>
-  );
-}
 
 function StageSelectValue({
   stage,
@@ -86,19 +64,41 @@ function normalizeTransition(
   draft: AutomationStageTransition,
   fromOptionId: string,
 ): AutomationStageTransition | null {
-  if (!draft.toOptionId || draft.toOptionId === fromOptionId) return null;
-  const hasConditions = draft.conditions.rules.length > 0;
+  const primaryTo = getStageTransitionPrimaryToOptionId(draft);
+  if (!primaryTo || primaryTo === fromOptionId) return null;
+
+  const seen = new Set<string>();
+  const branches: AutomationStageTransitionBranch[] = [];
+  for (const branch of draft.branches) {
+    const toOptionId = branch.toOptionId.trim();
+    if (!toOptionId || toOptionId === fromOptionId) continue;
+    if (seen.has(toOptionId)) continue;
+    seen.add(toOptionId);
+    branches.push({
+      ...branch,
+      toOptionId,
+      label: branch.label.trim() || "Если",
+      conditions: branch.conditions,
+    });
+  }
+  if (branches.length === 0) return null;
+
+  const primaryHasConditions = branches[0].conditions.rules.length > 0;
+  const hasExtraBranches = branches.length > 1;
+  let elseOptionId = draft.elseOptionId.trim();
+  if (
+    (!primaryHasConditions && !hasExtraBranches) ||
+    elseOptionId === fromOptionId ||
+    seen.has(elseOptionId)
+  ) {
+    elseOptionId = "";
+  }
+
   return {
     ...draft,
     fromOptionId,
-    toOptionId: draft.toOptionId,
-    conditions: hasConditions
-      ? draft.conditions
-      : emptyAutomationConditions(draft.conditions.match),
-    elseOptionId:
-      !hasConditions || draft.elseOptionId === draft.toOptionId
-        ? ""
-        : draft.elseOptionId,
+    branches,
+    elseOptionId,
   };
 }
 
@@ -221,20 +221,23 @@ export function StageTransitionInspector({
       value ?? {
         id: createAutomationStageTransitionId(),
         fromOptionId: fromStage.id,
-        toOptionId: toStage.id,
-        conditions: emptyAutomationConditions(),
+        branches: [createAutomationStageTransitionBranch(toStage.id)],
         elseOptionId: "",
       },
   );
 
-  const thenStages = stages.filter((stage) => stage.id !== fromStage.id);
-  const thenStage =
-    stages.find((stage) => stage.id === draft.toOptionId) ?? toStage;
-  const elseStages = stages.filter(
-    (stage) => stage.id !== fromStage.id && stage.id !== draft.toOptionId,
+  const primaryTo = getStageTransitionPrimaryToOptionId(draft);
+  const thenStage = stages.find((stage) => stage.id === primaryTo) ?? toStage;
+  const hasBranchConditions = draft.branches.some(
+    (branch) => branch.conditions.rules.length > 0,
   );
-  const elseStage = stages.find((stage) => stage.id === draft.elseOptionId);
-  const hasRules = draft.conditions.rules.length > 0;
+  const hasExtraBranches = draft.branches.length > 1;
+  const showElse = hasBranchConditions || hasExtraBranches;
+  const takenTargets = new Set(
+    draft.branches
+      .map((branch) => branch.toOptionId.trim())
+      .filter((id) => id.length > 0),
+  );
 
   function commitDraft(
     updater: (prev: AutomationStageTransition) => AutomationStageTransition,
@@ -248,6 +251,56 @@ export function StageTransitionInspector({
       return next;
     });
   }
+
+  function patchBranch(
+    index: number,
+    patch: Partial<AutomationStageTransitionBranch>,
+  ) {
+    commitDraft((prev) => ({
+      ...prev,
+      branches: prev.branches.map((branch, i) =>
+        i === index ? { ...branch, ...patch } : branch,
+      ),
+    }));
+  }
+
+  function addElseIfBranch() {
+    const candidates = stages.filter(
+      (stage) => stage.id !== fromStage.id && !takenTargets.has(stage.id),
+    );
+    const fallback =
+      candidates.find((stage) => stage.id !== draft.elseOptionId)?.id ??
+      candidates[0]?.id ??
+      "";
+    if (!fallback) return;
+    commitDraft((prev) => ({
+      ...prev,
+      branches: [
+        ...prev.branches,
+        createAutomationStageTransitionBranch(
+          fallback,
+          emptyAutomationConditions(),
+          "Если",
+        ),
+      ],
+    }));
+  }
+
+  function stageOptionsForBranch(index: number) {
+    const current = draft.branches[index]?.toOptionId;
+    return stages.filter((stage) => {
+      if (stage.id === fromStage.id) return false;
+      if (stage.id === current) return true;
+      if (takenTargets.has(stage.id)) return false;
+      if (stage.id === draft.elseOptionId) return false;
+      return true;
+    });
+  }
+
+  const elseStages = stages.filter(
+    (stage) => stage.id !== fromStage.id && !takenTargets.has(stage.id),
+  );
+  const elseStage = stages.find((stage) => stage.id === draft.elseOptionId);
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -282,137 +335,215 @@ export function StageTransitionInspector({
         </Button>
       </div>
 
-      <div className="min-h-0 flex-1 space-y-1 overflow-auto pt-4">
+      <div className="min-h-0 flex-1 space-y-3 overflow-auto pt-4">
         <div className="rounded-lg border border-border/70 bg-muted/15 px-3 py-2.5">
           <p className="text-[11px] leading-relaxed text-muted-foreground">
-            {hasRules
-              ? `При переходе с «${fromStage.name}» на «${thenStage.name}» проверяются условия. Если выполнены — запись идёт дальше; иначе — на другую стадию или переход запрещается.`
+            {showElse
+              ? `Ветки проверяются сверху вниз. Первая подходящая ведёт запись дальше; если ничего не подошло — «иначе» или запрет.`
               : `Переход с «${fromStage.name}» на «${thenStage.name}» без проверки условий — всегда разрешён.`}
           </p>
         </div>
 
-        <div className="flex flex-col gap-1.5 pt-3">
-          <Label className="text-xs font-medium">Если выполняется</Label>
-          <ConditionGroupBuilder
-            entity={entity}
-            allowNone
-            value={draft.conditions}
-            onChange={(conditions) =>
-              commitDraft((prev) => ({
-                ...prev,
-                conditions,
-                elseOptionId:
-                  conditions.rules.length === 0 ? "" : prev.elseOptionId,
-              }))
+        <div className="flex items-center justify-between gap-2">
+          <Label className="text-xs font-medium">Ветки</Label>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7"
+            onClick={addElseIfBranch}
+            disabled={
+              stages.filter(
+                (stage) =>
+                  stage.id !== fromStage.id &&
+                  !takenTargets.has(stage.id) &&
+                  stage.id !== draft.elseOptionId,
+              ).length === 0
             }
-          />
+          >
+            <Plus className="size-3.5" />
+            Иначе если
+          </Button>
         </div>
 
-        {hasRules ? <BranchFork className="mt-1" /> : null}
+        <ul className="flex flex-col gap-2.5">
+          {draft.branches.map((branch, index) => {
+            const branchStage = stages.find(
+              (stage) => stage.id === branch.toOptionId,
+            );
+            const hasRules = branch.conditions.rules.length > 0;
+            const options = stageOptionsForBranch(index);
 
-        <div
-          className={cn(
-            "gap-3",
-            hasRules ? "grid grid-cols-2" : "flex flex-col pt-3",
-          )}
-        >
-          <div className="flex min-w-0 flex-col gap-1.5">
-            <div className="flex items-center gap-1.5">
-              <span
-                className="size-1.5 rounded-full bg-emerald-500"
-                aria-hidden
-              />
-              <Label className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
-                Тогда
-              </Label>
-            </div>
-            <Select
-              value={draft.toOptionId}
-              onValueChange={(next) => {
-                if (next == null) return;
-                const value = String(next);
-                commitDraft((prev) => ({
-                  ...prev,
-                  toOptionId: value,
-                  elseOptionId:
-                    prev.elseOptionId === value ? "" : prev.elseOptionId,
-                }));
-              }}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue>
-                  <StageSelectValue
-                    stage={thenStage}
-                    fallback="Выберите стадию"
+            return (
+              <li
+                key={branch.id}
+                className="rounded-lg border border-border/60 bg-muted/10 p-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="inline-flex h-6 shrink-0 items-center rounded-md bg-emerald-500/12 px-2 text-[11px] font-semibold tracking-wide text-emerald-700 uppercase dark:text-emerald-400">
+                      {index === 0 ? "Если" : `Иначе если ${index}`}
+                    </span>
+                    {index > 0 ? (
+                      <Input
+                        value={branch.label === "Если" ? "" : branch.label}
+                        placeholder="Название ветки"
+                        className="h-7 max-w-[10rem] text-xs"
+                        onChange={(event) =>
+                          patchBranch(index, {
+                            label: event.target.value.trim() || "Если",
+                          })
+                        }
+                      />
+                    ) : null}
+                  </div>
+                  {index > 0 ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="size-7 text-muted-foreground hover:text-destructive"
+                      aria-label="Удалить ветку"
+                      onClick={() =>
+                        commitDraft((prev) => ({
+                          ...prev,
+                          branches: prev.branches.filter((_, i) => i !== index),
+                        }))
+                      }
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  ) : null}
+                </div>
+
+                <div className="mt-3 flex flex-col gap-1.5">
+                  <Label className="text-xs font-medium text-muted-foreground">
+                    Условие
+                  </Label>
+                  <ConditionGroupBuilder
+                    entity={entity}
+                    allowNone={index === 0 && draft.branches.length === 1}
+                    value={branch.conditions}
+                    onChange={(conditions) =>
+                      patchBranch(index, {
+                        conditions,
+                      })
+                    }
                   />
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {thenStages.map((stage) => (
-                  <SelectItem key={stage.id} value={stage.id}>
-                    <StageSelectValue stage={stage} fallback={stage.name} />
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-[10px] leading-snug text-muted-foreground">
-              {hasRules
-                ? "Куда перейдёт запись при выполнении условий"
-                : "Куда перейдёт запись"}
-            </p>
-          </div>
+                  {!hasRules ? (
+                    <p className="text-[11px] text-amber-700 dark:text-amber-400">
+                      {index === 0 && draft.branches.length === 1
+                        ? "Без условий переход всегда разрешён"
+                        : "Без условия ветка сработает всегда"}
+                    </p>
+                  ) : null}
+                </div>
 
-          {hasRules ? (
-            <div className="flex min-w-0 flex-col gap-1.5">
+                <div className="mt-3 flex flex-col gap-1.5">
+                  <div className="flex items-center gap-1.5">
+                    <span
+                      className="size-1.5 rounded-full bg-emerald-500"
+                      aria-hidden
+                    />
+                    <Label className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      Тогда
+                    </Label>
+                  </div>
+                  <Select
+                    value={branch.toOptionId}
+                    onValueChange={(next) => {
+                      if (next == null) return;
+                      const value = String(next);
+                      commitDraft((prev) => ({
+                        ...prev,
+                        branches: prev.branches.map((item, i) =>
+                          i === index ? { ...item, toOptionId: value } : item,
+                        ),
+                        elseOptionId:
+                          prev.elseOptionId === value ? "" : prev.elseOptionId,
+                      }));
+                    }}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>
+                        <StageSelectValue
+                          stage={branchStage}
+                          fallback="Выберите стадию"
+                        />
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {options.map((stage) => (
+                        <SelectItem key={stage.id} value={stage.id}>
+                          <StageSelectValue
+                            stage={stage}
+                            fallback={stage.name}
+                          />
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </li>
+            );
+          })}
+
+          {showElse ? (
+            <li className="rounded-lg border border-border/70 bg-muted/10 p-3">
               <div className="flex items-center gap-1.5">
                 <span
                   className="size-1.5 rounded-full bg-amber-500"
                   aria-hidden
                 />
-                <Label className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                <span className="inline-flex h-6 items-center rounded-md bg-muted px-2 text-[11px] font-semibold tracking-wide text-muted-foreground uppercase">
                   Иначе
-                </Label>
+                </span>
               </div>
-              <Select
-                value={draft.elseOptionId || "__block__"}
-                onValueChange={(next) => {
-                  if (next == null) return;
-                  const value = String(next);
-                  commitDraft((prev) => ({
-                    ...prev,
-                    elseOptionId: value === "__block__" ? "" : value,
-                  }));
-                }}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue>
-                    {draft.elseOptionId ? (
-                      <StageSelectValue
-                        stage={elseStage}
-                        fallback="Другая стадия"
-                      />
-                    ) : (
-                      "Запретить переход"
-                    )}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__block__">Запретить переход</SelectItem>
-                  {elseStages.map((stage) => (
-                    <SelectItem key={stage.id} value={stage.id}>
-                      <StageSelectValue stage={stage} fallback={stage.name} />
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[10px] leading-snug text-muted-foreground">
-                {draft.elseOptionId
-                  ? "Запись будет перенаправлена на выбранную стадию"
-                  : "Пользователь останется на текущей стадии"}
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Если ничего выше не подошло
               </p>
-            </div>
+              <div className="mt-3 flex flex-col gap-1.5">
+                <Select
+                  value={draft.elseOptionId || "__block__"}
+                  onValueChange={(next) => {
+                    if (next == null) return;
+                    const value = String(next);
+                    commitDraft((prev) => ({
+                      ...prev,
+                      elseOptionId: value === "__block__" ? "" : value,
+                    }));
+                  }}
+                >
+                  <SelectTrigger className="w-full">
+                    <SelectValue>
+                      {draft.elseOptionId ? (
+                        <StageSelectValue
+                          stage={elseStage}
+                          fallback="Другая стадия"
+                        />
+                      ) : (
+                        "Запретить переход"
+                      )}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__block__">Запретить переход</SelectItem>
+                    {elseStages.map((stage) => (
+                      <SelectItem key={stage.id} value={stage.id}>
+                        <StageSelectValue stage={stage} fallback={stage.name} />
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-[10px] leading-snug text-muted-foreground">
+                  {draft.elseOptionId
+                    ? "Запись будет перенаправлена на выбранную стадию"
+                    : "Пользователь останется на текущей стадии"}
+                </p>
+              </div>
+            </li>
           ) : null}
-        </div>
+        </ul>
       </div>
 
       {value ? (

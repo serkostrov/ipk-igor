@@ -66,6 +66,7 @@ import type {
 import {
   AUTOMATION_ASSIGNEE_TYPE_LABELS,
   getStageTaskRelease,
+  getStageTransitionPrimaryToOptionId,
   isAutomationSilentTaskKind,
 } from "@/entities/automation";
 import { isEntityListOptionFinal, type EntityField } from "@/entities/entity";
@@ -141,6 +142,13 @@ const STAGE_ELSE_MARKER = {
   width: 16,
   height: 16,
   color: "#f59e0b",
+} as const;
+
+const STAGE_ELSE_IF_MARKER = {
+  type: MarkerType.ArrowClosed,
+  width: 16,
+  height: 16,
+  color: "#0d9488",
 } as const;
 
 type InsertData = {
@@ -350,12 +358,23 @@ type StageMapEdgeData = {
   configured: boolean;
   selected: boolean;
   elseLabel?: string;
+  elseIfCount?: number;
   onOpen?: () => void;
 };
 
 type StageElseEdgeData = {
   fromOptionId: string;
   toOptionId: string;
+  selected: boolean;
+  onOpen?: () => void;
+};
+
+type StageElseIfEdgeData = {
+  fromOptionId: string;
+  /** Primary then — gateway lookup key. */
+  toOptionId: string;
+  branchId: string;
+  branchIndex: number;
   selected: boolean;
   onOpen?: () => void;
 };
@@ -396,6 +415,13 @@ function StageMapEdge({
   const configured = edgeData.configured === true;
   const selected = edgeData.selected === true;
   const elseLabel = edgeData.elseLabel?.trim() ?? "";
+  const elseIfCount = edgeData.elseIfCount ?? 0;
+  const branchHint = [
+    elseIfCount > 0 ? `· ещё ${elseIfCount}` : "",
+    elseLabel ? `· иначе → ${elseLabel}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
     <>
@@ -458,14 +484,14 @@ function StageMapEdge({
           {configured ? (
             <span
               className={cn(
-                "max-w-[11rem] truncate rounded-sm border bg-card px-1.5 py-0.5 text-[9px] font-semibold tracking-wide uppercase shadow-xs",
+                "max-w-[12rem] truncate rounded-sm border bg-card px-1.5 py-0.5 text-[9px] font-semibold tracking-wide uppercase shadow-xs",
                 selected
                   ? "border-emerald-500/40 text-emerald-700 dark:text-emerald-400"
                   : "border-border/70 text-muted-foreground",
               )}
             >
               тогда
-              {elseLabel ? ` · иначе → ${elseLabel}` : ""}
+              {branchHint ? ` ${branchHint}` : ""}
             </span>
           ) : null}
         </div>
@@ -541,10 +567,78 @@ function StageElseEdge({ id, source, target, markerEnd, data }: EdgeProps) {
   );
 }
 
+/** Intermediate «иначе если» redirect edge. */
+function StageElseIfEdge({ id, source, target, markerEnd, data }: EdgeProps) {
+  const sourceNode = useInternalNode(source);
+  const targetNode = useInternalNode(target);
+  const edgeData = (data ?? {}) as StageElseIfEdgeData;
+
+  if (!sourceNode || !targetNode) return null;
+
+  const { sx, sy, tx, ty, sourcePos, targetPos } = getAlignedEdgeParams(
+    sourceNode,
+    targetNode,
+  );
+  const [edgePath, labelX, labelY] = getSmoothStepPath({
+    sourceX: sx,
+    sourceY: sy,
+    sourcePosition: sourcePos,
+    targetX: tx,
+    targetY: ty,
+    targetPosition: targetPos,
+    borderRadius: 14,
+    offset: 20 + edgeData.branchIndex * 8,
+  });
+  const selected = edgeData.selected === true;
+
+  return (
+    <>
+      <BaseEdge
+        id={id}
+        path={edgePath}
+        markerEnd={markerEnd}
+        style={{
+          stroke: selected ? "#0f766e" : "#14b8a6",
+          strokeWidth: selected ? 2 : 1.75,
+          strokeDasharray: "5 3",
+        }}
+      />
+      <EdgeLabelRenderer>
+        <div
+          className="nodrag nopan pointer-events-auto absolute z-20"
+          style={{
+            transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
+          }}
+        >
+          <button
+            type="button"
+            title="Ветка «иначе если» — открыть условие"
+            aria-label="Ветка иначе если"
+            className={cn(
+              "rounded-md border bg-card px-2 py-0.5 text-[9px] font-semibold tracking-wide uppercase shadow-sm transition-all",
+              "hover:border-teal-500/50 hover:text-teal-700",
+              selected
+                ? "border-teal-600 text-teal-700 ring-2 ring-teal-500/20 dark:text-teal-400"
+                : "border-teal-500/35 text-teal-700/90 dark:text-teal-400/90",
+            )}
+            onClick={(event) => {
+              event.stopPropagation();
+              edgeData.onOpen?.();
+            }}
+          >
+            иначе если {edgeData.branchIndex}
+          </button>
+        </div>
+      </EdgeLabelRenderer>
+    </>
+  );
+}
+
 const edgeTypes: EdgeTypes = {
   floating: memo(FloatingEdge),
   stageMap: memo(StageMapEdge),
   stageElse: memo(StageElseEdge),
+  stageElseIf: memo(StageElseIfEdge),
 };
 
 type StageOption = {
@@ -1257,10 +1351,10 @@ function buildLayout(input: {
   /** Stages that already have a saved «тогда» — no default next-neighbour link. */
   const stagesWithOutgoing = new Set(
     stageTransitions
-      .filter(
-        (item) =>
-          stageIds.has(item.fromOptionId) && stageIds.has(item.toOptionId),
-      )
+      .filter((item) => {
+        const primaryTo = getStageTransitionPrimaryToOptionId(item);
+        return stageIds.has(item.fromOptionId) && stageIds.has(primaryTo);
+      })
       .map((item) => item.fromOptionId),
   );
 
@@ -1455,27 +1549,32 @@ function buildLayout(input: {
     connect(endId, "onEnter", onEnterTasks.length, "#a1a1aa", 1.5);
   });
 
-  // Only the configured «тогда» / «иначе» targets — never a second neighbour link.
-  // Outgoing from final stages are omitted (orphans cleared in the inspector).
+  // Only the configured «тогда» / «иначе если» / «иначе» targets —
+  // never a second neighbour link. Outgoing from final stages are omitted.
   for (const transition of stageTransitions) {
     if (!stageIds.has(transition.fromOptionId)) continue;
-    if (!stageIds.has(transition.toOptionId)) continue;
+    const primaryTo = getStageTransitionPrimaryToOptionId(transition);
+    if (!primaryTo || !stageIds.has(primaryTo)) continue;
     const fromStage = stages.find(
       (stage) => stage.id === transition.fromOptionId,
     );
     if (isEntityListOptionFinal(fromStage)) continue;
 
-    const transitionKey = `${transition.fromOptionId}\0${transition.toOptionId}`;
+    const transitionKey = `${transition.fromOptionId}\0${primaryTo}`;
     const elseId = transition.elseOptionId.trim();
     const elseStage =
       elseId && stageIds.has(elseId)
         ? stages.find((stage) => stage.id === elseId)
         : null;
+    const elseIfBranches = transition.branches.slice(1).filter((branch) => {
+      const target = branch.toOptionId.trim();
+      return Boolean(target) && stageIds.has(target) && target !== primaryTo;
+    });
 
     edges.push({
-      id: `map-${transition.fromOptionId}-${transition.toOptionId}`,
+      id: `map-${transition.fromOptionId}-${primaryTo}`,
       source: `stage:${transition.fromOptionId}`,
-      target: `stage:${transition.toOptionId}`,
+      target: `stage:${primaryTo}`,
       sourceHandle: "then",
       targetHandle: "in",
       type: "stageMap",
@@ -1485,18 +1584,42 @@ function buildLayout(input: {
       style: { stroke: "#94a3b8", strokeWidth: 2 },
       data: {
         fromOptionId: transition.fromOptionId,
-        toOptionId: transition.toOptionId,
+        toOptionId: primaryTo,
         configured: true,
         selected: selectedTransitionKey === transitionKey,
         elseLabel: elseStage?.name,
-        onOpen: () =>
-          onSelectTransition(transition.fromOptionId, transition.toOptionId),
+        elseIfCount: elseIfBranches.length,
+        onOpen: () => onSelectTransition(transition.fromOptionId, primaryTo),
       } satisfies StageMapEdgeData,
     });
 
-    if (!elseStage || elseId === transition.toOptionId) continue;
+    elseIfBranches.forEach((branch, offset) => {
+      const target = branch.toOptionId.trim();
+      const branchIndex = offset + 1;
+      edges.push({
+        id: `elseif-${transition.fromOptionId}-${branch.id}-${target}`,
+        source: `stage:${transition.fromOptionId}`,
+        target: `stage:${target}`,
+        sourceHandle: "then",
+        targetHandle: "in",
+        type: "stageElseIf",
+        reconnectable: true,
+        deletable: true,
+        markerEnd: STAGE_ELSE_IF_MARKER,
+        data: {
+          fromOptionId: transition.fromOptionId,
+          toOptionId: primaryTo,
+          branchId: branch.id,
+          branchIndex,
+          selected: selectedTransitionKey === transitionKey,
+          onOpen: () => onSelectTransition(transition.fromOptionId, primaryTo),
+        } satisfies StageElseIfEdgeData,
+      });
+    });
+
+    if (!elseStage || elseId === primaryTo) continue;
     edges.push({
-      id: `else-${transition.fromOptionId}-${elseId}-${transition.toOptionId}`,
+      id: `else-${transition.fromOptionId}-${elseId}-${primaryTo}`,
       source: `stage:${transition.fromOptionId}`,
       target: `stage:${elseId}`,
       sourceHandle: "else",
@@ -1507,10 +1630,9 @@ function buildLayout(input: {
       markerEnd: STAGE_ELSE_MARKER,
       data: {
         fromOptionId: transition.fromOptionId,
-        toOptionId: transition.toOptionId,
+        toOptionId: primaryTo,
         selected: selectedTransitionKey === transitionKey,
-        onOpen: () =>
-          onSelectTransition(transition.fromOptionId, transition.toOptionId),
+        onOpen: () => onSelectTransition(transition.fromOptionId, primaryTo),
       } satisfies StageElseEdgeData,
     });
   }
@@ -1536,8 +1658,10 @@ function FlowInner({
   onConnectElse,
   onReconnectThen,
   onReconnectElse,
+  onReconnectElseIf,
   onDeleteThen,
   onDeleteElse,
+  onDeleteElseIf,
   onTaskReleaseChange,
   onAdd,
   onMoveTemplate,
@@ -1571,8 +1695,19 @@ function FlowInner({
     thenOptionId: string,
     newElseOptionId: string,
   ) => void;
+  onReconnectElseIf: (
+    fromOptionId: string,
+    thenOptionId: string,
+    branchId: string,
+    newToOptionId: string,
+  ) => void;
   onDeleteThen: (fromOptionId: string, toOptionId: string) => void;
   onDeleteElse: (fromOptionId: string, toOptionId: string) => void;
+  onDeleteElseIf: (
+    fromOptionId: string,
+    thenOptionId: string,
+    branchId: string,
+  ) => void;
   onTaskReleaseChange: (
     stageId: string,
     mode: AutomationStageTaskRelease,
@@ -1756,9 +1891,15 @@ function FlowInner({
 
   const onEdgeClick = useCallback(
     (_event: React.MouseEvent, edge: Edge) => {
-      if (edge.type !== "stageMap" && edge.type !== "stageElse") return;
+      if (
+        edge.type !== "stageMap" &&
+        edge.type !== "stageElse" &&
+        edge.type !== "stageElseIf"
+      ) {
+        return;
+      }
       const data = edge.data as
-        StageMapEdgeData | StageElseEdgeData | undefined;
+        StageMapEdgeData | StageElseEdgeData | StageElseIfEdgeData | undefined;
       if (!data?.fromOptionId || !data.toOptionId) return;
       onSelectTransition(data.fromOptionId, data.toOptionId);
     },
@@ -1806,7 +1947,7 @@ function FlowInner({
   const handleReconnect = useCallback<OnReconnect>(
     (oldEdge, newConnection) => {
       const data = oldEdge.data as
-        StageMapEdgeData | StageElseEdgeData | undefined;
+        StageMapEdgeData | StageElseEdgeData | StageElseIfEdgeData | undefined;
       if (!data?.fromOptionId) return;
 
       const newTarget = parseStageNodeId(newConnection.target);
@@ -1815,6 +1956,18 @@ function FlowInner({
       if (oldEdge.type === "stageElse") {
         if (!data.toOptionId) return;
         onReconnectElse(data.fromOptionId, data.toOptionId, newTarget);
+        return;
+      }
+
+      if (oldEdge.type === "stageElseIf") {
+        const elseIfData = data as StageElseIfEdgeData;
+        if (!elseIfData.toOptionId || !elseIfData.branchId) return;
+        onReconnectElseIf(
+          elseIfData.fromOptionId,
+          elseIfData.toOptionId,
+          elseIfData.branchId,
+          newTarget,
+        );
         return;
       }
 
@@ -1827,17 +1980,30 @@ function FlowInner({
         onReconnectThen(data.fromOptionId, oldTo, newTarget);
       }
     },
-    [onReconnectThen, onReconnectElse, onSelectTransition],
+    [onReconnectThen, onReconnectElse, onReconnectElseIf, onSelectTransition],
   );
 
   const handleEdgesDelete = useCallback<OnEdgesDelete>(
     (deleted) => {
       for (const edge of deleted) {
         const data = edge.data as
-          StageMapEdgeData | StageElseEdgeData | undefined;
+          | StageMapEdgeData
+          | StageElseEdgeData
+          | StageElseIfEdgeData
+          | undefined;
         if (!data?.fromOptionId || !data.toOptionId) continue;
         if (edge.type === "stageElse") {
           onDeleteElse(data.fromOptionId, data.toOptionId);
+          continue;
+        }
+        if (edge.type === "stageElseIf") {
+          const elseIfData = data as StageElseIfEdgeData;
+          if (!elseIfData.branchId) continue;
+          onDeleteElseIf(
+            elseIfData.fromOptionId,
+            elseIfData.toOptionId,
+            elseIfData.branchId,
+          );
           continue;
         }
         if (edge.type === "stageMap") {
@@ -1848,7 +2014,7 @@ function FlowInner({
         }
       }
     },
-    [onDeleteThen, onDeleteElse],
+    [onDeleteThen, onDeleteElse, onDeleteElseIf],
   );
 
   const onNodeDragStart: OnNodeDrag = useCallback(
@@ -2094,8 +2260,10 @@ export function AutomationFlowCanvas({
   onConnectElse,
   onReconnectThen,
   onReconnectElse,
+  onReconnectElseIf,
   onDeleteThen,
   onDeleteElse,
+  onDeleteElseIf,
   onTaskReleaseChange,
   onAdd,
   onMoveTemplate,
@@ -2128,8 +2296,19 @@ export function AutomationFlowCanvas({
     thenOptionId: string,
     newElseOptionId: string,
   ) => void;
+  onReconnectElseIf: (
+    fromOptionId: string,
+    thenOptionId: string,
+    branchId: string,
+    newToOptionId: string,
+  ) => void;
   onDeleteThen: (fromOptionId: string, toOptionId: string) => void;
   onDeleteElse: (fromOptionId: string, toOptionId: string) => void;
+  onDeleteElseIf: (
+    fromOptionId: string,
+    thenOptionId: string,
+    branchId: string,
+  ) => void;
   onTaskReleaseChange: (
     stageId: string,
     mode: AutomationStageTaskRelease,
@@ -2155,7 +2334,13 @@ export function AutomationFlowCanvas({
     stages.map((s) => s.id).join(","),
     templates.map((t) => t.id).join(","),
     stageTransitions
-      .map((t) => `${t.fromOptionId}:${t.toOptionId}:${t.elseOptionId}`)
+      .map(
+        (t) =>
+          `${t.fromOptionId}:${getStageTransitionPrimaryToOptionId(t)}:${t.branches
+            .slice(1)
+            .map((b) => b.toOptionId)
+            .join("+")}:${t.elseOptionId}`,
+      )
       .join(","),
     Object.entries(stageTaskRelease)
       .map(([id, mode]) => `${id}:${mode}`)
@@ -2184,8 +2369,10 @@ export function AutomationFlowCanvas({
           onConnectElse={onConnectElse}
           onReconnectThen={onReconnectThen}
           onReconnectElse={onReconnectElse}
+          onReconnectElseIf={onReconnectElseIf}
           onDeleteThen={onDeleteThen}
           onDeleteElse={onDeleteElse}
+          onDeleteElseIf={onDeleteElseIf}
           onTaskReleaseChange={onTaskReleaseChange}
           onAdd={onAdd}
           onMoveTemplate={onMoveTemplate}
