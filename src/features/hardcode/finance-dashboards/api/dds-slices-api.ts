@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
+import { matchWalletPartFromArticle } from "@/features/hardcode/dds/wallet-parts";
 import type {
   DashboardCashflowEntry,
   DashboardCategory,
@@ -63,6 +64,15 @@ function withProjectTitles<
   );
 }
 
+/** Fill wallet_part from article names when the RPC still returns null. */
+function withWalletParts(categories: DashboardCategory[]): DashboardCategory[] {
+  return categories.map((category) => {
+    if (category.wallet_part) return category;
+    const inferred = matchWalletPartFromArticle(category.name);
+    return inferred ? { ...category, wallet_part: inferred } : category;
+  });
+}
+
 /**
  * Fetch the normalized DDS source arrays from the backend RPC. The server reads
  * the admin config from `dds_settings` and resolves every record join; the
@@ -80,7 +90,7 @@ export async function fetchDdsSlices(viewer: DdsViewer): Promise<DdsSlices> {
   const projectsById = new Map(projects.map((p) => [p.id, p.name]));
   return {
     entries: withProjectTitles(res?.entries ?? [], projectsById),
-    categories: res?.categories ?? [],
+    categories: withWalletParts(res?.categories ?? []),
     wallets: res?.wallets ?? [],
     legalEntities: res?.legalEntities ?? [],
     projects,

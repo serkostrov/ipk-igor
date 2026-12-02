@@ -177,7 +177,11 @@ export function UserFieldPathPicker({
   };
 
   const isLookupSelected = (path: UserFieldPath) => {
-    if (!value || value.kind !== "related" || path.kind !== "related") {
+    if (!value) return false;
+    if (value.kind === "direct" && path.kind === "direct") {
+      return value.fieldId === path.fieldId;
+    }
+    if (value.kind !== "related" || path.kind !== "related") {
       return false;
     }
     if (value.fieldId !== path.fieldId) return false;
@@ -448,11 +452,15 @@ export function UserFieldPathPicker({
               })}
               {filteredLookups.map(({ field, path }) => {
                 const checked = isLookupSelected(path);
+                const bridgeId =
+                  path.kind === "related"
+                    ? path.relationPath[0]
+                    : field.lookup?.relationFieldId;
                 const bridgeName =
-                  path.relationPath[0] && current
+                  bridgeId && current
                     ? getEntityFieldDisplayName(
                         current.entity.fields.find(
-                          (item) => item.id === path.relationPath[0],
+                          (item) => item.id === bridgeId,
                         ) ?? field,
                       )
                     : null;

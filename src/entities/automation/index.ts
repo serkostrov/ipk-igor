@@ -304,6 +304,8 @@ export {
   fetchAutomationTask,
   fetchAutomationTaskAttachments,
   fetchAutomationTaskTimeSessions,
+  fetchAutomationTaskTimeHoursByRecordIds,
+  automationTaskSecondsToHours,
   ensureAutomationBeforeEnterPrep,
   fetchAutomationTasks,
   fetchAutomationNotifications,
@@ -346,6 +348,8 @@ export { UserFieldPathPicker } from "./ui/UserFieldPathPicker";
 export {
   formatUserFieldPathLabel,
   pathFromAssigneeSelection,
+  pathFromUserLookupField,
+  userLookupPathOptions,
   type UserFieldPath,
   type UserFieldPathDirect,
   type UserFieldPathRelated,

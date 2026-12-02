@@ -611,3 +611,86 @@ export async function fetchOpenAutomationTaskTimeSession(
   if (error) throw error;
   return data ? String((data as { id: string }).id) : null;
 }
+
+/** Closed-session seconds → hours (same rounding as entity «Учёт времени»). */
+export function automationTaskSecondsToHours(seconds: number): number {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+  return Math.round((seconds / 3600) * 100) / 100;
+}
+
+/**
+ * Sum closed timer sessions of all automation tasks for the given host records.
+ * Open (running) sessions are skipped — same rule as journal `timeHours`.
+ * Missing records are returned as 0.
+ */
+export async function fetchAutomationTaskTimeHoursByRecordIds(input: {
+  entityId: string;
+  recordIds: readonly string[];
+}): Promise<Map<string, number>> {
+  const entityId = input.entityId.trim();
+  const recordIds = [
+    ...new Set(input.recordIds.map((id) => id.trim()).filter(Boolean)),
+  ];
+  const result = new Map<string, number>();
+  for (const id of recordIds) result.set(id, 0);
+  if (!entityId || recordIds.length === 0) return result;
+  if (!isSupabaseConfigured || !supabase) return result;
+
+  const chunkSize = 100;
+  const taskToRecord = new Map<string, string>();
+  for (let index = 0; index < recordIds.length; index += chunkSize) {
+    const chunk = recordIds.slice(index, index + chunkSize);
+    const { data, error } = await supabase
+      .from("automation_tasks")
+      .select("id, record_id")
+      .eq("entity_id", entityId)
+      .in("record_id", chunk);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      const item = row as { id?: unknown; record_id?: unknown };
+      const taskId = typeof item.id === "string" ? item.id : "";
+      const recordId =
+        typeof item.record_id === "string" ? item.record_id.trim() : "";
+      if (!taskId || !recordId) continue;
+      taskToRecord.set(taskId, recordId);
+    }
+  }
+
+  const taskIds = [...taskToRecord.keys()];
+  if (taskIds.length === 0) return result;
+
+  const secondsByRecord = new Map<string, number>();
+  for (const id of recordIds) secondsByRecord.set(id, 0);
+
+  for (let index = 0; index < taskIds.length; index += chunkSize) {
+    const chunk = taskIds.slice(index, index + chunkSize);
+    const { data, error } = await supabase
+      .from("automation_task_time_sessions")
+      .select("task_id, seconds, ended_at")
+      .in("task_id", chunk)
+      .not("ended_at", "is", null);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      const item = row as {
+        task_id?: unknown;
+        seconds?: unknown;
+        ended_at?: unknown;
+      };
+      if (typeof item.ended_at !== "string" || !item.ended_at) continue;
+      const taskId = typeof item.task_id === "string" ? item.task_id : "";
+      const recordId = taskToRecord.get(taskId);
+      if (!recordId) continue;
+      const seconds = Number(item.seconds ?? 0);
+      if (!Number.isFinite(seconds) || seconds <= 0) continue;
+      secondsByRecord.set(
+        recordId,
+        (secondsByRecord.get(recordId) ?? 0) + seconds,
+      );
+    }
+  }
+
+  for (const [recordId, seconds] of secondsByRecord) {
+    result.set(recordId, automationTaskSecondsToHours(seconds));
+  }
+  return result;
+}

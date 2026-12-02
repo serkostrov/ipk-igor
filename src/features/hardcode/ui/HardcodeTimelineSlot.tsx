@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import {
+  useEnsureRecordsByIds,
   useEntityConfig,
   useEntityValueContext,
   type Entity,
@@ -59,6 +60,13 @@ export function HardcodeTimelineSlot({
     );
   }, [entity, historyRecords, period, setup, valueContext]);
 
+  const walletRecordIds = useMemo(
+    () =>
+      rows.map((row) => row.groups[0]?.valueId?.trim() ?? "").filter(Boolean),
+    [rows],
+  );
+  useEnsureRecordsByIds(walletRecordIds);
+
   if (!setup) return null;
 
   if (rows.length === 0) {
@@ -75,6 +83,9 @@ export function HardcodeTimelineSlot({
         rows={rows}
         partRows={partRows}
         enablePartBreakdown={setup.walletPartFieldId != null}
+        valueContext={valueContext}
+        opsEntity={entity}
+        setup={setup}
       />
     </div>
   );

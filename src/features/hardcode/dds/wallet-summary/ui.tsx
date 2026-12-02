@@ -1,16 +1,12 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   formatEntityDecimalTotal,
+  type Entity,
   type EntityAggregateRow,
+  type EntityValueContext,
 } from "@/entities/entity";
 import { cn } from "@/shared/lib/cn";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog";
 import {
   Table,
   TableBody,
@@ -24,10 +20,13 @@ import {
   DDS_EXPENSE_AMOUNT_CLASS,
   DDS_INCOME_AMOUNT_CLASS,
 } from "../amount-tone";
+import { isCreditPart, isOwnCashPart } from "./balance-engine";
 import {
   buildDdsWalletPartBreakdown,
+  groupDdsWalletSummaryByLegalEntity,
   type DdsWalletCashFlow,
   type DdsWalletPartBreakdownRow,
+  type DdsWalletSummarySetup,
 } from "./model";
 
 function formatCashFlowExpense(value: number) {
@@ -37,9 +36,12 @@ function formatCashFlowExpense(value: number) {
 function CashFlowCells({
   cashFlow,
   strong = false,
+  /** For credit parts highlight closing as «использованный». */
+  emphasizeClosing = false,
 }: {
   cashFlow: DdsWalletCashFlow | null | undefined;
   strong?: boolean;
+  emphasizeClosing?: boolean;
 }) {
   const cellClass = cn("text-right tabular-nums", strong && "font-medium");
   return (
@@ -55,42 +57,70 @@ function CashFlowCells({
       <TableCell className={cn(cellClass, DDS_EXPENSE_AMOUNT_CLASS)}>
         {formatCashFlowExpense(cashFlow?.expense ?? 0)}
       </TableCell>
-      <TableCell className={cn(cellClass, "text-foreground")}>
+      <TableCell
+        className={cn(
+          cellClass,
+          "text-foreground",
+          emphasizeClosing && "font-medium",
+        )}
+      >
         {formatEntityDecimalTotal(cashFlow?.closing ?? 0)}
       </TableCell>
     </>
   );
 }
 
-type SelectedWallet = {
-  valueId: string;
-  label: string;
-  cashFlow: DdsWalletCashFlow | null;
-};
-
 type DdsWalletSummaryTableProps = {
   rows: EntityAggregateRow[];
   /** Wallet × part cash-flow for the same period. */
   partRows?: EntityAggregateRow[];
-  /** When true, wallet rows open the part breakdown dialog. */
+  /** When true, wallet rows expand inline part breakdown. */
   enablePartBreakdown?: boolean;
   /**
    * When true, skip the outer card chrome (parent already provides the border).
    */
   embedded?: boolean;
+  /** Needed to group wallets under юрлицо (Excel form). */
+  valueContext?: EntityValueContext;
+  opsEntity?: Entity;
+  setup?: DdsWalletSummarySetup | null;
 };
 
 /**
- * Compact wallet cash-flow summary (opening / income / expense / closing).
- * Whole wallet row opens a dialog with split by «Часть кошелька».
+ * Wallet cash-flow summary in the Excel «Остатки по р/сч» shape:
+ * Юрлицо → Кошелёк → части (р/с, депозит, использованный овердрафт/факторинг).
+ * Wallet totals = р/с + депозит.
  */
 export function DdsWalletSummaryTable({
   rows,
   partRows = [],
   enablePartBreakdown = false,
   embedded = false,
+  valueContext,
+  opsEntity,
+  setup = null,
 }: DdsWalletSummaryTableProps) {
-  const [selected, setSelected] = useState<SelectedWallet | null>(null);
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+
+  const legalGroups = useMemo(() => {
+    if (valueContext && opsEntity && setup) {
+      return groupDdsWalletSummaryByLegalEntity(
+        valueContext,
+        opsEntity,
+        setup,
+        rows,
+      );
+    }
+    return [
+      {
+        legalEntityId: "__flat__",
+        legalEntityLabel: "—",
+        wallets: [...rows],
+      },
+    ];
+  }, [opsEntity, rows, setup, valueContext]);
+
+  const showLegalColumn = Boolean(valueContext && opsEntity && setup);
 
   const footer = useMemo(
     () =>
@@ -120,41 +150,150 @@ export function DdsWalletSummaryTable({
     [rows],
   );
 
-  const breakdown = useMemo((): DdsWalletPartBreakdownRow[] => {
-    if (!selected) return [];
-    return buildDdsWalletPartBreakdown(partRows, selected.valueId);
-  }, [partRows, selected]);
+  const breakdownByWallet = useMemo(() => {
+    const map = new Map<string, DdsWalletPartBreakdownRow[]>();
+    if (!enablePartBreakdown || partRows.length === 0) return map;
+    for (const row of rows) {
+      const walletId = row.groups[0]?.valueId ?? "";
+      if (!walletId) continue;
+      map.set(
+        walletId,
+        buildDdsWalletPartBreakdown(partRows, walletId, {
+          includeInactive: true,
+        }),
+      );
+    }
+    return map;
+  }, [enablePartBreakdown, partRows, rows]);
 
   if (rows.length === 0) return null;
 
-  function openWallet(row: EntityAggregateRow) {
-    const cf = row.cashFlow;
-    setSelected({
-      valueId: row.groups[0]?.valueId ?? "",
-      label: row.groups[0]?.label ?? "—",
-      cashFlow: cf
-        ? {
-            opening: cf.opening,
-            income: cf.income,
-            expense: cf.expense,
-            closing: cf.closing,
-          }
-        : null,
+  function toggleWallet(walletId: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(walletId)) next.delete(walletId);
+      else next.add(walletId);
+      return next;
+    });
+  }
+
+  const bodyRows: ReactNode[] = [];
+  for (const group of legalGroups) {
+    group.wallets.forEach((row, walletIndex) => {
+      const cf = row.cashFlow;
+      const walletId = row.groups[0]?.valueId ?? "";
+      const label = row.groups[0]?.label ?? "—";
+      const parts = breakdownByWallet.get(walletId) ?? [];
+      const canExpand =
+        enablePartBreakdown && parts.length > 0 && Boolean(walletId);
+      const isOpen = expanded.has(walletId);
+      const showLegalLabel = walletIndex === 0;
+
+      bodyRows.push(
+        <TableRow
+          key={row.key}
+          className={cn(
+            "transition-colors",
+            canExpand && isOpen
+              ? "bg-muted/15 hover:bg-muted/15"
+              : canExpand
+                ? "cursor-pointer hover:bg-muted/40"
+                : "hover:bg-transparent",
+          )}
+          onClick={canExpand ? () => toggleWallet(walletId) : undefined}
+        >
+          {showLegalColumn ? (
+            <TableCell
+              className={cn(
+                "align-top whitespace-nowrap font-medium text-foreground",
+                !showLegalLabel && "text-transparent",
+              )}
+            >
+              {showLegalLabel ? group.legalEntityLabel : "—"}
+            </TableCell>
+          ) : null}
+          <TableCell className="whitespace-nowrap font-medium">
+            {canExpand ? (
+              <button
+                type="button"
+                className="inline-flex max-w-full items-center gap-1.5 text-left"
+                aria-expanded={isOpen}
+                aria-label={
+                  isOpen
+                    ? `Свернуть части кошелька «${label}»`
+                    : `Раскрыть части кошелька «${label}»`
+                }
+                onClick={(event) => {
+                  event.stopPropagation();
+                  toggleWallet(walletId);
+                }}
+              >
+                {isOpen ? (
+                  <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+                ) : (
+                  <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                )}
+                <span className="truncate">{label}</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-3.5 shrink-0" aria-hidden />
+                {label}
+              </span>
+            )}
+          </TableCell>
+          <CashFlowCells cashFlow={cf} />
+        </TableRow>,
+      );
+
+      if (canExpand && isOpen) {
+        for (const part of parts) {
+          const credit = isCreditPart(part.part);
+          const own = isOwnCashPart(part.part) || part.part == null;
+          bodyRows.push(
+            <TableRow
+              key={`${row.key}:${part.key}`}
+              className="bg-muted/10 hover:bg-muted/20"
+            >
+              {showLegalColumn ? (
+                <TableCell className="border-l-0 py-2" />
+              ) : null}
+              <TableCell
+                className={cn(
+                  "whitespace-nowrap border-l-2 border-border/60 py-2 pl-8 text-sm",
+                  own ? "text-foreground" : "text-muted-foreground",
+                )}
+              >
+                {part.label}
+              </TableCell>
+              <CashFlowCells
+                cashFlow={part.cashFlow}
+                emphasizeClosing={credit}
+              />
+            </TableRow>,
+          );
+        }
+      }
     });
   }
 
   return (
-    <>
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div
         className={
           embedded
             ? "min-h-0 flex-1 overflow-auto"
-            : "max-h-[min(16rem,35vh)] min-h-0 overflow-auto rounded-xl border border-border bg-card shadow-xs"
+            : "max-h-[min(20rem,40vh)] min-h-0 overflow-auto rounded-xl border border-border bg-card shadow-xs"
         }
       >
         <Table>
           <TableHeader>
             <TableRow className="hover:bg-transparent">
+              {showLegalColumn ? (
+                <TableHead className="whitespace-nowrap">
+                  Юридическое лицо
+                </TableHead>
+              ) : null}
               <TableHead className="whitespace-nowrap">Кошелёк</TableHead>
               <TableHead className="whitespace-nowrap text-right">
                 Остаток на начало периода
@@ -170,51 +309,20 @@ export function DdsWalletSummaryTable({
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
-            {rows.map((row) => {
-              const cf = row.cashFlow;
-              const label = row.groups[0]?.label ?? "—";
-              return (
-                <TableRow
-                  key={row.key}
-                  className={cn(
-                    enablePartBreakdown
-                      ? "cursor-pointer hover:bg-muted/40"
-                      : "hover:bg-transparent",
-                  )}
-                  tabIndex={enablePartBreakdown ? 0 : undefined}
-                  role={enablePartBreakdown ? "button" : undefined}
-                  onClick={
-                    enablePartBreakdown ? () => openWallet(row) : undefined
-                  }
-                  onKeyDown={
-                    enablePartBreakdown
-                      ? (event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            openWallet(row);
-                          }
-                        }
-                      : undefined
-                  }
-                >
-                  <TableCell
-                    className={cn(
-                      "whitespace-nowrap font-medium",
-                      enablePartBreakdown && "text-foreground",
-                    )}
-                  >
-                    {label}
-                  </TableCell>
-                  <CashFlowCells cashFlow={cf} />
-                </TableRow>
-              );
-            })}
-          </TableBody>
+          <TableBody>{bodyRows}</TableBody>
           <TableFooter>
             <TableRow className="hover:bg-transparent">
-              <TableCell className="font-medium text-foreground">
-                Итого
+              {showLegalColumn ? (
+                <TableCell className="font-medium text-foreground">
+                  Итого
+                </TableCell>
+              ) : null}
+              <TableCell
+                className={
+                  showLegalColumn ? undefined : "font-medium text-foreground"
+                }
+              >
+                {showLegalColumn ? null : "Итого"}
               </TableCell>
               <CashFlowCells
                 strong
@@ -229,74 +337,6 @@ export function DdsWalletSummaryTable({
           </TableFooter>
         </Table>
       </div>
-
-      <Dialog
-        open={selected != null}
-        onOpenChange={(open) => {
-          if (!open) setSelected(null);
-        }}
-      >
-        <DialogContent className="gap-4 sm:max-w-xl">
-          <DialogHeader>
-            <DialogTitle className="truncate">
-              {selected?.label ?? "Кошелёк"}
-            </DialogTitle>
-            <DialogDescription>
-              Разбивка по частям кошелька за выбранный период
-            </DialogDescription>
-          </DialogHeader>
-
-          {breakdown.length === 0 ? (
-            <p className="rounded-lg border border-dashed border-border px-3 py-6 text-center text-sm text-muted-foreground">
-              Нет сумм с заполненной частью кошелька
-            </p>
-          ) : (
-            <div className="overflow-auto rounded-xl border border-border">
-              <Table>
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead className="whitespace-nowrap">
-                      Часть кошелька
-                    </TableHead>
-                    <TableHead className="whitespace-nowrap text-right">
-                      Начало
-                    </TableHead>
-                    <TableHead className="whitespace-nowrap text-right">
-                      Приход
-                    </TableHead>
-                    <TableHead className="whitespace-nowrap text-right">
-                      Расход
-                    </TableHead>
-                    <TableHead className="whitespace-nowrap text-right">
-                      Конец
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {breakdown.map((row) => (
-                    <TableRow key={row.key} className="hover:bg-muted/30">
-                      <TableCell className="whitespace-nowrap font-medium">
-                        {row.label}
-                      </TableCell>
-                      <CashFlowCells cashFlow={row.cashFlow} />
-                    </TableRow>
-                  ))}
-                </TableBody>
-                {selected?.cashFlow ? (
-                  <TableFooter>
-                    <TableRow className="hover:bg-transparent">
-                      <TableCell className="font-medium text-foreground">
-                        Итого по кошельку
-                      </TableCell>
-                      <CashFlowCells strong cashFlow={selected.cashFlow} />
-                    </TableRow>
-                  </TableFooter>
-                ) : null}
-              </Table>
-            </div>
-          )}
-        </DialogContent>
-      </Dialog>
-    </>
+    </div>
   );
 }

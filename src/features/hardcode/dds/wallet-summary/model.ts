@@ -1,8 +1,13 @@
 import {
   buildEntityCashFlowRows,
+  findLegalEntitiesEntity,
+  getEntityParentLinkField,
+  getEntityRecordTitle,
   getEntityRelationTargetId,
+  getLegalEntityLinkFields,
   getRecordFieldNumber,
   isEntityNumericFieldType,
+  parseEntityRelationIds,
   type Entity,
   type EntityAggregateRow,
   type EntityCashFlowPeriod,
@@ -19,6 +24,10 @@ import {
   WALLET_PARTS,
   type WalletPart,
 } from "../wallet-parts";
+import {
+  buildOwnAwarePartBreakdown,
+  rebuildWalletSummaryFromPartRows,
+} from "./balance-engine";
 
 const WALLET_FIELD_NAMES = ["Кошелёк", "Кошелек"] as const;
 const WALLET_PART_FIELD_NAMES = ["Часть кошелька"] as const;
@@ -324,14 +333,32 @@ export function buildDdsWalletSummaryRows(
   period: EntityCashFlowPeriod,
   panel: EntityPageAggregatePanel = setup.panel,
 ): EntityAggregateRow[] {
-  const rows = buildEntityCashFlowRows(
+  const orderRows = applyWalletStartingBalances(
+    ctx,
+    entity,
+    setup,
+    buildEntityCashFlowRows(ctx, entity, historyRecords, panel, period),
+  );
+
+  // Without «Часть кошелька» we cannot split — keep seeded wallet totals.
+  if (!setup.walletPartFieldId) return orderRows;
+
+  const partRows = buildDdsWalletPartSummaryRows(
     ctx,
     entity,
     historyRecords,
-    panel,
+    setup,
     period,
   );
-  return applyWalletStartingBalances(ctx, entity, setup, rows);
+  if (partRows.length === 0) return orderRows;
+
+  // Own-cash total (main + deposit) so opening + income − expense = closing.
+  return rebuildWalletSummaryFromPartRows({
+    orderRows,
+    partRows,
+    walletFieldId: setup.walletFieldId,
+    walletPartFieldId: setup.walletPartFieldId,
+  });
 }
 
 /**
@@ -405,91 +432,130 @@ export type DdsWalletPartBreakdownRow = {
   cashFlow: DdsWalletCashFlow;
 };
 
-function mergeCashFlow(
-  left: DdsWalletCashFlow,
-  right: DdsWalletCashFlow,
-): DdsWalletCashFlow {
-  return {
-    opening:
-      left.opening == null && right.opening == null
-        ? null
-        : (left.opening ?? 0) + (right.opening ?? 0),
-    income: left.income + right.income,
-    expense: left.expense + right.expense,
-    closing: left.closing + right.closing,
-  };
-}
-
-function cashFlowHasActivity(cf: DdsWalletCashFlow): boolean {
-  return (
-    (cf.opening != null && cf.opening !== 0) ||
-    cf.income !== 0 ||
-    cf.expense !== 0 ||
-    cf.closing !== 0
-  );
-}
-
 /**
  * Ordered wallet-part breakdown for one wallet from wallet×part cash-flow rows.
- * Known parts first (canonical labels), then unknown / empty values.
+ * Credit parts are labeled as «использованный»; own-cash total stays main+deposit.
+ * `includeInactive` — always show all four parts (Excel раскрытие).
  */
 export function buildDdsWalletPartBreakdown(
   partRows: readonly EntityAggregateRow[],
   walletValueId: string,
+  options?: { includeInactive?: boolean },
 ): DdsWalletPartBreakdownRow[] {
-  const forWallet = partRows.filter(
-    (row) => (row.groups[0]?.valueId ?? "") === walletValueId,
+  return buildOwnAwarePartBreakdown(partRows, walletValueId, options);
+}
+
+const UNASSIGNED_LEGAL_ENTITY_ID = "__none__";
+
+export type DdsWalletLegalEntityRef = {
+  id: string;
+  label: string;
+};
+
+export type DdsWalletSummaryLegalGroup = {
+  legalEntityId: string;
+  legalEntityLabel: string;
+  wallets: EntityAggregateRow[];
+};
+
+/**
+ * Юрлицо of a wallet catalog record (direct link / parent belonging).
+ * Sync — uses already primed/local records in the value context.
+ */
+export function resolveWalletLegalEntity(
+  ctx: EntityValueContext,
+  walletsEntity: Entity,
+  walletId: string,
+  legalEntitiesEntity: Entity | null,
+): DdsWalletLegalEntityRef | null {
+  if (!legalEntitiesEntity || !walletId) return null;
+  const wallet = ctx.getRecord(walletsEntity.id, walletId);
+  if (!wallet) return null;
+
+  const linkFields = getLegalEntityLinkFields(
+    walletsEntity,
+    legalEntitiesEntity.id,
   );
+  const parentLink =
+    walletsEntity.parentEntityId === legalEntitiesEntity.id
+      ? getEntityParentLinkField(walletsEntity)
+      : null;
+  const fields = parentLink
+    ? [parentLink, ...linkFields.filter((field) => field.id !== parentLink.id)]
+    : linkFields;
 
-  const byPart = new Map<WalletPart, DdsWalletPartBreakdownRow>();
-  const extras = new Map<string, DdsWalletPartBreakdownRow>();
+  for (const field of fields) {
+    const id = parseEntityRelationIds(wallet.values[field.id])[0]?.trim();
+    if (!id) continue;
+    const legal = ctx.getRecord(legalEntitiesEntity.id, id);
+    const label = legal
+      ? getEntityRecordTitle(ctx, legalEntitiesEntity, legal).trim() || id
+      : id;
+    return { id, label };
+  }
+  return null;
+}
 
-  for (const row of forWallet) {
-    if (!row.cashFlow) continue;
-    const valueId = row.groups[1]?.valueId ?? "";
-    const rawLabel = row.groups[1]?.label?.trim() ?? "";
-    const part = matchWalletPart(valueId) ?? matchWalletPart(rawLabel);
-    const cashFlow: DdsWalletCashFlow = {
-      opening: row.cashFlow.opening,
-      income: row.cashFlow.income,
-      expense: row.cashFlow.expense,
-      closing: row.cashFlow.closing,
-    };
+/**
+ * Group wallet summary rows as in Excel: Юрлицо → кошельки.
+ * Wallets without a юрлицо go last under «Без юрлица».
+ */
+export function groupDdsWalletSummaryByLegalEntity(
+  ctx: EntityValueContext,
+  opsEntity: Entity,
+  setup: DdsWalletSummarySetup,
+  walletRows: readonly EntityAggregateRow[],
+): DdsWalletSummaryLegalGroup[] {
+  const walletsEntity = findWalletsEntity(
+    opsEntity,
+    ctx.entities,
+    setup.walletFieldId,
+  );
+  const legalEntitiesEntity = findLegalEntitiesEntity(ctx.entities);
 
-    if (part) {
-      const existing = byPart.get(part);
-      byPart.set(part, {
-        key: part,
-        part,
-        label: WALLET_PART_LABELS[part],
-        cashFlow: existing
-          ? mergeCashFlow(existing.cashFlow, cashFlow)
-          : cashFlow,
+  const byLegal = new Map<string, DdsWalletSummaryLegalGroup>();
+
+  for (const row of walletRows) {
+    const walletId =
+      row.groups.find((group) => group.fieldId === setup.walletFieldId)
+        ?.valueId ??
+      row.groups[0]?.valueId ??
+      "";
+    const legal =
+      walletsEntity && walletId
+        ? resolveWalletLegalEntity(
+            ctx,
+            walletsEntity,
+            walletId,
+            legalEntitiesEntity,
+          )
+        : null;
+    const legalEntityId = legal?.id ?? UNASSIGNED_LEGAL_ENTITY_ID;
+    const legalEntityLabel = legal?.label ?? "Без юрлица";
+    const existing = byLegal.get(legalEntityId);
+    if (existing) {
+      existing.wallets.push(row);
+    } else {
+      byLegal.set(legalEntityId, {
+        legalEntityId,
+        legalEntityLabel,
+        wallets: [row],
       });
-      continue;
     }
+  }
 
-    const label =
-      valueId.length === 0 || rawLabel.length === 0 ? "Не указано" : rawLabel;
-    const key = `other:${valueId || label}`;
-    const existing = extras.get(key);
-    extras.set(key, {
-      key,
-      part: null,
-      label,
-      cashFlow: existing
-        ? mergeCashFlow(existing.cashFlow, cashFlow)
-        : cashFlow,
+  const groups = [...byLegal.values()];
+  groups.sort((left, right) => {
+    if (left.legalEntityId === UNASSIGNED_LEGAL_ENTITY_ID) return 1;
+    if (right.legalEntityId === UNASSIGNED_LEGAL_ENTITY_ID) return -1;
+    return left.legalEntityLabel.localeCompare(right.legalEntityLabel, "ru");
+  });
+  for (const group of groups) {
+    group.wallets.sort((left, right) => {
+      const leftLabel = left.groups[0]?.label ?? "";
+      const rightLabel = right.groups[0]?.label ?? "";
+      return leftLabel.localeCompare(rightLabel, "ru");
     });
   }
-
-  const ordered: DdsWalletPartBreakdownRow[] = [];
-  for (const part of WALLET_PARTS) {
-    const row = byPart.get(part);
-    if (row && cashFlowHasActivity(row.cashFlow)) ordered.push(row);
-  }
-  for (const row of extras.values()) {
-    if (cashFlowHasActivity(row.cashFlow)) ordered.push(row);
-  }
-  return ordered;
+  return groups;
 }

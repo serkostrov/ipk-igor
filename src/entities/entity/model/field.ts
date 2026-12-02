@@ -33,11 +33,16 @@ export type EntityFieldType =
    * Sum of «Учёт времени» hours across records linked via a relation /
    * belonging field on this entity (forward link, unlike rollup).
    */
-  | "relatedTimeHours";
+  | "relatedTimeHours"
+  /**
+   * Sum of closed timer sessions across all automation tasks for this record.
+   */
+  | "automationTimeHours";
 
 /**
  * Fraction digits for number / numberSum / formula / rollup / timeHours /
- * relatedTimeHours. Integer in `0…ENTITY_NUMBER_DECIMALS_MAX` (default 2).
+ * relatedTimeHours / automationTimeHours. Integer in
+ * `0…ENTITY_NUMBER_DECIMALS_MAX` (default 2).
  */
 export type EntityNumberDecimals = number;
 
@@ -72,6 +77,10 @@ export const ENTITY_FIELD_TYPE_OPTIONS: Array<{
     value: "relatedTimeHours",
     label: "Сумма учёта времени связанных",
   },
+  {
+    value: "automationTimeHours",
+    label: "Сумма учёта времени заданий",
+  },
 ];
 
 /** Type picker sections in field settings. */
@@ -101,7 +110,14 @@ export const ENTITY_FIELD_TYPE_GROUPS: Array<{
   },
   {
     label: "Вычисляемые",
-    types: ["formula", "rollup", "lookup", "timeHours", "relatedTimeHours"],
+    types: [
+      "formula",
+      "rollup",
+      "lookup",
+      "timeHours",
+      "relatedTimeHours",
+      "automationTimeHours",
+    ],
   },
 ];
 
@@ -131,7 +147,8 @@ export function isEntityComputedFieldType(type: EntityFieldType) {
     type === "rollup" ||
     type === "lookup" ||
     type === "timeHours" ||
-    type === "relatedTimeHours"
+    type === "relatedTimeHours" ||
+    type === "automationTimeHours"
   );
 }
 
@@ -163,7 +180,8 @@ export function canEntityFieldToggleShowOnCreate(type: EntityFieldType) {
     type === "rollup" ||
     type === "numberSum" ||
     type === "timeHours" ||
-    type === "relatedTimeHours"
+    type === "relatedTimeHours" ||
+    type === "automationTimeHours"
   ) {
     return false;
   }
@@ -177,7 +195,8 @@ export function isEntityUnitFieldType(type: EntityFieldType) {
     type === "formula" ||
     type === "rollup" ||
     type === "timeHours" ||
-    type === "relatedTimeHours"
+    type === "relatedTimeHours" ||
+    type === "automationTimeHours"
   );
 }
 
@@ -724,7 +743,8 @@ export function getEntityFieldFractionDigits(field: {
     field.type === "number" ||
     field.type === "numberSum" ||
     field.type === "timeHours" ||
-    field.type === "relatedTimeHours"
+    field.type === "relatedTimeHours" ||
+    field.type === "automationTimeHours"
   ) {
     return normalizeEntityNumberDecimals(field.decimals);
   }

@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
+import { useEnsureAutomationTimeHours } from "./use-automation-time-hours";
 import { Switch } from "@/shared/ui/switch";
 import {
   Table,
@@ -363,6 +364,11 @@ function EntityTableViewInner({
   const valueContext = useDisplayValueContext(entity);
   const canDelete = useCanEntity(entity.id, "delete");
   usePrefetchEntitySchemaVersions(entity.id, records);
+  const automationTimeRecordIds = useMemo(
+    () => records.map((record) => record.id),
+    [records],
+  );
+  useEnsureAutomationTimeHours(entity, automationTimeRecordIds);
   // Relation labels for growing targets are primed centrally by
   // `useEntityValueContext`, so names resolve even for records not kept locally.
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
@@ -1930,7 +1936,8 @@ function EntityTableViewInner({
                                 field.type === "formula" ||
                                 field.type === "rollup" ||
                                 field.type === "timeHours" ||
-                                field.type === "relatedTimeHours"),
+                                field.type === "relatedTimeHours" ||
+                                field.type === "automationTimeHours"),
                           )
                           .reduce(
                             (max, field) =>

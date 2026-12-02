@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
+import { useEnsureAutomationTimeHours } from "./use-automation-time-hours";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -1307,6 +1308,7 @@ function EntityRecordContent({
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
+  useEnsureAutomationTimeHours(entity, [record.id]);
   const pendingTasksResult = useAsyncValue(
     () =>
       fetchAutomationTasks({

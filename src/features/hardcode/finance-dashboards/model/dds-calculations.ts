@@ -346,6 +346,7 @@ export function buildFinanceDashboardData(
   };
 
   // Opening / closing: starting balances + cumulative ops (no server anchors).
+  // Own cash = main + deposit; credit parts tracked separately as «использованный».
   const factEntriesForBalances = input.entries.filter((entry) => {
     if (!entry.is_done) return false;
     if (!entry.wallet_id || !activeWalletIds.has(entry.wallet_id)) return false;
@@ -353,42 +354,72 @@ export function buildFinanceDashboardData(
     return entry.movement === "Поступление" || entry.movement === "Выбытие";
   });
 
+  const resolveEntryPart = (
+    entry: DashboardCashflowEntry,
+  ): "main" | "deposit" | "overdraft" | "factoring" => {
+    const category = entry.category_id
+      ? categoryById.get(entry.category_id)
+      : null;
+    const part = category?.wallet_part;
+    if (
+      part === "main" ||
+      part === "deposit" ||
+      part === "overdraft" ||
+      part === "factoring"
+    ) {
+      return part;
+    }
+    return "main";
+  };
+
   const startingOwn = activeWallets.reduce(
     (sum, wallet) => sum + wallet.starting_balance,
     0,
   );
-  let beginOwn = startingOwn;
-  let endOwn = startingOwn;
-  for (const entry of factEntriesForBalances) {
-    const delta = entryAmountDelta(entry, entry.movement);
-    if (entry.entry_date < input.dateFrom) beginOwn += delta;
-    if (entry.entry_date <= input.dateTo) endOwn += delta;
-  }
-
-  const toSnapshot = (own: number) => ({
-    main: own,
+  const overdraftLimitAll = activeWallets.reduce(
+    (sum, wallet) => sum + wallet.overdraft_limit,
+    0,
+  );
+  const factoringLimitAll = activeWallets.reduce(
+    (sum, wallet) => sum + wallet.factoring_limit,
+    0,
+  );
+  const beginParts = {
+    main: startingOwn,
     deposit: 0,
-    own,
     overdraft: 0,
     factoring: 0,
-    withCredit: own,
-  });
-
-  const balances = {
-    begin: toSnapshot(beginOwn),
-    end: toSnapshot(endOwn),
   };
-
-  // Daily cash gap (fact through today, plan after).
-  const factDeltaByDay = new Map<string, number>();
+  const endParts = { ...beginParts };
   for (const entry of factEntriesForBalances) {
-    addToMap(
-      factDeltaByDay,
-      entry.entry_date,
-      entryAmountDelta(entry, entry.movement),
-    );
+    const delta = entryAmountDelta(entry, entry.movement);
+    const part = resolveEntryPart(entry);
+    if (entry.entry_date < input.dateFrom) beginParts[part] += delta;
+    if (entry.entry_date <= input.dateTo) endParts[part] += delta;
   }
 
+  const toSnapshot = (parts: typeof beginParts) => {
+    const own = parts.main + parts.deposit;
+    const overdraftUsed = parts.overdraft;
+    const factoringUsed = parts.factoring;
+    const unusedOverdraft = Math.max(0, overdraftLimitAll - overdraftUsed);
+    const unusedFactoring = Math.max(0, factoringLimitAll - factoringUsed);
+    return {
+      main: parts.main,
+      deposit: parts.deposit,
+      own,
+      overdraft: overdraftUsed,
+      factoring: factoringUsed,
+      withCredit: own + unusedOverdraft + unusedFactoring,
+    };
+  };
+
+  const balances = {
+    begin: toSnapshot(beginParts),
+    end: toSnapshot(endParts),
+  };
+
+  // Daily cash gap (fact through today, plan after) — own cash only.
   const planDeltaByDay = new Map<string, number>();
   for (const receipt of input.plannedReceipts) {
     if (!receipt.wallet_id || !activeWalletIds.has(receipt.wallet_id)) continue;
@@ -417,34 +448,51 @@ export function buildFinanceDashboardData(
     addToMap(planDeltaByDay, outflow.entry_date, -outflow.remaining);
   }
 
+  const ownDeltaByDay = new Map<string, number>();
+  for (const entry of factEntriesForBalances) {
+    const part = resolveEntryPart(entry);
+    if (part === "overdraft" || part === "factoring") continue;
+    addToMap(
+      ownDeltaByDay,
+      entry.entry_date,
+      entryAmountDelta(entry, entry.movement),
+    );
+  }
+
   let factRunning =
     startingOwn +
-    [...factDeltaByDay.entries()]
+    [...ownDeltaByDay.entries()]
       .filter(([date]) => date < input.dateFrom && date <= input.today)
       .reduce((sum, [, value]) => sum + value, 0);
   const factAsOfToday =
     startingOwn +
-    [...factDeltaByDay.entries()]
+    [...ownDeltaByDay.entries()]
       .filter(([date]) => date <= input.today)
       .reduce((sum, [, value]) => sum + value, 0);
   let planRunning = 0;
+  const unusedCreditHeadroom =
+    Math.max(0, overdraftLimitAll - balances.end.overdraft) +
+    Math.max(0, factoringLimitAll - balances.end.factoring);
 
   const dailyCashGap: FinanceDashboardCashGapPoint[] = dateRangeDays(
     input.dateFrom,
     input.dateTo,
   ).map((date) => {
     if (date <= input.today) {
-      factRunning += factDeltaByDay.get(date) ?? 0;
+      factRunning += ownDeltaByDay.get(date) ?? 0;
     } else {
       planRunning += planDeltaByDay.get(date) ?? 0;
     }
-    const balance =
+    const ownBalance =
       date <= input.today ? factRunning : factAsOfToday + planRunning;
+    const withCreditBalance = ownBalance + unusedCreditHeadroom;
+    const balance =
+      input.balanceView === "withCredit" ? withCreditBalance : ownBalance;
     return {
       date,
       label: shortDateLabel(date),
-      ownBalance: balance,
-      withCreditBalance: balance,
+      ownBalance,
+      withCreditBalance,
       balance,
       positiveBalance: Math.max(balance, 0),
       negativeBalance: Math.min(balance, 0),
@@ -563,15 +611,6 @@ export function buildFinanceDashboardData(
     },
   );
 
-  const overdraftLimit = activeWallets.reduce(
-    (sum, wallet) => sum + wallet.overdraft_limit,
-    0,
-  );
-  const factoringLimit = activeWallets.reduce(
-    (sum, wallet) => sum + wallet.factoring_limit,
-    0,
-  );
-
   const beginBalance =
     input.balanceView === "own"
       ? balances.begin.own
@@ -594,10 +633,10 @@ export function buildFinanceDashboardData(
       netFlow: receipts - outflows,
     },
     credit: {
-      overdraftLimit,
-      overdraftUsed: 0,
-      factoringLimit,
-      factoringUsed: 0,
+      overdraftLimit: overdraftLimitAll,
+      overdraftUsed: balances.end.overdraft,
+      factoringLimit: factoringLimitAll,
+      factoringUsed: balances.end.factoring,
     },
     periodBars: [
       { name: "Приход", amount: receipts, fill: "#16a34a" },

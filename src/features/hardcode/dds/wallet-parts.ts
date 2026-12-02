@@ -54,3 +54,45 @@ export function matchWalletPart(raw: string): WalletPart | null {
   if (token.includes("факторинг")) return "factoring";
   return null;
 }
+
+/**
+ * Infer wallet part from a DDS article / sub-article name when «Часть кошелька»
+ * is empty. Body get/return articles map to credit parts; interest and ordinary
+ * expenses stay on the settlement account (main).
+ */
+export function matchWalletPartFromArticle(
+  articleName: string,
+  subArticleName = "",
+): WalletPart | null {
+  const text = normalizePartToken(`${articleName} ${subArticleName}`);
+  if (!text) return null;
+
+  if (
+    text.includes("движение средств по депозит") ||
+    (text.includes("депозит") &&
+      (text.includes("движен") ||
+        text.includes("поступ") ||
+        text.includes("выбыт")))
+  ) {
+    return "deposit";
+  }
+  if (
+    text.includes("факторинг получение") ||
+    text.includes("факторинг возврат") ||
+    text.includes("факторинг получение/возврат")
+  ) {
+    return "factoring";
+  }
+  if (
+    text.includes("овердрафт получение") ||
+    text.includes("овердрафт возврат") ||
+    text.includes("овердрафт получение/возврат")
+  ) {
+    return "overdraft";
+  }
+  // «% и расходы по овердрафту», зарплата, переводы — расчётный счёт.
+  if (text.includes("%") && text.includes("овердрафт")) return "main";
+  if (text.includes("расход") && text.includes("овердрафт")) return "main";
+
+  return matchWalletPart(text);
+}

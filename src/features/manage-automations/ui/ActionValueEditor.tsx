@@ -452,6 +452,7 @@ function isTypeCompatibleSource(
       item.type === "rollup" ||
       item.type === "timeHours" ||
       item.type === "relatedTimeHours" ||
+      item.type === "automationTimeHours" ||
       item.type === "numberSum" ||
       item.type === "lookup"
     );
@@ -484,6 +485,7 @@ function isTypeCompatibleSource(
       item.type === "rollup" ||
       item.type === "timeHours" ||
       item.type === "relatedTimeHours" ||
+      item.type === "automationTimeHours" ||
       item.type === "numberSum"
     );
   }

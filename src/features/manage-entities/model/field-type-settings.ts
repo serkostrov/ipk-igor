@@ -76,6 +76,7 @@ const PROGRESS_TYPES = new Set<EntityFieldType>([
   "rollup",
   "timeHours",
   "relatedTimeHours",
+  "automationTimeHours",
 ]);
 
 const DEFAULT_VALUE_TYPES = new Set<EntityFieldType>([
@@ -118,6 +119,7 @@ const COMPUTED_DEFAULT_TYPES = new Set<EntityFieldType>([
   "numberSum",
   "timeHours",
   "relatedTimeHours",
+  "automationTimeHours",
 ]);
 
 /** Lists need saved options; relations need a target entity. */
