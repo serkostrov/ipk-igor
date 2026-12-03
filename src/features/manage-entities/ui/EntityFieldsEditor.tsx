@@ -5211,7 +5211,6 @@ export function EntityFieldsEditor({
           tabId={subEntitySettings.tabId}
           tabName={subEntitySettingsTab.name}
           singleRecord={subEntitySettingsTab.singleRecord}
-          showInOverview={subEntitySettingsTab.showInOverview}
           tableFlat={subEntitySettingsTab.tableFlat}
           disableCreate={subEntitySettingsTab.disableCreate}
           entity={subEntitySettingsEntity}

@@ -2,7 +2,6 @@ import { useEffect, useMemo, type ReactNode } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { MenuSettings } from "@/features/customize-menu";
 import { EntitySettings } from "@/features/manage-entities";
-import { StagePaymentSettingsButton } from "@/features/hardcode/payment-calendar/ui/StagePaymentSettingsButton";
 import { AutomationSettings } from "@/features/manage-automations";
 import { NotificationSettings } from "@/features/manage-notifications";
 import { RoleSettings } from "@/features/manage-roles";
@@ -259,9 +258,6 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
           >
             <SettingsTabPanel>
               <EntitySettings
-                renderEntityActions={(entity) => (
-                  <StagePaymentSettingsButton entity={entity} />
-                )}
                 leading={<SettingsTabsList tabs={tabs} />}
                 onOpenEntity={onOpenEntity}
                 selectedEntityId={selectedEntityId}

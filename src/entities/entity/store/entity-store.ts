@@ -2480,7 +2480,6 @@ export function updateEntityTab(
       | "name"
       | "defaultFolders"
       | "singleRecord"
-      | "showInOverview"
       | "tableFlat"
       | "disableCreate"
       | "sourceRelationFieldId"
@@ -2502,7 +2501,6 @@ export function updateEntityTab(
     target.linkedEntityId &&
     (nextName ||
       hasSingleRecordPatch ||
-      patch.showInOverview !== undefined ||
       hasTableFlatPatch ||
       hasDisableCreatePatch)
   ) {
@@ -2520,7 +2518,6 @@ export function updateEntityTab(
               tab.id === tabId
                 ? normalizeEntityTab({
                     ...tab,
-                    showInOverview: patch.showInOverview ?? tab.showInOverview,
                     ...(nextName ? { name: nextName } : null),
                     ...(hasSingleRecordPatch
                       ? { singleRecord: patch.singleRecord }

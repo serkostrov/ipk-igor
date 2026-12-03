@@ -828,7 +828,6 @@ function parseTab(value: unknown): EntityTab | null {
       ? value.defaultFolders
       : [],
     singleRecord: Boolean(value.singleRecord),
-    showInOverview: value.showInOverview === true,
     tableFlat: Boolean(value.tableFlat),
     disableCreate: Boolean(value.disableCreate),
   });

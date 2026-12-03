@@ -917,8 +917,6 @@ export type EntityTab = {
    * The record is shown fully (not collapsed) with field layout from settings.
    */
   singleRecord: boolean;
-  /** Show the linked record panel inside the overview of its parent. */
-  showInOverview?: boolean;
   /**
    * For `kind: "entity"` — show linked records as a flat table on this tab,
    * ignoring the linked entity’s `tableParentFieldId` / nested hierarchy.
@@ -1623,7 +1621,6 @@ export function normalizeEntityTab(
     sourceTabId: isOverview ? null : sourceTabId,
     defaultFolders,
     singleRecord,
-    ...(singleRecord && tab.showInOverview ? { showInOverview: true } : {}),
     tableFlat,
     disableCreate,
   };
