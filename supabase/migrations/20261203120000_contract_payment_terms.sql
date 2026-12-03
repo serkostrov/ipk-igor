@@ -342,6 +342,7 @@ declare
   details_def jsonb;
   roles jsonb;
   role_item jsonb;
+  role_entities jsonb;
   stage_access jsonb;
   child_access jsonb;
   tab_access jsonb;
@@ -427,15 +428,21 @@ begin
 
   select value into strict roles from public.app_documents where key = 'roles' for update;
   for role_item in select value from jsonb_array_elements(roles->'roles') loop
+    role_entities := role_item #> '{permissions,entities}';
+    -- "*" (full access) and roles without entity rules need no extra grant.
+    if jsonb_typeof(role_entities) is distinct from 'array' then
+      role_list := role_list || jsonb_build_array(role_item);
+      continue;
+    end if;
     select a into stage_access
-    from jsonb_array_elements(case when jsonb_typeof(role_item #> '{permissions,entities}') = 'array'
-                             then role_item #> '{permissions,entities}' else '[]'::jsonb end) as a
+    from jsonb_array_elements(role_entities) as a
     where a->>'entityId' = stage_id;
     tab_access := stage_access #> array['tabs', details_tab];
-    if stage_access->>'read' = 'true'
-      and (stage_access->'tabs' is null or stage_access->'tabs' = '"*"'::jsonb or tab_access->>'view' = 'true')
+    if coalesce(stage_access->>'read' = 'true', false)
+      and (stage_access->'tabs' is null or stage_access->'tabs' = '"*"'::jsonb
+        or coalesce(tab_access->>'view' = 'true', false))
       and not exists (
-        select 1 from jsonb_array_elements(role_item #> '{permissions,entities}') as a
+        select 1 from jsonb_array_elements(role_entities) as a
         where a->>'entityId' = details_id
       ) then
       if stage_access->'fields' is null or stage_access->'fields' = '"*"'::jsonb then
@@ -454,7 +461,7 @@ begin
         'fields', child_fields, 'tabs', '"*"'::jsonb
       );
       role_item := jsonb_set(role_item, '{permissions,entities}',
-        (role_item #> '{permissions,entities}') || jsonb_build_array(child_access));
+        role_entities || jsonb_build_array(child_access));
     end if;
     role_list := role_list || jsonb_build_array(role_item);
   end loop;
