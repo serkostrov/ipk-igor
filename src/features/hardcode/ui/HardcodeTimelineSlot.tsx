@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import {
+  useEnsureRecordsByIds,
   useEntityConfig,
   useEntityValueContext,
   type Entity,
@@ -7,6 +8,7 @@ import {
   type EntityRecord,
 } from "@/entities/entity";
 import {
+  buildDdsWalletPartSummaryRows,
   buildDdsWalletSummaryRows,
   resolveDdsWalletSummarySetup,
 } from "../dds/wallet-summary/model";
@@ -47,6 +49,24 @@ export function HardcodeTimelineSlot({
     );
   }, [entity, historyRecords, period, setup, valueContext]);
 
+  const partRows = useMemo(() => {
+    if (!setup?.walletPartFieldId) return [];
+    return buildDdsWalletPartSummaryRows(
+      valueContext,
+      entity,
+      historyRecords,
+      setup,
+      period,
+    );
+  }, [entity, historyRecords, period, setup, valueContext]);
+
+  const walletRecordIds = useMemo(
+    () =>
+      rows.map((row) => row.groups[0]?.valueId?.trim() ?? "").filter(Boolean),
+    [rows],
+  );
+  useEnsureRecordsByIds(walletRecordIds);
+
   if (!setup) return null;
 
   if (rows.length === 0) {
@@ -59,7 +79,14 @@ export function HardcodeTimelineSlot({
 
   return (
     <div className="shrink-0">
-      <DdsWalletSummaryTable rows={rows} />
+      <DdsWalletSummaryTable
+        rows={rows}
+        partRows={partRows}
+        enablePartBreakdown={setup.walletPartFieldId != null}
+        valueContext={valueContext}
+        opsEntity={entity}
+        setup={setup}
+      />
     </div>
   );
 }

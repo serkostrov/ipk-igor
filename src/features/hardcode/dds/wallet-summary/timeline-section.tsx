@@ -2,52 +2,42 @@ import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import {
   formatEntityDecimalTotal,
-  useEntityConfig,
-  useEntityValueContext,
   type Entity,
-  type EntityAggregateRow,
   type EntityRecord,
 } from "@/entities/entity";
-import { fromDayNumber } from "@/shared/lib/business-days";
 import { cn } from "@/shared/lib/cn";
-import { WALLET_PARTS, WALLET_PART_LABELS } from "../wallet-parts";
+import { WALLET_PARTS } from "../wallet-parts";
+import { partDisplayLabel } from "./balance-engine";
+import type { DdsWalletCashFlow } from "./model";
 import {
-  buildDdsWalletSummaryRows,
-  resolveDdsWalletSummarySetup,
-} from "./model";
+  useDdsWalletTimelineCashFlow,
+  type DdsWalletTimelineColumn,
+} from "./use-wallet-timeline-cashflow";
 
-type TimelineColumn = {
-  key: string;
-  start: number;
-  days: number;
-};
+type BalanceMetric = "opening" | "closing";
 
 type DdsWalletTimelineSectionProps = {
   entity: Entity;
   historyRecords: EntityRecord[];
-  columns: TimelineColumn[];
+  columns: DdsWalletTimelineColumn[];
   listWidth: number;
   chartWidth: number;
   columnWidth: number;
   rowHeight: number;
   /** Weekend tint for day scale. */
-  isWeekendColumn?: (column: TimelineColumn) => boolean;
-  /** Align actual balances with the calendar's plan/fact header. */
-  showInFactColumn?: boolean;
-};
-
-type WalletColumnCashFlow = {
-  opening: number | null;
-  income: number;
-  expense: number;
-  closing: number;
-};
-
-type WalletTimelineRow = {
-  key: string;
-  label: string;
-  /** Cash-flow for each timeline column (photo-2 math per period). */
-  byColumn: Record<string, WalletColumnCashFlow | null>;
+  isWeekendColumn?: (column: DdsWalletTimelineColumn) => boolean;
+  /**
+   * Align actual balances with the calendar's plan[/deviation]/fact header.
+   * 2 = plan+fact, 3 = plan+deviation+fact.
+   */
+  paymentColumnCount?: 2 | 3;
+  /**
+   * Which balance to show in cells.
+   * Opening → top of the graph; closing → bottom.
+   */
+  metric?: BalanceMetric;
+  /** Section header label. */
+  title?: string;
 };
 
 const SECTION_TINT = "#3b82f622";
@@ -55,24 +45,28 @@ const SECTION_COLOR = "#3b82f6";
 const ROW_LABEL_CLASS =
   "text-[11px] font-normal leading-none tracking-normal normal-case";
 
-function columnPeriod(column: TimelineColumn) {
-  const from = fromDayNumber(column.start);
-  const to = fromDayNumber(column.start + Math.max(column.days, 1) - 1);
-  return { from, to };
-}
+const DEFAULT_TITLE: Record<BalanceMetric, string> = {
+  opening: "Остаток на начало периода",
+  closing: "Остаток на конец периода",
+};
 
 function CellAmount({
   value,
   title,
+  strong = false,
 }: {
   value: number | null | undefined;
   title?: string;
+  strong?: boolean;
 }) {
   if (value == null) return null;
   const label = formatEntityDecimalTotal(value);
   return (
     <div
-      className="flex size-full min-w-0 items-center justify-center border-0 px-1.5 text-center text-[11px] font-normal leading-none tabular-nums"
+      className={cn(
+        "flex size-full min-w-0 items-center justify-center border-0 px-1.5 text-center text-[11px] leading-none tabular-nums",
+        strong ? "font-medium" : "font-normal",
+      )}
       style={{
         backgroundColor: `${SECTION_COLOR}28`,
         color: "var(--foreground)",
@@ -85,8 +79,8 @@ function CellAmount({
 }
 
 /**
- * Wallet cash-flow rows embedded in the DDS timeline grid
- * (opening balance per column — photo-3 placement, photo-2 calculation).
+ * Wallet × part balance tree for the DDS timeline.
+ * Place with `metric="opening"` at the top and `metric="closing"` at the bottom.
  */
 export function DdsWalletTimelineSection({
   entity,
@@ -97,14 +91,24 @@ export function DdsWalletTimelineSection({
   columnWidth,
   rowHeight,
   isWeekendColumn,
-  showInFactColumn = false,
+  paymentColumnCount,
+  metric = "opening",
+  title,
 }: DdsWalletTimelineSectionProps) {
-  const { entities } = useEntityConfig();
-  const valueContext = useEntityValueContext();
+  const sectionTitle = title ?? DEFAULT_TITLE[metric];
   const [collapsed, setCollapsed] = useState(false);
   const [expandedWallets, setExpandedWallets] = useState<Set<string>>(
     () => new Set(),
   );
+
+  const { setup, walletRows, totalsByColumn, walletPartByColumn } =
+    useDdsWalletTimelineCashFlow(entity, historyRecords, columns);
+
+  const emptyPartByColumn = useMemo(() => {
+    const byColumn: Record<string, DdsWalletCashFlow | null> = {};
+    for (const column of columns) byColumn[column.key] = null;
+    return byColumn;
+  }, [columns]);
 
   function toggleWalletExpanded(walletKey: string) {
     setExpandedWallets((prev) => {
@@ -114,99 +118,6 @@ export function DdsWalletTimelineSection({
       return next;
     });
   }
-
-  const setup = useMemo(
-    () => resolveDdsWalletSummarySetup(entity, entities),
-    [entity, entities],
-  );
-
-  const walletRows = useMemo((): WalletTimelineRow[] => {
-    if (!setup || columns.length === 0) return [];
-
-    const orderRows = buildDdsWalletSummaryRows(
-      valueContext,
-      entity,
-      historyRecords,
-      setup,
-      { from: "", to: "" },
-    );
-    if (orderRows.length === 0) return [];
-
-    const perColumn = new Map<string, EntityAggregateRow[]>();
-    for (const column of columns) {
-      perColumn.set(
-        column.key,
-        buildDdsWalletSummaryRows(
-          valueContext,
-          entity,
-          historyRecords,
-          setup,
-          columnPeriod(column),
-        ),
-      );
-    }
-
-    return orderRows.map((row) => {
-      const byColumn: WalletTimelineRow["byColumn"] = {};
-      for (const column of columns) {
-        const match = perColumn
-          .get(column.key)
-          ?.find((item) => item.key === row.key);
-        byColumn[column.key] = match?.cashFlow
-          ? {
-              opening: match.cashFlow.opening,
-              income: match.cashFlow.income,
-              expense: match.cashFlow.expense,
-              closing: match.cashFlow.closing,
-            }
-          : null;
-      }
-      return {
-        key: row.key,
-        label: row.groups[0]?.label ?? "—",
-        byColumn,
-      };
-    });
-  }, [columns, entity, historyRecords, setup, valueContext]);
-
-  const totalsByColumn = useMemo(() => {
-    const totals: Record<string, WalletColumnCashFlow> = {};
-    for (const column of columns) {
-      totals[column.key] = {
-        opening: null,
-        income: 0,
-        expense: 0,
-        closing: 0,
-      };
-    }
-    for (const row of walletRows) {
-      for (const column of columns) {
-        const cf = row.byColumn[column.key];
-        const acc = totals[column.key]!;
-        if (!cf) continue;
-        if (cf.opening != null) {
-          acc.opening = (acc.opening ?? 0) + cf.opening;
-        }
-        acc.income += cf.income;
-        acc.expense += cf.expense;
-        acc.closing += cf.closing;
-      }
-    }
-    return totals;
-  }, [columns, walletRows]);
-
-  const stubByColumn = useMemo(() => {
-    const byColumn: Record<string, WalletColumnCashFlow> = {};
-    for (const column of columns) {
-      byColumn[column.key] = {
-        opening: 0,
-        income: 0,
-        expense: 0,
-        closing: 0,
-      };
-    }
-    return byColumn;
-  }, [columns]);
 
   if (!setup || walletRows.length === 0) return null;
 
@@ -264,13 +175,14 @@ export function DdsWalletTimelineSection({
     key: string,
     label: string,
     depth: number,
-    byColumn: Record<string, WalletColumnCashFlow | null | undefined>,
-    metric: keyof WalletColumnCashFlow,
+    byColumn: Record<string, DdsWalletCashFlow | null | undefined>,
     options?: {
       expandable?: boolean;
       collapsed?: boolean;
       onToggle?: () => void;
       strong?: boolean;
+      /** Always show the metric (footer-style), skip carry-forward hiding. */
+      alwaysShow?: boolean;
     },
   ) {
     return (
@@ -294,14 +206,15 @@ export function DdsWalletTimelineSection({
             const prevCf = prevKey ? byColumn[prevKey] : null;
             const hasMovement =
               cf != null && (cf.income !== 0 || cf.expense !== 0);
-            const openingChanged =
-              cf?.opening != null &&
-              (prevCf?.opening == null || prevCf.opening !== cf.opening);
-            // Skip carry-forward duplicates: empty months kept repeating the
-            // same opening after the last movement.
-            const showValue = hasMovement || openingChanged;
-            const value = showValue ? (cf?.[metric] ?? null) : null;
-            const title =
+            const current = cf?.[metric] ?? null;
+            const previous = prevCf?.[metric] ?? null;
+            const metricChanged =
+              current != null && (previous == null || previous !== current);
+            // Skip carry-forward duplicates unless alwaysShow (header totals).
+            const showValue =
+              options?.alwaysShow === true || hasMovement || metricChanged;
+            const value = showValue ? current : null;
+            const amountTitle =
               cf == null
                 ? undefined
                 : [
@@ -319,14 +232,29 @@ export function DdsWalletTimelineSection({
                 )}
                 style={{ width: columnWidth }}
               >
-                {showInFactColumn ? (
-                  <div className="grid size-full grid-cols-3">
+                {paymentColumnCount ? (
+                  <div
+                    className={cn(
+                      "grid size-full",
+                      paymentColumnCount === 3 ? "grid-cols-3" : "grid-cols-2",
+                    )}
+                  >
                     <div className="border-r border-border/30" />
-                    <CellAmount value={value} title={title} />
-                    <div className="border-l border-border/30" />
+                    {paymentColumnCount === 3 ? (
+                      <div className="border-r border-border/30" />
+                    ) : null}
+                    <CellAmount
+                      value={value}
+                      title={amountTitle}
+                      strong={options?.strong}
+                    />
                   </div>
                 ) : (
-                  <CellAmount value={value} title={title} />
+                  <CellAmount
+                    value={value}
+                    title={amountTitle}
+                    strong={options?.strong}
+                  />
                 )}
               </div>
             );
@@ -336,32 +264,28 @@ export function DdsWalletTimelineSection({
     );
   }
 
+  const idPrefix =
+    metric === "opening" ? "hardcode-dds-opening" : "hardcode-dds-closing";
+
   return (
     <>
-      {renderAmountRow(
-        "hardcode-dds-wallets-header",
-        "Баланс по кошелькам",
-        0,
-        totalsByColumn,
-        "opening",
-        {
-          expandable: true,
-          collapsed,
-          onToggle: () => setCollapsed((value) => !value),
-          strong: true,
-        },
-      )}
+      {renderAmountRow(`${idPrefix}-header`, sectionTitle, 0, totalsByColumn, {
+        expandable: true,
+        collapsed,
+        onToggle: () => setCollapsed((value) => !value),
+        strong: true,
+        alwaysShow: true,
+      })}
       {collapsed
         ? null
         : walletRows.flatMap((row) => {
             const isWalletCollapsed = !expandedWallets.has(row.key);
             const rows = [
               renderAmountRow(
-                `hardcode-dds-wallet-${row.key}`,
+                `${idPrefix}-wallet-${row.key}`,
                 row.label,
                 1,
                 row.byColumn,
-                "opening",
                 {
                   expandable: true,
                   collapsed: isWalletCollapsed,
@@ -371,13 +295,15 @@ export function DdsWalletTimelineSection({
             ];
             if (!isWalletCollapsed) {
               for (const part of WALLET_PARTS) {
+                const partByColumn =
+                  walletPartByColumn.get(row.walletValueId)?.get(part) ??
+                  emptyPartByColumn;
                 rows.push(
                   renderAmountRow(
-                    `hardcode-dds-wallet-${row.key}:${part}`,
-                    WALLET_PART_LABELS[part],
+                    `${idPrefix}-wallet-${row.key}:${part}`,
+                    partDisplayLabel(part),
                     2,
-                    stubByColumn,
-                    "opening",
+                    partByColumn,
                   ),
                 );
               }

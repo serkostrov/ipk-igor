@@ -307,7 +307,8 @@ function TaskWorkspaceBody({
       }),
     [entity, task.entityId, task.name, task.triggerOptionId],
   );
-  // Editable «Общий срок расчёта» only on GIP fill — not on chief approve.
+  // Editable «Общий срок выполнения работ» only on GIP fill.
+  // Chief approve shows the same value read-only inside «Расчёт ГИПа».
   const showPinnedGipDuration = isGipFillTask;
 
   const taskAsk = getAutomationTaskAskFields(task);
@@ -427,7 +428,8 @@ function TaskWorkspaceBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Heal empty «Стадия/отделы» roots from protocol, then ensure ГИП rows.
+  // Heal empty «Стадия/отделы» roots from protocol, then sync ГИП + selected
+  // department rows (add on select, prune on uncheck).
   useEffect(() => {
     if (!entity || !record) return;
     const triggerOptionId = (task.triggerOptionId ?? "").trim();
@@ -1055,7 +1057,7 @@ function TaskWorkspaceBody({
     if (isGipFillTask) {
       const days = readTkpGipExecutionDurationDays(mergedValues, entity);
       if (days == null) {
-        return "Укажите «Общий срок расчёта» перед завершением задания";
+        return "Укажите «Общий срок выполнения работ» перед завершением задания";
       }
     }
 
@@ -1261,6 +1263,8 @@ function TaskWorkspaceBody({
         <TaskTimeSessionsPanel
           taskId={task.id}
           userId={sessionUser?.id}
+          hostEntityId={task.entityId}
+          hostRecordId={task.recordId}
           required
           disabled={busy}
           onError={(message) => setError(message)}

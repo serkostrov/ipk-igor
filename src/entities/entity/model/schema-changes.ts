@@ -435,6 +435,14 @@ function compareTab(
     before.tableFlat,
     after.tableFlat,
   );
+  pushChange(
+    resolve,
+    items,
+    `tab:${after.id}:disableCreate`,
+    `${label} · связь · запрет добавления`,
+    before.disableCreate,
+    after.disableCreate,
+  );
 }
 
 /** Ordered field names grouped by owning tab + group (for reorder diffs). */

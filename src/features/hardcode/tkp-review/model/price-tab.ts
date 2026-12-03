@@ -26,6 +26,7 @@ export function createTkpPriceHardcodeTab(): EntityTab {
     defaultFolders: [],
     singleRecord: false,
     tableFlat: false,
+    disableCreate: false,
   };
 }
 

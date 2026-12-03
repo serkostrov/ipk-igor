@@ -7,6 +7,7 @@ import {
   getEntityFieldDisplayName,
   getEntityPagePanel,
   hasEntityPageLayout,
+  useEnsureRecordsByIds,
   useEntityConfig,
   type Entity,
   type EntityAggregateRow,
@@ -15,7 +16,16 @@ import {
   type EntityPageFiltersPanel,
   type EntityPagePanel,
   type EntityRecord,
+  type EntityValueContext,
 } from "@/entities/entity";
+import {
+  buildDdsWalletPartSummaryRows,
+  buildDdsWalletSummaryRows,
+  DdsWalletSummaryTable,
+  isDdsWalletCashFlowPanel,
+  resolveDdsWalletSummarySetup,
+  type DdsWalletSummarySetup,
+} from "@/features/hardcode";
 import { cn } from "@/shared/lib/cn";
 import {
   Table,
@@ -67,6 +77,7 @@ type EntityBoardViewProps = {
   title: string;
   chromeCollapsed?: boolean;
   onChromeCollapsedChange?: (collapsed: boolean) => void;
+  columnResizeMode?: boolean;
   onEditRecord?: (record: EntityRecord) => void;
   onOpenRecord?: (record: EntityRecord) => void;
   onOpenRelation?: (entityId: string, recordId: string) => void;
@@ -363,12 +374,17 @@ function BoardPanel({
   title,
   filteredRecords,
   aggregateRows,
+  walletPartRows,
+  enableWalletPartBreakdown = false,
+  ddsWalletSetup = null,
+  valueContext,
   drillKey,
   onDrill,
   search,
   onSearchChange,
   filters,
   onFiltersChange,
+  columnResizeMode = false,
   onEditRecord,
   onOpenRecord,
   onOpenRelation,
@@ -379,12 +395,17 @@ function BoardPanel({
   title: string;
   filteredRecords: EntityRecord[];
   aggregateRows: EntityAggregateRow[];
+  walletPartRows?: EntityAggregateRow[];
+  enableWalletPartBreakdown?: boolean;
+  ddsWalletSetup?: DdsWalletSummarySetup | null;
+  valueContext: EntityValueContext;
   drillKey: string | null;
   onDrill: (row: EntityAggregateRow) => void;
   search: string;
   onSearchChange: (value: string) => void;
   filters: EntityFiltersState;
   onFiltersChange: (next: EntityFiltersState) => void;
+  columnResizeMode?: boolean;
   onEditRecord?: (record: EntityRecord) => void;
   onOpenRecord?: (record: EntityRecord) => void;
   onOpenRelation?: (entityId: string, recordId: string) => void;
@@ -403,6 +424,7 @@ function BoardPanel({
           records={filteredRecords}
           title={title}
           hideFilters
+          columnResizeMode={columnResizeMode}
           onEditRecord={onEditRecord}
           onOpenRecord={onOpenRecord}
           onOpenRelation={onOpenRelation}
@@ -413,6 +435,21 @@ function BoardPanel({
   }
 
   if (panel.type === "aggregate") {
+    if (panel.cashFlow && enableWalletPartBreakdown) {
+      return (
+        <PanelChrome title={null} className="max-h-[min(20rem,40vh)] gap-0 p-0">
+          <DdsWalletSummaryTable
+            embedded
+            rows={aggregateRows}
+            partRows={walletPartRows}
+            enablePartBreakdown
+            valueContext={valueContext}
+            opsEntity={entity}
+            setup={ddsWalletSetup}
+          />
+        </PanelChrome>
+      );
+    }
     return (
       <PanelChrome title={null} className="max-h-[min(20rem,40vh)] gap-0 p-0">
         <AggregatePanelView
@@ -449,6 +486,7 @@ export function EntityBoardView({
   title,
   chromeCollapsed = false,
   onChromeCollapsedChange,
+  columnResizeMode = false,
   onEditRecord,
   onOpenRecord,
   onOpenRelation,
@@ -532,6 +570,11 @@ export function EntityBoardView({
     [layout],
   );
 
+  const ddsWalletSetup = useMemo(
+    () => resolveDdsWalletSummarySetup(entity, entities),
+    [entity, entities],
+  );
+
   const aggregateByPanelId = useMemo(() => {
     const map = new Map<string, EntityAggregateRow[]>();
     for (const panel of aggregatePanels) {
@@ -555,16 +598,31 @@ export function EntityBoardView({
               historyFilters,
             ),
         );
-        map.set(
-          panel.id,
-          buildEntityCashFlowRows(
-            valueContext,
-            entity,
-            historyRecords,
-            panel,
-            cashFlowPeriodFromFilters(filters, dateFieldId),
-          ),
-        );
+        const period = cashFlowPeriodFromFilters(filters, dateFieldId);
+        if (isDdsWalletCashFlowPanel(panel, ddsWalletSetup, entity)) {
+          map.set(
+            panel.id,
+            buildDdsWalletSummaryRows(
+              valueContext,
+              entity,
+              historyRecords,
+              ddsWalletSetup!,
+              period,
+              panel,
+            ),
+          );
+        } else {
+          map.set(
+            panel.id,
+            buildEntityCashFlowRows(
+              valueContext,
+              entity,
+              historyRecords,
+              panel,
+              period,
+            ),
+          );
+        }
         continue;
       }
       map.set(
@@ -575,6 +633,7 @@ export function EntityBoardView({
     return map;
   }, [
     aggregatePanels,
+    ddsWalletSetup,
     entity,
     filterFields,
     filters,
@@ -585,12 +644,79 @@ export function EntityBoardView({
     valueContext,
   ]);
 
+  const ddsWalletRecordIds = useMemo(() => {
+    if (!ddsWalletSetup) return [] as string[];
+    const ids = new Set<string>();
+    for (const rows of aggregateByPanelId.values()) {
+      for (const row of rows) {
+        const id =
+          row.groups.find(
+            (group) => group.fieldId === ddsWalletSetup.walletFieldId,
+          )?.valueId ??
+          row.groups[0]?.valueId ??
+          "";
+        if (id.trim()) ids.add(id.trim());
+      }
+    }
+    return [...ids];
+  }, [aggregateByPanelId, ddsWalletSetup]);
+  useEnsureRecordsByIds(ddsWalletRecordIds);
+
+  const ddsWalletPartRowsByPanelId = useMemo(() => {
+    const map = new Map<string, EntityAggregateRow[]>();
+    if (!ddsWalletSetup?.walletPartFieldId) return map;
+    for (const panel of aggregatePanels) {
+      if (!isDdsWalletCashFlowPanel(panel, ddsWalletSetup, entity)) continue;
+      const dateFieldId = panel.cashFlow!.dateFieldId;
+      const historyFilters = filtersWithoutField(filters, dateFieldId);
+      const historyRecords = records.filter(
+        (record) =>
+          recordMatchesSearch(
+            valueContext,
+            entity,
+            record,
+            search,
+            hiddenFieldIds,
+          ) &&
+          recordMatchesFilters(
+            valueContext,
+            entity,
+            record,
+            filterFields,
+            historyFilters,
+          ),
+      );
+      map.set(
+        panel.id,
+        buildDdsWalletPartSummaryRows(
+          valueContext,
+          entity,
+          historyRecords,
+          ddsWalletSetup,
+          cashFlowPeriodFromFilters(filters, dateFieldId),
+        ),
+      );
+    }
+    return map;
+  }, [
+    aggregatePanels,
+    ddsWalletSetup,
+    entity,
+    filterFields,
+    filters,
+    hiddenFieldIds,
+    records,
+    search,
+    valueContext,
+  ]);
+
   if (!layout || !hasEntityPageLayout(entity)) {
     return (
       <EntityTableView
         entity={entity}
         records={records}
         title={title}
+        columnResizeMode={columnResizeMode}
         onEditRecord={onEditRecord}
         onOpenRecord={onOpenRecord}
         onOpenRelation={onOpenRelation}
@@ -655,12 +781,20 @@ export function EntityBoardView({
               title={title}
               filteredRecords={registryRecords}
               aggregateRows={aggregateByPanelId.get(panelId) ?? []}
+              walletPartRows={ddsWalletPartRowsByPanelId.get(panelId) ?? []}
+              enableWalletPartBreakdown={
+                panel.type === "aggregate" &&
+                isDdsWalletCashFlowPanel(panel, ddsWalletSetup, entity)
+              }
+              ddsWalletSetup={ddsWalletSetup}
+              valueContext={valueContext}
               drillKey={drillRow?.key ?? null}
               onDrill={handleDrill}
               search={search}
               onSearchChange={handleSearchChange}
               filters={filters}
               onFiltersChange={handleFiltersChange}
+              columnResizeMode={columnResizeMode}
               onEditRecord={onEditRecord}
               onOpenRecord={onOpenRecord}
               onOpenRelation={onOpenRelation}

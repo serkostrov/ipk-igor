@@ -104,7 +104,7 @@ function getComputedSourceCaption(
         : "считается по связанным записям";
     }
     case "timeHours":
-      return "сумма часов из «Учёт времени»";
+      return "сумма часов «Учёт времени» и заданий";
     case "relatedTimeHours": {
       const config = field.relatedTimeHours;
       if (config?.source === "tab") {

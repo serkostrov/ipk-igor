@@ -78,8 +78,10 @@ function firstRelatedDefault(
       namePlural: "Записи",
       fields,
     } satisfies UserFieldPathEntity);
-  const lookup = userLookupPathOptions(host, entities)[0];
-  if (lookup) {
+  const lookup = userLookupPathOptions(host, entities).find(
+    (item) => item.path.kind === "related",
+  );
+  if (lookup && lookup.path.kind === "related") {
     const [relationFieldId, ...via] = lookup.path.relationPath;
     if (relationFieldId) {
       return {

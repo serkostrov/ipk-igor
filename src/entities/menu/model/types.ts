@@ -202,8 +202,9 @@ export const FINANCE_DASHBOARDS_ITEM_ID = "finance-dashboards";
 /** Hardcoded page «Табель времени». */
 export const PROJECT_TIMESHEET_ITEM_ID = "project-timesheet";
 
-/** Hardcoded page «Платёжный календарь». */
+/** Hardcoded page «Платежный календарь». */
 export const PAYMENT_CALENDAR_ITEM_ID = "payment-calendar";
+export const PAYMENT_CALENDAR_LABEL = "Платежный календарь";
 
 /** Default icon for a menu item (пункт). */
 export const DEFAULT_MENU_ITEM_ICON: MenuIconName = "circle-help";

@@ -64,12 +64,14 @@ type TimelineGroupRecordsDialogProps = {
   | {
       recordIds: readonly string[];
       visibleRecords?: readonly EntityRecord[];
+      formatAmount?: (record: EntityRecord) => string;
       cellRows?: never;
     }
   | {
       cellRows: readonly TimelineCellRow[];
       recordIds?: never;
       visibleRecords?: never;
+      formatAmount?: never;
     }
 );
 
@@ -87,10 +89,12 @@ function buildRowModel(
   record: EntityRecord,
   setup: EntityTimelineSetup | null,
   valueContext: EntityValueContext,
+  formatAmount?: (record: EntityRecord) => string,
 ): TimelineCellRow {
   const title = resolveRelationRecordLabel(entity, record.id) ?? "Без названия";
-  const amount =
-    setup?.labelField != null
+  const amount = formatAmount
+    ? formatAmount(record)
+    : setup?.labelField != null
       ? formatRecordFieldValue(valueContext, entity, record, setup.labelField)
       : null;
   const dates = setup ? getEntityTimelineDates(setup, record) : null;
@@ -113,6 +117,7 @@ export function TimelineGroupRecordsDialog({
   entity,
   recordIds: sourceIds,
   visibleRecords,
+  formatAmount,
   cellRows,
   groupLabel,
   cellLabel,
@@ -254,12 +259,15 @@ export function TimelineGroupRecordsDialog({
       }
       const record = recordsById.get(id);
       if (!record) continue;
-      next.push(buildRowModel(entity, record, setup, valueContext));
+      next.push(
+        buildRowModel(entity, record, setup, valueContext, formatAmount),
+      );
     }
     return next;
   }, [
     entity,
     filteredIds,
+    formatAmount,
     pageSize,
     pageStart,
     recordsById,

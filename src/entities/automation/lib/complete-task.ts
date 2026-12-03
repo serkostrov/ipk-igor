@@ -676,7 +676,7 @@ export async function completeAutomationTask(
     });
   }
 
-  // Product hardcode gates (e.g. GIP «Общий срок расчёта»).
+  // Product hardcode gates (e.g. GIP «Общий срок выполнения работ»).
   await runBeforeAutomationTaskCompleteHook({
     entityId: task.entityId,
     recordId: task.recordId,

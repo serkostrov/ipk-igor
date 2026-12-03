@@ -1335,6 +1335,7 @@ export function addEntityField(
     visibilityConditions: data?.visibilityConditions ?? [],
     includeInTotal: Boolean(data?.includeInTotal),
     tableOrder: data?.tableOrder ?? 0,
+    tableWidthPercent: data?.tableWidthPercent ?? null,
     relationEntityId:
       type === "belonging"
         ? entityId
@@ -1456,9 +1457,12 @@ export function updateEntityField(
         if (patch.showInFilters !== undefined) {
           layoutOnly.showInFilters = patch.showInFilters;
         }
-        // Title column position is user-editable layout (same as other fields).
+        // Title column position / width are user-editable layout.
         if (isEntityNameField(field) && patch.tableOrder !== undefined) {
           layoutOnly.tableOrder = patch.tableOrder;
+        }
+        if (isEntityNameField(field) && patch.tableWidthPercent !== undefined) {
+          layoutOnly.tableWidthPercent = patch.tableWidthPercent;
         }
         if (
           isTabLinkField ||
@@ -1471,6 +1475,9 @@ export function updateEntityField(
           }
           if (patch.tableOrder !== undefined) {
             layoutOnly.tableOrder = patch.tableOrder;
+          }
+          if (patch.tableWidthPercent !== undefined) {
+            layoutOnly.tableWidthPercent = patch.tableWidthPercent;
           }
         }
         if (patch.showOnRecord !== undefined && !isEntityNameField(field)) {
@@ -1636,6 +1643,40 @@ export function updateEntityField(
 }
 
 /**
+ * Persist Excel-like table column widths in one structure write.
+ * Updates leading fields of display columns (`tableWidthPercent`).
+ */
+export function updateEntityTableColumnWidths(
+  entityId: string,
+  widths: ReadonlyArray<{ fieldId: string; tableWidthPercent: number }>,
+) {
+  if (widths.length === 0) return;
+  const byFieldId = new Map(
+    widths.map((item) => [item.fieldId, Math.round(item.tableWidthPercent)]),
+  );
+  mapEntity(entityId, (entity) => {
+    let changed = false;
+    const fields = entity.fields.map((field) => {
+      const nextPercent = byFieldId.get(field.id);
+      if (nextPercent === undefined) return field;
+      const normalized =
+        Number.isFinite(nextPercent) && nextPercent >= 1 && nextPercent <= 100
+          ? nextPercent
+          : null;
+      if (normalized == null || field.tableWidthPercent === normalized) {
+        return field;
+      }
+      changed = true;
+      return normalizeEntityField({
+        ...field,
+        tableWidthPercent: normalized,
+      });
+    });
+    return changed ? { ...entity, fields } : entity;
+  });
+}
+
+/**
  * Converts an auto-created tab-link relation into a lookup without breaking
  * the tab filter: a new relation keeps `parentLinkFieldId` + stored ids,
  * the original field becomes «значение из связи» over that bridge.
@@ -1653,6 +1694,7 @@ export async function convertTabLinkRelationFieldToLookup(
     showOnCreate: boolean;
     showOnRecord?: boolean;
     tableOrder?: number;
+    tableWidthPercent?: number | null;
     colSpan?: number;
     rowSpan?: number;
     tabId?: string | null;
@@ -1687,6 +1729,7 @@ export async function convertTabLinkRelationFieldToLookup(
     visibilityConditions: [],
     includeInTotal: false,
     tableOrder: 0,
+    tableWidthPercent: null,
     relationEntityId,
     relationMultiple: Boolean(field.relationMultiple),
     relationSpawnPerUser: false,
@@ -1716,6 +1759,10 @@ export async function convertTabLinkRelationFieldToLookup(
       patch.visibilityConditions ?? field.visibilityConditions,
     includeInTotal: false,
     tableOrder: patch.tableOrder ?? field.tableOrder,
+    tableWidthPercent:
+      patch.tableWidthPercent !== undefined
+        ? patch.tableWidthPercent
+        : field.tableWidthPercent,
     colSpan: patch.colSpan ?? field.colSpan,
     rowSpan: patch.rowSpan ?? field.rowSpan,
     tabId:
@@ -2208,6 +2255,7 @@ export function addEntityTabWithLinkedEntity(
     visibilityConditions: [],
     includeInTotal: false,
     tableOrder: 0,
+    tableWidthPercent: null,
     relationEntityId: parentEntityId,
     relationMultiple: false,
     relationSpawnPerUser: false,
@@ -2345,6 +2393,7 @@ export function addEntityTabWithExistingEntity(
       visibilityConditions: [],
       includeInTotal: false,
       tableOrder: 0,
+      tableWidthPercent: null,
       relationEntityId: parentEntityId,
       relationMultiple: false,
       relationSpawnPerUser: false,
@@ -2432,6 +2481,7 @@ export function updateEntityTab(
       | "defaultFolders"
       | "singleRecord"
       | "tableFlat"
+      | "disableCreate"
       | "sourceRelationFieldId"
       | "sourceTabId"
     >
@@ -2443,12 +2493,16 @@ export function updateEntityTab(
   const nextName = patch.name?.trim();
   const hasSingleRecordPatch = patch.singleRecord !== undefined;
   const hasTableFlatPatch = patch.tableFlat !== undefined;
+  const hasDisableCreatePatch = patch.disableCreate !== undefined;
 
   if (
     target &&
     isEntityTabWithLinkedEntity(target) &&
     target.linkedEntityId &&
-    (nextName || hasSingleRecordPatch || hasTableFlatPatch)
+    (nextName ||
+      hasSingleRecordPatch ||
+      hasTableFlatPatch ||
+      hasDisableCreatePatch)
   ) {
     const linked = config.entities.find(
       (item) => item.id === target.linkedEntityId,
@@ -2470,6 +2524,9 @@ export function updateEntityTab(
                       : null),
                     ...(hasTableFlatPatch
                       ? { tableFlat: patch.tableFlat }
+                      : null),
+                    ...(hasDisableCreatePatch
+                      ? { disableCreate: patch.disableCreate }
                       : null),
                   })
                 : tab,
@@ -2541,6 +2598,10 @@ export function updateEntityTab(
                   : tab.singleRecord,
               tableFlat:
                 patch.tableFlat !== undefined ? patch.tableFlat : tab.tableFlat,
+              disableCreate:
+                patch.disableCreate !== undefined
+                  ? patch.disableCreate
+                  : tab.disableCreate,
               ...(isMirror ? { sourceRelationFieldId, sourceTabId } : null),
               locked: isOverview || tabTarget.locked,
             })

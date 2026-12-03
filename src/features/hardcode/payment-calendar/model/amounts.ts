@@ -1,6 +1,23 @@
 import { roundMoney } from "../../deal-card/model/calculations";
 import type { PaymentAmount, PaymentRow } from "./types";
 
+export const PAYMENT_AMOUNT_MODES = [
+  { value: "gross", label: "С НДС" },
+  { value: "net", label: "Без НДС" },
+] as const;
+
+export type PaymentAmountMode = (typeof PAYMENT_AMOUNT_MODES)[number]["value"];
+
+export function getPaymentAmountValue(
+  amount:
+    | { amount: number | null; amountWithoutVat: number | null }
+    | null
+    | undefined,
+  mode: PaymentAmountMode,
+): number | null {
+  return (mode === "gross" ? amount?.amount : amount?.amountWithoutVat) ?? null;
+}
+
 export const ZERO_PAYMENT_AMOUNT: PaymentAmount = {
   amount: 0,
   amountWithoutVat: 0,
@@ -23,14 +40,32 @@ export function getPaidAmount(row: PaymentRow): PaymentAmount {
   return { amount: row.paid, amountWithoutVat: row.paidWithoutVat };
 }
 
-export function paymentDeviation(plan: number, fact: number): number {
+export function paymentDeviation(
+  plan: number | null,
+  fact: number | null,
+): number | null {
+  if (plan == null || fact == null) return null;
   return roundMoney(fact - plan) || 0;
 }
 
-export function paymentVat(amount: PaymentAmount): number | null {
-  return amount.amountWithoutVat == null
-    ? null
-    : roundMoney(amount.amount - amount.amountWithoutVat);
+export function getPaymentAmountDeviation(
+  plan: PaymentAmount,
+  fact: PaymentAmount,
+  mode: PaymentAmountMode,
+): number | null {
+  return paymentDeviation(
+    getPaymentAmountValue(plan, mode),
+    getPaymentAmountValue(fact, mode),
+  );
+}
+
+export function getRemainingAmount(row: PaymentRow): PaymentAmount {
+  if (row.remaining === 0) return ZERO_PAYMENT_AMOUNT;
+  const net = paymentDeviation(row.paidWithoutVat, row.amountWithoutVat);
+  return {
+    amount: row.remaining,
+    amountWithoutVat: net == null ? null : Math.max(0, net),
+  };
 }
 
 export function resolveAmountWithoutVat(

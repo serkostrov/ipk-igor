@@ -1,4 +1,5 @@
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import type { ComponentProps } from "react";
 import { Search, X } from "lucide-react";
 import {
   canField,
@@ -303,6 +304,7 @@ export function EntityBrowseFilters({
   onSearchChange,
   filters,
   onFiltersChange,
+  periodFilter,
   compact = false,
   layout = "bar",
   searchId = "entity-browse-search",
@@ -315,6 +317,7 @@ export function EntityBrowseFilters({
   onSearchChange: (value: string) => void;
   filters: EntityFiltersState;
   onFiltersChange: (next: EntityFiltersState) => void;
+  periodFilter?: ComponentProps<typeof DateRangeFilterControl>;
   /** Dense layout for narrow dialogs. */
   compact?: boolean;
   /** `sidebar` — vertical stack for a filters panel. */
@@ -355,6 +358,7 @@ export function EntityBrowseFilters({
   const isSidebar = layout === "sidebar";
   const hasActive =
     search.trim().length > 0 ||
+    Boolean(periodFilter?.from || periodFilter?.to) ||
     fields.some((field) => isEntityFilterActive(filters[field.id]));
 
   function setFilter(fieldId: string, value: EntityFieldFilter | null) {
@@ -370,6 +374,7 @@ export function EntityBrowseFilters({
   function clearAll() {
     onSearchChange("");
     onFiltersChange({});
+    periodFilter?.onChange("", "");
   }
 
   return (
@@ -402,6 +407,8 @@ export function EntityBrowseFilters({
           className={cn(filterSearchClass, "absolute inset-0 pl-8")}
         />
       </div>
+
+      {periodFilter ? <DateRangeFilterControl {...periodFilter} /> : null}
 
       {fields.map((field) => {
         const label = getEntityFieldDisplayName(field);

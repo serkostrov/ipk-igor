@@ -129,7 +129,7 @@ export function PaymentPlanLinkSection({
       .slice(0, MAX_OPTIONS);
   }, [calendar, chosen, operation, recordId, search]);
 
-  if (!operation?.income && !current.length) return null;
+  if (operation?.direction !== "income" && !current.length) return null;
 
   const operationAmount = operation?.amount ?? null;
   const linked = sumPlanLinks(current);
@@ -184,7 +184,7 @@ export function PaymentPlanLinkSection({
       </header>
       <div className="flex flex-col gap-3 p-3">
         <p className="text-xs text-muted-foreground">
-          Привяжите поступление к плановым платежам из платёжного календаря —
+          Привяжите поступление к плановым платежам из платежного календаря —
           привязанная сумма станет фактической.
         </p>
 

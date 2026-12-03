@@ -27,7 +27,10 @@ export type EntityFieldType =
   | "formula"
   | "rollup"
   | "lookup"
-  /** Sum of hours from the entity’s «Учёт времени» journal. */
+  /**
+   * Sum of hours from the entity’s «Учёт времени» journal plus closed
+   * automation-task timer sessions for this record.
+   */
   | "timeHours"
   /**
    * Sum of «Учёт времени» hours across records linked via a relation /

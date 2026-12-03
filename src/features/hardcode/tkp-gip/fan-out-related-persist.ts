@@ -279,6 +279,55 @@ async function removeOrphanDeptCalculationSiblings(options: {
   await stripChildrenFromParents(entity.id, toRemove, parentLinks);
 }
 
+/**
+ * Drop «Расчёты отделов» rows whose stage×department is no longer selected on
+ * the parent «Стадия/отделы». Ensure only creates missing pairs — without this
+ * prune, unchecked departments keep rows and still get fan-out fill tasks.
+ */
+async function pruneDeptCalculationRowsToParentSelection(options: {
+  entity: Entity;
+  parentEntity: Entity;
+  parentRecord: EntityRecord;
+  groupsFieldId: string;
+  keepPairs: ReadonlyArray<{ stageId: string; departmentId: string }>;
+}): Promise<void> {
+  const { entity, parentEntity, parentRecord, groupsFieldId, keepPairs } =
+    options;
+
+  const siblings = await resolveDeptCalculationHealSiblings({
+    entity,
+    records: [],
+    parentEntity,
+    parentRecord,
+  });
+  if (siblings.length === 0) return;
+
+  // Empty keep → drop every sibling (stages present, no departments / ГИП).
+  const keep = new Set(keepPairs.map(pairKey));
+  const toRemove: string[] = [];
+  const claimed = new Set<string>();
+  for (const record of siblings) {
+    const recordPairs = collectTkpStageDepartmentPairs(
+      record.values[groupsFieldId],
+    );
+    const sole = recordPairs.length === 1 ? pairKey(recordPairs[0]!) : null;
+    if (!sole || !keep.has(sole) || claimed.has(sole)) {
+      toRemove.push(record.id);
+      continue;
+    }
+    claimed.add(sole);
+  }
+  if (toRemove.length === 0) return;
+
+  const parentLinks = [
+    { parentEntityId: parentEntity.id, parentRecordId: parentRecord.id },
+  ];
+  await Promise.all(
+    toRemove.map((recordId) => removeEntityRecord(entity.id, recordId)),
+  );
+  await stripChildrenFromParents(entity.id, toRemove, parentLinks);
+}
+
 async function withGipUsers(options: {
   entity: Entity;
   values: Record<string, string>;
@@ -977,6 +1026,56 @@ async function runEnsureDeptCalculationGipRows(options: {
           pair,
           error,
         );
+      }
+    }
+  }
+
+  // Unchecked departments on the parent must drop their calc rows — otherwise
+  // linkedChild fan-out still spawns fill tasks for them.
+  if (
+    !gipOnly &&
+    parentEntity &&
+    parentRecord &&
+    isTkpAnalysisEntity(parentEntity)
+  ) {
+    const parentGroups =
+      findDeptCalculationsGroupsField(parentEntity) ??
+      parentEntity.fields.find(
+        (field) =>
+          field.type === "relationGroups" &&
+          Boolean(field.relationGroups?.levels.length),
+      ) ??
+      null;
+    if (parentGroups) {
+      const parentValue = parentRecord.values[parentGroups.id];
+      const stageRoots = collectTkpStageRootIds(parentValue)
+        .map((stageId) => stageId.trim())
+        .filter(Boolean);
+      // Empty tree — do not wipe siblings (heal may still be filling roots).
+      if (stageRoots.length > 0) {
+        const keepPairs: Array<{ stageId: string; departmentId: string }> = [];
+        const keepSeen = new Set<string>();
+        const pushKeep = (stageId: string, departmentId: string) => {
+          const key = pairKey({ stageId, departmentId });
+          if (!stageId || !departmentId || keepSeen.has(key)) return;
+          keepSeen.add(key);
+          keepPairs.push({ stageId, departmentId });
+        };
+        for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
+          pushKeep(pair.stageId.trim(), pair.departmentId.trim());
+        }
+        if (gipId) {
+          for (const stageId of stageRoots) {
+            pushKeep(stageId, gipId);
+          }
+        }
+        await pruneDeptCalculationRowsToParentSelection({
+          entity,
+          parentEntity,
+          parentRecord,
+          groupsFieldId: groupsField.id,
+          keepPairs,
+        });
       }
     }
   }

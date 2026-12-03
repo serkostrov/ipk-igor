@@ -89,7 +89,7 @@ function isCatalogReady(
 export function AppShell() {
   const { pathname } = useLocation();
   const location = useAppLocation();
-  const { go, replace, goMenu, openRecord } = useAppNavigate();
+  const { go, replace, goMenu, openRecord, openTask } = useAppNavigate();
   const { entities } = useEntityConfig();
   const entityStatus = useEntityStatus();
   const menuConfig = useMenuConfig();
@@ -319,6 +319,7 @@ export function AppShell() {
         activeId={activeId}
         onNavigate={handleNavigate}
         onOpenRecord={handleOpenRecord}
+        onOpenTask={openTask}
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {accessResolved.type === "settings" ? (

@@ -83,8 +83,10 @@ function SidebarMenuIcon({
 type SidebarProps = {
   activeId?: string;
   onNavigate?: (id: string) => void;
-  /** Opens a record (running timer card). */
+  /** Opens a record (running entity timer card). */
   onOpenRecord?: (entityId: string, recordId: string) => void;
+  /** Opens an automation task (running task timer card). */
+  onOpenTask?: (taskId: string) => void;
   className?: string;
 };
 
@@ -640,6 +642,7 @@ export function Sidebar({
   activeId = "settings",
   onNavigate,
   onOpenRecord,
+  onOpenTask,
   className,
 }: SidebarProps) {
   const [collapsed, setCollapsed] = useState(false);
@@ -791,7 +794,11 @@ export function Sidebar({
         )}
       </nav>
 
-      <RunningTimerCard collapsed={collapsed} onOpenRecord={onOpenRecord} />
+      <RunningTimerCard
+        collapsed={collapsed}
+        onOpenRecord={onOpenRecord}
+        onOpenTask={onOpenTask}
+      />
 
       <div className="border-t border-sidebar-border p-2">
         {collapsed ? (

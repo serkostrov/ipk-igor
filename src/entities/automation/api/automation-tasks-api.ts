@@ -6,6 +6,7 @@ import {
   type AutomationTaskHighlightNote,
   type AutomationTaskStatus,
 } from "../model/types";
+import { notifyRunningAutomationTimersChanged } from "../model/running-automation-timers-store";
 
 function requireClient() {
   if (!isSupabaseConfigured || !supabase) {
@@ -496,6 +497,14 @@ export type AutomationTaskTimeSession = {
   seconds: number;
 };
 
+/** Open timer session for the sidebar badge (entity-style floating card). */
+export type RunningAutomationTaskTimer = {
+  sessionId: string;
+  taskId: string;
+  taskName: string;
+  startedAt: Date;
+};
+
 function mapTimeSessionRow(
   row: Record<string, unknown>,
 ): AutomationTaskTimeSession {
@@ -537,6 +546,7 @@ export async function startAutomationTaskTimeSession(input: {
     started_at: new Date().toISOString(),
   });
   if (error) throw error;
+  notifyRunningAutomationTimersChanged();
   return id;
 }
 
@@ -544,14 +554,21 @@ export async function stopAutomationTaskTimeSession(
   sessionId: string,
 ): Promise<void> {
   const client = requireClient();
+  const id = sessionId.trim();
+  if (!id) return;
+
   const { data, error: loadError } = await client
     .from("automation_task_time_sessions")
     .select("started_at")
-    .eq("id", sessionId)
+    .eq("id", id)
     .is("ended_at", null)
     .maybeSingle();
   if (loadError) throw loadError;
-  if (!data) return;
+  if (!data) {
+    // Already closed elsewhere (e.g. sidebar vs task panel) — still sync UI.
+    notifyRunningAutomationTimersChanged();
+    return;
+  }
 
   const startedAt = new Date(
     String((data as { started_at: string }).started_at),
@@ -567,9 +584,10 @@ export async function stopAutomationTaskTimeSession(
       ended_at: endedAt.toISOString(),
       seconds,
     })
-    .eq("id", sessionId)
+    .eq("id", id)
     .is("ended_at", null);
   if (error) throw error;
+  notifyRunningAutomationTimersChanged();
 }
 
 /** Closed manual session (already finished). */
@@ -593,7 +611,53 @@ export async function addAutomationTaskTimeSession(input: {
     seconds,
   });
   if (error) throw error;
+  notifyRunningAutomationTimersChanged();
   return id;
+}
+
+/**
+ * All open (running) timer sessions for a user — used by the sidebar badge.
+ * Includes task name for the card title.
+ */
+export async function fetchOpenAutomationTaskTimeSessionsForUser(
+  userId: string,
+): Promise<RunningAutomationTaskTimer[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const uid = userId.trim();
+  if (!uid) return [];
+
+  const { data, error } = await supabase
+    .from("automation_task_time_sessions")
+    .select("id, task_id, started_at, automation_tasks(name)")
+    .eq("user_id", uid)
+    .is("ended_at", null)
+    .order("started_at", { ascending: true });
+  if (error) throw error;
+
+  const out: RunningAutomationTaskTimer[] = [];
+  for (const row of data ?? []) {
+    const record = row as {
+      id?: unknown;
+      task_id?: unknown;
+      started_at?: unknown;
+      automation_tasks?: { name?: unknown } | { name?: unknown }[] | null;
+    };
+    const sessionId = typeof record.id === "string" ? record.id.trim() : "";
+    const taskId =
+      typeof record.task_id === "string" ? record.task_id.trim() : "";
+    if (!sessionId || !taskId) continue;
+    const startedAt = new Date(String(record.started_at ?? ""));
+    if (!Number.isFinite(startedAt.getTime())) continue;
+    const taskJoin = Array.isArray(record.automation_tasks)
+      ? record.automation_tasks[0]
+      : record.automation_tasks;
+    const taskName =
+      typeof taskJoin?.name === "string" && taskJoin.name.trim()
+        ? taskJoin.name.trim()
+        : "Задание";
+    out.push({ sessionId, taskId, taskName, startedAt });
+  }
+  return out;
 }
 
 export async function fetchOpenAutomationTaskTimeSession(
@@ -610,4 +674,87 @@ export async function fetchOpenAutomationTaskTimeSession(
     .maybeSingle();
   if (error) throw error;
   return data ? String((data as { id: string }).id) : null;
+}
+
+/** Closed-session seconds → hours (same rounding as entity «Учёт времени»). */
+export function automationTaskSecondsToHours(seconds: number): number {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
+  return Math.round((seconds / 3600) * 100) / 100;
+}
+
+/**
+ * Sum closed timer sessions of all automation tasks for the given host records.
+ * Open (running) sessions are skipped — same rule as journal `timeHours`.
+ * Missing records are returned as 0.
+ */
+export async function fetchAutomationTaskTimeHoursByRecordIds(input: {
+  entityId: string;
+  recordIds: readonly string[];
+}): Promise<Map<string, number>> {
+  const entityId = input.entityId.trim();
+  const recordIds = [
+    ...new Set(input.recordIds.map((id) => id.trim()).filter(Boolean)),
+  ];
+  const result = new Map<string, number>();
+  for (const id of recordIds) result.set(id, 0);
+  if (!entityId || recordIds.length === 0) return result;
+  if (!isSupabaseConfigured || !supabase) return result;
+
+  const chunkSize = 100;
+  const taskToRecord = new Map<string, string>();
+  for (let index = 0; index < recordIds.length; index += chunkSize) {
+    const chunk = recordIds.slice(index, index + chunkSize);
+    const { data, error } = await supabase
+      .from("automation_tasks")
+      .select("id, record_id")
+      .eq("entity_id", entityId)
+      .in("record_id", chunk);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      const item = row as { id?: unknown; record_id?: unknown };
+      const taskId = typeof item.id === "string" ? item.id : "";
+      const recordId =
+        typeof item.record_id === "string" ? item.record_id.trim() : "";
+      if (!taskId || !recordId) continue;
+      taskToRecord.set(taskId, recordId);
+    }
+  }
+
+  const taskIds = [...taskToRecord.keys()];
+  if (taskIds.length === 0) return result;
+
+  const secondsByRecord = new Map<string, number>();
+  for (const id of recordIds) secondsByRecord.set(id, 0);
+
+  for (let index = 0; index < taskIds.length; index += chunkSize) {
+    const chunk = taskIds.slice(index, index + chunkSize);
+    const { data, error } = await supabase
+      .from("automation_task_time_sessions")
+      .select("task_id, seconds, ended_at")
+      .in("task_id", chunk)
+      .not("ended_at", "is", null);
+    if (error) throw error;
+    for (const row of data ?? []) {
+      const item = row as {
+        task_id?: unknown;
+        seconds?: unknown;
+        ended_at?: unknown;
+      };
+      if (typeof item.ended_at !== "string" || !item.ended_at) continue;
+      const taskId = typeof item.task_id === "string" ? item.task_id : "";
+      const recordId = taskToRecord.get(taskId);
+      if (!recordId) continue;
+      const seconds = Number(item.seconds ?? 0);
+      if (!Number.isFinite(seconds) || seconds <= 0) continue;
+      secondsByRecord.set(
+        recordId,
+        (secondsByRecord.get(recordId) ?? 0) + seconds,
+      );
+    }
+  }
+
+  for (const [recordId, seconds] of secondsByRecord) {
+    result.set(recordId, automationTaskSecondsToHours(seconds));
+  }
+  return result;
 }

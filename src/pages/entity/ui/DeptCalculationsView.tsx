@@ -33,6 +33,7 @@ import {
 } from "@/shared/ui/table";
 import { cn } from "@/shared/lib/cn";
 import {
+  acquireTaskFormWriteScope,
   addEntityRecord,
   applyTkpGipDepartmentUsers,
   collectDeptCalculationRecordsForParent,
@@ -46,6 +47,7 @@ import {
   removeEntityRecord,
   resolveTkpHostStageOptionId,
   isTaskFormWriteActive,
+  runAsTaskFormWrite,
   serializeEntityRelationIds,
   updateEntityRecord,
   useEntityConfig,
@@ -54,6 +56,7 @@ import {
   type EntityTableNestedTarget,
   type EntityValueContext,
 } from "@/entities/entity";
+import { notifyError } from "@/shared/lib/notify";
 import {
   calculateDeptCalculationsBreakdown,
   formatDeptDeadlineDays,
@@ -130,7 +133,6 @@ function departmentPresetForLine(
 type DeptCalculationsViewProps = {
   entity: Entity;
   records: EntityRecord[];
-  onEditRecord?: (record: EntityRecord) => void;
   /** Parent «Разбор ТКП» — hardcode: ГИП manager from lead. */
   leadParent?: { entity: Entity; record: EntityRecord } | null;
   /**
@@ -139,6 +141,11 @@ type DeptCalculationsViewProps = {
    * Omit / null = every row is editable.
    */
   editableRecordIds?: ReadonlySet<string> | null;
+  /**
+   * TKP record tab with an open fill task: same write path as the
+   * assignment form (ACL bypass + templates in the line dialog).
+   */
+  taskWriteParity?: boolean;
 };
 
 function StatusPill({
@@ -241,13 +248,20 @@ function StaticField({
 export function DeptCalculationsView({
   entity,
   records,
-  onEditRecord,
   leadParent = null,
   editableRecordIds = null,
+  taskWriteParity = false,
 }: DeptCalculationsViewProps) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
   const canDeleteHost = useCanEntity(entity.id, "delete");
+
+  // Match TaskWorkspace: hold task-write scope so line create/update and
+  // «Шаблоны работ» (bypassCatalogAcl) behave like in the assignment.
+  useEffect(() => {
+    if (!taskWriteParity) return;
+    return acquireTaskFormWriteScope();
+  }, [taskWriteParity]);
   const hostFields = useMemo(
     () => resolveDeptCalculationsHostFields(entity),
     [entity],
@@ -360,6 +374,7 @@ export function DeptCalculationsView({
 
   // Ensure «ГИП» under every parent stage. Retries only when the missing-set
   // changes — never on every records mutate (that hung the UI).
+  // Selected departments sync from the host tree via task/host ensure (!gipOnly).
   useEffect(() => {
     if (!leadParentEntityId || !leadParentRecordId) return;
     if (!missingGipStagesKey) return;
@@ -483,20 +498,27 @@ export function DeptCalculationsView({
 
   async function saveDepartmentContext(record: EntityRecord) {
     if (!hostFields.deadline && !hostFields.description) return;
-    const next = { ...record.values };
+    // Patch only editable context fields — never resend the whole row
+    // (rollups / lookups / formulas in a full snapshot can break a rewrite).
+    const patch: Record<string, string> = {};
     if (hostFields.deadline) {
-      next[hostFields.deadline.id] =
+      patch[hostFields.deadline.id] =
         deadlineDrafts[record.id] ??
         record.values[hostFields.deadline.id] ??
         "";
     }
     if (hostFields.description) {
-      next[hostFields.description.id] =
+      patch[hostFields.description.id] =
         descriptionDrafts[record.id] ??
         record.values[hostFields.description.id] ??
         "";
     }
-    await updateEntityRecord(entity.id, record.id, next);
+    const persist = () => updateEntityRecord(entity.id, record.id, patch);
+    if (taskWriteParity || isTaskFormWriteActive()) {
+      await runAsTaskFormWrite(persist);
+    } else {
+      await persist();
+    }
     // Drop drafts so the form reflects the saved record.
     setDeadlineDrafts((prev) => {
       if (!(record.id in prev)) return prev;
@@ -685,11 +707,6 @@ export function DeptCalculationsView({
                           if (!deadlineOk) return;
                           setLineDialog({ mode: "create", hostId: record.id });
                         }}
-                        onEdit={
-                          canEdit && onEditRecord
-                            ? () => onEditRecord(record)
-                            : undefined
-                        }
                         onDelete={() =>
                           setDeleteTarget({ kind: "host", record })
                         }
@@ -930,7 +947,6 @@ function DepartmentBlock({
   canDeleteLine = true,
   onToggle,
   onAddLine,
-  onEdit,
   onDelete,
   deadlineField,
   deadlineInput,
@@ -967,7 +983,6 @@ function DepartmentBlock({
   canDeleteLine?: boolean;
   onToggle: () => void;
   onAddLine: () => void;
-  onEdit?: () => void;
   onDelete: () => void;
   deadlineField: boolean;
   deadlineInput: string;
@@ -995,11 +1010,17 @@ function DepartmentBlock({
   const canAddLines = deadlineFilled;
   const [editingContext, setEditingContext] = useState(false);
   // Stay in the editor until Save/Cancel — drafts must not auto-collapse.
+  // Already-saved rows stay editable via pencil → same Save path (rewrite OK).
   const showContextForm = canEdit && (!contextSaved || editingContext);
 
   async function handleSaveContext() {
-    await onSaveContext();
-    setEditingContext(false);
+    try {
+      await onSaveContext();
+      setEditingContext(false);
+    } catch (error: unknown) {
+      notifyError("Не удалось сохранить срок и описание", error);
+      throw error;
+    }
   }
 
   function handleCancelContext() {
@@ -1093,18 +1114,6 @@ function DepartmentBlock({
                 >
                   <Plus className="size-3.5" data-icon="inline-start" />
                   Строка
-                </Button>
-              ) : null}
-              {onEdit ? (
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="size-7"
-                  aria-label="Редактировать"
-                  onClick={onEdit}
-                >
-                  <Pencil className="size-3.5" />
                 </Button>
               ) : null}
               {canDelete ? (
@@ -1209,7 +1218,7 @@ function DepartmentBlock({
                               <Button
                                 type="button"
                                 disabled={!deadlineFilled}
-                                onClick={() => void handleSaveContext()}
+                                onClick={() => handleSaveContext()}
                               >
                                 Сохранить срок
                               </Button>
@@ -1249,7 +1258,7 @@ function DepartmentBlock({
                           <Button
                             type="button"
                             disabled={deadlineField && !deadlineFilled}
-                            onClick={() => void handleSaveContext()}
+                            onClick={() => handleSaveContext()}
                           >
                             {deadlineField
                               ? "Сохранить срок и описание"
@@ -1301,7 +1310,8 @@ function DepartmentBlock({
                           variant="ghost"
                           size="icon-sm"
                           className="size-7 shrink-0 text-muted-foreground hover:text-foreground"
-                          aria-label="Редактировать срок и описание"
+                          aria-label="Изменить срок и описание"
+                          title="Изменить"
                           onClick={() => setEditingContext(true)}
                         >
                           <Pencil className="size-3.5" />

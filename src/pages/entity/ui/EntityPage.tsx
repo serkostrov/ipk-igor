@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronUp,
   Columns3,
+  Pencil,
   Settings,
   Table2,
 } from "lucide-react";
@@ -186,6 +187,15 @@ export function EntityPage({
     parseBoardChromeCollapsed,
     false,
   );
+  const [columnResizeMode, setColumnResizeMode] = useState(false);
+  const [columnResizeEntityId, setColumnResizeEntityId] = useState(entityId);
+  if (columnResizeEntityId !== entityId) {
+    setColumnResizeEntityId(entityId);
+    setColumnResizeMode(false);
+  }
+  if (columnResizeMode && locationView && locationView !== "table") {
+    setColumnResizeMode(false);
+  }
 
   const editRecordId = locationState?.editRecordId ?? null;
 
@@ -364,6 +374,28 @@ export function EntityPage({
       }}
     />
   ) : null;
+  const showColumnResizeAction =
+    activeView === "table" &&
+    canOpenEntitySettings &&
+    !isDeptCalculationsEntity(currentEntity);
+  const columnResizeAction = showColumnResizeAction ? (
+    <Button
+      type="button"
+      variant={columnResizeMode ? "default" : "outline"}
+      size="icon"
+      className="shrink-0"
+      aria-label="Изменить ширину колонок"
+      aria-pressed={columnResizeMode}
+      title={
+        columnResizeMode
+          ? "Готово — выйти из режима ширины колонок"
+          : "Изменить ширину колонок"
+      }
+      onClick={() => setColumnResizeMode((current) => !current)}
+    >
+      <Pencil className="size-4" />
+    </Button>
+  ) : null;
   const entitySettingsAction = canOpenEntitySettings ? (
     <Button
       type="button"
@@ -385,8 +417,9 @@ export function EntityPage({
     </Button>
   ) : null;
   const headerActions =
-    entitySettingsAction || addAction ? (
+    columnResizeAction || entitySettingsAction || addAction ? (
       <div className="flex items-center gap-2">
+        {columnResizeAction}
         {entitySettingsAction}
         {addAction}
       </div>
@@ -435,11 +468,6 @@ export function EntityPage({
             editableRecordIds={
               deptCalcBrowseReadOnly ? new Set<string>() : null
             }
-            onEditRecord={
-              canOpenRecord && !deptCalcBrowseReadOnly
-                ? editRecordLocal
-                : undefined
-            }
           />
         );
       }
@@ -447,6 +475,7 @@ export function EntityPage({
         entity: currentEntity,
         records: scope.records,
         title,
+        columnResizeMode,
         onEditRecord: canOpenRecord ? editRecordLocal : undefined,
         onOpenRecord: canOpenRecord ? openRecordLocal : undefined,
         onOpenRelation,

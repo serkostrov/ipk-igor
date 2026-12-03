@@ -23,6 +23,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import {
   cloneAutomationScenario,
   createAutomationScenarioId,
+  createAutomationStageTransitionBranch,
   createAutomationStageTransitionId,
   createAutomationTemplateId,
   createDefaultProcess,
@@ -33,6 +34,8 @@ import {
   emptyAutomationConditions,
   emptyAutomationOutcomeFieldAccess,
   findStageTransition,
+  getStageTransitionPrimaryConditions,
+  getStageTransitionPrimaryToOptionId,
   type AutomationStageTaskRelease,
   removeScenario,
   removeTemplate,
@@ -340,8 +343,10 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
     );
     const preferred =
       toOptionId ??
-      existingFrom.find((item) => item.toOptionId === nextId)?.toOptionId ??
-      existingFrom[0]?.toOptionId ??
+      existingFrom.find(
+        (item) => getStageTransitionPrimaryToOptionId(item) === nextId,
+      )?.branches[0]?.toOptionId ??
+      existingFrom[0]?.branches[0]?.toOptionId ??
       nextId;
     setInspectToOptionId(preferred);
   }
@@ -1025,6 +1030,7 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
 
   function applyStageTransition(transition: AutomationStageTransition) {
     if (!assertCanMapFromStage(transition.fromOptionId)) return;
+    const primaryTo = getStageTransitionPrimaryToOptionId(transition);
     updateDraft((prev) => {
       const current = prev.scenario.stageTransitions ?? [];
       const next = [
@@ -1033,7 +1039,7 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
             item.id !== transition.id &&
             !(
               item.fromOptionId === transition.fromOptionId &&
-              item.toOptionId === transition.toOptionId
+              getStageTransitionPrimaryToOptionId(item) === primaryTo
             ),
         ),
         transition,
@@ -1044,7 +1050,7 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
       };
     });
     setInspectStageId(transition.fromOptionId);
-    setInspectToOptionId(transition.toOptionId);
+    setInspectToOptionId(primaryTo || null);
   }
 
   function clearStageTransition(fromOptionId: string, toOptionId: string) {
@@ -1056,7 +1062,7 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
           (item) =>
             !(
               item.fromOptionId === fromOptionId &&
-              item.toOptionId === toOptionId
+              getStageTransitionPrimaryToOptionId(item) === toOptionId
             ),
         ),
       },
@@ -1079,8 +1085,7 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
     applyStageTransition({
       id: createAutomationStageTransitionId(),
       fromOptionId,
-      toOptionId,
-      conditions: emptyAutomationConditions(),
+      branches: [createAutomationStageTransitionBranch(toOptionId)],
       elseOptionId: "",
     });
     openStageTransition(fromOptionId, toOptionId);
@@ -1107,7 +1112,10 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
 
     const selected =
       inspectStageId === fromOptionId && inspectToOptionId
-        ? outgoing.find((item) => item.toOptionId === inspectToOptionId)
+        ? outgoing.find(
+            (item) =>
+              getStageTransitionPrimaryToOptionId(item) === inspectToOptionId,
+          )
         : undefined;
     const target =
       selected ?? (outgoing.length === 1 ? outgoing[0] : undefined);
@@ -1117,13 +1125,20 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
         description:
           "Кликните по линии «тогда», затем соедините «иначе», или задайте ветку в панели.",
       });
-      openStageTransition(fromOptionId, outgoing[0]?.toOptionId);
+      openStageTransition(
+        fromOptionId,
+        getStageTransitionPrimaryToOptionId(outgoing[0]!),
+      );
       return;
     }
 
-    if (target.toOptionId === elseOptionId) {
-      toast.message("«Иначе» не может совпадать с «тогда»");
-      openStageTransition(fromOptionId, target.toOptionId);
+    const primaryTo = getStageTransitionPrimaryToOptionId(target);
+    if (
+      primaryTo === elseOptionId ||
+      target.branches.some((branch) => branch.toOptionId === elseOptionId)
+    ) {
+      toast.message("«Иначе» не может совпадать с веткой «если»");
+      openStageTransition(fromOptionId, primaryTo);
       return;
     }
 
@@ -1131,13 +1146,14 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
       ...target,
       elseOptionId,
     });
-    if (target.conditions.rules.length === 0) {
-      toast.message("Добавьте условия для ветки «иначе»", {
+    const primaryConditions = getStageTransitionPrimaryConditions(target);
+    if (target.branches.length === 1 && primaryConditions.rules.length === 0) {
+      toast.message("Добавьте условия для веток", {
         description:
-          "Без условий переход «тогда» всегда разрешён — «иначе» не сработает.",
+          "Без условий переход «тогда» всегда разрешён — «иначе» и «иначе если» не сработают.",
       });
     }
-    openStageTransition(fromOptionId, target.toOptionId);
+    openStageTransition(fromOptionId, primaryTo);
   }
 
   function reconnectThenStages(
@@ -1178,13 +1194,27 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
       openStageTransition(fromOptionId, newToOptionId);
       return;
     }
+    if (
+      existing.branches.some(
+        (branch, index) =>
+          index > 0 && branch.toOptionId.trim() === newToOptionId,
+      ) ||
+      existing.elseOptionId === newToOptionId
+    ) {
+      toast.message("Эта стадия уже занята другой веткой");
+      openStageTransition(fromOptionId, oldToOptionId);
+      return;
+    }
     updateDraft((prev) => {
       const current = prev.scenario.stageTransitions ?? [];
       const next = current.map((item) => {
         if (item.id !== existing.id) return item;
+        const branches = item.branches.map((branch, index) =>
+          index === 0 ? { ...branch, toOptionId: newToOptionId } : branch,
+        );
         return {
           ...item,
-          toOptionId: newToOptionId,
+          branches,
           elseOptionId:
             item.elseOptionId === newToOptionId ? "" : item.elseOptionId,
         };
@@ -1221,9 +1251,64 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
       openStageTransition(fromOptionId, thenOptionId);
       return;
     }
+    if (
+      existing.branches.some(
+        (branch) => branch.toOptionId.trim() === newElseOptionId,
+      )
+    ) {
+      toast.message("«Иначе» не может совпадать с веткой «если»");
+      openStageTransition(fromOptionId, thenOptionId);
+      return;
+    }
     applyStageTransition({
       ...existing,
       elseOptionId: newElseOptionId,
+    });
+  }
+
+  function reconnectElseIfStages(
+    fromOptionId: string,
+    thenOptionId: string,
+    branchId: string,
+    newToOptionId: string,
+  ) {
+    if (
+      !fromOptionId ||
+      !thenOptionId ||
+      !branchId ||
+      !newToOptionId ||
+      fromOptionId === newToOptionId
+    ) {
+      return;
+    }
+    if (!assertCanMapFromStage(fromOptionId)) return;
+    const existing = findStageTransition(
+      scenario?.stageTransitions ?? [],
+      fromOptionId,
+      thenOptionId,
+    );
+    if (!existing) {
+      openStageTransition(fromOptionId, thenOptionId);
+      return;
+    }
+    if (
+      existing.elseOptionId === newToOptionId ||
+      existing.branches.some(
+        (branch) =>
+          branch.id !== branchId && branch.toOptionId.trim() === newToOptionId,
+      )
+    ) {
+      toast.message("Эта стадия уже занята другой веткой");
+      openStageTransition(fromOptionId, thenOptionId);
+      return;
+    }
+    applyStageTransition({
+      ...existing,
+      branches: existing.branches.map((branch) =>
+        branch.id === branchId
+          ? { ...branch, toOptionId: newToOptionId }
+          : branch,
+      ),
     });
   }
 
@@ -1244,6 +1329,27 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
     applyStageTransition({
       ...existing,
       elseOptionId: "",
+    });
+  }
+
+  function deleteElseIfStages(
+    fromOptionId: string,
+    thenOptionId: string,
+    branchId: string,
+  ) {
+    const existing = findStageTransition(
+      scenario?.stageTransitions ?? [],
+      fromOptionId,
+      thenOptionId,
+    );
+    if (!existing) return;
+    const nextBranches = existing.branches.filter(
+      (branch, index) => index === 0 || branch.id !== branchId,
+    );
+    if (nextBranches.length === existing.branches.length) return;
+    applyStageTransition({
+      ...existing,
+      branches: nextBranches,
     });
   }
 
@@ -1679,8 +1785,10 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
                 onConnectElse={connectElseStages}
                 onReconnectThen={reconnectThenStages}
                 onReconnectElse={reconnectElseStages}
+                onReconnectElseIf={reconnectElseIfStages}
                 onDeleteThen={deleteThenStages}
                 onDeleteElse={deleteElseStages}
+                onDeleteElseIf={deleteElseIfStages}
                 onTaskReleaseChange={setStageTaskRelease}
                 onAdd={(stageOptionId, launchPhase, insertAt, position) =>
                   void addTemplate(
@@ -1749,7 +1857,11 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
                     onClear={() => {
                       clearStageTransition(
                         inspectFromStage.id,
-                        inspectTransition?.toOptionId ?? inspectToStage.id,
+                        inspectTransition
+                          ? getStageTransitionPrimaryToOptionId(
+                              inspectTransition,
+                            )
+                          : inspectToStage.id,
                       );
                       closeStageInspector();
                     }}

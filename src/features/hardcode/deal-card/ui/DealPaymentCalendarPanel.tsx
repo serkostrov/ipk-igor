@@ -28,12 +28,12 @@ export function DealPaymentCalendarPanel({
       ) ?? [],
     [calendar, record.id],
   );
-  const totals = useMemo(() => summarizePayments(rows, []), [rows]);
+  const totals = useMemo(() => summarizePayments(rows), [rows]);
 
   return (
     <DealPanel
       title="План поступлений"
-      description="Из платёжного календаря: аванс и постоплата по этапам договоров сделки и фактические поступления из ДДС."
+      description="Из платежного календаря: аванс и постоплата по этапам договоров сделки и фактические поступления из ДДС."
     >
       {!ready || !calendar || !sources ? (
         <Loader block label="Загрузка…" />

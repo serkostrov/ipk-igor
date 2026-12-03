@@ -68,6 +68,7 @@ import {
   SYSTEM_USERS_FIELD_ROLE_ID,
 } from "./system-entities";
 import { resolveEntityTabParentLinkFieldId } from "./parent-visibility";
+import { getAutomationTimeHours } from "./automation-time-hours-store";
 import { getEntityTimeTracking, sumRecordTimeHours } from "./time-tracking";
 import {
   buildEntityTabDefaultFileEntries,
@@ -96,6 +97,21 @@ import {
 } from "./types";
 
 type RecordRef = { entity: Entity; record: EntityRecord };
+
+/**
+ * Journal «Учёт времени» + closed automation-task sessions for the host record.
+ * `null` when neither source is available yet (no journal setup and hours not loaded).
+ */
+function sumRecordCombinedTimeHours(
+  entity: Entity,
+  recordId: string,
+  entities: readonly Entity[],
+): number | null {
+  const journal = sumRecordTimeHours(entity, recordId, entities);
+  const automation = getAutomationTimeHours(entity.id, recordId);
+  if (journal == null && automation == null) return null;
+  return Math.round(((journal ?? 0) + (automation ?? 0)) * 100) / 100;
+}
 
 /** A stored value location (lookups resolve to the target field's cells). */
 export type EntityFieldCell = {
@@ -800,7 +816,9 @@ export function isEntityComputedAutoValueEmpty(
     case "rollup":
       return getRollupResult(ctx, record, field) == null;
     case "timeHours":
-      return sumRecordTimeHours(entity, record.id, ctx.entities) == null;
+      return (
+        sumRecordCombinedTimeHours(entity, record.id, ctx.entities) == null
+      );
     case "relatedTimeHours":
       return getRelatedTimeHoursResult(ctx, entity, record, field) == null;
     case "numberSum": {
@@ -1086,6 +1104,7 @@ export function resolveEntityComputedManualEditField(
     visibilityConditions: field.visibilityConditions,
     includeInTotal: false,
     tableOrder: field.tableOrder,
+    tableWidthPercent: field.tableWidthPercent,
     formula: undefined,
     rollup: undefined,
     lookup: undefined,
@@ -1308,7 +1327,7 @@ export function getRecordFieldNumber(
       return readManualNumberFallback(field, record);
     }
     case "timeHours": {
-      const hours = sumRecordTimeHours(entity, record.id, ctx.entities);
+      const hours = sumRecordCombinedTimeHours(entity, record.id, ctx.entities);
       if (hours != null) return hours;
       return readManualNumberFallback(field, record);
     }
@@ -2131,7 +2150,7 @@ export function formatRecordFieldValue(
       return formatManualNumberDisplay(field, record, field.rollup?.decimals);
     }
     case "timeHours": {
-      const hours = sumRecordTimeHours(entity, record.id, ctx.entities);
+      const hours = sumRecordCombinedTimeHours(entity, record.id, ctx.entities);
       if (hours != null) {
         return formatEntityComputedNumber(
           hours,

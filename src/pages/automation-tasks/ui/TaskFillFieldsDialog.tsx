@@ -1236,6 +1236,8 @@ function TaskFillFieldsDialogBody({
             <TaskTimeSessionsPanel
               taskId={task.id}
               userId={sessionUser?.id}
+              hostEntityId={task.entityId}
+              hostRecordId={task.recordId}
               required
               disabled={busy}
               onError={(message) => setError(message)}

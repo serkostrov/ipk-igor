@@ -1,12 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Clock, ClockPlus, Play, Square } from "lucide-react";
 import {
   addAutomationTaskTimeSession,
   fetchAutomationTaskTimeSessions,
+  getRunningAutomationTimersVersion,
   startAutomationTaskTimeSession,
   stopAutomationTaskTimeSession,
+  subscribeRunningAutomationTimers,
   type AutomationTaskTimeSession,
 } from "@/entities/automation";
+import { invalidateAutomationTimeHours } from "@/entities/entity";
 import { useNow } from "@/shared/hooks/use-now";
 import { cn } from "@/shared/lib/cn";
 import { formatElapsed } from "@/shared/lib/datetime";
@@ -56,6 +59,8 @@ function formatSessionRange(session: AutomationTaskTimeSession) {
 export function TaskTimeSessionsPanel({
   taskId,
   userId,
+  hostEntityId,
+  hostRecordId,
   required,
   disabled,
   onTotalSecondsChange,
@@ -63,6 +68,9 @@ export function TaskTimeSessionsPanel({
 }: {
   taskId: string;
   userId: string | null | undefined;
+  /** Host record of the task — refreshes `timeHours` fields. */
+  hostEntityId?: string | null;
+  hostRecordId?: string | null;
   required: boolean;
   disabled?: boolean;
   onTotalSecondsChange?: (seconds: number) => void;
@@ -73,10 +81,27 @@ export function TaskTimeSessionsPanel({
   const [busy, setBusy] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualMinutes, setManualMinutes] = useState("15");
+  // Sidebar start/stop notifies this store — reload so the open task stays in sync.
+  const timersVersion = useSyncExternalStore(
+    subscribeRunningAutomationTimers,
+    getRunningAutomationTimersVersion,
+    getRunningAutomationTimersVersion,
+  );
+
+  function invalidateHostHours() {
+    const entityId = hostEntityId?.trim();
+    const recordId = hostRecordId?.trim();
+    if (entityId && recordId) {
+      invalidateAutomationTimeHours({ entityId, recordId });
+      return;
+    }
+    invalidateAutomationTimeHours();
+  }
 
   async function reload() {
     const next = await fetchAutomationTaskTimeSessions(taskId);
     setSessions(next);
+    invalidateHostHours();
   }
 
   useEffect(() => {
@@ -84,7 +109,15 @@ export function TaskTimeSessionsPanel({
     void (async () => {
       try {
         const next = await fetchAutomationTaskTimeSessions(taskId);
-        if (!cancelled) setSessions(next);
+        if (cancelled) return;
+        setSessions(next);
+        const entityId = hostEntityId?.trim();
+        const recordId = hostRecordId?.trim();
+        if (entityId && recordId) {
+          invalidateAutomationTimeHours({ entityId, recordId });
+        } else {
+          invalidateAutomationTimeHours();
+        }
       } catch {
         if (!cancelled) setSessions([]);
       }
@@ -92,7 +125,7 @@ export function TaskTimeSessionsPanel({
     return () => {
       cancelled = true;
     };
-  }, [taskId]);
+  }, [taskId, timersVersion, hostEntityId, hostRecordId]);
 
   const totalMs = useMemo(
     () =>

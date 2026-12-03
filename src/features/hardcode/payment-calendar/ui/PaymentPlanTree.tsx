@@ -9,24 +9,28 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/table";
-import { moneyOrDash } from "../../deal-card/model/format";
 import { DealRecordLink } from "../../deal-card/ui/shared";
-import { paymentDeviation } from "../model/amounts";
+import {
+  getPaymentAmountDeviation,
+  type PaymentAmountMode,
+} from "../model/amounts";
 import { buildPaymentPlanTree, type PaymentPlanNode } from "../model/plan-tree";
 import type { PaymentRow } from "../model/types";
-import {
-  PaymentAmountBreakdown,
-  PaymentDeviationValue,
-} from "./PaymentAmountBreakdown";
+import { PaymentDeviationValue } from "./PaymentDeviationValue";
+import { formatPaymentAmount } from "./format-payment-amount";
 import { tableCellClass, tableHeadClass } from "./table-styles";
 import type { OpenRecord } from "./types";
 
 export function PaymentPlanTree({
   rows,
+  amountMode,
+  showDeviations,
   stageEntityId,
   onOpenRecord,
 }: {
   rows: readonly PaymentRow[];
+  amountMode: PaymentAmountMode;
+  showDeviations: boolean;
   stageEntityId?: string;
   onOpenRecord?: OpenRecord;
 }) {
@@ -82,23 +86,25 @@ export function PaymentPlanTree({
             )}
           </div>
         </TableCell>
-        <TableCell className={tableCellClass}>
-          <PaymentAmountBreakdown amount={node.planned} />
+        <TableCell className={`${tableCellClass} text-xs tabular-nums`}>
+          {formatPaymentAmount(node.planned, amountMode)}
         </TableCell>
-        <TableCell className={tableCellClass}>
-          <PaymentAmountBreakdown amount={node.received} />
+        {showDeviations ? (
+          <TableCell className={`${tableCellClass} text-xs tabular-nums`}>
+            <PaymentDeviationValue
+              value={getPaymentAmountDeviation(
+                node.planned,
+                node.received,
+                amountMode,
+              )}
+            />
+          </TableCell>
+        ) : null}
+        <TableCell className={`${tableCellClass} text-xs tabular-nums`}>
+          {formatPaymentAmount(node.received, amountMode)}
         </TableCell>
-        <TableCell
-          className={`${tableCellClass} text-right text-xs tabular-nums`}
-        >
-          <PaymentDeviationValue
-            value={paymentDeviation(node.planned.amount, node.received.amount)}
-          />
-        </TableCell>
-        <TableCell
-          className={`${tableCellClass} text-right text-xs tabular-nums`}
-        >
-          {moneyOrDash(node.remaining)}
+        <TableCell className={`${tableCellClass} text-xs tabular-nums`}>
+          {formatPaymentAmount(node.remaining, amountMode)}
         </TableCell>
       </TableRow>
     );
@@ -122,21 +128,23 @@ export function PaymentPlanTree({
         <Table
           className="table-fixed"
           containerClassName="overflow-visible"
-          style={{ minWidth: 880 }}
+          style={{ minWidth: showDeviations ? 880 : 752 }}
         >
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead className={tableHeadClass}>
                 Плановые поступления
               </TableHead>
-              {["План", "Факт", "Отклонение", "Остаток"].map((label, index) => (
-                <TableHead
-                  key={label}
-                  className={`${tableHeadClass} ${index < 2 ? "w-44" : "w-32"}`}
-                >
-                  {label}
+              <TableHead className={`${tableHeadClass} w-44`}>План</TableHead>
+              {showDeviations ? (
+                <TableHead className={`${tableHeadClass} w-32`}>
+                  Отклонение
                 </TableHead>
-              ))}
+              ) : null}
+              <TableHead className={`${tableHeadClass} w-44`}>Факт</TableHead>
+              <TableHead className={`${tableHeadClass} w-32`}>
+                Остаток
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>{visibleRows(root, 0)}</TableBody>

@@ -57,6 +57,7 @@ export async function assertTkpRevisionFilesForComplete(options: {
   }
 }
 
-registerBeforeAutomationTaskCompleteHook((args) =>
-  assertTkpRevisionFilesForComplete(args),
+registerBeforeAutomationTaskCompleteHook(
+  (args) => assertTkpRevisionFilesForComplete(args),
+  "tkp-revision-files",
 );

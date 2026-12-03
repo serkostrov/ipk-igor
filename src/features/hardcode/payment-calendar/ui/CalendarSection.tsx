@@ -1,11 +1,49 @@
-import { useId, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { ChevronDown } from "lucide-react";
-import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
+import { useCalendarSection } from "../lib/use-calendar-section";
 
-function parseOpen(value: unknown): boolean | null {
-  return typeof value === "boolean" ? value : null;
+type SectionState = ReturnType<typeof useCalendarSection>;
+
+export function CalendarSectionToggle({
+  title,
+  section,
+}: {
+  title: string;
+  section: SectionState;
+}) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      className="self-start text-muted-foreground"
+      aria-expanded={section.open}
+      aria-controls={section.contentId}
+      onClick={section.toggle}
+    >
+      <ChevronDown
+        aria-hidden
+        className={cn("transition-transform", section.open && "rotate-180")}
+      />
+      {title}
+    </Button>
+  );
+}
+
+export function CalendarSectionContent({
+  section,
+  children,
+}: {
+  section: SectionState;
+  children: ReactNode;
+}) {
+  return (
+    <div id={section.contentId} hidden={!section.open} className="shrink-0">
+      {section.open ? children : null}
+    </div>
+  );
 }
 
 /** The same disclosure control as the deal's financial indicators. */
@@ -22,32 +60,17 @@ export function CalendarSection({
   className?: string;
   children: ReactNode;
 }) {
-  const contentId = useId();
-  const [open, setOpen] = useLocalStorageState(
-    storageKey,
-    parseOpen,
-    defaultOpen,
-  );
+  const section = useCalendarSection(storageKey, defaultOpen);
 
   return (
     <div className={cn("flex shrink-0 flex-col gap-2", className)}>
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        className="self-start text-muted-foreground"
-        aria-expanded={open}
-        aria-controls={contentId}
-        onClick={() => setOpen(!open)}
-      >
-        <ChevronDown
-          className={cn("transition-transform", open && "rotate-180")}
-        />
-        {open ? `Скрыть ${title.toLocaleLowerCase("ru")}` : title}
-      </Button>
-      <div id={contentId} hidden={!open}>
-        {open ? children : null}
-      </div>
+      <CalendarSectionToggle
+        section={section}
+        title={section.open ? `Скрыть ${title.toLocaleLowerCase("ru")}` : title}
+      />
+      <CalendarSectionContent section={section}>
+        {children}
+      </CalendarSectionContent>
     </div>
   );
 }

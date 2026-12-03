@@ -114,6 +114,11 @@ export type EntityFieldFormData = {
   includeInTotal: boolean;
   /** 1-based column index when `showInTable` is true. */
   tablePosition: number;
+  /**
+   * Passthrough of stored column width. Not edited in this dialog —
+   * widths are changed by drag-resize on the entity table.
+   */
+  tableWidthPercent: number | null;
   relationEntityId: string | null;
   relationMultiple: boolean;
   /**
@@ -289,54 +294,52 @@ function TablePositionControl({
   const canIncrease = position < total;
 
   return (
-    <TypeNestedGroup>
-      <div className="flex items-center justify-between gap-2 py-0.5 pr-0.5">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <Label
-            htmlFor="entity-field-table-position"
-            className="text-xs font-medium text-muted-foreground"
-          >
-            Позиция
-          </Label>
-          <span className="text-[11px] leading-tight text-muted-foreground">
-            Одна позиция и одинаковые условия — одна колонка
-          </span>
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="size-6 text-muted-foreground"
-            disabled={!canDecrease}
-            aria-label="Сдвинуть влево"
-            onClick={() => onChange(position - 1)}
-          >
-            <ChevronLeft className="size-3.5" />
-          </Button>
-          <div
-            id="entity-field-table-position"
-            className="flex h-6 min-w-11 items-center justify-center rounded-md bg-background px-1.5 text-xs font-semibold tabular-nums shadow-xs ring-1 ring-border/60"
-            aria-live="polite"
-          >
-            {position}
-            <span className="mx-0.5 font-normal text-muted-foreground">/</span>
-            {total}
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            className="size-6 text-muted-foreground"
-            disabled={!canIncrease}
-            aria-label="Сдвинуть вправо"
-            onClick={() => onChange(position + 1)}
-          >
-            <ChevronRight className="size-3.5" />
-          </Button>
-        </div>
+    <div className="flex items-start justify-between gap-2 py-0.5 pr-0.5">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <Label
+          htmlFor="entity-field-table-position"
+          className="text-xs font-medium text-muted-foreground"
+        >
+          Позиция
+        </Label>
+        <span className="text-[11px] leading-tight text-muted-foreground">
+          Одна позиция и одинаковые условия — одна колонка
+        </span>
       </div>
-    </TypeNestedGroup>
+      <div className="flex h-6 shrink-0 items-center gap-0.5">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="size-6 text-muted-foreground"
+          disabled={!canDecrease}
+          aria-label="Сдвинуть влево"
+          onClick={() => onChange(position - 1)}
+        >
+          <ChevronLeft className="size-3.5" />
+        </Button>
+        <div
+          id="entity-field-table-position"
+          className="flex h-6 min-w-11 items-center justify-center rounded-md bg-background px-1.5 text-xs font-semibold tabular-nums shadow-xs ring-1 ring-border/60"
+          aria-live="polite"
+        >
+          {position}
+          <span className="mx-0.5 font-normal text-muted-foreground">/</span>
+          {total}
+        </div>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          className="size-6 text-muted-foreground"
+          disabled={!canIncrease}
+          aria-label="Сдвинуть вправо"
+          onClick={() => onChange(position + 1)}
+        >
+          <ChevronRight className="size-3.5" />
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -1193,6 +1196,7 @@ function buildEntityFieldFormData({
   visibilityConditions,
   includeInTotal,
   tablePosition,
+  tableWidthPercent,
   tableColumnCount,
   tablePositionMin,
   relationEntityId,
@@ -1228,6 +1232,7 @@ function buildEntityFieldFormData({
   visibilityConditions: EntityCondition[];
   includeInTotal: boolean;
   tablePosition: number;
+  tableWidthPercent: number | null;
   tableColumnCount: number;
   tablePositionMin: number;
   relationEntityId: string;
@@ -1269,6 +1274,7 @@ function buildEntityFieldFormData({
         columnTotal,
         Math.max(minPosition, tablePosition),
       ),
+      tableWidthPercent,
       relationEntityId: null,
       relationMultiple: false,
       relationSpawnPerUser: false,
@@ -1327,6 +1333,7 @@ function buildEntityFieldFormData({
         typeSettings.formulaResultType,
       ) && includeInTotal,
     tablePosition: Math.min(columnTotal, Math.max(minPosition, tablePosition)),
+    tableWidthPercent,
     relationEntityId: resolvedRelationEntityId,
     relationMultiple:
       resolvedType === "relation"
@@ -1397,12 +1404,16 @@ function TimeHoursFieldSettings({
   return (
     <div className="rounded-md border border-border/70 bg-muted/20 px-3 py-2.5">
       <p className="text-xs font-medium text-foreground">
-        Сумма часов из «Учёт времени»
+        Сумма часов учёта времени
       </p>
       <p className="mt-1 text-[11px] leading-snug text-muted-foreground">
-        {setup
-          ? `Складывает поле «Часы» в «${journalName}» по записям, привязанным к этой карточке. Текущий таймер без записанных часов не входит.`
-          : "Добавьте вкладку «Учёт времени» и настройте журнал — иначе поле сохранить нельзя."}
+        Складывает закрытые часы из журнала
+        {setup ? ` «${journalName}»` : " «Учёт времени»"} и из таймеров заданий
+        автоматизации по этой записи. Идущий таймер без зафиксированных часов не
+        входит.
+        {!setup
+          ? " Журнал ещё не настроен — в сумму попадут только часы заданий."
+          : null}
       </p>
     </div>
   );
@@ -1883,6 +1894,8 @@ function EntityFieldForm({
         isNameField || systemBindingLocked ? [] : visibilityConditions,
       includeInTotal,
       tablePosition,
+      // Keep stored width; column sizing is done on the table page.
+      tableWidthPercent: field?.tableWidthPercent ?? null,
       tableColumnCount,
       tablePositionMin,
       relationEntityId,
@@ -2111,15 +2124,17 @@ function EntityFieldForm({
               </div>
               <Switch id="entity-field-show-in-table-name" checked disabled />
             </div>
-            <TablePositionControl
-              position={Math.min(
-                columnTotal,
-                Math.max(minPosition, tablePosition),
-              )}
-              total={columnTotal}
-              min={minPosition}
-              onChange={handleTablePositionChange}
-            />
+            <div className="border-t border-border/70 px-3 py-2">
+              <TablePositionControl
+                position={Math.min(
+                  columnTotal,
+                  Math.max(minPosition, tablePosition),
+                )}
+                total={columnTotal}
+                min={minPosition}
+                onChange={handleTablePositionChange}
+              />
+            </div>
           </div>
         ) : null}
 
@@ -2668,15 +2683,17 @@ function EntityFieldForm({
                     />
                   </div>
                   {isNameField || showInTable ? (
-                    <TablePositionControl
-                      position={Math.min(
-                        columnTotal,
-                        Math.max(minPosition, tablePosition),
-                      )}
-                      total={columnTotal}
-                      min={minPosition}
-                      onChange={handleTablePositionChange}
-                    />
+                    <TypeNestedGroup>
+                      <TablePositionControl
+                        position={Math.min(
+                          columnTotal,
+                          Math.max(minPosition, tablePosition),
+                        )}
+                        total={columnTotal}
+                        min={minPosition}
+                        onChange={handleTablePositionChange}
+                      />
+                    </TypeNestedGroup>
                   ) : null}
                 </div>
 

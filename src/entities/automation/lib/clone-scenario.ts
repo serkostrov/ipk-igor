@@ -6,6 +6,7 @@ import {
   createAutomationNotificationRuleId,
   createAutomationOutcomeId,
   createAutomationScenarioId,
+  createAutomationStageTransitionBranchId,
   createAutomationStageTransitionId,
   createAutomationTemplateId,
   type AutomationCanvasLayout,
@@ -109,10 +110,17 @@ export function cloneAutomationScenario(input: {
     name: input.name.trim() || "Сценарий",
     isDefault: false,
     canvasLayout: remapCanvasLayout(input.source.canvasLayout, templateIdMap),
-    stageTransitions: input.source.stageTransitions.map((transition) => ({
-      ...structuredClone(transition),
-      id: createAutomationStageTransitionId(),
-    })),
+    stageTransitions: input.source.stageTransitions.map((transition) => {
+      const cloned = structuredClone(transition);
+      return {
+        ...cloned,
+        id: createAutomationStageTransitionId(),
+        branches: cloned.branches.map((branch) => ({
+          ...branch,
+          id: createAutomationStageTransitionBranchId(),
+        })),
+      };
+    }),
     createdAt: now,
     updatedAt: now,
   };

@@ -31,7 +31,8 @@ function findDeptCalculationsEntity(
 
 /**
  * Create missing stage×department + stage×ГИП calculation rows for this
- * «Разбор ТКП» parent.
+ * «Разбор ТКП» parent. Selected departments sync live with host «Стадия/отделы»
+ * (add on select, prune on uncheck). `gipOnly` is for view heal only.
  */
 export async function maybeEnsureDeptCalculationGipForParent(options: {
   parentEntity: Entity;
@@ -42,11 +43,14 @@ export async function maybeEnsureDeptCalculationGipForParent(options: {
   triggerFieldId?: string | null;
   taskName?: string | null;
   force?: boolean;
+  /** View heal: only create missing «ГИП» rows, not other departments. */
+  gipOnly?: boolean;
 }): Promise<boolean> {
   const {
     parentEntity,
     parentRecord,
     entities = getEntityConfig().entities,
+    gipOnly = false,
   } = options;
   if (!isTkpAnalysisEntity(parentEntity)) return false;
 
@@ -65,11 +69,12 @@ export async function maybeEnsureDeptCalculationGipForParent(options: {
     entities,
     parentEntity,
     parentRecord: { ...liveParent, values: parentRecord.values },
+    gipOnly,
   });
   return true;
 }
 
-/** After a list-stage change on «Разбор ТКП» — ensure ГИП under all stages. */
+/** After a list-stage change on «Разбор ТКП» — ensure ГИП + selected departments. */
 export async function maybeEnsureDeptCalculationGipAfterStageChange(options: {
   entity: Entity;
   record: EntityRecord;
@@ -94,8 +99,8 @@ export async function maybeEnsureDeptCalculationGipAfterStageChange(options: {
 }
 
 /**
- * When opening the «На заполнении ГИПа» task UI — restore selected department
- * rows and create ГИП rows before the assignee works on related asks.
+ * When opening a TKP task — heal stage roots, then sync ГИП + selected
+ * department rows with the host «Стадия/отделы» draft.
  */
 export async function maybeEnsureDeptCalculationGipForTask(options: {
   hostEntity: Entity;
@@ -134,14 +139,18 @@ export async function maybeEnsureDeptCalculationGipForTask(options: {
 
 export { tkpStageDepartmentRootsMissing } from "./heal-tkp-stage-roots";
 
+/** Stage after choose-dept «Готово» — live names vary («Расчёт отделами», …). */
 function isDeptCalcStageName(name: string): boolean {
   const normalized = name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
-  return normalized.includes("заполнении отделами");
+  if (!normalized || normalized.includes("выбор отдел")) return false;
+  if (normalized.includes("заполнении отделами")) return true;
+  if (normalized.includes("расчет отделами")) return true;
+  return normalized.includes("отделами") && normalized.includes("расчет");
 }
 
 /**
- * Step 6 → «На заполнении отделами»: write stage×department rows (with
- * руководители) before SQL fieldEnter spawns step 7.
+ * Step 6 → dept-calc stage: write stage×department rows (with руководители)
+ * before SQL fieldEnter spawns step 7 (safety net if draft sync lagged).
  */
 registerBeforeAutomationStageSpawnHook(async (args) => {
   const entities = getEntityConfig().entities;
@@ -191,6 +200,7 @@ registerBeforeAutomationStageSpawnHook(async (args) => {
       ...(liveParent?.values ?? {}),
       ...args.values,
       [groupsField.id]: groupsValue,
+      ...(stageField ? { [stageField.id]: args.destinationStageId } : null),
     },
     authUserId: liveParent?.authUserId ?? null,
     createdBy: liveParent?.createdBy ?? null,
@@ -228,9 +238,9 @@ registerBeforeAutomationStageSpawnHook(async (args) => {
       "Не у всех отделов есть руководитель. Заполните справочник отделов и ГИП лида — иначе задания расчёта некому выдать.",
     );
   }
-});
+}, "tkp-gip-dept-calc-stage-spawn");
 
-/** Wire task-complete → ensure ГИП (FSD: feature registers into entity hook). */
+/** Wire task-complete → sync ГИП + selected departments with host tree. */
 registerAfterAutomationTaskCompleteHook(
   async ({ entityId, recordId, values, triggerOptionId }) => {
     const entities = getEntityConfig().entities;
@@ -254,4 +264,5 @@ registerAfterAutomationTaskCompleteHook(
       triggerOptionId,
     });
   },
+  "tkp-gip-dept-calc-after-complete",
 );

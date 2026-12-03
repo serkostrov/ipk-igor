@@ -59,6 +59,7 @@ import {
   ENTITY_TABLE_ACTIONS_WIDTH,
   getEntityTableHeaderMinWidth,
 } from "@/pages/entity/lib/table-column-width";
+import { resolveEntityTableColumnLayout } from "@/pages/entity/lib/resolve-table-column-layout";
 import {
   createAskMultiNestedSlot,
   type AutomationCreateAskNestedSlot,
@@ -484,9 +485,22 @@ function CreateAskDraftsTable({
       sortable: false,
     });
   });
+  const fixedColsWidth = ENTITY_TABLE_ACTIONS_WIDTH;
+  const percentLayout = resolveEntityTableColumnLayout(
+    columns.map((column, index) => ({
+      tableWidthPercent: column.fields[0]?.tableWidthPercent ?? null,
+      minWidthPx: columnMinWidths[index] ?? 72,
+    })),
+    fixedColsWidth,
+  );
   const tableMinWidth =
-    columnMinWidths.reduce((sum, width) => sum + width, 0) +
-    ENTITY_TABLE_ACTIONS_WIDTH;
+    columnMinWidths.reduce((sum, width) => sum + width, 0) + fixedColsWidth;
+  const tableWidthStyle = percentLayout.usesPercentLayout
+    ? percentLayout.tableWidthStyle
+    : {
+        width: `max(100%, ${tableMinWidth}px)`,
+        minWidth: tableMinWidth,
+      };
 
   if (columns.length === 0) {
     return (
@@ -501,19 +515,20 @@ function CreateAskDraftsTable({
       <Table
         className="table-fixed text-[13px]"
         containerClassName="overflow-visible"
-        style={{
-          width: `max(100%, ${tableMinWidth}px)`,
-          minWidth: tableMinWidth,
-        }}
+        style={tableWidthStyle}
       >
         <colgroup>
           {columns.map((column, index) => (
             <col
               key={column.id}
-              style={{
-                width: columnMinWidths[index],
-                minWidth: columnMinWidths[index],
-              }}
+              style={
+                percentLayout.usesPercentLayout
+                  ? percentLayout.colStyles[index]
+                  : {
+                      width: columnMinWidths[index],
+                      minWidth: columnMinWidths[index],
+                    }
+              }
             />
           ))}
           <col
@@ -529,10 +544,14 @@ function CreateAskDraftsTable({
               <TableHead
                 key={column.id}
                 className={cn(dataTableHeadClass, index === 0 && "pl-3.5")}
-                style={{
-                  width: columnMinWidths[index],
-                  minWidth: columnMinWidths[index],
-                }}
+                style={
+                  percentLayout.usesPercentLayout
+                    ? percentLayout.colStyles[index]
+                    : {
+                        width: columnMinWidths[index],
+                        minWidth: columnMinWidths[index],
+                      }
+                }
               >
                 {column.label}
               </TableHead>

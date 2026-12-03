@@ -17,14 +17,19 @@ import {
 } from "@/shared/ui/popover";
 import type { PaymentCalendarSummary, PaymentRow } from "../model/types";
 import { cn } from "@/shared/lib/cn";
-import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
+import { dateOrDash } from "../../deal-card/model/format";
 import { DealRecordLink, DealStatusBadge } from "../../deal-card/ui/shared";
-import { getPaidAmount, paymentDeviation } from "../model/amounts";
+import {
+  addPaymentAmounts,
+  getPaidAmount,
+  getPaymentAmountDeviation,
+  getRemainingAmount,
+  type PaymentAmountMode,
+} from "../model/amounts";
 import { KIND_LABELS, STATUS_VIEW } from "../model/labels";
 import { lastReceiptDate } from "../model/schedule";
 import {
   PAYMENT_TABLE_COLUMNS,
-  PAYMENT_TABLE_MIN_WIDTH,
   tableCellClass,
   tableFootCellClass,
   tableFootLabelClass,
@@ -32,15 +37,8 @@ import {
   tableHeadClass,
 } from "./table-styles";
 import type { PaymentTableProps } from "./types";
-import {
-  PaymentAmountBreakdown,
-  PaymentDeviationValue,
-} from "./PaymentAmountBreakdown";
-
-const PLAN_COLUMN = 8;
-const FACT_COLUMN = 10;
-const DEVIATION_COLUMN = 11;
-const REMAINING_COLUMN = 12;
+import { PaymentDeviationValue } from "./PaymentDeviationValue";
+import { formatPaymentAmount } from "./format-payment-amount";
 
 /** «5 раб. дн.» / «10 кал. дн.»; «—», когда срок не задан. */
 function formatPeriod(days: number, kind: "calendar" | "business") {
@@ -55,6 +53,8 @@ export function PaymentTable({
   stageEntityId,
   ddsEntityId,
   totals,
+  amountMode = "gross",
+  showDeviations = true,
   onReceive,
   onOpenRecord,
 }: PaymentTableProps & {
@@ -63,29 +63,44 @@ export function PaymentTable({
     "planned" | "received" | "expected" | "overdue"
   >;
   onReceive?: (row: PaymentRow) => void;
+  amountMode?: PaymentAmountMode;
+  showDeviations?: boolean;
 }) {
-  const footTotals: Partial<Record<number, ReactNode>> = {
-    [PLAN_COLUMN]: <PaymentAmountBreakdown amount={totals.planned} />,
-    [FACT_COLUMN]: <PaymentAmountBreakdown amount={totals.received} />,
-    [DEVIATION_COLUMN]: (
+  const columns = PAYMENT_TABLE_COLUMNS.filter(
+    ({ key }) => key !== "deviation" || showDeviations,
+  );
+  const tableWidth = columns.reduce((width, column) => width + column.width, 0);
+  const footTotals: Partial<
+    Record<(typeof PAYMENT_TABLE_COLUMNS)[number]["key"], ReactNode>
+  > = {
+    plan: formatPaymentAmount(totals.planned, amountMode),
+    fact: formatPaymentAmount(totals.received, amountMode),
+    deviation: (
       <PaymentDeviationValue
-        value={paymentDeviation(totals.planned.amount, totals.received.amount)}
+        value={getPaymentAmountDeviation(
+          totals.planned,
+          totals.received,
+          amountMode,
+        )}
       />
     ),
-    [REMAINING_COLUMN]: moneyOrDash(totals.expected + totals.overdue),
+    remaining: formatPaymentAmount(
+      addPaymentAmounts(totals.expected, totals.overdue),
+      amountMode,
+    ),
   };
 
   return (
     <Table
       className="table-fixed text-[13px]"
       containerClassName="overflow-visible"
-      style={{ minWidth: PAYMENT_TABLE_MIN_WIDTH }}
+      style={{ minWidth: tableWidth }}
     >
       <TableHeader>
         <TableRow className="border-0 hover:bg-transparent">
-          {PAYMENT_TABLE_COLUMNS.map((column) => (
+          {columns.map((column) => (
             <TableHead
-              key={column.label}
+              key={column.key}
               className={tableHeadClass}
               style={{ width: column.width }}
             >
@@ -97,6 +112,7 @@ export function PaymentTable({
       <TableBody className="[&_tr:last-child]:border-b">
         {rows.map((row) => {
           const { stage } = row;
+          const received = getPaidAmount(row);
           const status = STATUS_VIEW[row.status];
           const firstReceipt = row.receipts[0];
           const receipt = firstReceipt
@@ -156,21 +172,23 @@ export function PaymentTable({
                   : "—"}
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
-                <PaymentAmountBreakdown amount={row} />
+                {formatPaymentAmount(row, amountMode)}
               </TableCell>
+              {showDeviations ? (
+                <TableCell className={cn(tableCellClass, "tabular-nums")}>
+                  <PaymentDeviationValue
+                    value={getPaymentAmountDeviation(row, received, amountMode)}
+                  />
+                </TableCell>
+              ) : null}
               <TableCell className={tableCellClass}>
                 {dateOrDash(lastReceiptDate(row, receiptsById))}
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
-                <PaymentAmountBreakdown amount={getPaidAmount(row)} />
+                {formatPaymentAmount(received, amountMode)}
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
-                <PaymentDeviationValue
-                  value={paymentDeviation(row.amount, row.paid)}
-                />
-              </TableCell>
-              <TableCell className={cn(tableCellClass, "tabular-nums")}>
-                {moneyOrDash(row.remaining)}
+                {formatPaymentAmount(getRemainingAmount(row), amountMode)}
               </TableCell>
               <TableCell className={cn(tableCellClass, "tabular-nums")}>
                 {row.overdueDays > 0 ? row.overdueDays : "—"}
@@ -220,9 +238,9 @@ export function PaymentTable({
                                       {dateOrDash(item?.date)}
                                     </p>
                                   </div>
-                                  <div className="w-36 shrink-0">
-                                    <PaymentAmountBreakdown amount={share} />
-                                  </div>
+                                  <span className="shrink-0 tabular-nums">
+                                    {formatPaymentAmount(share, amountMode)}
+                                  </span>
                                 </li>
                               );
                             })}
@@ -252,15 +270,15 @@ export function PaymentTable({
       </TableBody>
       <TableFooter className={tableFooterClass}>
         <TableRow className="h-9 hover:bg-transparent">
-          {PAYMENT_TABLE_COLUMNS.map((column, index) => (
+          {columns.map((column, index) => (
             <TableCell
-              key={column.label}
+              key={column.key}
               className={cn(tableFootCellClass, "py-1 tabular-nums")}
             >
               {index === 0 ? (
                 <span className={tableFootLabelClass}>По строкам</span>
               ) : (
-                footTotals[index]
+                footTotals[column.key]
               )}
             </TableCell>
           ))}

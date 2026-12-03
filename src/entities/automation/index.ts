@@ -154,6 +154,8 @@ export {
   createAutomationTemplateId,
   automationOutcomeHasConditions,
   AUTOMATION_STAGE_TASK_RELEASE_LABELS,
+  createAutomationStageTransitionBranch,
+  createAutomationStageTransitionBranchId,
   createAutomationStageTransitionId,
   createDefaultProcess,
   defaultActionsOutcomes,
@@ -164,6 +166,8 @@ export {
   emptyAutomationConfig,
   emptyAutomationOutcomeFieldAccess,
   getStageTaskRelease,
+  getStageTransitionPrimaryConditions,
+  getStageTransitionPrimaryToOptionId,
   normalizeAutomationCanvasLayout,
   normalizeAutomationConfig,
   normalizeAutomationNotificationRule,
@@ -179,6 +183,7 @@ export {
   normalizeAutomationStageTransitions,
   normalizeAutomationTaskHighlightNote,
   normalizeAutomationTaskTemplate,
+  stageTransitionBranchTargets,
   type AutomationCanvasLayout,
   type AutomationCanvasNodePositions,
   type AutomationConfig,
@@ -203,6 +208,7 @@ export {
   type AutomationStageTaskRelease,
   type AutomationStageTaskReleaseMap,
   type AutomationStageTransition,
+  type AutomationStageTransitionBranch,
   type AutomationTask,
   type AutomationTaskHighlightNote,
   type AutomationLaunchPhase,
@@ -304,10 +310,13 @@ export {
   fetchAutomationTask,
   fetchAutomationTaskAttachments,
   fetchAutomationTaskTimeSessions,
+  fetchAutomationTaskTimeHoursByRecordIds,
+  automationTaskSecondsToHours,
   ensureAutomationBeforeEnterPrep,
   fetchAutomationTasks,
   fetchAutomationNotifications,
   fetchOpenAutomationTaskTimeSession,
+  fetchOpenAutomationTaskTimeSessionsForUser,
   markAutomationNotificationRead,
   registerOverdueAutomationTasksRpc,
   startAutomationTaskTimeSession,
@@ -317,7 +326,13 @@ export {
   setAutomationTasksHighlightNote,
   completeAutomationTaskRpc,
   type AutomationTaskTimeSession,
+  type RunningAutomationTaskTimer,
 } from "./api/automation-tasks-api";
+export {
+  getRunningAutomationTimersVersion,
+  notifyRunningAutomationTimersChanged,
+  subscribeRunningAutomationTimers,
+} from "./model/running-automation-timers-store";
 export {
   initAutomationConfig,
   reloadAutomationConfig,
@@ -340,12 +355,15 @@ export {
   useAutomationConfig,
   useAutomationError,
   useAutomationStatus,
+  useRunningAutomationTimers,
 } from "./hooks/use-automations";
 export { AssigneeEditor } from "./ui/AssigneeEditor";
 export { UserFieldPathPicker } from "./ui/UserFieldPathPicker";
 export {
   formatUserFieldPathLabel,
   pathFromAssigneeSelection,
+  pathFromUserLookupField,
+  userLookupPathOptions,
   type UserFieldPath,
   type UserFieldPathDirect,
   type UserFieldPathRelated,

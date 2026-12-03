@@ -66,7 +66,10 @@ function isReturnOutcome(label: string | null | undefined): boolean {
 export function registerTkpApprovalAfterCompleteHook(): void {
   if (registered) return;
   registered = true;
-  registerAfterAutomationTaskCompleteHook(handleTkpApprovalAfterComplete);
+  registerAfterAutomationTaskCompleteHook(
+    handleTkpApprovalAfterComplete,
+    "tkp-approval",
+  );
 }
 
 export async function handleTkpApprovalAfterComplete(args: {

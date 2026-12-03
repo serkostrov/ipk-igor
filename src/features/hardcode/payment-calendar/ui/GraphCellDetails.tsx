@@ -4,10 +4,12 @@ import {
   TimelineGroupRecordsDialog,
   type TimelineCellRow,
 } from "@/pages/entity/ui/TimelineGroupRecordsDialog";
-import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
+import { dateOrDash } from "../../deal-card/model/format";
+import { getRemainingAmount, type PaymentAmountMode } from "../model/amounts";
 import { KIND_LABELS, STATUS_VIEW } from "../model/labels";
 import type { PaymentRow } from "../model/types";
 import type { OpenRecord } from "./types";
+import { formatPaymentAmount } from "./format-payment-amount";
 
 export type GraphCellSelection = {
   label: string;
@@ -17,6 +19,7 @@ export type GraphCellSelection = {
 
 export function GraphCellDetails({
   selection,
+  amountMode,
   onClose,
   entity,
   stageEntityId,
@@ -25,6 +28,7 @@ export function GraphCellDetails({
   onReceive,
 }: {
   selection: GraphCellSelection;
+  amountMode: PaymentAmountMode;
   onClose: () => void;
   entity: Entity;
   stageEntityId?: string;
@@ -42,9 +46,9 @@ export function GraphCellDetails({
         period: [
           dateOrDash(row.dueDate),
           STATUS_VIEW[row.status].label,
-          "Остаток " + moneyOrDash(row.remaining),
+          "Остаток " + formatPaymentAmount(getRemainingAmount(row), amountMode),
         ].join(" · "),
-        amount: moneyOrDash(row.amount),
+        amount: formatPaymentAmount(row, amountMode),
         onOpen:
           stageEntityId && onOpenRecord
             ? () => onOpenRecord(stageEntityId, row.stage.id)
@@ -62,6 +66,7 @@ export function GraphCellDetails({
       })),
     [
       selection.rows,
+      amountMode,
       stageEntityId,
       planRecordOf,
       onOpenRecord,

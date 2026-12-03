@@ -28,5 +28,3 @@ export const STATUS_COLORS: Record<PaymentStatus, string> = {
   overdue: "#ef4444",
   overpaid: "#8b5cf6",
 };
-
-export const UNALLOCATED_LABEL = "Нераспределённые";

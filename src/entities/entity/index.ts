@@ -797,6 +797,7 @@ export {
   subscribeEntityConfig,
   updateEntity,
   updateEntityField,
+  updateEntityTableColumnWidths,
   convertTabLinkRelationFieldToLookup,
   updateEntityFieldGroup,
   updateEntityListOption,
@@ -828,6 +829,14 @@ export {
 } from "./model/record-queries";
 export { resolveEntityRecordClosure } from "./model/record-closure";
 export { getRecordPrimeVersion } from "./model/record-prime-store";
+export {
+  claimAutomationTimeHoursIds,
+  getAutomationTimeHours,
+  getAutomationTimeHoursVersion,
+  invalidateAutomationTimeHours,
+  setAutomationTimeHours,
+  subscribeAutomationTimeHours,
+} from "./model/automation-time-hours-store";
 export {
   useTkpGipExtrasResolver,
   useTkpGipLeadContext,

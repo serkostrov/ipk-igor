@@ -1,11 +1,14 @@
 /**
- * Promotes «Общий срок расчёта» into the automation task fill form
+ * Promotes «Общий срок выполнения работ» into the automation task fill form
  * (not buried only inside the TKP «Расчёт ГИПа» card).
+ *
+ * Rendered only on GIP fill tasks — the assignee must see it even when their
+ * role matrix hides «Расчёт ГИПа» on the record card (e.g. «руководитель
+ * отдела» who heads the GIP department).
  */
 
 import { useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { useCurrentRole } from "@/entities/access";
 import {
   getEntityRecordById,
   updateEntityRecord,
@@ -18,7 +21,6 @@ import {
   readTkpGipExecutionDurationDays,
   writeTkpGipExecutionDurationPatch,
 } from "../model/match-related";
-import { resolveTkpReviewCostVisibility } from "../model/visibility";
 
 export function TkpGipExecutionDurationAsk({
   entity,
@@ -31,11 +33,6 @@ export function TkpGipExecutionDurationAsk({
   readOnly?: boolean;
   required?: boolean;
 }) {
-  const role = useCurrentRole();
-  const visibility = useMemo(
-    () => resolveTkpReviewCostVisibility(role, entity.id),
-    [entity.id, role],
-  );
   const { entities } = useEntityConfig();
 
   const liveEntity = useMemo(
@@ -48,8 +45,6 @@ export function TkpGipExecutionDurationAsk({
   );
   const liveRecord =
     liveRecordValue.status === "ready" ? liveRecordValue.value : record;
-
-  if (!visibility.showGipCalculation) return null;
 
   const days = readTkpGipExecutionDurationDays(liveRecord.values, liveEntity);
   const canEdit = !readOnly;

@@ -250,11 +250,6 @@ export function getFieldTypeSettingsError(
       return "Выберите поле для расчёта";
     }
   }
-  if (type === "timeHours") {
-    if (!entity || !getEntityTimeTracking(entity, entities)) {
-      return "Сначала настройте вкладку «Учёт времени»";
-    }
-  }
   if (type === "relatedTimeHours") {
     const config = draft.relatedTimeHours;
     if (!config) return "Выберите источник суммирования";

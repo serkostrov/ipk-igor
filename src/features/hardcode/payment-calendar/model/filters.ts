@@ -1,11 +1,12 @@
-import { roundMoney } from "../../deal-card/model/calculations";
 import {
   addPaymentAmounts,
   getPaidAmount,
+  getRemainingAmount,
   ZERO_PAYMENT_AMOUNT,
 } from "./amounts";
 import type { ReceiptRow } from "./receipt-rows";
 import type {
+  PaymentAmount,
   PaymentCalendar,
   PaymentCalendarFilters,
   PaymentCalendarSummary,
@@ -22,7 +23,7 @@ export const EMPTY_PAYMENT_FILTERS: PaymentCalendarFilters = {
   counterpartyId: null,
   contractId: null,
   stageId: null,
-  section: null,
+  status: null,
 };
 
 function inPeriod(date: string | null, filters: PaymentCalendarFilters) {
@@ -42,7 +43,7 @@ function matchesSearch(
   return texts.some((text) => text?.toLocaleLowerCase("ru").includes(needle));
 }
 
-/** Фильтры, кроме раздела (счётчики разделов не зависят от выбранного). */
+/** Фильтры платежа, общие для всех статусов. */
 function matchesPaymentDetails(
   row: PaymentRow,
   filters: PaymentCalendarFilters,
@@ -96,10 +97,7 @@ export function filterPaymentRows(
   rows: readonly PaymentRow[],
   filters: PaymentCalendarFilters,
 ): PaymentRow[] {
-  const status =
-    filters.section && filters.section !== "unallocated"
-      ? filters.section
-      : null;
+  const { status } = filters;
   return rows.filter(
     (row) => matchesBase(row, filters) && (!status || row.status === status),
   );
@@ -110,6 +108,10 @@ export function filterUnallocated(
   filters: PaymentCalendarFilters,
 ): UnallocatedReceipt[] {
   return items.filter((item) => matchesUnallocated(item, filters));
+}
+
+export function summarizeUnallocated(items: readonly UnallocatedReceipt[]) {
+  return items.reduce(addPaymentAmounts, ZERO_PAYMENT_AMOUNT);
 }
 
 export function filterReceiptRows(
@@ -149,35 +151,36 @@ export function countByStatus(
   return counts;
 }
 
-function sum(rows: readonly PaymentRow[], pick: (row: PaymentRow) => number) {
-  return roundMoney(rows.reduce((total, row) => total + pick(row), 0));
+function sum(
+  rows: readonly PaymentRow[],
+  pick: (row: PaymentRow) => PaymentAmount,
+) {
+  return rows.reduce(
+    (total, row) => addPaymentAmounts(total, pick(row)),
+    ZERO_PAYMENT_AMOUNT,
+  );
 }
 
 export function summarizePayments(
   rows: readonly PaymentRow[],
-  unallocated: readonly UnallocatedReceipt[],
 ): PaymentCalendarSummary {
   const unpaid = rows.filter((row) => row.remaining > 0);
   return {
     planned: rows.reduce(addPaymentAmounts, ZERO_PAYMENT_AMOUNT),
-    received: rows.reduce(
-      (total, row) => addPaymentAmounts(total, getPaidAmount(row)),
-      ZERO_PAYMENT_AMOUNT,
-    ),
+    received: sum(rows, getPaidAmount),
     expected: sum(
       unpaid.filter((row) => row.status !== "overdue"),
-      (row) => row.remaining,
+      getRemainingAmount,
     ),
     overdue: sum(
       unpaid.filter((row) => row.status === "overdue"),
-      (row) => row.remaining,
+      getRemainingAmount,
     ),
     partial: sum(
       unpaid.filter((row) => row.paid > 0),
-      (row) => row.paid,
+      getPaidAmount,
     ),
     unpaidCount: unpaid.length,
-    unallocated: unallocated.reduce(addPaymentAmounts, ZERO_PAYMENT_AMOUNT),
   };
 }
 
@@ -185,32 +188,22 @@ export function summarizePaymentPeriod(
   calendar: PaymentCalendar,
   filters: PaymentCalendarFilters,
 ): PaymentCalendarSummary {
-  const unallocated = filterUnallocated(calendar.unallocated, filters);
-  const plannedRows =
-    filters.section === "unallocated"
-      ? []
-      : filterPaymentRows(calendar.rows, filters);
-  const totals = summarizePayments(plannedRows, unallocated);
-  let received =
-    filters.section != null && filters.section !== "unallocated"
-      ? ZERO_PAYMENT_AMOUNT
-      : totals.unallocated;
-  if (filters.section !== "unallocated") {
-    for (const row of calendar.rows) {
+  const totals = summarizePayments(filterPaymentRows(calendar.rows, filters));
+  let received = ZERO_PAYMENT_AMOUNT;
+  for (const row of calendar.rows) {
+    if (
+      !matchesPaymentDetails(row, filters) ||
+      (filters.status && row.status !== filters.status)
+    )
+      continue;
+    for (const share of row.receipts) {
       if (
-        !matchesPaymentDetails(row, filters) ||
-        (filters.section && row.status !== filters.section)
-      )
-        continue;
-      for (const share of row.receipts) {
-        if (
-          inPeriod(
-            calendar.receiptsById.get(share.receiptId)?.date ?? null,
-            filters,
-          )
-        ) {
-          received = addPaymentAmounts(received, share);
-        }
+        inPeriod(
+          calendar.receiptsById.get(share.receiptId)?.date ?? null,
+          filters,
+        )
+      ) {
+        received = addPaymentAmounts(received, share);
       }
     }
   }

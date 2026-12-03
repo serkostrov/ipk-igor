@@ -14,18 +14,14 @@ import {
   SelectValue,
 } from "@/shared/ui/select";
 import { cn } from "@/shared/lib/cn";
-import { STATUS_ORDER, STATUS_VIEW, UNALLOCATED_LABEL } from "../model/labels";
+import { STATUS_ORDER, STATUS_VIEW } from "../model/labels";
 import type {
   PaymentCalendarFilters,
-  PaymentCalendarSection,
+  PaymentStatus,
   RecordRef,
 } from "../model/types";
 
 const ALL = "__all__";
-const SECTION_ORDER: readonly PaymentCalendarSection[] = [
-  ...STATUS_ORDER,
-  "unallocated",
-];
 
 function RefFilter({
   id,
@@ -75,7 +71,8 @@ export function PaymentFilterBar({
   counterpartyOptions,
   contractOptions,
   stageOptions,
-  sectionCounts,
+  showReferenceFilters,
+  statusCounts,
   onChange,
   onReset,
 }: {
@@ -84,8 +81,8 @@ export function PaymentFilterBar({
   counterpartyOptions: readonly RecordRef[];
   contractOptions: readonly RecordRef[];
   stageOptions: readonly RecordRef[];
-  /** Количество платежей по статусам и нераспределённых операций. */
-  sectionCounts?: Record<PaymentCalendarSection, number>;
+  showReferenceFilters: boolean;
+  statusCounts?: Record<PaymentStatus, number>;
   onChange: (patch: Partial<PaymentCalendarFilters>) => void;
   onReset: () => void;
 }) {
@@ -93,15 +90,12 @@ export function PaymentFilterBar({
     filters.search.trim() !== "" ||
     filters.dateFrom !== "" ||
     filters.dateTo !== "" ||
-    (sectionCounts != null &&
+    (showReferenceFilters &&
       (filters.legalId != null ||
         filters.counterpartyId != null ||
         filters.contractId != null ||
-        filters.stageId != null ||
-        filters.section != null));
-  const sectionLabel = (section: PaymentCalendarSection) =>
-    section === "unallocated" ? UNALLOCATED_LABEL : STATUS_VIEW[section].label;
-  const selectedSection = filters.section;
+        filters.stageId != null)) ||
+    (statusCounts != null && filters.status != null);
 
   return (
     <div className="grid shrink-0 grid-cols-2 items-center gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6">
@@ -129,7 +123,7 @@ export function PaymentFilterBar({
         to={filters.dateTo}
         onChange={(dateFrom, dateTo) => onChange({ dateFrom, dateTo })}
       />
-      {sectionCounts ? (
+      {showReferenceFilters ? (
         <>
           <RefFilter
             id="payment-calendar-legal"
@@ -159,42 +153,41 @@ export function PaymentFilterBar({
             options={stageOptions}
             onChange={(stageId) => onChange({ stageId })}
           />
-          <Select
-            value={selectedSection ?? ALL}
-            onValueChange={(next) =>
-              onChange({
-                section:
-                  next === ALL
-                    ? null
-                    : (String(next) as PaymentCalendarSection),
-              })
-            }
-          >
-            <SelectTrigger
-              id="payment-calendar-status"
-              size="sm"
-              className={filterControlClass}
-              aria-label="Фильтр: Статус"
-            >
-              <SelectValue>
-                <FilterValueLabel
-                  label="Статус"
-                  value={
-                    selectedSection ? sectionLabel(selectedSection) : "все"
-                  }
-                />
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={ALL}>Все</SelectItem>
-              {SECTION_ORDER.map((section) => (
-                <SelectItem key={section} value={section}>
-                  {sectionLabel(section)} ({sectionCounts[section]})
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
         </>
+      ) : null}
+      {statusCounts ? (
+        <Select
+          value={filters.status ?? ALL}
+          onValueChange={(next) =>
+            onChange({
+              status: STATUS_ORDER.find((status) => status === next) ?? null,
+            })
+          }
+        >
+          <SelectTrigger
+            id="payment-calendar-status"
+            size="sm"
+            className={filterControlClass}
+            aria-label="Фильтр: Статус"
+          >
+            <SelectValue>
+              <FilterValueLabel
+                label="Статус"
+                value={
+                  filters.status ? STATUS_VIEW[filters.status].label : "все"
+                }
+              />
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>Все</SelectItem>
+            {STATUS_ORDER.map((status) => (
+              <SelectItem key={status} value={status}>
+                {STATUS_VIEW[status].label} ({statusCounts[status]})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ) : null}
       {hasActive ? (
         <Button

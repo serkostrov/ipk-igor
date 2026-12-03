@@ -20,6 +20,7 @@ import {
   FINANCE_DASHBOARDS_ITEM_ID,
   PROJECT_TIMESHEET_ITEM_ID,
   PAYMENT_CALENDAR_ITEM_ID,
+  PAYMENT_CALENDAR_LABEL,
   NOTIFICATIONS_ITEM_ID,
   SETTINGS_ITEM_ID,
   walkMenuGroups,
@@ -108,10 +109,14 @@ function normalizeChildEntries(entries: MenuEntry[] | undefined): MenuEntry[] {
 
 export function normalizeItemEntry(item: MenuItem): MenuItemEntry {
   const nested = normalizeChildEntries(item.entries);
+  const label = item.label.trim();
   return {
     type: "item",
     id: item.id,
-    label: item.label.trim() || "Новый пункт",
+    label:
+      item.id === PAYMENT_CALENDAR_ITEM_ID && label === "Платёжный календарь"
+        ? PAYMENT_CALENDAR_LABEL
+        : label || "Новый пункт",
     icon: isMenuIconName(item.icon) ? item.icon : DEFAULT_MENU_ITEM_ICON,
     ...(nested.length > 0 ? { entries: nested } : {}),
   };
@@ -165,7 +170,7 @@ const SYSTEM_PAGE_ITEMS: MenuItem[] = [
   { id: PROJECT_TIMESHEET_ITEM_ID, label: "Табель времени", icon: "calendar" },
   {
     id: PAYMENT_CALENDAR_ITEM_ID,
-    label: "Платёжный календарь",
+    label: PAYMENT_CALENDAR_LABEL,
     icon: "banknote",
   },
 ];
