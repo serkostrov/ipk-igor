@@ -3,6 +3,7 @@ import { Button } from "@/shared/ui/button";
 import { useNow } from "@/shared/hooks/use-now";
 import { cn } from "@/shared/lib/cn";
 import { formatElapsed } from "@/shared/lib/datetime";
+import { notifyError } from "@/shared/lib/notify";
 import {
   stopAutomationTaskTimeSession,
   useRunningAutomationTimers,
@@ -44,8 +45,12 @@ function toEntityItem(
       record && onOpenRecord
         ? () => onOpenRecord(running.entity.id, record.id)
         : undefined,
-    onStop: () => {
-      void stopRunningTimer();
+    onStop: async () => {
+      try {
+        await stopRunningTimer();
+      } catch (error) {
+        notifyError("Не удалось остановить таймер", error);
+      }
     },
   };
 }
@@ -60,8 +65,12 @@ function toAutomationItem(
     title: timer.taskName.trim() || "Задание",
     startedAt: timer.startedAt,
     onOpen: onOpenTask ? () => onOpenTask(timer.taskId) : undefined,
-    onStop: () => {
-      void stopAutomationTaskTimeSession(timer.sessionId);
+    onStop: async () => {
+      try {
+        await stopAutomationTaskTimeSession(timer.sessionId);
+      } catch (error) {
+        notifyError("Не удалось остановить таймер", error);
+      }
     },
   };
 }

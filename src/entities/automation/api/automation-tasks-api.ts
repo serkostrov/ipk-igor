@@ -554,14 +554,21 @@ export async function stopAutomationTaskTimeSession(
   sessionId: string,
 ): Promise<void> {
   const client = requireClient();
+  const id = sessionId.trim();
+  if (!id) return;
+
   const { data, error: loadError } = await client
     .from("automation_task_time_sessions")
     .select("started_at")
-    .eq("id", sessionId)
+    .eq("id", id)
     .is("ended_at", null)
     .maybeSingle();
   if (loadError) throw loadError;
-  if (!data) return;
+  if (!data) {
+    // Already closed elsewhere (e.g. sidebar vs task panel) — still sync UI.
+    notifyRunningAutomationTimersChanged();
+    return;
+  }
 
   const startedAt = new Date(
     String((data as { started_at: string }).started_at),
@@ -577,7 +584,7 @@ export async function stopAutomationTaskTimeSession(
       ended_at: endedAt.toISOString(),
       seconds,
     })
-    .eq("id", sessionId)
+    .eq("id", id)
     .is("ended_at", null);
   if (error) throw error;
   notifyRunningAutomationTimersChanged();

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { Clock, ClockPlus, Play, Square } from "lucide-react";
 import {
   addAutomationTaskTimeSession,
   fetchAutomationTaskTimeSessions,
+  getRunningAutomationTimersVersion,
   startAutomationTaskTimeSession,
   stopAutomationTaskTimeSession,
+  subscribeRunningAutomationTimers,
   type AutomationTaskTimeSession,
 } from "@/entities/automation";
 import { invalidateAutomationTimeHours } from "@/entities/entity";
@@ -79,17 +81,27 @@ export function TaskTimeSessionsPanel({
   const [busy, setBusy] = useState(false);
   const [manualOpen, setManualOpen] = useState(false);
   const [manualMinutes, setManualMinutes] = useState("15");
+  // Sidebar start/stop notifies this store — reload so the open task stays in sync.
+  const timersVersion = useSyncExternalStore(
+    subscribeRunningAutomationTimers,
+    getRunningAutomationTimersVersion,
+    getRunningAutomationTimersVersion,
+  );
 
-  async function reload() {
-    const next = await fetchAutomationTaskTimeSessions(taskId);
-    setSessions(next);
+  function invalidateHostHours() {
     const entityId = hostEntityId?.trim();
     const recordId = hostRecordId?.trim();
     if (entityId && recordId) {
       invalidateAutomationTimeHours({ entityId, recordId });
-    } else {
-      invalidateAutomationTimeHours();
+      return;
     }
+    invalidateAutomationTimeHours();
+  }
+
+  async function reload() {
+    const next = await fetchAutomationTaskTimeSessions(taskId);
+    setSessions(next);
+    invalidateHostHours();
   }
 
   useEffect(() => {
@@ -97,7 +109,15 @@ export function TaskTimeSessionsPanel({
     void (async () => {
       try {
         const next = await fetchAutomationTaskTimeSessions(taskId);
-        if (!cancelled) setSessions(next);
+        if (cancelled) return;
+        setSessions(next);
+        const entityId = hostEntityId?.trim();
+        const recordId = hostRecordId?.trim();
+        if (entityId && recordId) {
+          invalidateAutomationTimeHours({ entityId, recordId });
+        } else {
+          invalidateAutomationTimeHours();
+        }
       } catch {
         if (!cancelled) setSessions([]);
       }
@@ -105,7 +125,7 @@ export function TaskTimeSessionsPanel({
     return () => {
       cancelled = true;
     };
-  }, [taskId]);
+  }, [taskId, timersVersion, hostEntityId, hostRecordId]);
 
   const totalMs = useMemo(
     () =>

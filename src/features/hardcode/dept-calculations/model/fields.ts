@@ -153,9 +153,9 @@ export type DeptCalculationsSubtaskFields = {
 export function resolveDeptCalculationsHostFields(
   entity: Entity,
 ): DeptCalculationsHostFields {
-  const deadline = findField(entity, DEADLINE_KEYS, (field) =>
-    isEntityNumericFieldType(field.type),
-  );
+  // Prefer editable `number` — a rollup/formula that also matches «раб. дни»
+  // must not steal the host deadline input (rewrite would look broken).
+  const deadline = findNumericInputField(entity, DEADLINE_KEYS);
   const description = findField(
     entity,
     DESCRIPTION_KEYS,

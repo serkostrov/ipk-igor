@@ -231,12 +231,20 @@ export function TaskRelatedAskFields({
 }) {
   const role = useCurrentRole();
   const currentUserRecordId = useCurrentUserRecordId();
-  const restrictToOwnDepartments = isTkpDepartmentHeadRole(role);
+  /**
+   * GIP fill task (pinned duration): assignee acts as GIP for this form —
+   * full table + «Расчёт ГИПа», even if the role is «руководитель отдела»
+   * (head of the GIP department). Ordinary dept-fill tasks stay scoped.
+   */
+  const gipFillTaskParity = Boolean(pinGipExecutionDuration);
+  const restrictToOwnDepartments =
+    !gipFillTaskParity && isTkpDepartmentHeadRole(role);
   /** Chief / GD / commercial head: every dept visible, none editable. */
   const browseOnlyDeptCalcs = isTkpDeptCalculationsBrowseOnlyRole(role);
-  /** Lead GIP may edit «ГИП» rows; browse-only roles stay view-only. */
-  const forceLeadGip = isTkpLeadGipRole(role);
-  const forceShowAllDepartments = isTkpGipRole(role) || browseOnlyDeptCalcs;
+  /** Lead GIP (or GIP-fill assignee) may edit «ГИП» rows. */
+  const forceLeadGip = gipFillTaskParity || isTkpLeadGipRole(role);
+  const forceShowAllDepartments =
+    gipFillTaskParity || isTkpGipRole(role) || browseOnlyDeptCalcs;
   const viewerUserIds = useMemo(() => {
     const sessionId = getSessionUser()?.id ?? null;
     return [assigneeUserId, currentUserRecordId, sessionId].filter(
@@ -451,6 +459,9 @@ export function TaskRelatedAskFields({
               // «Общий срок» only via pinned ask on GIP fill — never in the
               // summary footer on department «Заполнить разбор ТКП».
               hideExecutionDuration
+              // GIP fill assignee must see the summary even when the role
+              // matrix hides it on the record card (dept-head of GIP).
+              forceShowGipCalculation={gipFillTaskParity}
             />
           ) : null}
           <div className="flex flex-col gap-0.5">
