@@ -86,8 +86,8 @@ export function CodexSettings() {
       <div>
         <h2 className="text-lg font-semibold">Подключение Codex</h2>
         <p className="text-sm text-muted-foreground">
-          Codex сможет создавать задачи в CRM от вашего имени: вы будете
-          постановщиком, исполнителя и срок он спросит у вас.
+          Codex сможет от вашего имени ставить и вести задачи (статусы,
+          комментарии, сроки) и публиковать новости в ленте.
         </p>
       </div>
       <div className="flex flex-col gap-2">
