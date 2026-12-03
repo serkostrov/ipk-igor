@@ -2530,6 +2530,8 @@ export function RecordEntityTabPanel({
                   setNestedCreateParentId(primary.id);
                   return;
                 }
+                // A single-record tab already shows the record in place.
+                if (singleRecord) return;
                 // Open the new card so the user can continue from the related entity.
                 onOpenRelation?.(linkedEntity.id, primary.id);
                 return;
