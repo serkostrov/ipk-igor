@@ -4,7 +4,10 @@ import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { z } from "npm:zod@3.25.76";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL");
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+// Newer self-hosted stacks pass the opaque secret key instead of the JWT one.
+const serviceRoleKey =
+  Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ??
+  Deno.env.get("SUPABASE_SECRET_KEY");
 const crmUrl = Deno.env.get("CODEX_CRM_URL");
 const database =
   supabaseUrl && serviceRoleKey
