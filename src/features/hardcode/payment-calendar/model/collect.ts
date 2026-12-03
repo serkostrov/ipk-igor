@@ -1,6 +1,5 @@
 import {
   getEntityRecordTitle,
-  getEntityLinkedRecords,
   getEntityRelationTargetId,
   getEntityTimelineSetup,
   getRecordFieldIds,
@@ -68,8 +67,8 @@ function readStages(
   ctx: EntityValueContext,
   sources: PaymentCalendarSources,
 ): CalendarStage[] {
-  const { stage: entity, contract, deal, details, article, settings } = sources;
-  if (!entity || !details) return [];
+  const { stage: entity, contract, deal, article, settings } = sources;
+  if (!entity) return [];
   const stage = settings.stage;
   const fields = {
     start: configuredField(entity, stage.start),
@@ -81,14 +80,11 @@ function readStages(
     rate: configuredField(entity, stage.rate),
     acceptance: configuredField(entity, stage.acceptance),
     acceptanceKind: configuredField(entity, stage.acceptanceKind),
-  };
-  const payment = settings.details;
-  const detailFields = {
-    advanceNet: configuredField(details, payment.advanceNet),
-    advanceGross: configuredField(details, payment.advanceGross),
-    advanceDate: configuredField(details, payment.advanceDate),
-    deferral: configuredField(details, payment.deferral),
-    deferralKind: configuredField(details, payment.deferralKind),
+    advanceNet: configuredField(entity, stage.advanceNet),
+    advanceGross: configuredField(entity, stage.advanceGross),
+    advanceDate: configuredField(entity, stage.advanceDate),
+    deferral: configuredField(entity, stage.deferral),
+    deferralKind: configuredField(entity, stage.deferralKind),
   };
 
   const setup = sources.dds ? getEntityTimelineSetup(sources.dds) : null;
@@ -149,19 +145,13 @@ function readStages(
   return ctx.getRecords(entity.id).map((record): CalendarStage => {
     const order = readConfiguredIds(ctx, entity, record, fields.order)[0];
     // Without a payment order the whole stage is due after its end, as the
-    // details formulas treat an empty advance.
+    // advance formulas treat an empty advance.
     const condition =
       order === settings.order.advance
         ? "advance"
         : order === settings.order.mixed
           ? "advance-postpay"
           : "postpay";
-    const [detail] = getEntityLinkedRecords(
-      ctx,
-      details.id,
-      payment.stage,
-      record.id,
-    );
     const contractRef = readRef(ctx, record, stageContract);
     const contractRecord =
       contract && contractRef?.entityId === contract.id
@@ -223,9 +213,7 @@ function readStages(
       (withoutVat != null
         ? roundMoney(withoutVat + (vat ?? (withoutVat * (rate ?? 0)) / 100))
         : null);
-    const detailNumber = (target: EntityField | null) =>
-      detail ? readNumber(ctx, details, detail, target) : null;
-    const advance = detailNumber(detailFields.advanceNet);
+    const advance = number(fields.advanceNet);
 
     return {
       id: record.id,
@@ -244,13 +232,10 @@ function readStages(
         cost != null
           ? resolveAmountWithoutVat(cost, withoutVat, vat, rate)
           : null,
-      advanceAmount:
-        advance == null ? null : detailNumber(detailFields.advanceGross),
+      advanceAmount: advance == null ? null : number(fields.advanceGross),
       advanceAmountWithoutVat: advance,
       advancePercent: null,
-      advanceDate: detail
-        ? readRaw(detail, detailFields.advanceDate) || null
-        : null,
+      advanceDate: readRaw(record, fields.advanceDate) || null,
       acceptanceDays: days(number(fields.acceptance)),
       acceptanceKind:
         stage.businessAcceptance &&
@@ -259,17 +244,15 @@ function readStages(
         )
           ? "business"
           : "calendar",
-      deferralDays: days(detailNumber(detailFields.deferral)),
-      deferralKind:
-        detail &&
-        readConfiguredIds(
-          ctx,
-          details,
-          detail,
-          detailFields.deferralKind,
-        ).includes(payment.businessDays)
-          ? "business"
-          : "calendar",
+      deferralDays: days(number(fields.deferral)),
+      deferralKind: readConfiguredIds(
+        ctx,
+        entity,
+        record,
+        fields.deferralKind,
+      ).includes(stage.businessDays)
+        ? "business"
+        : "calendar",
     };
   });
 }
