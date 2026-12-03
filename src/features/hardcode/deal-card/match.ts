@@ -6,6 +6,7 @@ import {
 } from "@/entities/entity";
 import { isDdsOperationsEntity } from "../dds/match";
 import { isProjectsEntity } from "../project-gantt/match";
+import type { ContractPaymentSettings } from "./model/contract-payment-settings";
 
 function normalizeName(value: string): string {
   return value
@@ -46,6 +47,7 @@ export function isDealsEntity(
 }
 
 export type DealCardSources = {
+  paymentSettings?: ContractPaymentSettings;
   /** Deal entity with the record's pinned schema (formulas as of creation). */
   deal: Entity;
   /** Live deal entity — fields added after the record was created. */
@@ -63,18 +65,32 @@ export type DealCardSources = {
 export function resolveDealCardSources(
   deal: Entity,
   entities: readonly Entity[],
+  settings?: ContractPaymentSettings | null,
 ): DealCardSources {
   const byKeys = (keys: readonly string[]) =>
     entities.find((entity) => entityMatches(entity, keys)) ?? null;
+  const paymentSettings =
+    settings?.dealEntityId === deal.id ? settings : undefined;
+  const byId = (id: string) =>
+    entities.find((entity) => entity.id === id) ?? null;
   return {
+    paymentSettings,
     deal,
     liveDeal: entities.find((entity) => entity.id === deal.id) ?? deal,
-    contract: byKeys(CONTRACT_KEYS),
-    stage: byKeys(STAGE_KEYS),
+    contract: paymentSettings
+      ? byId(paymentSettings.contractEntityId)
+      : byKeys(CONTRACT_KEYS),
+    stage: paymentSettings
+      ? byId(paymentSettings.stageEntityId)
+      : byKeys(STAGE_KEYS),
     act: byKeys(ACT_KEYS),
     request: byKeys(REQUEST_KEYS),
-    dds: entities.find((entity) => isDdsOperationsEntity(entity)) ?? null,
-    article: byKeys(ARTICLE_KEYS),
+    dds: paymentSettings
+      ? byId(paymentSettings.ddsEntityId)
+      : (entities.find((entity) => isDdsOperationsEntity(entity)) ?? null),
+    article: paymentSettings
+      ? byId(paymentSettings.articleEntityId)
+      : byKeys(ARTICLE_KEYS),
     project: entities.find((entity) => isProjectsEntity(entity)) ?? null,
   };
 }

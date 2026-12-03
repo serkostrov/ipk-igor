@@ -1,4 +1,6 @@
 import type { Entity, EntityValueContext } from "@/entities/entity";
+import { loadContractPaymentSettings } from "../../deal-card/model/contract-payment-settings";
+import { resolvePaymentCalendarSources } from "../match";
 import { fetchPaymentAllocations } from "../api/allocations-api";
 import { readDdsOperationFromValues } from "../model/operation-draft";
 import {
@@ -29,9 +31,13 @@ export async function validatePaymentPlanLinks(
       amountText: String(item.amount),
     }));
   if (!items.length) return null;
+  const sources = resolvePaymentCalendarSources(
+    form.entities,
+    await loadContractPaymentSettings(),
+  );
   const operation = readDdsOperationFromValues(
     form.ctx,
-    form.entities,
+    sources,
     form.entity,
     form.recordId,
     form.values,
@@ -52,9 +58,13 @@ export async function savePaymentPlanLinks(
   form: FormOperation,
   items: readonly PlanLinkItem[],
 ): Promise<void> {
+  const sources = resolvePaymentCalendarSources(
+    form.entities,
+    await loadContractPaymentSettings(),
+  );
   const operation = readDdsOperationFromValues(
     form.ctx,
-    form.entities,
+    sources,
     form.entity,
     form.recordId,
     form.values,

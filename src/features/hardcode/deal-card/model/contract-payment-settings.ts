@@ -1,0 +1,118 @@
+import {
+  getRecordFieldIds,
+  type Entity,
+  type EntityField,
+  type EntityRecord,
+  type EntityValueContext,
+} from "@/entities/entity";
+import { supabase } from "@/shared/api/supabase";
+
+type Fields<Slot extends string> = { [Key in Slot]: string };
+type PlanArticleFields = Partial<Fields<"planArticle" | "activity">>;
+
+export type ContractPaymentSettings = {
+  dealEntityId: string;
+  contractEntityId: string;
+  stageEntityId: string;
+  detailsEntityId: string;
+  ddsEntityId: string;
+  articleEntityId: string;
+  legalEntityId: string;
+  counterpartyEntityId: string;
+  stage: Fields<
+    "contract" | "start" | "end" | "order" | "gross" | "net" | "vat" | "rate"
+  > &
+    Partial<Fields<"acceptance" | "acceptanceKind" | "businessAcceptance">> &
+    PlanArticleFields;
+  order: Fields<"advance" | "mixed" | "postpay">;
+  details: Fields<
+    | "stage"
+    | "advanceNet"
+    | "advanceGross"
+    | "advanceDate"
+    | "deferral"
+    | "deferralKind"
+    | "businessDays"
+  >;
+  contract: Fields<
+    "deal" | "net" | "gross" | "vat" | "legal" | "counterparty"
+  > &
+    PlanArticleFields;
+  deal: Fields<"legal" | "counterparty"> & PlanArticleFields;
+  dds: Fields<
+    | "date"
+    | "gross"
+    | "net"
+    | "vat"
+    | "rate"
+    | "deal"
+    | "legal"
+    | "counterparty"
+    | "article"
+    | "direction"
+    | "income"
+    | "expense"
+    | "articleDirection"
+  > &
+    Partial<Fields<"stage" | "contract">>;
+  planArticles: string[];
+};
+
+export async function loadContractPaymentSettings(): Promise<ContractPaymentSettings | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase
+    .from("app_documents")
+    .select("value")
+    .eq("key", "contract_payment_settings")
+    .maybeSingle();
+  if (error) throw error;
+  return (data?.value ?? null) as ContractPaymentSettings | null;
+}
+
+export function configuredField(entity: Entity | null, id?: string) {
+  return entity?.fields.find((field) => field.id === id) ?? null;
+}
+
+/** Selected list option / related record ids; empty when the field is not bound. */
+export function readConfiguredIds(
+  ctx: EntityValueContext,
+  entity: Entity,
+  record: EntityRecord,
+  field: EntityField | null,
+): string[] {
+  return field ? getRecordFieldIds(ctx, entity, record, field) : [];
+}
+
+export function readConfiguredDdsDirection(
+  ctx: EntityValueContext,
+  settings: ContractPaymentSettings["dds"],
+  operation: Entity,
+  record: EntityRecord,
+  article: Entity | null,
+): "income" | "expense" | null {
+  let direction = readConfiguredIds(
+    ctx,
+    operation,
+    record,
+    configuredField(operation, settings.direction),
+  )[0];
+  if (!direction && article) {
+    const [articleId] = readConfiguredIds(
+      ctx,
+      operation,
+      record,
+      configuredField(operation, settings.article),
+    );
+    const linked = articleId ? ctx.getRecord(article.id, articleId) : undefined;
+    if (linked)
+      direction = readConfiguredIds(
+        ctx,
+        article,
+        linked,
+        configuredField(article, settings.articleDirection),
+      )[0];
+  }
+  if (direction === settings.income) return "income";
+  if (direction === settings.expense) return "expense";
+  return null;
+}
