@@ -56,6 +56,7 @@ function field(
     visibilityConditions: [],
     includeInTotal: false,
     tableOrder: 0,
+    tableWidthPercent: null,
     relationEntityId: partial.relationEntityId ?? null,
     relationMultiple: false,
     relationSpawnPerUser: false,

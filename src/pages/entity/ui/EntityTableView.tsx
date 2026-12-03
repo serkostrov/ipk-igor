@@ -1,4 +1,10 @@
-import { useMemo, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   ArrowDown,
@@ -72,6 +78,7 @@ import {
   resolveEntityTableParentField,
   resolveEntityTableSubgroupField,
   updateEntityRecord,
+  updateEntityTableColumnWidths,
   filterDeptCalculationRecordsForAssignee,
   useCurrentUserRecordId,
   useEntityConfig,
@@ -116,6 +123,15 @@ import {
   ENTITY_TABLE_SELECT_WIDTH,
   getEntityTableHeaderMinWidth,
 } from "../lib/table-column-width";
+import { resolveEntityTableColumnLayout } from "../lib/resolve-table-column-layout";
+import {
+  ENTITY_TABLE_RESIZE_MIN_WIDTH_PX,
+  clampEntityTableColumnPercent,
+  getEntityTableDataAreaWidthPx,
+  measureEntityTableColumnPercents,
+  minEntityTableColumnPercent,
+} from "../lib/entity-table-column-resize";
+import { EntityTableColumnResizeHandle } from "./EntityTableColumnResizeHandle";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { useRecordListChange } from "./use-record-list-change";
 import {
@@ -252,6 +268,11 @@ type EntityTableViewProps = {
   onCreateChildRecord?: (groupValue: string, subgroupValue?: string) => void;
   /** Hide the filter bar (filters applied upstream, e.g. board layout). */
   hideFilters?: boolean;
+  /**
+   * When true, show Excel-like column border handles. Other columns keep
+   * their width while one is resized; overflow enables horizontal scroll.
+   */
+  columnResizeMode?: boolean;
 };
 
 function SortIcon({
@@ -359,6 +380,7 @@ function EntityTableViewInner({
   onOpenRelation,
   onCreateChildRecord,
   hideFilters = false,
+  columnResizeMode = false,
 }: EntityTableViewProps) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
@@ -374,6 +396,16 @@ function EntityTableViewInner({
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<EntityFiltersState>({});
+  /** Live widths while dragging / after materialize; null = use field config. */
+  const [draftColumnPercents, setDraftColumnPercents] = useState<
+    number[] | null
+  >(null);
+  const [resizingColumnIndex, setResizingColumnIndex] = useState<number | null>(
+    null,
+  );
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const [dataAreaWidthPx, setDataAreaWidthPx] = useState(0);
   const [sort, setSort] = useLocalStorageState(
     `entity-table-sort:${entity.id}`,
     parseEntityRecordSort,
@@ -456,6 +488,43 @@ function EntityTableViewInner({
     () => buildEntityTableDisplayColumns(tableFields),
     [tableFields],
   );
+
+  const columnResizeScopeKey = `${entity.id}:${tableColumns.length}:${columnResizeMode ? 1 : 0}`;
+  const [activeColumnResizeScopeKey, setActiveColumnResizeScopeKey] =
+    useState(columnResizeScopeKey);
+  if (activeColumnResizeScopeKey !== columnResizeScopeKey) {
+    setActiveColumnResizeScopeKey(columnResizeScopeKey);
+    setDraftColumnPercents(null);
+    setResizingColumnIndex(null);
+  }
+
+  useEffect(() => {
+    if (resizingColumnIndex == null) return;
+    const previousCursor = document.body.style.cursor;
+    const previousSelect = document.body.style.userSelect;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    return () => {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousSelect;
+    };
+  }, [resizingColumnIndex]);
+
+  const tableFixedColsWidth =
+    ENTITY_TABLE_ACTIONS_WIDTH +
+    (massSelection ? ENTITY_TABLE_SELECT_WIDTH : 0);
+
+  useEffect(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? el.clientWidth;
+      setDataAreaWidthPx(Math.max(1, width - tableFixedColsWidth));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [tableFixedColsWidth, tableColumns.length, columnResizeMode]);
+
   const hiddenFieldIds = useMemo(
     () => roleHiddenFieldIds(role, entity),
     [entity, role],
@@ -868,15 +937,113 @@ function EntityTableViewInner({
 
   const selectColWidth = massSelection ? ENTITY_TABLE_SELECT_WIDTH : 0;
   const fixedColsWidth = ENTITY_TABLE_ACTIONS_WIDTH + selectColWidth;
-  const tableMinWidth =
-    columnMinWidths.reduce((sum, width) => sum + width, 0) + fixedColsWidth;
-  const tableWidthStyle = {
-    // max(100%, mins) — fill the card when space allows, else grow + scroll.
-    width: `max(100%, ${tableMinWidth}px)`,
-    minWidth: tableMinWidth,
-  } as const;
-  // Prefer the name column (esp. with belonging nest) over equal split —
-  // short boolean headers used to steal the same share as «Название».
+  const percentLayout = resolveEntityTableColumnLayout(
+    tableColumns.map((column, index) => ({
+      tableWidthPercent:
+        draftColumnPercents?.[index] ??
+        column.fields[0]?.tableWidthPercent ??
+        null,
+      minWidthPx: columnMinWidths[index] ?? 72,
+    })),
+    fixedColsWidth,
+    dataAreaWidthPx,
+  );
+
+  function persistColumnPercents(percents: number[]) {
+    const widths = tableColumns.flatMap((column, index) => {
+      const fieldId = column.fields[0]?.id;
+      const percent = percents[index];
+      if (!fieldId || percent == null) return [];
+      return [
+        {
+          fieldId,
+          tableWidthPercent: clampEntityTableColumnPercent(percent),
+        },
+      ];
+    });
+    if (widths.length === 0) return;
+    updateEntityTableColumnWidths(entity.id, widths);
+  }
+
+  function startColumnResize(
+    columnIndex: number,
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) {
+    const table = tableRef.current;
+    if (!table) return;
+    const headerCells = table.querySelectorAll<HTMLTableCellElement>(
+      "thead tr [data-entity-table-col]",
+    );
+    if (headerCells.length !== tableColumns.length) return;
+
+    // Lock every column to its current pixel width, then change only one.
+    const dataAreaWidth = Math.max(
+      1,
+      dataAreaWidthPx ||
+        getEntityTableDataAreaWidthPx(table, fixedColsWidth),
+    );
+    const resizeMinPercent = minEntityTableColumnPercent(
+      ENTITY_TABLE_RESIZE_MIN_WIDTH_PX,
+      dataAreaWidth,
+    );
+    const measuredWidths = [...headerCells].map(
+      (cell) => cell.getBoundingClientRect().width,
+    );
+    const startPercents = measureEntityTableColumnPercents(
+      measuredWidths,
+      dataAreaWidth,
+    ).map((percent) =>
+      clampEntityTableColumnPercent(percent, resizeMinPercent),
+    );
+    const startWidthPx = measuredWidths[columnIndex] ?? 0;
+    let currentPercents = startPercents;
+    setDraftColumnPercents(startPercents);
+    setResizingColumnIndex(columnIndex);
+
+    const pointerId = event.pointerId;
+    const target = event.currentTarget;
+    const startX = event.clientX;
+
+    try {
+      target.setPointerCapture(pointerId);
+    } catch {
+      // ignore
+    }
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const nextPx = Math.max(
+        ENTITY_TABLE_RESIZE_MIN_WIDTH_PX,
+        startWidthPx + (moveEvent.clientX - startX),
+      );
+      const nextPercent = clampEntityTableColumnPercent(
+        (nextPx / dataAreaWidth) * 100,
+        resizeMinPercent,
+      );
+      if (currentPercents[columnIndex] === nextPercent) return;
+      const next = [...currentPercents];
+      next[columnIndex] = nextPercent;
+      currentPercents = next;
+      setDraftColumnPercents(next);
+    };
+
+    const onUp = () => {
+      setResizingColumnIndex(null);
+      try {
+        target.releasePointerCapture(pointerId);
+      } catch {
+        // already released
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      persistColumnPercents(currentPercents);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+  // Legacy: prefer the name column (esp. with belonging nest) over equal split.
   const columnWidthWeights = columnMinWidths.map((width, index) =>
     index === 0 && (isSelfHierarchy || parentField) ? width * 1.55 : width,
   );
@@ -884,6 +1051,17 @@ function EntityTableViewInner({
     (sum, weight) => sum + weight,
     0,
   );
+  const tableWidthStyle = percentLayout.usesPercentLayout
+    ? percentLayout.tableWidthStyle
+    : ({
+        width: `max(100%, ${
+          columnMinWidths.reduce((sum, width) => sum + width, 0) +
+          fixedColsWidth
+        }px)`,
+        minWidth:
+          columnMinWidths.reduce((sum, width) => sum + width, 0) +
+          fixedColsWidth,
+      } as const);
   const bodyRows = pagedHierarchyRows;
   const isEmpty = bodyRows ? bodyRows.length === 0 : pagedRecords.length === 0;
 
@@ -901,12 +1079,19 @@ function EntityTableViewInner({
         {tableColumns.map((column, index) => (
           <col
             key={column.id}
-            style={{
-              width: `calc((100% - ${fixedColsWidth}px) * ${columnWidthWeights[index]} / ${columnWeightSum})`,
-              minWidth: columnMinWidths[index],
-            }}
+            style={
+              percentLayout.usesPercentLayout
+                ? percentLayout.colStyles[index]
+                : {
+                    width: `calc((100% - ${fixedColsWidth}px) * ${columnWidthWeights[index]} / ${columnWeightSum})`,
+                    minWidth: columnMinWidths[index],
+                  }
+            }
           />
         ))}
+        {percentLayout.spacerColStyle ? (
+          <col aria-hidden style={percentLayout.spacerColStyle} />
+        ) : null}
         <col
           style={{
             width: ENTITY_TABLE_ACTIONS_WIDTH,
@@ -948,6 +1133,10 @@ function EntityTableViewInner({
             return (
               <TableHead
                 key={column.id}
+                data-entity-table-col={column.id}
+                data-resizing={
+                  resizingColumnIndex === index ? "true" : undefined
+                }
                 title={typeLabel}
                 aria-sort={
                   direction === "asc"
@@ -958,30 +1147,49 @@ function EntityTableViewInner({
                 }
                 className={cn(
                   dataTableHeadClass,
+                  "group/col relative overflow-visible",
                   index === 0 && !massSelection && "pl-3.5",
                   isEmpty && "border-b-0",
+                  columnResizeMode && "select-none pr-3.5",
+                  resizingColumnIndex === index && "z-20 bg-muted/70",
                 )}
-                style={{
-                  width: `calc((100% - ${fixedColsWidth}px) * ${columnWidthWeights[index]} / ${columnWeightSum})`,
-                  minWidth: columnMinWidths[index],
-                }}
+                style={
+                  percentLayout.usesPercentLayout
+                    ? percentLayout.colStyles[index]
+                    : {
+                        width: `calc((100% - ${fixedColsWidth}px) * ${columnWidthWeights[index]} / ${columnWeightSum})`,
+                        minWidth: columnMinWidths[index],
+                      }
+                }
               >
                 <button
                   type="button"
                   className={cn(
-                    "group/sort inline-flex items-center gap-1 whitespace-nowrap uppercase transition-colors hover:text-foreground",
+                    "group/sort inline-flex max-w-full items-center gap-1 truncate uppercase transition-colors hover:text-foreground",
                     direction && "text-foreground",
                   )}
                   onClick={() =>
                     setSort(getNextEntityRecordSort(sort, sortFieldId))
                   }
                 >
-                  <span className="whitespace-nowrap">{column.label}</span>
+                  <span className="truncate">{column.label}</span>
                   <SortIcon direction={direction} />
                 </button>
+                <EntityTableColumnResizeHandle
+                  active={columnResizeMode}
+                  resizing={resizingColumnIndex === index}
+                  onResizeStart={(event) => startColumnResize(index, event)}
+                />
               </TableHead>
             );
           })}
+          {percentLayout.spacerColStyle ? (
+            <TableHead
+              aria-hidden
+              className={cn(dataTableHeadClass, "p-0", isEmpty && "border-b-0")}
+              style={percentLayout.spacerColStyle}
+            />
+          ) : null}
           <TableHead
             className={cn(dataTableActionsHeadClass, isEmpty && "border-b-0")}
           >
@@ -991,6 +1199,14 @@ function EntityTableViewInner({
       </TableHeader>
     </>
   );
+
+  const widthSpacerCell = percentLayout.spacerColStyle ? (
+    <TableCell
+      aria-hidden
+      className="p-0"
+      style={percentLayout.spacerColStyle}
+    />
+  ) : null;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -1007,6 +1223,13 @@ function EntityTableViewInner({
           />
         </div>
       )}
+
+      {columnResizeMode ? (
+        <p className="shrink-0 text-xs text-muted-foreground">
+          Тяните правый край заголовка колонки. Остальные колонки сохраняют
+          ширину; если сумма больше экрана — появится горизонтальный скролл.
+        </p>
+      ) : null}
 
       {massSelection && selectedCount > 0 ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-lg border border-border/70 bg-muted/40 px-3 py-2">
@@ -1038,9 +1261,16 @@ function EntityTableViewInner({
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
         {isEmpty ? (
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+          <div
+            ref={tableScrollRef}
+            className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto"
+          >
             <Table
-              className="table-fixed text-[13px]"
+              ref={tableRef}
+              className={cn(
+                "table-fixed text-[13px]",
+                percentLayout.usesPercentLayout && "w-auto max-w-none",
+              )}
               containerClassName="overflow-visible"
               style={tableWidthStyle}
             >
@@ -1058,11 +1288,16 @@ function EntityTableViewInner({
           </div>
         ) : (
           <>
-            <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+            <div
+              ref={tableScrollRef}
+              className="min-h-0 min-w-0 flex-1 overflow-auto"
+            >
               <Table
+                ref={tableRef}
                 className={cn(
                   "table-fixed text-[13px]",
                   showTotalsRow && "h-full min-h-full",
+                  percentLayout.usesPercentLayout && "w-auto max-w-none",
                 )}
                 containerClassName="h-full min-h-full overflow-visible"
                 style={tableWidthStyle}
@@ -1346,6 +1581,7 @@ function EntityTableViewInner({
                                   </TableCell>
                                 );
                               })}
+                              {widthSpacerCell}
                               {actionsCell}
                             </>
                           ) : (
@@ -1356,6 +1592,7 @@ function EntityTableViewInner({
                               >
                                 {nameCell}
                               </TableCell>
+                              {widthSpacerCell}
                               {actionsCell}
                             </>
                           )}
@@ -1834,6 +2071,7 @@ function EntityTableViewInner({
                             </TableCell>
                           );
                         })}
+                        {widthSpacerCell}
                         <TableCell
                           className={cn(
                             "w-[7.5rem] min-w-[7.5rem] max-w-[7.5rem] px-2 py-1.5 text-right",
@@ -1911,7 +2149,10 @@ function EntityTableViewInner({
                     >
                       <TableCell
                         colSpan={
-                          tableColumns.length + 1 + (massSelection ? 1 : 0)
+                          tableColumns.length +
+                          1 +
+                          (massSelection ? 1 : 0) +
+                          (percentLayout.spacerColStyle ? 1 : 0)
                         }
                         className="border-0 p-0"
                       />
@@ -1993,6 +2234,7 @@ function EntityTableViewInner({
                           </TableCell>
                         );
                       })}
+                      {widthSpacerCell}
                       <TableCell className={dataTableActionsFootClass} />
                     </TableRow>
                   </TableFooter>

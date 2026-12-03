@@ -711,6 +711,7 @@ function createParentLinkField(params: {
     visibilityConditions: [],
     includeInTotal: false,
     tableOrder: 0,
+    tableWidthPercent: null,
     relationEntityId: params.parentEntityId,
     relationMultiple: false,
     relationSpawnPerUser: false,
