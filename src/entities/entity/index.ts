@@ -797,6 +797,7 @@ export {
   subscribeEntityConfig,
   updateEntity,
   updateEntityField,
+  updateEntityTableColumnWidths,
   convertTabLinkRelationFieldToLookup,
   updateEntityFieldGroup,
   updateEntityListOption,

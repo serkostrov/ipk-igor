@@ -100,7 +100,7 @@ function DealFinanceSummaryContent({
         />
         <PricingValue
           label="Получено (ДДС)"
-          value={moneyOrDash(view.schedule.receivedTotal)}
+          value={moneyOrDash(view.receivedTotal)}
         />
         <PricingValue
           label="Плановые часы"

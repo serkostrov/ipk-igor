@@ -4,8 +4,8 @@ import {
   type EntityField,
   type EntityFieldType,
 } from "@/entities/entity";
-import { isDdsOperationsEntity } from "../dds/match";
 import { isProjectsEntity } from "../project-gantt/match";
+import type { ContractPaymentSettings } from "./model/contract-payment-settings";
 
 function normalizeName(value: string): string {
   return value
@@ -28,8 +28,6 @@ function entityMatches(
 }
 
 export const DEAL_ENTITY_KEYS = ["Сделка", "Сделки"] as const;
-const CONTRACT_KEYS = ["Договор", "Договоры"] as const;
-const STAGE_KEYS = ["Этап по договору", "Этапы по договору"] as const;
 const ACT_KEYS = [
   "Акт выполненных работ",
   "Акты выполненных работ",
@@ -37,7 +35,6 @@ const ACT_KEYS = [
   "Акты",
 ] as const;
 const REQUEST_KEYS = ["Заявка на оплату", "Заявки на оплату"] as const;
-const ARTICLE_KEYS = ["Статья ДДС", "Статьи ДДС"] as const;
 
 export function isDealsEntity(
   entity: Pick<Entity, "id" | "name" | "namePlural">,
@@ -46,6 +43,8 @@ export function isDealsEntity(
 }
 
 export type DealCardSources = {
+  /** Payment chain bindings; `null` until loaded or when not configured. */
+  paymentSettings: ContractPaymentSettings | null;
   /** Deal entity with the record's pinned schema (formulas as of creation). */
   deal: Entity;
   /** Live deal entity — fields added after the record was created. */
@@ -59,22 +58,30 @@ export type DealCardSources = {
   project: Entity | null;
 };
 
-/** Entities the deal card reads, matched by name (ids differ per stand). */
+/**
+ * Entities the deal card reads. The payment chain (contract → stage → ДДС)
+ * comes from `contract_payment_settings` by id; acts and requests by name.
+ */
 export function resolveDealCardSources(
   deal: Entity,
   entities: readonly Entity[],
+  settings: ContractPaymentSettings | null,
 ): DealCardSources {
   const byKeys = (keys: readonly string[]) =>
     entities.find((entity) => entityMatches(entity, keys)) ?? null;
+  const paymentSettings = settings?.dealEntityId === deal.id ? settings : null;
+  const byId = (id: string | undefined) =>
+    (id && entities.find((entity) => entity.id === id)) || null;
   return {
+    paymentSettings,
     deal,
     liveDeal: entities.find((entity) => entity.id === deal.id) ?? deal,
-    contract: byKeys(CONTRACT_KEYS),
-    stage: byKeys(STAGE_KEYS),
+    contract: byId(paymentSettings?.contractEntityId),
+    stage: byId(paymentSettings?.stageEntityId),
     act: byKeys(ACT_KEYS),
     request: byKeys(REQUEST_KEYS),
-    dds: entities.find((entity) => isDdsOperationsEntity(entity)) ?? null,
-    article: byKeys(ARTICLE_KEYS),
+    dds: byId(paymentSettings?.ddsEntityId),
+    article: byId(paymentSettings?.articleEntityId),
     project: entities.find((entity) => isProjectsEntity(entity)) ?? null,
   };
 }

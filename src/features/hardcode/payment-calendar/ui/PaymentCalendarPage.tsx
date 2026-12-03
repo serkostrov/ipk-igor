@@ -15,7 +15,6 @@ import {
   DEFAULT_ENTITY_TABLE_PAGE_SIZE,
   ENTITY_TABLE_PAGE_SIZES,
   ENTITY_TABLE_PAGE_SIZE_STORAGE_KEY,
-  useEntityConfig,
   type Entity,
   isEntityTablePageSize,
   parseEntityTablePageSize,
@@ -122,9 +121,9 @@ export function PaymentCalendarPage({
   onOpenRecord?: OpenRecord;
   onCreateReceipt?: (draft: ReceiptDraft) => void;
 }) {
-  const { entities } = useEntityConfig();
   const role = useCurrentRole();
-  const { sources, ready, calendar, today } = usePaymentCalendar();
+  const { sources, ready, calendar, today, loadingSettings } =
+    usePaymentCalendar();
   const { records: ddsRecords } = useEntityRecordScope(sources?.dds ?? null);
   const [view, setView] = useState<CalendarView>("table");
   const [tableMode, setTableMode] = useState<TableMode>("plan");
@@ -245,7 +244,7 @@ export function PaymentCalendarPage({
           const entity = dds;
           onCreateReceipt({
             entity,
-            values: paymentReceiptPreset(entity, sources, row, entities, today),
+            values: paymentReceiptPreset(entity, sources, row, today),
             links: [
               {
                 stageId: row.stage.id,
@@ -300,7 +299,9 @@ export function PaymentCalendarPage({
           </div>
         </div>
 
-        {missing.length > 0 ? (
+        {loadingSettings ? (
+          <Loader block label="Загрузка…" />
+        ) : missing.length > 0 ? (
           <DealEmptyState>
             Для календаря не хватает сущностей: {missing.join(", ")}.
           </DealEmptyState>

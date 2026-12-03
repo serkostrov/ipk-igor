@@ -391,6 +391,12 @@ export type EntityField = {
   includeInTotal: boolean;
   /** Lower values appear earlier among table columns. */
   tableOrder: number;
+  /**
+   * Explicit share of the table data area (1–100), set by Excel-like
+   * column resize on the entity table. `null` — auto (legacy min-width
+   * weights, or split remainder when mixed with explicit columns).
+   */
+  tableWidthPercent: number | null;
   /** Target entity id for `relation` fields; otherwise null. */
   relationEntityId: string | null;
   /** When true, a relation field stores several linked record ids. */
@@ -516,6 +522,7 @@ export function createEntityNameField(id: string): EntityField {
     visibilityConditions: [],
     includeInTotal: false,
     tableOrder: 0,
+    tableWidthPercent: null,
     relationEntityId: null,
     relationMultiple: false,
     relationSpawnPerUser: false,

@@ -426,38 +426,3 @@ export function calculateDealProfitability(input: DealProfitabilityInput): {
     ),
   };
 }
-
-export type ReceiptAllocation = { receiptId: string; amount: number };
-
-/**
- * Spreads incoming payments (in the given order) over planned parts in order
- * (FIFO). Returns which receipts paid each part and what is left over.
- */
-export function allocateReceipts(
-  plannedAmounts: ReadonlyArray<number | null>,
-  receipts: ReadonlyArray<{ id: string; amount: number | null }>,
-): { allocations: ReceiptAllocation[][]; unallocated: number } {
-  const pool = receipts
-    .filter((receipt) => receipt.amount != null && receipt.amount > 0)
-    .map((receipt) => ({ id: receipt.id, left: roundMoney(receipt.amount!) }));
-  let cursor = 0;
-
-  const allocations = plannedAmounts.map((planned) => {
-    let need = Math.max(0, roundMoney(planned ?? 0));
-    const parts: ReceiptAllocation[] = [];
-    while (need > 0 && cursor < pool.length) {
-      const receipt = pool[cursor]!;
-      const amount = roundMoney(Math.min(need, receipt.left));
-      parts.push({ receiptId: receipt.id, amount });
-      need = roundMoney(need - amount);
-      receipt.left = roundMoney(receipt.left - amount);
-      if (receipt.left === 0) cursor += 1;
-    }
-    return parts;
-  });
-
-  const unallocated = roundMoney(
-    pool.slice(cursor).reduce((sum, receipt) => sum + receipt.left, 0),
-  );
-  return { allocations, unallocated };
-}

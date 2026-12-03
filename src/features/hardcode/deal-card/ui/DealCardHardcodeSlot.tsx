@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Loader } from "@/shared/ui/loader";
 import {
   useEntityConfig,
@@ -8,6 +9,7 @@ import {
 } from "@/entities/entity";
 import { useDealCard } from "../lib/use-deal-card";
 import { isDealsEntity, resolveDealCardSources } from "../match";
+import { loadContractPaymentSettings } from "../model/contract-payment-settings";
 import { getDealLinkedTabSection, type DealCardSection } from "../model/tabs";
 import { DealCalculationPanel } from "./DealCalculationPanel";
 import { DealExpenseCategoriesPanel } from "./DealExpenseCategoriesPanel";
@@ -74,12 +76,20 @@ export function DealLinkedTabExtras({
   onOpenRelation,
 }: SlotProps & { tab: EntityTab }) {
   const { entities } = useEntityConfig();
+  const settings = useAsyncValue(loadContractPaymentSettings, []);
   const section = useMemo(
     () =>
       isDealsEntity(entity)
-        ? getDealLinkedTabSection(tab, resolveDealCardSources(entity, entities))
+        ? getDealLinkedTabSection(
+            tab,
+            resolveDealCardSources(
+              entity,
+              entities,
+              settings.status === "ready" ? settings.value : null,
+            ),
+          )
         : null,
-    [entity, entities, tab],
+    [entity, entities, settings, tab],
   );
   if (!section) return null;
   return (

@@ -77,6 +77,7 @@ type EntityBoardViewProps = {
   title: string;
   chromeCollapsed?: boolean;
   onChromeCollapsedChange?: (collapsed: boolean) => void;
+  columnResizeMode?: boolean;
   onEditRecord?: (record: EntityRecord) => void;
   onOpenRecord?: (record: EntityRecord) => void;
   onOpenRelation?: (entityId: string, recordId: string) => void;
@@ -383,6 +384,7 @@ function BoardPanel({
   onSearchChange,
   filters,
   onFiltersChange,
+  columnResizeMode = false,
   onEditRecord,
   onOpenRecord,
   onOpenRelation,
@@ -403,6 +405,7 @@ function BoardPanel({
   onSearchChange: (value: string) => void;
   filters: EntityFiltersState;
   onFiltersChange: (next: EntityFiltersState) => void;
+  columnResizeMode?: boolean;
   onEditRecord?: (record: EntityRecord) => void;
   onOpenRecord?: (record: EntityRecord) => void;
   onOpenRelation?: (entityId: string, recordId: string) => void;
@@ -421,6 +424,7 @@ function BoardPanel({
           records={filteredRecords}
           title={title}
           hideFilters
+          columnResizeMode={columnResizeMode}
           onEditRecord={onEditRecord}
           onOpenRecord={onOpenRecord}
           onOpenRelation={onOpenRelation}
@@ -482,6 +486,7 @@ export function EntityBoardView({
   title,
   chromeCollapsed = false,
   onChromeCollapsedChange,
+  columnResizeMode = false,
   onEditRecord,
   onOpenRecord,
   onOpenRelation,
@@ -711,6 +716,7 @@ export function EntityBoardView({
         entity={entity}
         records={records}
         title={title}
+        columnResizeMode={columnResizeMode}
         onEditRecord={onEditRecord}
         onOpenRecord={onOpenRecord}
         onOpenRelation={onOpenRelation}
@@ -788,6 +794,7 @@ export function EntityBoardView({
               onSearchChange={handleSearchChange}
               filters={filters}
               onFiltersChange={handleFiltersChange}
+              columnResizeMode={columnResizeMode}
               onEditRecord={onEditRecord}
               onOpenRecord={onOpenRecord}
               onOpenRelation={onOpenRelation}

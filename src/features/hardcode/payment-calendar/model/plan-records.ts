@@ -1,86 +1,24 @@
 import {
-  getEntityTimelineSetup,
   isEntityNameField,
-  resolveEntityListFieldOptions,
   type Entity,
   type EntityRecord,
   type EntityTimelineSetup,
 } from "@/entities/entity";
-import {
-  findNamedField,
-  findRelationTo,
-  getCalendarArticleGroupField,
-} from "../match";
+import { configuredField } from "../../deal-card/model/contract-payment-settings";
 import type { PaymentCalendarSources } from "../match";
 import type { PaymentRow } from "./types";
 
-function incomeMovement(entity: Entity, entities: readonly Entity[]) {
-  const values: Record<string, string> = {};
-  const movement = findNamedField(entity, [
-    "Тип движения",
-    "Движение",
-    "Вид движения",
-  ]);
-  if (movement?.type === "list") {
-    const option = resolveEntityListFieldOptions(movement, entities).find(
-      (item) =>
-        ["поступление", "поступления", "приход", "доход", "доходы"].includes(
-          item.name.trim().toLocaleLowerCase("ru"),
-        ),
-    );
-    if (option) values[movement.id] = option.id;
-  } else if (movement?.type === "text") {
-    values[movement.id] = "Поступление";
-  }
+function planValues(sources: PaymentCalendarSources, row: PaymentRow) {
+  const { dds } = sources.settings;
+  const { stage } = row;
+  const values: Record<string, string> = { [dds.direction]: dds.income };
+  if (stage.articleId) values[dds.article] = stage.articleId;
+  if (stage.dealId) values[dds.deal] = stage.dealId;
+  if (stage.legal) values[dds.legal] = stage.legal.id;
+  if (stage.counterparty) values[dds.counterparty] = stage.counterparty.id;
+  if (dds.contract && stage.contract) values[dds.contract] = stage.contract.id;
+  if (dds.stage) values[dds.stage] = stage.id;
   return values;
-}
-
-function planRelationFactory(
-  entity: Entity,
-  sources: PaymentCalendarSources,
-  entities: readonly Entity[],
-  setup: EntityTimelineSetup | null,
-) {
-  const groupField = getCalendarArticleGroupField(
-    entity,
-    sources.article,
-    setup,
-    entities,
-  );
-  const articleField =
-    groupField?.type === "relation"
-      ? groupField
-      : findRelationTo(entity, sources.article, ["Статья", "Статья ДДС"]);
-  const links = [
-    ["article", articleField],
-    ["deal", findRelationTo(entity, sources.deal, ["Сделка"])],
-    ["legal", findRelationTo(entity, sources.legal, ["Юрлицо"])],
-    [
-      "counterparty",
-      findRelationTo(entity, sources.counterparty, ["Контрагент"]),
-    ],
-    ["contract", findRelationTo(entity, sources.contract, ["Договор"])],
-    [
-      "stage",
-      findRelationTo(entity, sources.stage, ["Этап по договору", "Этап"]),
-    ],
-  ] as const;
-
-  return ({ stage }: PaymentRow) => {
-    const values: Record<string, string> = {};
-    const ids = {
-      article: stage.articleId,
-      deal: stage.dealId,
-      legal: stage.legal?.id,
-      counterparty: stage.counterparty?.id,
-      contract: stage.contract?.id,
-      stage: stage.id,
-    };
-    for (const [key, field] of links) {
-      if (field && ids[key]) values[field.id] = ids[key];
-    }
-    return values;
-  };
 }
 
 /**
@@ -91,19 +29,16 @@ export function createPlanRecordFactory(
   entity: Entity,
   sources: PaymentCalendarSources,
   setup: EntityTimelineSetup | null,
-  entities: readonly Entity[] = [],
 ): (row: PaymentRow) => EntityRecord {
   const startField =
-    setup?.startField ?? findNamedField(entity, ["Дата"], ["datetime"]);
+    setup?.startField ?? configuredField(entity, sources.settings.dds.date);
   const endField = setup?.endField ?? startField;
   const amountField =
-    setup?.labelField ??
-    findNamedField(entity, ["Сумма с НДС", "Сумма", "С НДС"]);
+    setup?.labelField ?? configuredField(entity, sources.settings.dds.gross);
   const nameField = entity.fields.find((field) => isEntityNameField(field));
-  const relations = planRelationFactory(entity, sources, entities, setup);
   return (row) => {
     const { stage } = row;
-    const values = incomeMovement(entity, entities);
+    const values = planValues(sources, row);
     const date = row.dueDate ? `${row.dueDate}T00:00` : "";
     if (startField) values[startField.id] = date;
     if (endField) values[endField.id] = date;
@@ -113,7 +48,6 @@ export function createPlanRecordFactory(
         .filter(Boolean)
         .join(" · ");
     }
-    Object.assign(values, relations(row));
     return {
       id: `plan:${row.key}`,
       values,
@@ -128,20 +62,11 @@ export function paymentReceiptPreset(
   entity: Entity,
   sources: PaymentCalendarSources,
   row: PaymentRow,
-  entities: readonly Entity[],
   date: string,
 ) {
-  const values = {
-    ...incomeMovement(entity, entities),
-    ...planRelationFactory(
-      entity,
-      sources,
-      entities,
-      getEntityTimelineSetup(entity),
-    )(row),
-  };
-  const amount = findNamedField(entity, ["Сумма с НДС", "Сумма", "С НДС"]);
-  const dateField = findNamedField(entity, ["Дата"], ["datetime"]);
+  const values = planValues(sources, row);
+  const amount = configuredField(entity, sources.settings.dds.gross);
+  const dateField = configuredField(entity, sources.settings.dds.date);
   const name = entity.fields.find(isEntityNameField);
   if (name)
     values[name.id] = [row.stage.contract?.name, row.stage.name]

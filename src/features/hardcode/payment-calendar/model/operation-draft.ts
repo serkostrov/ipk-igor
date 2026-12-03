@@ -1,5 +1,5 @@
 import type { Entity, EntityValueContext } from "@/entities/entity";
-import { resolvePaymentCalendarSources } from "../match";
+import type { PaymentCalendarSources } from "../match";
 import { createDdsOperationReader, type DdsOperationDraft } from "./collect";
 
 /**
@@ -8,12 +8,11 @@ import { createDdsOperationReader, type DdsOperationDraft } from "./collect";
  */
 export function readDdsOperationFromValues(
   ctx: EntityValueContext,
-  entities: readonly Entity[],
+  sources: PaymentCalendarSources | null,
   entity: Entity,
   recordId: string,
   values: Record<string, string>,
 ): DdsOperationDraft | null {
-  const sources = resolvePaymentCalendarSources(entities);
   if (!sources || sources.dds?.id !== entity.id) return null;
   const read = createDdsOperationReader(ctx, sources);
   return (

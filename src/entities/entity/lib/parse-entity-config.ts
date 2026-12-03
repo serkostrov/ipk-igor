@@ -531,6 +531,9 @@ export function normalizeEntityField(field: EntityField): EntityField {
         type === "relatedTimeHours") &&
       Boolean(field.includeInTotal),
     tableOrder: clampSpan(field.tableOrder, 0, 9999, 0),
+    tableWidthPercent: normalizeEntityTableWidthPercent(
+      field.tableWidthPercent,
+    ),
     relationEntityId,
     relationMultiple,
     relationSpawnPerUser,
@@ -664,6 +667,18 @@ function clampSpan(value: unknown, min: number, max: number, fallback: number) {
   return Math.min(max, Math.max(min, Math.round(numeric)));
 }
 
+/** Explicit table column share (1–100). Invalid / missing → auto (`null`). */
+export function normalizeEntityTableWidthPercent(
+  value: unknown,
+): number | null {
+  if (value == null || value === "") return null;
+  const numeric = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(numeric)) return null;
+  const rounded = Math.round(numeric);
+  if (rounded < 1 || rounded > 100) return null;
+  return rounded;
+}
+
 export function normalizeEntitySchemaVersion(value: unknown): number {
   const n =
     typeof value === "number"
@@ -727,6 +742,9 @@ function parseField(value: unknown): EntityField | null {
     visibilityConditions: normalizeEntityConditions(value.visibilityConditions),
     includeInTotal: Boolean(value.includeInTotal),
     tableOrder: clampSpan(value.tableOrder, 0, 9999, 0),
+    tableWidthPercent: normalizeEntityTableWidthPercent(
+      value.tableWidthPercent,
+    ),
     relationEntityId:
       typeof value.relationEntityId === "string"
         ? value.relationEntityId

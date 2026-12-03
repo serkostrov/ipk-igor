@@ -1,10 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
-import {
-  useEntityConfig,
-  useEntityValueContext,
-  type Entity,
-} from "@/entities/entity";
+import { useEntityValueContext, type Entity } from "@/entities/entity";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import {
@@ -73,7 +69,6 @@ export function PaymentPlanLinkSection({
   onFill?: (values: Record<string, string>) => void;
   onChange: (items: PlanLinkItem[]) => void;
 }) {
-  const { entities } = useEntityConfig();
   const ctx = useEntityValueContext();
   const { ready, calendar, sources, today } = usePaymentCalendar();
   const allocations = usePaymentAllocations(recordId);
@@ -96,8 +91,8 @@ export function PaymentPlanLinkSection({
   );
 
   const operation = useMemo(
-    () => readDdsOperationFromValues(ctx, entities, entity, recordId, values),
-    [ctx, entities, entity, recordId, values],
+    () => readDdsOperationFromValues(ctx, sources, entity, recordId, values),
+    [ctx, sources, entity, recordId, values],
   );
 
   const rowByKey = useMemo(
@@ -142,9 +137,7 @@ export function PaymentPlanLinkSection({
     if (onFill && sources) {
       const presets = next.map((item) => {
         const row = rowByKey.get(planLinkKey(item));
-        return row
-          ? paymentReceiptPreset(entity, sources, row, entities, today)
-          : {};
+        return row ? paymentReceiptPreset(entity, sources, row, today) : {};
       });
       const { patch, automatic } = reconcileReceiptPreset(
         entity,

@@ -135,6 +135,7 @@ import {
   ENTITY_TABLE_ACTIONS_WIDTH,
   getEntityTableHeaderMinWidth,
 } from "../lib/table-column-width";
+import { resolveEntityTableColumnLayout } from "../lib/resolve-table-column-layout";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 
@@ -663,9 +664,22 @@ function RecordsTable({
       sortable: false,
     });
   });
+  const fixedColsWidth = canMutate ? ENTITY_TABLE_ACTIONS_WIDTH : 0;
+  const percentLayout = resolveEntityTableColumnLayout(
+    columns.map((column, index) => ({
+      tableWidthPercent: column.fields[0]?.tableWidthPercent ?? null,
+      minWidthPx: columnMinWidths[index] ?? 72,
+    })),
+    fixedColsWidth,
+  );
   const tableMinWidth =
-    columnMinWidths.reduce((sum, width) => sum + width, 0) +
-    ENTITY_TABLE_ACTIONS_WIDTH;
+    columnMinWidths.reduce((sum, width) => sum + width, 0) + fixedColsWidth;
+  const tableWidthStyle = percentLayout.usesPercentLayout
+    ? percentLayout.tableWidthStyle
+    : {
+        width: `max(100%, ${tableMinWidth}px)`,
+        minWidth: tableMinWidth,
+      };
   const totalColumns = columns.filter((column) =>
     entityTableDisplayColumnIncludeInTotal(column),
   );
@@ -770,19 +784,20 @@ function RecordsTable({
       <Table
         className="table-fixed text-[13px]"
         containerClassName="overflow-visible"
-        style={{
-          width: `max(100%, ${tableMinWidth}px)`,
-          minWidth: tableMinWidth,
-        }}
+        style={tableWidthStyle}
       >
         <colgroup>
           {columns.map((column, index) => (
             <col
               key={column.id}
-              style={{
-                width: columnMinWidths[index],
-                minWidth: columnMinWidths[index],
-              }}
+              style={
+                percentLayout.usesPercentLayout
+                  ? percentLayout.colStyles[index]
+                  : {
+                      width: columnMinWidths[index],
+                      minWidth: columnMinWidths[index],
+                    }
+              }
             />
           ))}
           {canMutate ? (
@@ -800,10 +815,14 @@ function RecordsTable({
               <TableHead
                 key={column.id}
                 className={cn(dataTableHeadClass, index === 0 && "pl-3.5")}
-                style={{
-                  width: columnMinWidths[index],
-                  minWidth: columnMinWidths[index],
-                }}
+                style={
+                  percentLayout.usesPercentLayout
+                    ? percentLayout.colStyles[index]
+                    : {
+                        width: columnMinWidths[index],
+                        minWidth: columnMinWidths[index],
+                      }
+                }
               >
                 {column.label}
               </TableHead>
@@ -1624,7 +1643,13 @@ function RecordCard({
           </h3>
         )}
         {onOpen || onEdit || onDelete ? (
-          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100">
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-0.5",
+              !single &&
+                "opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100",
+            )}
+          >
             {onOpen ? (
               <Button
                 type="button"
@@ -2396,7 +2421,8 @@ export function RecordEntityTabPanel({
               parentLinkFieldId={parentLinkFieldId}
               single={singleRecord}
               onOpen={
-                onOpenRelation
+                // An owned single record lives only inside its parent card.
+                onOpenRelation && !(singleRecord && ownsLinkedRecords)
                   ? () => onOpenRelation(linkedEntity.id, record.id)
                   : undefined
               }
@@ -2511,6 +2537,8 @@ export function RecordEntityTabPanel({
                   setNestedCreateParentId(primary.id);
                   return;
                 }
+                // A single-record tab already shows the record in place.
+                if (singleRecord) return;
                 // Open the new card so the user can continue from the related entity.
                 onOpenRelation?.(linkedEntity.id, primary.id);
                 return;

@@ -136,6 +136,7 @@ function fieldShell(
     visibilityConditions: [],
     includeInTotal: false,
     tableOrder: patch.tableOrder ?? 0,
+    tableWidthPercent: patch.tableWidthPercent ?? null,
     relationEntityId: patch.relationEntityId ?? null,
     relationMultiple: false,
     relationSpawnPerUser: false,
