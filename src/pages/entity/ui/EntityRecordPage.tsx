@@ -32,6 +32,7 @@ import {
   canViewRecordForDataScope,
   canViewRecordForLegalEntities,
   useCanEntity,
+  canEntity,
   useCurrentRole,
   useDisplayValueContext,
 } from "@/entities/access";
@@ -1208,6 +1209,7 @@ function RecordTabFields({
   const visibleGroups = groups.filter((group) => group.fields.length > 0);
 
   if (visibleGroups.length === 0) {
+    if (!emptyLabel) return null;
     return (
       <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
         {emptyLabel}
@@ -1406,7 +1408,7 @@ function EntityRecordContent({
     [entity.id, role],
   );
   const isDealRecord = isDealsEntity(entity);
-  const entityTabs = useMemo(() => {
+  const visibleTabs = useMemo(() => {
     const withTkp = withTkpPriceHardcodeTab(entity.tabs, entity, entities, {
       showCommercialPricing: tkpCostVisibility.showCommercialPricing,
       recordValues: record.values,
@@ -1440,6 +1442,15 @@ function EntityRecordContent({
     role,
     tkpCostVisibility.showCommercialPricing,
   ]);
+  const hasOverview = visibleTabs.some(
+    (tab) => tab.id === ENTITY_OVERVIEW_TAB_ID,
+  );
+  const overviewPanels = hasOverview
+    ? visibleTabs.filter((tab) => tab.showInOverview)
+    : [];
+  const entityTabs = hasOverview
+    ? visibleTabs.filter((tab) => !tab.showInOverview)
+    : visibleTabs;
   const resolvedActiveTabId =
     entityTabs.find((tab) => tab.id === locationTabId)?.id ??
     entityTabs[0]?.id ??
@@ -1771,8 +1782,36 @@ function EntityRecordContent({
                     entities={entities}
                     onListChange={handleListChange}
                     onOpenRelation={onOpenRelation}
-                    emptyLabel="Дополнительных полей пока нет."
+                    emptyLabel={
+                      tab.id === ENTITY_OVERVIEW_TAB_ID && overviewPanels.length
+                        ? ""
+                        : "Дополнительных полей пока нет."
+                    }
                   />
+                  {tab.id === ENTITY_OVERVIEW_TAB_ID &&
+                    overviewPanels.map((panel) => {
+                      const linked = entities.find(
+                        (item) => item.id === panel.linkedEntityId,
+                      );
+                      if (!linked || !canEntity(role, linked.id, "read"))
+                        return null;
+                      return (
+                        <div key={panel.id} className="mt-4">
+                          <RecordEntityTabPanel
+                            tab={panel}
+                            linkedEntity={linked}
+                            parentEntityId={entity.id}
+                            parentRecordId={record.id}
+                            entities={entities}
+                            onOpenRelation={onOpenRelation}
+                            readOnly={
+                              !canEditRecord ||
+                              !canTab(role, entity.id, panel.id, "edit")
+                            }
+                          />
+                        </div>
+                      );
+                    })}
                 </TabsContent>
               );
             })}

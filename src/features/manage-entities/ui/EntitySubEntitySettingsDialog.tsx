@@ -32,6 +32,7 @@ type EntitySubEntitySettingsDialogProps = {
   tabName: string;
   /** Current «единичная запись» flag from the parent tab. */
   singleRecord?: boolean;
+  showInOverview?: boolean;
   /** Current «плоский список на вкладке» flag from the parent tab. */
   tableFlat?: boolean;
   /** Current «запрет добавления» flag from the parent tab. */
@@ -44,6 +45,7 @@ function EntitySubEntitySettingsForm({
   tabId,
   tabName,
   singleRecord: initialSingleRecord = false,
+  showInOverview: initialShowInOverview = false,
   tableFlat: initialTableFlat = false,
   disableCreate: initialDisableCreate = false,
   entity,
@@ -53,6 +55,7 @@ function EntitySubEntitySettingsForm({
   tabId: string;
   tabName: string;
   singleRecord?: boolean;
+  showInOverview?: boolean;
   tableFlat?: boolean;
   disableCreate?: boolean;
   entity: Entity;
@@ -60,6 +63,7 @@ function EntitySubEntitySettingsForm({
 }) {
   const [name, setName] = useState(tabName);
   const [singleRecord, setSingleRecord] = useState(initialSingleRecord);
+  const [showInOverview, setShowInOverview] = useState(initialShowInOverview);
   const [tableFlat, setTableFlat] = useState(initialTableFlat);
   const [disableCreate, setDisableCreate] = useState(initialDisableCreate);
   const [recordsDisplay, setRecordsDisplay] = useState<EntityRecordsDisplay>(
@@ -85,6 +89,7 @@ function EntitySubEntitySettingsForm({
     updateEntityTab(parentEntityId, tabId, {
       name: trimmedName,
       singleRecord,
+      showInOverview: singleRecord && showInOverview,
       tableFlat: showFlatToggle ? tableFlat : false,
       disableCreate,
     });
@@ -136,6 +141,15 @@ function EntitySubEntitySettingsForm({
             setSingleRecord(next);
             if (next) setTableFlat(false);
           }}
+        />
+
+        <SettingSwitch
+          id="sub-entity-overview"
+          title="Показывать на основной вкладке"
+          description="Карточка связанной записи появится под полями основной вкладки родителя."
+          disabled={!singleRecord}
+          checked={singleRecord && showInOverview}
+          onCheckedChange={setShowInOverview}
         />
 
         <SettingSwitch
@@ -202,6 +216,7 @@ export function EntitySubEntitySettingsDialog({
   tabId,
   tabName,
   singleRecord = false,
+  showInOverview = false,
   tableFlat = false,
   disableCreate = false,
   entity,
@@ -216,6 +231,7 @@ export function EntitySubEntitySettingsDialog({
             tabId={tabId}
             tabName={tabName}
             singleRecord={singleRecord}
+            showInOverview={showInOverview}
             tableFlat={tableFlat}
             disableCreate={disableCreate}
             entity={entity}

@@ -14,29 +14,26 @@ export type ContractPaymentSettings = {
   dealEntityId: string;
   contractEntityId: string;
   stageEntityId: string;
+  detailsEntityId: string;
   ddsEntityId: string;
   articleEntityId: string;
   legalEntityId: string;
   counterpartyEntityId: string;
   stage: Fields<
-    | "contract"
-    | "start"
-    | "end"
-    | "order"
-    | "gross"
-    | "net"
-    | "vat"
-    | "rate"
+    "contract" | "start" | "end" | "order" | "gross" | "net" | "vat" | "rate"
+  > &
+    Partial<Fields<"acceptance" | "acceptanceKind" | "businessAcceptance">> &
+    PlanArticleFields;
+  order: Fields<"advance" | "mixed" | "postpay">;
+  details: Fields<
+    | "stage"
     | "advanceNet"
     | "advanceGross"
     | "advanceDate"
     | "deferral"
     | "deferralKind"
     | "businessDays"
-  > &
-    Partial<Fields<"acceptance" | "acceptanceKind" | "businessAcceptance">> &
-    PlanArticleFields;
-  order: Fields<"advance" | "mixed" | "postpay">;
+  >;
   contract: Fields<
     "deal" | "net" | "gross" | "vat" | "legal" | "counterparty"
   > &
@@ -61,6 +58,7 @@ export type ContractPaymentSettings = {
   planArticles: string[];
 };
 
+const documentKey = "contract_payment_settings";
 let settingsRequest: Promise<ContractPaymentSettings | null> | null = null;
 
 async function fetchContractPaymentSettings(): Promise<ContractPaymentSettings | null> {
@@ -68,10 +66,44 @@ async function fetchContractPaymentSettings(): Promise<ContractPaymentSettings |
   const { data, error } = await supabase
     .from("app_documents")
     .select("value")
-    .eq("key", "contract_payment_settings")
+    .eq("key", documentKey)
     .maybeSingle();
   if (error) throw error;
   return (data?.value ?? null) as ContractPaymentSettings | null;
+}
+
+export async function fetchPaymentSettingsForEdit() {
+  if (!supabase) throw new Error("Нет подключения к Supabase");
+  const { data, error } = await supabase
+    .from("app_documents")
+    .select("value, updated_at")
+    .eq("key", documentKey)
+    .single();
+  if (error) throw error;
+  return {
+    settings: data.value as ContractPaymentSettings,
+    updatedAt: String(data.updated_at),
+  };
+}
+
+export async function savePaymentSettings(
+  settings: ContractPaymentSettings,
+  updatedAt: string,
+) {
+  if (!supabase) throw new Error("Нет подключения к Supabase");
+  const { data, error } = await supabase
+    .from("app_documents")
+    .update({ value: settings, updated_at: new Date().toISOString() })
+    .eq("key", documentKey)
+    .eq("updated_at", updatedAt)
+    .select("key")
+    .maybeSingle();
+  if (error) throw error;
+  if (!data)
+    throw new Error(
+      "Откройте настройки заново. Документ изменился или у вас нет прав на запись.",
+    );
+  settingsRequest = Promise.resolve(settings);
 }
 
 /** Field bindings of the payment chain, loaded once per session. */

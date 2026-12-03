@@ -81,6 +81,7 @@ function ToolbarIconSwap({
 }
 
 type EntitySettingsProps = {
+  renderEntityActions?: (entity: Entity) => ReactNode;
   /** Left side of the top row (e.g. settings tabs). */
   leading?: ReactNode;
   /** Open entity records page (e.g. from App navigation). */
@@ -129,6 +130,7 @@ function useSchemaEditSession() {
 
 function EntityPage({
   entity,
+  actions,
   editing,
   onEdit,
   onDelete,
@@ -137,6 +139,7 @@ function EntityPage({
   onActiveTabIdChange,
 }: {
   entity: Entity;
+  actions?: ReactNode;
   editing: boolean;
   onEdit: () => void;
   onDelete?: () => void;
@@ -214,6 +217,7 @@ function EntityPage({
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
+          {!editing && actions}
           <Button
             type="button"
             size="sm"
@@ -271,6 +275,7 @@ function EntityPage({
 }
 
 export function EntitySettings({
+  renderEntityActions,
   leading,
   onOpenEntity,
   selectedEntityId,
@@ -454,6 +459,7 @@ export function EntitySettings({
         <EntityPage
           key={selected.id}
           entity={selected}
+          actions={renderEntityActions?.(selected)}
           editing={editing}
           onEdit={() => setDialog({ mode: "edit", entity: selected })}
           onDelete={() => setPendingDelete(selected)}
