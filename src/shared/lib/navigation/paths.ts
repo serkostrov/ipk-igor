@@ -22,6 +22,7 @@ export const SETTINGS_PATH_TABS = [
   "notifications",
   "roles",
   "timesheet",
+  "codex",
 ] as const;
 
 export type SettingsPathTab = (typeof SETTINGS_PATH_TABS)[number];
