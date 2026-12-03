@@ -114,9 +114,12 @@ Deno.serve(async (request) => {
     return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
-  const token = /^Bearer (ipk_codex_[0-9a-f]{64})$/i.exec(
-    request.headers.get("Authorization") ?? "",
-  )?.[1];
+  // ChatGPT cannot send custom headers, so the token may also come in the URL.
+  const queryToken = new URL(request.url).searchParams.get("token") ?? "";
+  const token =
+    /^Bearer (ipk_codex_[0-9a-f]{64})$/i.exec(
+      request.headers.get("Authorization") ?? "",
+    )?.[1] ?? /^(ipk_codex_[0-9a-f]{64})$/i.exec(queryToken)?.[1];
   if (!token) return unauthorized();
   if (!database) return new Response("Service unavailable", { status: 503 });
   const db = database;
