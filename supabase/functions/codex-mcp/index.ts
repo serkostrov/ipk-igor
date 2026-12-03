@@ -13,11 +13,22 @@ const database =
       })
     : null;
 
-const taskInput = z.object({
-  title: z.string().trim().min(1).max(200),
-  requestId: z.string().uuid().describe("A new UUID reused on retry."),
+/** Errors raised by the CRM for bad input or access; safe to show as is. */
+const USER_ERROR_CODES = new Set(["22023", "23505", "42501"]);
+
+const taskForm = z.object({ priorities: z.array(z.string()) });
+const taskResult = z.object({
+  recordId: z.string(),
+  entityId: z.string(),
+  title: z.string(),
 });
-const taskResult = z.object({ entityId: z.string(), recordId: z.string() });
+const users = z.array(
+  z.object({
+    id: z.string(),
+    name: z.string().nullable(),
+    email: z.string().nullable(),
+  }),
+);
 
 function unauthorized() {
   return new Response("Unauthorized", {
@@ -26,45 +37,105 @@ function unauthorized() {
   });
 }
 
+function text(value: unknown, isError = false) {
+  return {
+    isError,
+    content: [
+      {
+        type: "text" as const,
+        text: typeof value === "string" ? value : JSON.stringify(value),
+      },
+    ],
+  };
+}
+
+function failure(error: { code?: string; message: string } | null) {
+  return text(
+    error?.code && USER_ERROR_CODES.has(error.code)
+      ? error.message
+      : "CRM не ответила. Повторите запрос позже.",
+    true,
+  );
+}
+
+function recordUrl(entityId: string, recordId: string) {
+  const path = `/e/${encodeURIComponent(entityId)}/r/${encodeURIComponent(recordId)}`;
+  return crmUrl ? new URL(path, crmUrl).href : path;
+}
+
 Deno.serve(async (request) => {
-  // This endpoint is used by local Codex clients, outside browser pages.
+  // Codex runs outside the browser; pages must not call this endpoint.
   if (request.headers.has("Origin")) {
     return new Response("Forbidden origin", { status: 403 });
   }
   if (request.method !== "POST") {
-    return new Response(null, {
-      status: 405,
-      headers: { Allow: "POST" },
-    });
+    return new Response(null, { status: 405, headers: { Allow: "POST" } });
   }
 
-  const token = /^Bearer (ipk_pilot_[0-9a-f]{64})$/i.exec(
+  const token = /^Bearer (ipk_codex_[0-9a-f]{64})$/i.exec(
     request.headers.get("Authorization") ?? "",
   )?.[1];
   if (!token) return unauthorized();
   if (!database) return new Response("Service unavailable", { status: 503 });
 
-  const { data: authenticated, error: authenticationError } =
-    await database.rpc("codex_pilot_authenticate", { p_token: token });
-  if (authenticationError) {
+  const form = await database.rpc("codex_task_form", { p_token: token });
+  if (form.error?.code === "42501") return unauthorized();
+  const parsedForm = taskForm.safeParse(form.data);
+  if (form.error || !parsedForm.success || !parsedForm.data.priorities.length) {
     return new Response("Service unavailable", { status: 503 });
   }
-  if (authenticated !== true) return unauthorized();
+  const priorities = parsedForm.data.priorities as [string, ...string[]];
 
   const server = new McpServer(
-    { name: "ipk-crm-pilot", version: "1.0.0" },
+    { name: "ipk-crm", version: "1.0.0" },
     {
       instructions:
-        "Use create_test_task only on explicit request. Reuse the same request UUID when retrying a creation.",
+        "Создавай задачи в CRM только по явной просьбе пользователя. Исполнителя находи через find_users и уточняй у пользователя, если найдено несколько. Для повтора того же создания используй тот же requestId.",
     },
   );
+
+  const findUsers = z.object({ query: z.string().trim().max(100) });
+  const createTask = z.object({
+    title: z.string().trim().min(1).max(300),
+    description: z.string().trim().min(1),
+    priority: z.enum(priorities),
+    assigneeId: z.string().describe("id сотрудника из find_users"),
+    deadline: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .describe("Срок, YYYY-MM-DD"),
+    requestId: z
+      .string()
+      .uuid()
+      .describe("Новый UUID для каждой задачи; тот же при повторе запроса"),
+  });
+
   server.registerTool(
-    "create_test_task",
+    "find_users",
     {
-      title: "Создать тестовую задачу",
+      title: "Найти сотрудника",
       description:
-        "Creates one CRM record in the configured test entity. Returns its card link or path.",
-      inputSchema: taskInput.shape,
+        "Ищет сотрудников CRM по части ФИО или почты. Возвращает id для назначения исполнителя.",
+      inputSchema: findUsers.shape,
+      annotations: { readOnlyHint: true, openWorldHint: false },
+    },
+    async ({ query }: z.infer<typeof findUsers>) => {
+      const { data, error } = await database.rpc("codex_find_users", {
+        p_token: token,
+        p_query: query,
+      });
+      const found = users.safeParse(data);
+      return error || !found.success ? failure(error) : text(found.data);
+    },
+  );
+
+  server.registerTool(
+    "create_task",
+    {
+      title: "Создать задачу",
+      description:
+        "Создаёт задачу в CRM от имени владельца токена: он становится постановщиком, статус и дата постановки берутся из настроек сущности. Возвращает ссылку на карточку.",
+      inputSchema: createTask.shape,
       annotations: {
         readOnlyHint: false,
         destructiveHint: false,
@@ -72,27 +143,20 @@ Deno.serve(async (request) => {
         openWorldHint: false,
       },
     },
-    async ({ title, requestId }: z.infer<typeof taskInput>) => {
-      const { data, error } = await database.rpc("codex_pilot_create_task", {
+    async (input: z.infer<typeof createTask>) => {
+      const { data, error } = await database.rpc("codex_create_task", {
         p_token: token,
-        p_request_id: requestId,
-        p_title: title,
+        p_request_id: input.requestId,
+        p_title: input.title,
+        p_description: input.description,
+        p_priority: input.priority,
+        p_assignee_id: input.assigneeId,
+        p_deadline: input.deadline,
       });
       const task = taskResult.safeParse(data);
-      if (error || !task.success) {
-        const message =
-          error?.code === "22023" || error?.code === "23505"
-            ? error.message
-            : "Не удалось создать тестовую задачу. Проверьте токен и настройку пилота.";
-        return { isError: true, content: [{ type: "text", text: message }] };
-      }
-
-      const { entityId, recordId } = task.data;
-      const path = `/e/${encodeURIComponent(entityId)}/r/${encodeURIComponent(recordId)}`;
-      const url = crmUrl ? new URL(path, crmUrl).href : path;
-      return {
-        content: [{ type: "text", text: JSON.stringify({ recordId, url }) }],
-      };
+      if (error || !task.success) return failure(error);
+      const { recordId, entityId, title } = task.data;
+      return text({ recordId, title, url: recordUrl(entityId, recordId) });
     },
   );
 

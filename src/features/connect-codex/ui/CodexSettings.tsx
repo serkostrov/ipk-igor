@@ -10,13 +10,19 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import {
   codexMcpUrl,
-  fetchCodexPilotStatus,
-  issueCodexPilotToken,
-  revokeCodexPilotToken,
-} from "../api/codex-pilot-api";
+  fetchCodexStatus,
+  issueCodexToken,
+  revokeCodexToken,
+} from "../api/codex-api";
+
+const TOKEN_ENV = "IPK_CRM_TOKEN";
+
+function codexConfig(url: string) {
+  return `[mcp_servers.ipk-crm]\nurl = "${url}"\nbearer_token_env_var = "${TOKEN_ENV}"`;
+}
 
 export function CodexSettings() {
-  const status = useAsyncValue(fetchCodexPilotStatus, []);
+  const status = useAsyncValue(fetchCodexStatus, []);
   const [busy, setBusy] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [updatedExpiry, setUpdatedExpiry] = useState<string | null>();
@@ -32,21 +38,23 @@ export function CodexSettings() {
     return <Alert title="Не удалось загрузить подключение Codex" />;
   }
 
-  if (!status.value.enabled) {
+  if (!status.value.allowed) {
     return (
-      <Alert variant="info" title="Пилот Codex недоступен для этой учётки">
-        На тестовом стенде укажите аккаунт и тестовую сущность в настройке
-        пилота.
-      </Alert>
+      <Alert
+        variant="info"
+        title="Подключение Codex недоступно для вашей роли"
+      />
     );
   }
 
   const hasActiveToken = !!expiresAt && Date.parse(expiresAt) > now;
+  const lastUsedAt =
+    updatedExpiry === undefined ? status.value.lastUsedAt : null;
 
   async function issueToken() {
     setBusy(true);
     try {
-      const result = await issueCodexPilotToken();
+      const result = await issueCodexToken();
       setUpdatedExpiry(result.expiresAt);
       setToken(result.token);
     } catch (error) {
@@ -59,7 +67,7 @@ export function CodexSettings() {
   async function revokeToken() {
     setBusy(true);
     try {
-      await revokeCodexPilotToken();
+      await revokeCodexToken();
       setUpdatedExpiry(null);
       setToken(null);
       toast.success("Токен отозван");
@@ -79,35 +87,46 @@ export function CodexSettings() {
     }
   }
 
+  const config = codexConfig(codexMcpUrl);
+
   return (
     <section className="flex max-w-2xl flex-col gap-5 py-3">
       <div>
         <h2 className="text-lg font-semibold">Подключение Codex</h2>
         <p className="text-sm text-muted-foreground">
-          Пилот позволяет создать задачу в тестовой сущности от вашей учётки.
+          Codex сможет создавать задачи в CRM от вашего имени: вы будете
+          постановщиком, исполнителя и срок он спросит у вас.
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        <label htmlFor="codex-mcp-url" className="text-sm font-medium">
-          Адрес MCP
+        <label htmlFor="codex-config" className="text-sm font-medium">
+          Настройка Codex (~/.codex/config.toml)
         </label>
-        <div className="flex gap-2">
-          <Input id="codex-mcp-url" value={codexMcpUrl} readOnly />
-          <Button variant="outline" onClick={() => void copy(codexMcpUrl)}>
-            Копировать
+        <pre
+          id="codex-config"
+          className="overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-xs"
+        >
+          {config}
+        </pre>
+        <div>
+          <Button variant="outline" onClick={() => void copy(config)}>
+            Копировать настройку
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">
-          Добавьте в Codex сервер Streamable HTTP. Укажите этот адрес и
-          заголовок <code>Authorization</code> со значением{" "}
-          <code>Bearer &lt;токен&gt;</code>.
+          Токен положите в переменную окружения <code>{TOKEN_ENV}</code> и
+          перезапустите Codex.
         </p>
       </div>
       <div className="flex flex-col gap-2">
         <p className="text-sm text-muted-foreground" role="status">
           {hasActiveToken
-            ? `Токен действует до ${formatTimestampDisplay(expiresAt)}`
-            : "Выпустите токен на 24 часа."}
+            ? `Токен действует до ${formatTimestampDisplay(expiresAt)}${
+                lastUsedAt
+                  ? `, последний запрос ${formatTimestampDisplay(lastUsedAt)}`
+                  : ""
+              }`
+            : "Выпустите токен на 30 дней."}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button disabled={busy} onClick={() => void issueToken()}>
@@ -126,23 +145,20 @@ export function CodexSettings() {
       </div>
       {token && hasActiveToken && (
         <div className="flex flex-col gap-2 rounded-md border p-3">
-          <label htmlFor="codex-pilot-token" className="text-sm font-medium">
+          <label htmlFor="codex-token" className="text-sm font-medium">
             Скопируйте токен. Он показывается один раз.
           </label>
           <div className="flex flex-wrap gap-2">
             <Input
-              id="codex-pilot-token"
+              id="codex-token"
               className="min-w-40 flex-1 font-mono"
               value={token}
               readOnly
               autoComplete="off"
               spellCheck={false}
             />
-            <Button
-              variant="outline"
-              onClick={() => void copy(`Bearer ${token}`)}
-            >
-              Копировать Bearer
+            <Button variant="outline" onClick={() => void copy(token)}>
+              Копировать
             </Button>
             <Button variant="ghost" onClick={() => setToken(null)}>
               Скрыть
