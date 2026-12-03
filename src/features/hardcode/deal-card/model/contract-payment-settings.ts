@@ -14,26 +14,29 @@ export type ContractPaymentSettings = {
   dealEntityId: string;
   contractEntityId: string;
   stageEntityId: string;
-  detailsEntityId: string;
   ddsEntityId: string;
   articleEntityId: string;
   legalEntityId: string;
   counterpartyEntityId: string;
   stage: Fields<
-    "contract" | "start" | "end" | "order" | "gross" | "net" | "vat" | "rate"
-  > &
-    Partial<Fields<"acceptance" | "acceptanceKind" | "businessAcceptance">> &
-    PlanArticleFields;
-  order: Fields<"advance" | "mixed" | "postpay">;
-  details: Fields<
-    | "stage"
+    | "contract"
+    | "start"
+    | "end"
+    | "order"
+    | "gross"
+    | "net"
+    | "vat"
+    | "rate"
     | "advanceNet"
     | "advanceGross"
     | "advanceDate"
     | "deferral"
     | "deferralKind"
     | "businessDays"
-  >;
+  > &
+    Partial<Fields<"acceptance" | "acceptanceKind" | "businessAcceptance">> &
+    PlanArticleFields;
+  order: Fields<"advance" | "mixed" | "postpay">;
   contract: Fields<
     "deal" | "net" | "gross" | "vat" | "legal" | "counterparty"
   > &

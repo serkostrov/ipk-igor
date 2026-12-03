@@ -13,7 +13,6 @@ export type PaymentCalendarSources = Pick<
   "deal" | "contract" | "stage" | "dds" | "article"
 > & {
   settings: ContractPaymentSettings;
-  details: Entity | null;
   legal: Entity | null;
   counterparty: Entity | null;
 };
@@ -45,7 +44,6 @@ export function resolvePaymentCalendarSources(
     deal,
     contract: entity(settings.contractEntityId),
     stage: entity(settings.stageEntityId),
-    details: entity(settings.detailsEntityId),
     dds: entity(settings.ddsEntityId),
     article: entity(settings.articleEntityId),
     legal: entity(settings.legalEntityId),
@@ -60,7 +58,6 @@ export function listPaymentCalendarSourceIds(
     sources.deal,
     sources.contract,
     sources.stage,
-    sources.details,
     sources.dds,
     sources.article,
     sources.legal,
@@ -78,7 +75,6 @@ export function listMissingPaymentCalendarSources(
   if (!sources) return ["Привязки источников платежного календаря"];
   if (!sources?.contract) missing.push("Договоры");
   if (!sources?.stage) missing.push("Этапы по договору");
-  if (!sources.details) missing.push("Детали оплаты");
   if (!sources?.dds) missing.push("ДДС");
   return missing;
 }
