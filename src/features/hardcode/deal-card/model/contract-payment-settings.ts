@@ -58,7 +58,9 @@ export type ContractPaymentSettings = {
   planArticles: string[];
 };
 
-export async function loadContractPaymentSettings(): Promise<ContractPaymentSettings | null> {
+let settingsRequest: Promise<ContractPaymentSettings | null> | null = null;
+
+async function fetchContractPaymentSettings(): Promise<ContractPaymentSettings | null> {
   if (!supabase) return null;
   const { data, error } = await supabase
     .from("app_documents")
@@ -67,6 +69,15 @@ export async function loadContractPaymentSettings(): Promise<ContractPaymentSett
     .maybeSingle();
   if (error) throw error;
   return (data?.value ?? null) as ContractPaymentSettings | null;
+}
+
+/** Field bindings of the payment chain, loaded once per session. */
+export function loadContractPaymentSettings(): Promise<ContractPaymentSettings | null> {
+  settingsRequest ??= fetchContractPaymentSettings().catch((error) => {
+    settingsRequest = null;
+    throw error;
+  });
+  return settingsRequest;
 }
 
 export function configuredField(entity: Entity | null, id?: string) {

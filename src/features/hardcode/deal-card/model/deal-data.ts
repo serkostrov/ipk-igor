@@ -151,21 +151,13 @@ function readContracts(
   dealId: string,
 ): DealCardContract[] {
   const entity = sources.contract;
-  if (!entity) return [];
   const binding = sources.paymentSettings?.contract;
-  const dealLink = binding
-    ? configuredField(entity, binding.deal)
-    : findRelationTo(entity, sources.deal);
+  if (!entity || !binding) return [];
+  const dealLink = configuredField(entity, binding.deal);
   const ids = new Set([dealId]);
-  const withoutVat = binding
-    ? configuredField(entity, binding.net)
-    : findNamedField(entity, ["Сумма по этапам (без НДС)"]);
-  const withVat = binding
-    ? configuredField(entity, binding.gross)
-    : findNamedField(entity, ["Сумма по этапам (с НДС)"]);
-  const vat = binding
-    ? configuredField(entity, binding.vat)
-    : findNamedField(entity, ["Сумма НДС"]);
+  const withoutVat = configuredField(entity, binding.net);
+  const withVat = configuredField(entity, binding.gross);
+  const vat = configuredField(entity, binding.vat);
   const number = findNamedField(entity, ["Номер договора", "Номер"]);
   const status = findNamedField(entity, ["Стадия", "Статус"]);
   return ctx
@@ -188,10 +180,9 @@ function readStageIds(
   contractIds: ReadonlySet<string>,
 ): Set<string> {
   const entity = sources.stage;
-  if (!entity) return new Set();
-  const contractLink = sources.paymentSettings
-    ? configuredField(entity, sources.paymentSettings.stage.contract)
-    : findRelationTo(entity, sources.contract);
+  const binding = sources.paymentSettings?.stage;
+  if (!entity || !binding) return new Set();
+  const contractLink = configuredField(entity, binding.contract);
   return new Set(
     ctx
       .getRecords(entity.id)
@@ -330,45 +321,21 @@ function readReceipts(
   dealId: string,
 ): DealCardReceipt[] {
   const entity = sources.dds;
-  if (!entity) return [];
   const binding = sources.paymentSettings?.dds;
-  const dealLink = binding
-    ? configuredField(entity, binding.deal)
-    : findRelationTo(entity, sources.deal);
-  const articleLink = findRelationTo(entity, sources.article);
-  const movement = findNamedField(entity, ["Тип движения", "Движение"]);
-  const articleMovement = findNamedField(sources.article, ["Тип движения"]);
-  const date = binding
-    ? configuredField(entity, binding.date)
-    : findNamedField(entity, ["Дата"]);
-  const withVat = binding
-    ? configuredField(entity, binding.gross)
-    : findNamedField(entity, ["Сумма с НДС", "Сумма"]);
+  if (!entity || !binding) return [];
+  const dealLink = configuredField(entity, binding.deal);
+  const date = configuredField(entity, binding.date);
+  const withVat = configuredField(entity, binding.gross);
   const ids = new Set([dealId]);
 
-  const isIncome = (record: EntityRecord) => {
-    if (binding)
-      return (
-        readConfiguredDdsDirection(
-          ctx,
-          binding,
-          entity,
-          record,
-          sources.article,
-        ) === "income"
-      );
-    let text = readText(ctx, entity, record, movement);
-    if (!text && sources.article && articleMovement) {
-      const articleId = firstRelationId(record, articleLink);
-      const article = articleId
-        ? ctx.getRecord(sources.article.id, articleId)
-        : undefined;
-      if (article) {
-        text = readText(ctx, sources.article, article, articleMovement);
-      }
-    }
-    return text.toLocaleLowerCase("ru").includes("поступ");
-  };
+  const isIncome = (record: EntityRecord) =>
+    readConfiguredDdsDirection(
+      ctx,
+      binding,
+      entity,
+      record,
+      sources.article,
+    ) === "income";
 
   return ctx
     .getRecords(entity.id)

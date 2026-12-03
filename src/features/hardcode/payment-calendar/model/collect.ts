@@ -146,17 +146,16 @@ function readStages(
     ],
   };
 
-  return ctx.getRecords(entity.id).flatMap((record): CalendarStage[] => {
+  return ctx.getRecords(entity.id).map((record): CalendarStage => {
     const order = readConfiguredIds(ctx, entity, record, fields.order)[0];
+    // Without a payment order the whole stage is due after its end, as the
+    // details formulas treat an empty advance.
     const condition =
       order === settings.order.advance
         ? "advance"
         : order === settings.order.mixed
           ? "advance-postpay"
-          : order === settings.order.postpay
-            ? "postpay"
-            : null;
-    if (!condition) return [];
+          : "postpay";
     const [detail] = getEntityLinkedRecords(
       ctx,
       details.id,
@@ -227,56 +226,51 @@ function readStages(
     const detailNumber = (target: EntityField | null) =>
       detail ? readNumber(ctx, details, detail, target) : null;
     const advance = detailNumber(detailFields.advanceNet);
-    if (condition === "advance-postpay" && advance == null) return [];
 
-    return [
-      {
-        id: record.id,
-        name: getEntityRecordTitle(ctx, entity, record),
-        contract: contractRef,
-        articleId: resolvedArticleId,
-        activityId,
-        dealId: dealRef?.id ?? null,
-        legal: inherited(links.legal),
-        counterparty: inherited(links.counterparty),
-        startDate: readRaw(record, fields.start) || null,
-        endDate: readRaw(record, fields.end) || null,
-        condition,
-        cost,
-        costWithoutVat:
-          cost != null
-            ? resolveAmountWithoutVat(cost, withoutVat, vat, rate)
-            : null,
-        advanceAmount: detailNumber(detailFields.advanceGross),
-        advanceAmountWithoutVat: advance,
-        advancePercent: null,
-        advanceDate: detail
-          ? readRaw(detail, detailFields.advanceDate) || null
+    return {
+      id: record.id,
+      name: getEntityRecordTitle(ctx, entity, record),
+      contract: contractRef,
+      articleId: resolvedArticleId,
+      activityId,
+      dealId: dealRef?.id ?? null,
+      legal: inherited(links.legal),
+      counterparty: inherited(links.counterparty),
+      startDate: readRaw(record, fields.start) || null,
+      endDate: readRaw(record, fields.end) || null,
+      condition,
+      cost,
+      costWithoutVat:
+        cost != null
+          ? resolveAmountWithoutVat(cost, withoutVat, vat, rate)
           : null,
-        acceptanceDays: days(number(fields.acceptance)),
-        acceptanceKind:
-          stage.businessAcceptance &&
-          readConfiguredIds(
-            ctx,
-            entity,
-            record,
-            fields.acceptanceKind,
-          ).includes(stage.businessAcceptance)
-            ? "business"
-            : "calendar",
-        deferralDays: days(detailNumber(detailFields.deferral)),
-        deferralKind:
-          detail &&
-          readConfiguredIds(
-            ctx,
-            details,
-            detail,
-            detailFields.deferralKind,
-          ).includes(payment.businessDays)
-            ? "business"
-            : "calendar",
-      },
-    ];
+      advanceAmount:
+        advance == null ? null : detailNumber(detailFields.advanceGross),
+      advanceAmountWithoutVat: advance,
+      advancePercent: null,
+      advanceDate: detail
+        ? readRaw(detail, detailFields.advanceDate) || null
+        : null,
+      acceptanceDays: days(number(fields.acceptance)),
+      acceptanceKind:
+        stage.businessAcceptance &&
+        readConfiguredIds(ctx, entity, record, fields.acceptanceKind).includes(
+          stage.businessAcceptance,
+        )
+          ? "business"
+          : "calendar",
+      deferralDays: days(detailNumber(detailFields.deferral)),
+      deferralKind:
+        detail &&
+        readConfiguredIds(
+          ctx,
+          details,
+          detail,
+          detailFields.deferralKind,
+        ).includes(payment.businessDays)
+          ? "business"
+          : "calendar",
+    };
   });
 }
 

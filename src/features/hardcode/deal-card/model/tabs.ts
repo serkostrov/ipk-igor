@@ -84,7 +84,7 @@ export function withDealCardHardcodeTabs(
   showFinance: boolean,
 ): EntityTab[] {
   if (!isDealsEntity(entity)) return [...tabs];
-  const sources = resolveDealCardSources(entity, entities);
+  const sources = resolveDealCardSources(entity, entities, null);
   const hasRequestsTab = tabs.some((tab) => isLinkedTo(tab, sources.request));
   const extra = [
     hasRequestsTab ? null : EXPENSES_TAB,
