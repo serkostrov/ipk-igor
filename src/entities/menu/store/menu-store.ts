@@ -40,6 +40,19 @@ let status: MenuStatus = "loading";
 let errorMessage: string | null = null;
 let initPromise: Promise<void> | null = null;
 
+/**
+ * Remote writes are allowed only after a successful load (document found,
+ * missing, or intentionally reset). A failed fetch must never overwrite
+ * the real menu in `app_documents` with local defaults.
+ */
+let allowRemotePersist = false;
+
+/** Latest entity sync requested before menu hydration finished. */
+let pendingEntitySync: Array<{ id: string; label: string }> | null = null;
+
+/** Bumped on every local config apply so stale debounced saves are dropped. */
+let persistGeneration = 0;
+
 const listeners = new Set<Listener>();
 
 function notify() {
@@ -54,23 +67,49 @@ function setStatus(next: MenuStatus, message: string | null = null) {
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 
-function persist(next: MenuConfig) {
+function applyLocalConfig(next: MenuConfig) {
   const stripped = stripLegacyReportMenuEntries(next);
   config = ensureSystemMenuItems(stripped.config);
+  persistGeneration += 1;
   notify();
+  return { config, generation: persistGeneration, changed: stripped.changed };
+}
 
-  if (!isSupabaseConfigured) return;
+function scheduleRemoteSave(snapshot: MenuConfig, generation: number) {
+  if (!isSupabaseConfigured || !allowRemotePersist) return;
 
   if (persistTimer) clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
     persistTimer = null;
-    void saveMenuConfig(config).catch((error: unknown) => {
+    // A newer local apply (load or edit) landed while we waited — drop stale.
+    if (generation !== persistGeneration) return;
+    void saveMenuConfig(snapshot).catch((error: unknown) => {
+      if (generation !== persistGeneration) return;
       const message =
         error instanceof Error ? error.message : "Не удалось сохранить меню";
       console.error("[menu] save failed", error);
       setStatus("error", message);
     });
   }, 400);
+}
+
+/** Apply config; write to DB only when remote persist is allowed. */
+function persist(next: MenuConfig) {
+  const applied = applyLocalConfig(next);
+  scheduleRemoteSave(applied.config, applied.generation);
+}
+
+/** User-driven edit — always allowed to write once the user changed the menu. */
+function persistUserEdit(next: MenuConfig) {
+  allowRemotePersist = true;
+  persist(next);
+}
+
+function flushPendingEntitySync() {
+  if (!pendingEntitySync) return;
+  const pending = pendingEntitySync;
+  pendingEntitySync = null;
+  syncManagedMenuItems(pending, isEntityLinkedMenuItem);
 }
 
 function createId(prefix: string) {
@@ -260,6 +299,7 @@ export async function initMenuConfig() {
 
   initPromise = (async () => {
     setStatus("loading");
+    allowRemotePersist = false;
 
     try {
       const remote = await withTimeout(
@@ -267,20 +307,27 @@ export async function initMenuConfig() {
         12_000,
         "menu config",
       );
+      // Successful fetch (including "no document") — safe to write back.
+      allowRemotePersist = true;
       const loaded = ensureSystemMenuItems(remote ?? cloneDefaultMenuConfig());
       const stripped = stripLegacyReportMenuEntries(loaded);
       if (stripped.changed) {
         persist(stripped.config);
       } else {
-        config = stripped.config;
+        applyLocalConfig(stripped.config);
       }
       setStatus("ready");
+      flushPendingEntitySync();
     } catch (error: unknown) {
       const message =
         error instanceof Error ? error.message : "Не удалось загрузить меню";
       console.error("[menu] load failed", error);
-      config = ensureSystemMenuItems(cloneDefaultMenuConfig());
+      // Local fallback for UI only — never push defaults over a failed load.
+      allowRemotePersist = false;
+      applyLocalConfig(cloneDefaultMenuConfig());
       setStatus("error", message);
+      // Still align entity items in memory so navigation is usable offline.
+      flushPendingEntitySync();
     }
   })();
 
@@ -288,11 +335,11 @@ export async function initMenuConfig() {
 }
 
 export function resetMenuConfig() {
-  persist(cloneDefaultMenuConfig());
+  persistUserEdit(cloneDefaultMenuConfig());
 }
 
 export function setMenuConfig(next: MenuConfig) {
-  persist({
+  persistUserEdit({
     entries: next.entries.map((entry) =>
       entry.type === "group"
         ? normalizeGroupEntry(entry)
@@ -340,9 +387,17 @@ function syncManagedMenuItems(
   }
 }
 
+/**
+ * Sync entity-linked menu items. Queued until menu init finishes so an
+ * empty pre-load config cannot wipe folders/icons in the database.
+ */
 export function syncEntityMenuItems(
   entities: Array<{ id: string; label: string }>,
 ) {
+  if (status !== "ready" && status !== "error") {
+    pendingEntitySync = entities;
+    return;
+  }
   syncManagedMenuItems(entities, isEntityLinkedMenuItem);
 }
 
@@ -359,7 +414,7 @@ export function addMenuGroup(
     ...(internal ? { internal: true } : {}),
     entries: [],
   };
-  persist({ entries: [...config.entries, group] });
+  persistUserEdit({ entries: [...config.entries, group] });
   return group.id;
 }
 
@@ -388,7 +443,7 @@ export function updateMenuGroup(
     });
   }
 
-  persist({ entries: mapEntries(config.entries) });
+  persistUserEdit({ entries: mapEntries(config.entries) });
 }
 
 export function removeMenuGroup(groupId: string) {
@@ -413,7 +468,7 @@ export function removeMenuGroup(groupId: string) {
       });
   }
 
-  persist({ entries: filterEntries(config.entries) });
+  persistUserEdit({ entries: filterEntries(config.entries) });
 }
 
 export function moveMenuEntry(from: MenuEntryLocation, to: MenuEntryLocation) {
@@ -445,7 +500,7 @@ export function moveMenuEntry(from: MenuEntryLocation, to: MenuEntryLocation) {
   insertAt = Math.max(0, Math.min(insertAt, toList.length));
   toList.splice(insertAt, 0, moving);
 
-  persist({ entries });
+  persistUserEdit({ entries });
 }
 
 export function reorderMenuEntry(fromIndex: number, toIndex: number) {
@@ -491,7 +546,7 @@ export function updateMenuItem(
         return entry;
       });
     }
-    persist({ entries: mapEntries(config.entries) });
+    persistUserEdit({ entries: mapEntries(config.entries) });
     return;
   }
 
@@ -518,7 +573,7 @@ export function updateMenuItem(
     }),
   );
 
-  persist({ entries });
+  persistUserEdit({ entries });
 }
 
 export function removeMenuItem(itemId: string) {
@@ -544,7 +599,7 @@ export function removeMenuItem(itemId: string) {
       });
   }
 
-  persist({ entries: filterEntries(config.entries) });
+  persistUserEdit({ entries: filterEntries(config.entries) });
 }
 
 export function moveMenuItem(from: MenuItemLocation, to: MenuItemLocation) {
