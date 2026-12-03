@@ -81,6 +81,12 @@ export {
   isTkpLeadGipUser,
   resolveEditableDeptCalculationRecordIds,
 } from "./dept-calculations/model/assignee-records";
+export { isDeptCalculationFillTask } from "./dept-calculations/lib/assert-dept-calc-lines";
+export {
+  isTkpDeptCalcInteractiveFillTask,
+  resolveDeptCalcTabEditGrant,
+  type DeptCalcTabEditGrant,
+} from "./dept-calculations/lib/dept-calc-tab-edit-grant";
 
 export {
   resolveDdsAmountToneClass,

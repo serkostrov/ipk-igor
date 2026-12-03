@@ -94,7 +94,6 @@ import {
   RecordValue,
   serializeEntityRelationIds,
   filterDeptCalculationRecordsForAssignee,
-  resolveEditableDeptCalculationRecordIds,
   useCurrentUserRecordId,
   useEntityConfig,
   useEntityValueContext,
@@ -108,7 +107,9 @@ import {
 import {
   collectLinkedTabRecordIds,
   collectRecordsLinkedToParent,
+  fetchAutomationTasks,
   resolveLinkedTabParentLinkFieldId,
+  type AutomationTask,
 } from "@/entities/automation";
 import {
   canEntity,
@@ -125,7 +126,8 @@ import {
   isTkpAnalysisEntity,
   isTkpDepartmentHeadRole,
   isTkpDeptCalculationsBrowseOnlyRole,
-  isTkpLeadGipRole,
+  resolveDeptCalcTabEditGrant,
+  type DeptCalcTabEditGrant,
   TkpReviewHardcodeSlot,
 } from "@/features/hardcode";
 import { cn } from "@/shared/lib/cn";
@@ -1948,18 +1950,24 @@ export function RecordEntityTabPanel({
   const valueContext = useEntityValueContext();
   const role = useCurrentRole();
   const canCreate = canEntity(role, linkedEntity.id, "create");
+  const canUpdate = canEntity(role, linkedEntity.id, "update");
   const canDelete = canEntity(role, linkedEntity.id, "delete");
   const currentUserRecordId = useCurrentUserRecordId();
   const restrictDeptToOwn = isTkpDepartmentHeadRole(role);
   const browseOnlyDeptCalcs = isTkpDeptCalculationsBrowseOnlyRole(role);
+  /** Parent may force read-only (task preview); ACL update gates edit/delete. */
+  const canEditLinked = !readOnly && canUpdate;
   /** Dept-calc table: approve/browse roles must not add rows even if ACL drifts. */
   const canAddLinked =
+    !readOnly &&
     canCreate &&
     !tab.disableCreate &&
     !(
       isDeptCalculationsEntity(linkedEntity) &&
       (browseOnlyDeptCalcs || restrictDeptToOwn)
     );
+  /** View-only chrome when neither create nor update is allowed. */
+  const viewOnlyChrome = readOnly || (!canUpdate && !canCreate);
   const parentLinkFieldId =
     resolveLinkedTabParentLinkFieldId(tab, linkedEntity, parentEntityId) ??
     tab.parentLinkFieldId;
@@ -2209,45 +2217,50 @@ export function RecordEntityTabPanel({
   }, [currentUserRecordId]);
 
   /**
-   * Constrain row edits for lead GIP (only «ГИП» rows).
-   * Department heads + browse-only roles (chief / GD / commercial head):
-   * view-only on this table (heads fill in their automation task).
-   * Admins / managers keep full edit (`null`).
+   * «+ Строка» / edit on this tab only while the viewer has the same
+   * pending fill task as in assignments (dept head or GIP). Browse-only
+   * roles stay view-only; admins keep full edit without a task.
    */
-  const editableDeptRecordIdsValue = useAsyncValue(async () => {
-    if (!isDeptCalculationsEntity(linkedEntity)) return null;
-    if (browseOnlyDeptCalcs || restrictDeptToOwn) {
-      return new Set<string>();
-    }
-    const forceLeadGip = isTkpLeadGipRole(role);
-    if (!forceLeadGip) return null;
-    return resolveEditableDeptCalculationRecordIds({
-      entity: linkedEntity,
-      records,
+  const deptCalcEditGrantValue =
+    useAsyncValue(async (): Promise<DeptCalcTabEditGrant> => {
+      if (!isDeptCalculationsEntity(linkedEntity)) {
+        return { editableRecordIds: null, taskWriteParity: false };
+      }
+      if (readOnly) {
+        return { editableRecordIds: new Set(), taskWriteParity: false };
+      }
+      const openTasks: AutomationTask[] = await fetchAutomationTasks({
+        recordId: parentRecordId,
+        status: ["pending", "returned"],
+      }).catch(() => []);
+      return resolveDeptCalcTabEditGrant({
+        role,
+        deptEntity: linkedEntity,
+        records,
+        entities,
+        leadParent: deptCalcLeadParent,
+        viewerUserIds: deptCalcViewerUserIds,
+        openTasks,
+      });
+    }, [
+      deptCalcLeadParent,
+      deptCalcViewerUserIds,
       entities,
-      assigneeUserId: currentUserRecordId,
-      assigneeUserIds: deptCalcViewerUserIds,
-      leadParent: deptCalcLeadParent,
-      restrictToOwnDepartments: false,
-      forceLeadGip,
-    });
-  }, [
-    browseOnlyDeptCalcs,
-    currentUserRecordId,
-    deptCalcLeadParent,
-    deptCalcViewerUserIds,
-    entities,
-    linkedEntity,
-    records,
-    restrictDeptToOwn,
-    role,
-  ]);
-  const editableDeptRecordIds =
-    editableDeptRecordIdsValue.status === "ready"
-      ? editableDeptRecordIdsValue.value
-      : browseOnlyDeptCalcs || restrictDeptToOwn
-        ? new Set<string>()
-        : null;
+      linkedEntity,
+      parentRecordId,
+      readOnly,
+      records,
+      role,
+    ]);
+  // While the grant loads: view-only on dept-calc (no edit flash). Other tabs ignore.
+  const deptCalcEditGrant: DeptCalcTabEditGrant =
+    deptCalcEditGrantValue.status === "ready"
+      ? deptCalcEditGrantValue.value
+      : isDeptCalculationsEntity(linkedEntity)
+        ? { editableRecordIds: new Set(), taskWriteParity: false }
+        : { editableRecordIds: null, taskWriteParity: false };
+  const editableDeptRecordIds = deptCalcEditGrant.editableRecordIds;
+  const deptCalcTaskWriteParity = deptCalcEditGrant.taskWriteParity;
 
   /** Hardcode: GIP cost summary above the departments table on TKP. */
   const tkpGipSummary =
@@ -2267,13 +2280,13 @@ export function RecordEntityTabPanel({
     <section
       className={cn(
         "overflow-hidden rounded-xl bg-card",
-        readOnly ? "border-0" : "border border-border",
+        viewOnlyChrome ? "border-0" : "border border-border",
       )}
     >
       <header
         className={cn(
           "flex flex-wrap items-center justify-between gap-3 border-b border-border",
-          readOnly ? "px-1 pb-3" : "px-4 py-3",
+          viewOnlyChrome ? "px-1 pb-3" : "px-4 py-3",
         )}
       >
         <h2 className="text-base font-semibold tracking-tight text-foreground">
@@ -2285,7 +2298,7 @@ export function RecordEntityTabPanel({
               {records.length} записей
             </span>
           )}
-          {!readOnly && !atSingleRecordLimit && canAddLinked ? (
+          {!atSingleRecordLimit && canAddLinked ? (
             <Button
               type="button"
               size="sm"
@@ -2305,7 +2318,7 @@ export function RecordEntityTabPanel({
             <div className="flex flex-col gap-1.5">
               <p className="text-sm font-medium text-foreground">Нет записей</p>
               <p className="max-w-sm text-sm text-muted-foreground">
-                {readOnly || tab.disableCreate
+                {viewOnlyChrome || tab.disableCreate
                   ? "Связанных записей пока нет."
                   : (emptyHint ??
                     (singleRecord
@@ -2313,7 +2326,7 @@ export function RecordEntityTabPanel({
                       : "Добавьте первую запись, чтобы она появилась здесь."))}
               </p>
             </div>
-            {!readOnly && !atSingleRecordLimit && canAddLinked ? (
+            {!atSingleRecordLimit && canAddLinked ? (
               <Button
                 type="button"
                 size="sm"
@@ -2338,6 +2351,7 @@ export function RecordEntityTabPanel({
               records={records}
               leadParent={deptCalcLeadParent}
               editableRecordIds={readOnly ? new Set() : editableDeptRecordIds}
+              taskWriteParity={!readOnly && deptCalcTaskWriteParity}
             />
           </div>
         ) : (
@@ -2346,9 +2360,11 @@ export function RecordEntityTabPanel({
             records={records}
             parentLinkFieldId={parentLinkFieldId}
             flat={tableFlat}
-            onEdit={readOnly ? undefined : (record) => setDialogRecord(record)}
+            onEdit={
+              canEditLinked ? (record) => setDialogRecord(record) : undefined
+            }
             onDelete={
-              !readOnly && canDelete
+              canEditLinked && canDelete
                 ? (record) => setPendingDelete(record)
                 : undefined
             }
@@ -2386,12 +2402,12 @@ export function RecordEntityTabPanel({
               }
               onOpenRelation={onOpenRelation}
               onEdit={
-                readOnly || isDeptCalculationsEntity(linkedEntity)
-                  ? undefined
-                  : () => setDialogRecord(record)
+                canEditLinked && !isDeptCalculationsEntity(linkedEntity)
+                  ? () => setDialogRecord(record)
+                  : undefined
               }
               onDelete={
-                !readOnly && canDelete
+                canEditLinked && canDelete
                   ? () => setPendingDelete(record)
                   : undefined
               }
@@ -2482,6 +2498,7 @@ export function RecordEntityTabPanel({
                 ]),
               };
               if (dialogRecord === "new") {
+                if (!canCreate) return;
                 const created = await createEntityRecordsWithUserSpawn(
                   linkedEntity,
                   nextValues,
@@ -2499,6 +2516,7 @@ export function RecordEntityTabPanel({
                 return;
               }
               if (dialogRecord) {
+                if (!canUpdate) return;
                 await updateEntityRecord(
                   linkedEntity.id,
                   dialogRecord.id,
