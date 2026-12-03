@@ -135,6 +135,7 @@ import {
   ENTITY_TABLE_ACTIONS_WIDTH,
   getEntityTableHeaderMinWidth,
 } from "../lib/table-column-width";
+import { resolveEntityTableColumnLayout } from "../lib/resolve-table-column-layout";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 
@@ -663,9 +664,22 @@ function RecordsTable({
       sortable: false,
     });
   });
+  const fixedColsWidth = canMutate ? ENTITY_TABLE_ACTIONS_WIDTH : 0;
+  const percentLayout = resolveEntityTableColumnLayout(
+    columns.map((column, index) => ({
+      tableWidthPercent: column.fields[0]?.tableWidthPercent ?? null,
+      minWidthPx: columnMinWidths[index] ?? 72,
+    })),
+    fixedColsWidth,
+  );
   const tableMinWidth =
-    columnMinWidths.reduce((sum, width) => sum + width, 0) +
-    ENTITY_TABLE_ACTIONS_WIDTH;
+    columnMinWidths.reduce((sum, width) => sum + width, 0) + fixedColsWidth;
+  const tableWidthStyle = percentLayout.usesPercentLayout
+    ? percentLayout.tableWidthStyle
+    : {
+        width: `max(100%, ${tableMinWidth}px)`,
+        minWidth: tableMinWidth,
+      };
   const totalColumns = columns.filter((column) =>
     entityTableDisplayColumnIncludeInTotal(column),
   );
@@ -770,19 +784,20 @@ function RecordsTable({
       <Table
         className="table-fixed text-[13px]"
         containerClassName="overflow-visible"
-        style={{
-          width: `max(100%, ${tableMinWidth}px)`,
-          minWidth: tableMinWidth,
-        }}
+        style={tableWidthStyle}
       >
         <colgroup>
           {columns.map((column, index) => (
             <col
               key={column.id}
-              style={{
-                width: columnMinWidths[index],
-                minWidth: columnMinWidths[index],
-              }}
+              style={
+                percentLayout.usesPercentLayout
+                  ? percentLayout.colStyles[index]
+                  : {
+                      width: columnMinWidths[index],
+                      minWidth: columnMinWidths[index],
+                    }
+              }
             />
           ))}
           {canMutate ? (
@@ -800,10 +815,14 @@ function RecordsTable({
               <TableHead
                 key={column.id}
                 className={cn(dataTableHeadClass, index === 0 && "pl-3.5")}
-                style={{
-                  width: columnMinWidths[index],
-                  minWidth: columnMinWidths[index],
-                }}
+                style={
+                  percentLayout.usesPercentLayout
+                    ? percentLayout.colStyles[index]
+                    : {
+                        width: columnMinWidths[index],
+                        minWidth: columnMinWidths[index],
+                      }
+                }
               >
                 {column.label}
               </TableHead>

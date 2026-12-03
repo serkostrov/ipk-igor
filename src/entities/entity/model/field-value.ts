@@ -1104,6 +1104,7 @@ export function resolveEntityComputedManualEditField(
     visibilityConditions: field.visibilityConditions,
     includeInTotal: false,
     tableOrder: field.tableOrder,
+    tableWidthPercent: field.tableWidthPercent,
     formula: undefined,
     rollup: undefined,
     lookup: undefined,

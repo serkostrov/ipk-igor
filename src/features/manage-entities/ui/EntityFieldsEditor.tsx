@@ -3848,6 +3848,7 @@ export function EntityFieldsEditor({
           hint: data.hint,
           showInFilters: data.showInFilters,
           showInTable: true,
+          tableWidthPercent: data.tableWidthPercent,
         });
         updateEntity(entity.id, { nameTemplate: data.nameTemplate });
         placeEntityFieldInTable(entity.id, dialog.field.id, data.tablePosition);
@@ -3868,6 +3869,7 @@ export function EntityFieldsEditor({
           showInFilters: data.showInFilters,
           showOnCreate: data.showOnCreate,
           visibilityConditions: data.visibilityConditions,
+          tableWidthPercent: data.tableWidthPercent,
           lookup: data.settings.lookup,
         });
         if (pinToHeader) {
@@ -3895,6 +3897,7 @@ export function EntityFieldsEditor({
         showOnCreate: data.showOnCreate,
         visibilityConditions: data.visibilityConditions,
         includeInTotal: isTabLink ? false : data.includeInTotal,
+        tableWidthPercent: data.tableWidthPercent,
         relationEntityId: isTabLink
           ? dialog.field.relationEntityId
           : data.relationEntityId,
@@ -3947,6 +3950,7 @@ export function EntityFieldsEditor({
       showOnCreate: data.showOnCreate,
       visibilityConditions: data.visibilityConditions,
       includeInTotal: data.includeInTotal,
+      tableWidthPercent: data.tableWidthPercent,
       relationEntityId: data.relationEntityId,
       relationMultiple: data.relationMultiple,
       relationSpawnPerUser: data.relationSpawnPerUser,
