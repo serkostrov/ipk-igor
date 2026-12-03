@@ -153,10 +153,23 @@ export function CodexSettings() {
             >
               Копировать Bearer
             </Button>
+            <Button
+              variant="outline"
+              onClick={() =>
+                void copy(`${codexMcpUrl}?token=${encodeURIComponent(token)}`)
+              }
+            >
+              Адрес для ChatGPT
+            </Button>
             <Button variant="ghost" onClick={() => setToken(null)}>
               Скрыть
             </Button>
           </div>
+          <p className="text-sm text-muted-foreground">
+            ChatGPT: chatgpt.com → Plugins → «+» → Add custom MCP server, URL —
+            «Адрес для ChatGPT», авторизация — No authentication. Адрес содержит
+            токен: никому его не передавайте.
+          </p>
         </div>
       )}
     </section>
