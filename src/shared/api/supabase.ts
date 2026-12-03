@@ -13,10 +13,10 @@ function readEnv(key: IpkEnvKey): string {
   return typeof baked === "string" ? baked.trim() : "";
 }
 
-const url = readEnv("VITE_SUPABASE_URL");
+export const supabaseUrl = readEnv("VITE_SUPABASE_URL");
 const anonKey = readEnv("VITE_SUPABASE_ANON_KEY");
 
-export const isSupabaseConfigured = Boolean(url && anonKey);
+export const isSupabaseConfigured = Boolean(supabaseUrl && anonKey);
 
 if (!isSupabaseConfigured) {
   console.error(
@@ -27,5 +27,5 @@ if (!isSupabaseConfigured) {
 }
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(url, anonKey)
+  ? createClient(supabaseUrl, anonKey)
   : null;

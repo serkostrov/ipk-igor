@@ -7,11 +7,14 @@ import { NotificationSettings } from "@/features/manage-notifications";
 import { RoleSettings } from "@/features/manage-roles";
 import { TimesheetSettings } from "@/features/hardcode/project-timesheet";
 import { DdsSettings } from "@/features/hardcode/finance-dashboards/ui/DdsSettings";
+import { CodexSettings } from "@/features/connect-codex";
 import {
   SETTINGS_TAB_IDS,
+  isAdminRole,
   isSettingsTabId,
   useCanAccessSettings,
   useCanSettingsTab,
+  useCurrentRole,
   type SettingsTabId,
 } from "@/entities/access";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
@@ -26,15 +29,18 @@ const SETTINGS_TAB_KEY = "settings.selectedTab";
 const SETTINGS_ENTITY_ID_KEY = "settings.entities.selectedEntityId";
 const SETTINGS_ENTITY_TAB_ID_KEY = "settings.entities.selectedEntityTabId";
 
+type SettingsTab = SettingsTabId | "codex";
+
 function parseStoredId(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
-function parseStoredSettingsTab(value: unknown): SettingsTabId | null {
+function parseStoredSettingsTab(value: unknown): SettingsTab | null {
+  if (value === "codex") return value;
   return typeof value === "string" && isSettingsTabId(value) ? value : null;
 }
 
-function SettingsTabsList({ tabs }: { tabs: SettingsTabId[] }) {
+function SettingsTabsList({ tabs }: { tabs: SettingsTab[] }) {
   return (
     <div className="min-w-0 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <TabsList variant="line" className="w-max max-w-none">
@@ -59,13 +65,16 @@ function SettingsTabsList({ tabs }: { tabs: SettingsTabId[] }) {
         {tabs.includes("finance") ? (
           <TabsTrigger value="finance">ДДС</TabsTrigger>
         ) : null}
+        {tabs.includes("codex") ? (
+          <TabsTrigger value="codex">Codex</TabsTrigger>
+        ) : null}
       </TabsList>
     </div>
   );
 }
 
 /** Sticky tabs strip for tabs that render the list above content (e.g. Меню). */
-function SettingsTabsSticky({ tabs }: { tabs: SettingsTabId[] }) {
+function SettingsTabsSticky({ tabs }: { tabs: SettingsTab[] }) {
   return (
     <div className="sticky top-0 z-20 -mx-1 bg-background px-1 pb-3">
       <SettingsTabsList tabs={tabs} />
@@ -96,6 +105,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canRoles = useCanSettingsTab("roles");
   const canTimesheet = useCanSettingsTab("timesheet");
   const canFinance = useCanSettingsTab("finance");
+  const canCodex = isAdminRole(useCurrentRole());
   const [storedTab, setStoredTab] = useLocalStorageState(
     SETTINGS_TAB_KEY,
     parseStoredSettingsTab,
@@ -113,7 +123,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   );
 
   const tabs = useMemo(() => {
-    return SETTINGS_TAB_IDS.filter((tab) => {
+    const allowedTabs: SettingsTab[] = SETTINGS_TAB_IDS.filter((tab) => {
       if (tab === "menu") return canMenu;
       if (tab === "entities") return canEntities;
       if (tab === "automations") return canAutomations;
@@ -123,6 +133,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "finance") return canFinance;
       return false;
     });
+    if (canCodex) allowedTabs.push("codex");
+    return allowedTabs;
   }, [
     canMenu,
     canEntities,
@@ -131,13 +143,12 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canRoles,
     canTimesheet,
     canFinance,
+    canCodex,
   ]);
 
   const locationTab =
-    location.type === "settings" &&
-    location.tab &&
-    tabs.includes(location.tab as SettingsTabId)
-      ? (location.tab as SettingsTabId)
+    location.type === "settings" && location.tab && tabs.includes(location.tab)
+      ? location.tab
       : null;
   const restoredTab = storedTab && tabs.includes(storedTab) ? storedTab : null;
   const activeTab = locationTab ?? restoredTab ?? tabs[0] ?? null;
@@ -162,7 +173,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   useEffect(() => {
     if (location.type !== "settings" || !activeTab) return;
     if (location.tab === activeTab) return;
-    if (location.tab && tabs.includes(location.tab as SettingsTabId)) return;
+    if (location.tab && tabs.includes(location.tab)) return;
     replace(
       settingsLocation({
         tab: activeTab as SettingsPathTab,
@@ -179,8 +190,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   // Remember last settings tab / entity for restore after leaving settings.
   useEffect(() => {
     if (location.type !== "settings") return;
-    if (location.tab && tabs.includes(location.tab as SettingsTabId)) {
-      setStoredTab(location.tab as SettingsTabId);
+    if (location.tab && tabs.includes(location.tab)) {
+      setStoredTab(location.tab);
     }
     if (location.tab === "entities") {
       if (location.entityId) setStoredEntityId(location.entityId);
@@ -199,7 +210,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     );
   }
 
-  function selectTab(tab: SettingsTabId) {
+  function selectTab(tab: SettingsTab) {
     setStoredTab(tab);
     go(
       settingsLocation({
@@ -221,9 +232,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       <Tabs
         value={activeTab}
         onValueChange={(value) => {
-          if (SETTINGS_TAB_IDS.includes(value as SettingsTabId)) {
-            selectTab(value as SettingsTabId);
-          }
+          const tab = tabs.find((item) => item === value);
+          if (tab) selectTab(tab);
         }}
         className="flex min-h-0 min-w-0 flex-1 flex-col"
       >
@@ -348,6 +358,17 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
           >
             <SettingsTabPanel>
               <DdsSettings leading={<SettingsTabsList tabs={tabs} />} />
+            </SettingsTabPanel>
+          </TabsContent>
+        ) : null}
+        {canCodex ? (
+          <TabsContent
+            value="codex"
+            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
+          >
+            <SettingsTabPanel>
+              <SettingsTabsSticky tabs={tabs} />
+              {activeTab === "codex" ? <CodexSettings /> : null}
             </SettingsTabPanel>
           </TabsContent>
         ) : null}
