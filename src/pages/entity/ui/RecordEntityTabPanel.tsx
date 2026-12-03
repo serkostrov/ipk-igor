@@ -1643,7 +1643,13 @@ function RecordCard({
           </h3>
         )}
         {onOpen || onEdit || onDelete ? (
-          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100">
+          <div
+            className={cn(
+              "flex shrink-0 items-center gap-0.5",
+              !single &&
+                "opacity-0 transition-opacity duration-150 group-hover/card:opacity-100 focus-within:opacity-100",
+            )}
+          >
             {onOpen ? (
               <Button
                 type="button"
@@ -2415,7 +2421,8 @@ export function RecordEntityTabPanel({
               parentLinkFieldId={parentLinkFieldId}
               single={singleRecord}
               onOpen={
-                onOpenRelation
+                // An owned single record lives only inside its parent card.
+                onOpenRelation && !(singleRecord && ownsLinkedRecords)
                   ? () => onOpenRelation(linkedEntity.id, record.id)
                   : undefined
               }
