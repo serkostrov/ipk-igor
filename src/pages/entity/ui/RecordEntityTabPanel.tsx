@@ -1577,7 +1577,10 @@ function RecordCard({
 }) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
-  const fields = getRecordCardFields(entity, parentLinkFieldId);
+  const fields = getRecordCardFields(entity, parentLinkFieldId).filter(
+    (field) =>
+      isEntityFieldVisibleByConditions(valueContext, entity, record, field),
+  );
   const groups = groupEntityFields(fields, entity.fieldGroups).filter(
     (group) => group.fields.length > 0,
   );
