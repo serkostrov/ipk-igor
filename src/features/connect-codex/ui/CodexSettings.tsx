@@ -15,12 +15,6 @@ import {
   revokeCodexToken,
 } from "../api/codex-api";
 
-const TOKEN_ENV = "IPK_CRM_TOKEN";
-
-function codexConfig(url: string) {
-  return `[mcp_servers.ipk-crm]\nurl = "${url}"\nbearer_token_env_var = "${TOKEN_ENV}"`;
-}
-
 export function CodexSettings() {
   const status = useAsyncValue(fetchCodexStatus, []);
   const [busy, setBusy] = useState(false);
@@ -87,8 +81,6 @@ export function CodexSettings() {
     }
   }
 
-  const config = codexConfig(codexMcpUrl);
-
   return (
     <section className="flex max-w-2xl flex-col gap-5 py-3">
       <div>
@@ -99,23 +91,21 @@ export function CodexSettings() {
         </p>
       </div>
       <div className="flex flex-col gap-2">
-        <label htmlFor="codex-config" className="text-sm font-medium">
-          Настройка Codex (~/.codex/config.toml)
+        <label htmlFor="codex-mcp-url" className="text-sm font-medium">
+          URL сервера
         </label>
-        <pre
-          id="codex-config"
-          className="overflow-x-auto rounded-md border bg-muted/40 p-3 font-mono text-xs"
-        >
-          {config}
-        </pre>
-        <div>
-          <Button variant="outline" onClick={() => void copy(config)}>
-            Копировать настройку
+        <div className="flex gap-2">
+          <Input id="codex-mcp-url" value={codexMcpUrl} readOnly />
+          <Button variant="outline" onClick={() => void copy(codexMcpUrl)}>
+            Копировать
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">
-          Токен положите в переменную окружения <code>{TOKEN_ENV}</code> и
-          перезапустите Codex.
+          В Codex: Plugins → MCPs → Add → Connect to a custom MCP. Name —{" "}
+          <code>ipk-crm</code>, тип — Streamable HTTP, URL — этот адрес. В
+          Headers добавьте <code>Authorization</code> со значением «Bearer
+          токен» (кнопка «Копировать Bearer» ниже). Сохраните и перезапустите
+          Codex.
         </p>
       </div>
       <div className="flex flex-col gap-2">
@@ -157,8 +147,11 @@ export function CodexSettings() {
               autoComplete="off"
               spellCheck={false}
             />
-            <Button variant="outline" onClick={() => void copy(token)}>
-              Копировать
+            <Button
+              variant="outline"
+              onClick={() => void copy(`Bearer ${token}`)}
+            >
+              Копировать Bearer
             </Button>
             <Button variant="ghost" onClick={() => setToken(null)}>
               Скрыть
