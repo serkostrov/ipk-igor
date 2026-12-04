@@ -1,6 +1,7 @@
 export { getPaymentRequestDraftSummary } from "./payment-requests/model/draft-summary";
 export { isDdsOperationsEntity } from "./dds/match";
 export { PaymentPlanLinkSection } from "./payment-calendar/ui/PaymentPlanLinkSection";
+export type { ReceiptDraft } from "./payment-calendar/ui/PaymentCalendarPage";
 export {
   savePaymentPlanLinks,
   validatePaymentPlanLinks,

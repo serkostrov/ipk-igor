@@ -126,6 +126,7 @@ import {
   withProjectGanttHardcodeTab,
   withStagePaymentsHardcodeTab,
   withTkpPriceHardcodeTab,
+  type ReceiptDraft,
 } from "@/features/hardcode";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { RecordEntityTabPanel } from "./RecordEntityTabPanel";
@@ -1338,6 +1339,7 @@ function EntityRecordContent({
   const role = useCurrentRole();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [receiptDraft, setReceiptDraft] = useState<ReceiptDraft | null>(null);
   const locationTabId =
     location.type === "record" &&
     location.entityId === entity.id &&
@@ -1660,6 +1662,7 @@ function EntityRecordContent({
                       record={record}
                       section={dealSection}
                       onOpenRelation={onOpenRelation}
+                      onCreateReceipt={setReceiptDraft}
                     />
                   </TabsContent>
                 );
@@ -1699,6 +1702,7 @@ function EntityRecordContent({
                       entity={entity}
                       record={record}
                       onOpenRelation={onOpenRelation}
+                      onCreateReceipt={setReceiptDraft}
                       renderDdsList={({
                         dds,
                         tab: ddsTab,
@@ -1750,6 +1754,7 @@ function EntityRecordContent({
                         record={record}
                         tab={tab}
                         onOpenRelation={onOpenRelation}
+                        onCreateReceipt={setReceiptDraft}
                       />
                     ) : null}
                     {linkedEntity ? (
@@ -1902,6 +1907,20 @@ function EntityRecordContent({
             : undefined
         }
       />
+
+      {receiptDraft ? (
+        <EntityRecordDialog
+          open
+          entity={receiptDraft.entity}
+          presetValues={receiptDraft.values}
+          presetPlanLinks={receiptDraft.links}
+          titleOverride="Оформить поступление"
+          onOpenRelation={onOpenRelation}
+          onOpenChange={(open) => {
+            if (!open) setReceiptDraft(null);
+          }}
+        />
+      ) : null}
 
       <RecordDeleteConfirmDialog
         open={deleteOpen}

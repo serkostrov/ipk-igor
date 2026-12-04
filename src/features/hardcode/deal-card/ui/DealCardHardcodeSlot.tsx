@@ -13,6 +13,7 @@ import { loadContractPaymentSettings } from "../model/contract-payment-settings"
 import { getDealLinkedTabSection, type DealCardSection } from "../model/tabs";
 import { DealCalculationPanel } from "./DealCalculationPanel";
 import { DealExpenseCategoriesPanel } from "./DealExpenseCategoriesPanel";
+import type { ReceiptDraft } from "../../payment-calendar/ui/PaymentCalendarPage";
 import { DealPaymentCalendarPanel } from "./DealPaymentCalendarPanel";
 import { DealRequestsPanel } from "./DealRequestsPanel";
 
@@ -20,6 +21,7 @@ type SlotProps = {
   entity: Entity;
   record: EntityRecord;
   onOpenRelation?: (entityId: string, recordId: string) => void;
+  onCreateReceipt?: (draft: ReceiptDraft) => void;
 };
 
 /** Content of a virtual deal tab or the block above a configured one. */
@@ -28,6 +30,7 @@ export function DealCardHardcodeSlot({
   record,
   section,
   onOpenRelation,
+  onCreateReceipt,
 }: SlotProps & { section: DealCardSection }) {
   const state = useDealCard(entity, record);
   if (!state.ready) return <Loader block label="Загрузка…" />;
@@ -38,6 +41,7 @@ export function DealCardHardcodeSlot({
         <DealPaymentCalendarPanel
           record={record}
           onOpenRelation={onOpenRelation}
+          onCreateReceipt={onCreateReceipt}
         />
       );
     case "expenses":
@@ -74,6 +78,7 @@ export function DealLinkedTabExtras({
   record,
   tab,
   onOpenRelation,
+  onCreateReceipt,
 }: SlotProps & { tab: EntityTab }) {
   const { entities } = useEntityConfig();
   const settings = useAsyncValue(loadContractPaymentSettings, []);
@@ -99,6 +104,7 @@ export function DealLinkedTabExtras({
         record={record}
         section={section}
         onOpenRelation={onOpenRelation}
+        onCreateReceipt={onCreateReceipt}
       />
     </div>
   );
