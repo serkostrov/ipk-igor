@@ -2483,6 +2483,7 @@ export function updateEntityTab(
       | "showInOverview"
       | "tableFlat"
       | "disableCreate"
+      | "showOnRecord"
       | "sourceRelationFieldId"
       | "sourceTabId"
     >
@@ -2495,6 +2496,7 @@ export function updateEntityTab(
   const hasSingleRecordPatch = patch.singleRecord !== undefined;
   const hasTableFlatPatch = patch.tableFlat !== undefined;
   const hasDisableCreatePatch = patch.disableCreate !== undefined;
+  const hasShowOnRecordPatch = patch.showOnRecord !== undefined;
 
   if (
     target &&
@@ -2504,7 +2506,8 @@ export function updateEntityTab(
       hasSingleRecordPatch ||
       patch.showInOverview !== undefined ||
       hasTableFlatPatch ||
-      hasDisableCreatePatch)
+      hasDisableCreatePatch ||
+      hasShowOnRecordPatch)
   ) {
     const linked = config.entities.find(
       (item) => item.id === target.linkedEntityId,
@@ -2530,6 +2533,9 @@ export function updateEntityTab(
                       : null),
                     ...(hasDisableCreatePatch
                       ? { disableCreate: patch.disableCreate }
+                      : null),
+                    ...(hasShowOnRecordPatch
+                      ? { showOnRecord: patch.showOnRecord }
                       : null),
                   })
                 : tab,
@@ -2605,6 +2611,10 @@ export function updateEntityTab(
                 patch.disableCreate !== undefined
                   ? patch.disableCreate
                   : tab.disableCreate,
+              showOnRecord:
+                patch.showOnRecord !== undefined
+                  ? patch.showOnRecord
+                  : tab.showOnRecord,
               ...(isMirror ? { sourceRelationFieldId, sourceTabId } : null),
               locked: isOverview || tabTarget.locked,
             })

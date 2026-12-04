@@ -37,6 +37,8 @@ type EntitySubEntitySettingsDialogProps = {
   tableFlat?: boolean;
   /** Current «запрет добавления» flag from the parent tab. */
   disableCreate?: boolean;
+  /** Current visibility on the record page from the parent tab. */
+  showOnRecord?: boolean;
   entity: Entity;
 };
 
@@ -48,6 +50,7 @@ function EntitySubEntitySettingsForm({
   showInOverview: initialShowInOverview = false,
   tableFlat: initialTableFlat = false,
   disableCreate: initialDisableCreate = false,
+  showOnRecord: initialShowOnRecord = true,
   entity,
   onCancel,
 }: {
@@ -58,6 +61,7 @@ function EntitySubEntitySettingsForm({
   showInOverview?: boolean;
   tableFlat?: boolean;
   disableCreate?: boolean;
+  showOnRecord?: boolean;
   entity: Entity;
   onCancel: () => void;
 }) {
@@ -66,6 +70,7 @@ function EntitySubEntitySettingsForm({
   const [showInOverview, setShowInOverview] = useState(initialShowInOverview);
   const [tableFlat, setTableFlat] = useState(initialTableFlat);
   const [disableCreate, setDisableCreate] = useState(initialDisableCreate);
+  const [showOnRecord, setShowOnRecord] = useState(initialShowOnRecord);
   const [recordsDisplay, setRecordsDisplay] = useState<EntityRecordsDisplay>(
     normalizeEntityRecordsDisplay(entity.recordsDisplay),
   );
@@ -92,6 +97,7 @@ function EntitySubEntitySettingsForm({
       showInOverview: singleRecord && showInOverview,
       tableFlat: showFlatToggle ? tableFlat : false,
       disableCreate,
+      showOnRecord,
     });
     updateEntity(entity.id, {
       recordsDisplay,
@@ -160,6 +166,14 @@ function EntitySubEntitySettingsForm({
           onCheckedChange={setDisableCreate}
         />
 
+        <SettingSwitch
+          id="sub-entity-show-on-record"
+          title="Показывать на странице записи"
+          description="Скрыть вкладку у карточки записи. В настройках сущности она останется."
+          checked={showOnRecord}
+          onCheckedChange={setShowOnRecord}
+        />
+
         {showFlatToggle ? (
           <SettingSwitch
             id="sub-entity-table-flat"
@@ -219,6 +233,7 @@ export function EntitySubEntitySettingsDialog({
   showInOverview = false,
   tableFlat = false,
   disableCreate = false,
+  showOnRecord = true,
   entity,
 }: EntitySubEntitySettingsDialogProps) {
   return (
@@ -234,6 +249,7 @@ export function EntitySubEntitySettingsDialog({
             showInOverview={showInOverview}
             tableFlat={tableFlat}
             disableCreate={disableCreate}
+            showOnRecord={showOnRecord}
             entity={entity}
             onCancel={() => onOpenChange(false)}
           />

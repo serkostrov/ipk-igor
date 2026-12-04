@@ -39,6 +39,7 @@ function createDealCardTab(id: string, name: string): EntityTab {
     singleRecord: false,
     tableFlat: false,
     disableCreate: false,
+    showOnRecord: true,
   };
 }
 

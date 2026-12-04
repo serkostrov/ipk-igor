@@ -112,21 +112,27 @@ export function resolveEntityTableColumnLayout(
   const layoutSumPercent = Math.max(100, sumShares);
   const spacerPercent = Math.max(0, 100 - sumShares);
 
-  // Until the scrollport is measured, fall back to %-of-table (no px lock).
+  // Until the scrollport is measured, fall back to %-of-table.
+  // Keep content min widths so headers do not overlap before measurement.
   if (dataAreaWidthPx <= 0) {
     const denom = Math.max(sumShares, 100);
+    const contentMins = columns.map((column) =>
+      Math.max(ENTITY_TABLE_RESIZE_MIN_WIDTH_PX, column.minWidthPx),
+    );
+    const minSum =
+      contentMins.reduce((sum, width) => sum + width, 0) + fixedColsWidthPx;
     return {
       percents,
       layoutSumPercent,
       spacerPercent,
       usesPercentLayout: true,
       tableWidthStyle: {
-        width: `${layoutSumPercent}%`,
-        minWidth: `${layoutSumPercent}%`,
+        width: `max(${layoutSumPercent}%, ${minSum}px)`,
+        minWidth: minSum,
       },
-      colStyles: percents.map((percent) => ({
+      colStyles: percents.map((percent, index) => ({
         width: `calc((100% - ${fixedColsWidthPx}px) * ${percent / denom})`,
-        minWidth: ENTITY_TABLE_RESIZE_MIN_WIDTH_PX,
+        minWidth: contentMins[index],
       })),
       spacerColStyle:
         spacerPercent > 0

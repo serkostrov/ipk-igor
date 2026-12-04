@@ -18,6 +18,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui/select";
+import { SettingSwitch } from "@/shared/ui/setting-controls";
 import {
   ENTITY_TAB_KIND_GROUPS,
   ENTITY_TAB_KIND_LABELS,
@@ -48,6 +49,7 @@ export type EntityTabFormPayload = {
   sourceTabId?: string;
   recordsDisplay?: EntityRecordsDisplay;
   recordColumns?: EntityRecordColumns;
+  showOnRecord?: boolean;
 };
 
 export type EntityTabEntityOption = {
@@ -64,6 +66,8 @@ type EntityTabDialogProps = {
   initialKind?: EntityTabKind;
   initialSourceRelationFieldId?: string;
   initialSourceTabId?: string;
+  /** Current visibility on the record page (edit mode). */
+  initialShowOnRecord?: boolean;
   mode?: "create" | "edit";
   /** Host entity — needed for mirror relation fields. */
   hostEntity?: Entity | null;
@@ -97,6 +101,7 @@ function EntityTabForm({
   initialKind = "fields",
   initialSourceRelationFieldId = "",
   initialSourceTabId = "",
+  initialShowOnRecord = true,
   hostEntity = null,
   entityOptions = [],
   entities = [],
@@ -108,6 +113,7 @@ function EntityTabForm({
   initialKind: EntityTabKind;
   initialSourceRelationFieldId: string;
   initialSourceTabId: string;
+  initialShowOnRecord: boolean;
   hostEntity: Entity | null;
   entityOptions: EntityTabEntityOption[];
   entities: Entity[];
@@ -120,6 +126,7 @@ function EntityTabForm({
   );
 
   const [name, setName] = useState(initialName);
+  const [showOnRecord, setShowOnRecord] = useState(initialShowOnRecord);
   const [kind, setKind] = useState<EntityTabKind>(
     mode === "edit" ? initialKind : "fields",
   );
@@ -247,6 +254,7 @@ function EntityTabForm({
           kind: "mirror",
           sourceRelationFieldId,
           sourceTabId,
+          showOnRecord,
         });
         onCancel();
         return;
@@ -254,6 +262,7 @@ function EntityTabForm({
       onSubmit({
         name: name.trim(),
         kind: initialKind,
+        showOnRecord,
       });
       onCancel();
       return;
@@ -570,6 +579,16 @@ function EntityTabForm({
               </p>
             ) : null}
           </div>
+
+          {isEdit ? (
+            <SettingSwitch
+              id="entity-tab-show-on-record"
+              title="Показывать на странице записи"
+              description="Скрыть вкладку у карточки записи. В настройках сущности она останется."
+              checked={showOnRecord}
+              onCheckedChange={setShowOnRecord}
+            />
+          ) : null}
         </div>
 
         {!isEdit && isEntityTab ? (
@@ -605,6 +624,7 @@ export function EntityTabDialog({
   initialKind = "fields",
   initialSourceRelationFieldId = "",
   initialSourceTabId = "",
+  initialShowOnRecord = true,
   mode = "create",
   hostEntity = null,
   entityOptions = [],
@@ -622,12 +642,13 @@ export function EntityTabDialog({
       >
         {open ? (
           <EntityTabForm
-            key={`${mode}-${initialName}-${initialKind}-${initialSourceRelationFieldId}-${initialSourceTabId}-${hostEntity?.id ?? ""}-${entityOptions.length}`}
+            key={`${mode}-${initialName}-${initialKind}-${initialSourceRelationFieldId}-${initialSourceTabId}-${initialShowOnRecord}-${hostEntity?.id ?? ""}-${entityOptions.length}`}
             mode={mode}
             initialName={initialName}
             initialKind={initialKind}
             initialSourceRelationFieldId={initialSourceRelationFieldId}
             initialSourceTabId={initialSourceTabId}
+            initialShowOnRecord={initialShowOnRecord}
             hostEntity={hostEntity}
             entityOptions={entityOptions}
             entities={entities}

@@ -28,6 +28,11 @@ function entityMatches(
 }
 
 export const DEAL_ENTITY_KEYS = ["Сделка", "Сделки"] as const;
+export const CONTRACT_STAGE_ENTITY_KEYS = [
+  "Этап по договору",
+  "Этапы по договору",
+  "entity-ea23c3ed-31d8-477e-b60c-234f3eb8fe16",
+] as const;
 const ACT_KEYS = [
   "Акт выполненных работ",
   "Акты выполненных работ",
@@ -40,6 +45,12 @@ export function isDealsEntity(
   entity: Pick<Entity, "id" | "name" | "namePlural">,
 ): boolean {
   return entityMatches(entity, DEAL_ENTITY_KEYS);
+}
+
+export function isContractStagesEntity(
+  entity: Pick<Entity, "id" | "name" | "namePlural">,
+): boolean {
+  return entityMatches(entity, CONTRACT_STAGE_ENTITY_KEYS);
 }
 
 export type DealCardSources = {
