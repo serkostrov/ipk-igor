@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { Loader } from "@/shared/ui/loader";
 import type { Entity, EntityRecord, EntityTab } from "@/entities/entity";
 import type { PlanLinkItem } from "../../payment-calendar/model/plan-links";
+import type { ReceiptDraft } from "../../payment-calendar/ui/PaymentCalendarPage";
 import { useStagePaymentsDds } from "../lib/use-stage-payments-dds";
 import { DealPaymentCalendarPanel } from "./DealPaymentCalendarPanel";
 import { DealEmptyState, DealPanel } from "./shared";
@@ -23,11 +24,13 @@ export function StagePaymentsHardcodeSlot({
   entity,
   record,
   onOpenRelation,
+  onCreateReceipt,
   renderDdsList,
 }: {
   entity: Entity;
   record: EntityRecord;
   onOpenRelation?: (entityId: string, recordId: string) => void;
+  onCreateReceipt?: (draft: ReceiptDraft) => void;
   renderDdsList: (args: StagePaymentsDdsListArgs) => ReactNode;
 }) {
   const {
@@ -49,6 +52,7 @@ export function StagePaymentsHardcodeSlot({
         record={record}
         scope="stage"
         onOpenRelation={onOpenRelation}
+        onCreateReceipt={onCreateReceipt}
       />
 
       {dds && ddsTab ? (

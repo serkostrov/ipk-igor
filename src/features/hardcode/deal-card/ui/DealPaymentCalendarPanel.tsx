@@ -1,8 +1,12 @@
 import { useMemo } from "react";
 import { Loader } from "@/shared/ui/loader";
+import { canEntity, useCurrentRole } from "@/entities/access";
 import type { EntityRecord } from "@/entities/entity";
 import { usePaymentCalendar } from "../../payment-calendar/lib/use-payment-calendar";
 import { summarizePayments } from "../../payment-calendar/model/filters";
+import { paymentReceiptPreset } from "../../payment-calendar/model/plan-records";
+import type { PaymentRow } from "../../payment-calendar/model/types";
+import type { ReceiptDraft } from "../../payment-calendar/ui/PaymentCalendarPage";
 import { PaymentTable } from "../../payment-calendar/ui/PaymentTable";
 import { UnallocatedTable } from "../../payment-calendar/ui/UnallocatedTable";
 import { DealEmptyState, DealPanel } from "./shared";
@@ -14,12 +18,16 @@ export function DealPaymentCalendarPanel({
   record,
   scope = "deal",
   onOpenRelation,
+  onCreateReceipt,
 }: {
   record: EntityRecord;
   scope?: PaymentCalendarPanelScope;
   onOpenRelation?: (entityId: string, recordId: string) => void;
+  /** Same «Оформить» flow as the payment calendar page. */
+  onCreateReceipt?: (draft: ReceiptDraft) => void;
 }) {
-  const { sources, ready, calendar } = usePaymentCalendar();
+  const role = useCurrentRole();
+  const { sources, ready, calendar, today } = usePaymentCalendar();
 
   const rows = useMemo(
     () =>
@@ -40,6 +48,24 @@ export function DealPaymentCalendarPanel({
     [calendar, record.id, scope],
   );
   const totals = useMemo(() => summarizePayments(rows), [rows]);
+
+  const dds = sources?.dds;
+  const onReceive =
+    dds && canEntity(role, dds.id, "create") && onCreateReceipt && sources
+      ? (row: PaymentRow) => {
+          onCreateReceipt({
+            entity: dds,
+            values: paymentReceiptPreset(dds, sources, row, today),
+            links: [
+              {
+                stageId: row.stage.id,
+                partKind: row.kind,
+                amountText: String(row.remaining),
+              },
+            ],
+          });
+        }
+      : undefined;
 
   const description =
     scope === "stage"
@@ -67,6 +93,7 @@ export function DealPaymentCalendarPanel({
                 ddsEntityId={sources.dds?.id}
                 totals={totals}
                 onOpenRecord={onOpenRelation}
+                onReceive={onReceive}
               />
             </div>
           ) : null}
