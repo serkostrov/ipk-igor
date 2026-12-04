@@ -615,6 +615,13 @@ export function isEntityFieldVisibleOnRecord(
   return field.showOnRecord !== false;
 }
 
+/** Tabs shown on the record page (`showOnRecord` defaults to true). */
+export function isEntityTabVisibleOnRecord(
+  tab: Pick<EntityTab, "showOnRecord">,
+) {
+  return tab.showOnRecord !== false;
+}
+
 /** Fields shown in the create-record dialog (title + required always). */
 export function isEntityFieldVisibleOnCreate(
   field: Pick<
@@ -930,6 +937,8 @@ export type EntityTab = {
    * page. The linked entity’s own browse page is unchanged.
    */
   disableCreate: boolean;
+  /** When false, the tab is hidden on the record page (still editable in schema). */
+  showOnRecord: boolean;
 };
 
 /** File attached to a note on a `kind: "records"` tab. */
@@ -1314,6 +1323,7 @@ export function createEntityOverviewTab(): EntityTab {
     singleRecord: false,
     tableFlat: false,
     disableCreate: false,
+    showOnRecord: true,
   };
 }
 
@@ -1569,6 +1579,7 @@ export function normalizeEntityTab(
     | "singleRecord"
     | "tableFlat"
     | "disableCreate"
+    | "showOnRecord"
   > & {
     defaultFolders?: EntityTabDefaultFolder[] | unknown;
     sourceRelationFieldId?: string | null;
@@ -1576,6 +1587,7 @@ export function normalizeEntityTab(
     singleRecord?: boolean;
     tableFlat?: boolean;
     disableCreate?: boolean;
+    showOnRecord?: boolean;
   },
 ): EntityTab {
   const isOverview = isEntityOverviewTab(tab);
@@ -1607,6 +1619,7 @@ export function normalizeEntityTab(
   const singleRecord = kind === "entity" && Boolean(tab.singleRecord);
   const tableFlat = kind === "entity" && Boolean(tab.tableFlat);
   const disableCreate = kind === "entity" && Boolean(tab.disableCreate);
+  const showOnRecord = tab.showOnRecord !== false;
   return {
     id: isOverview ? ENTITY_OVERVIEW_TAB_ID : tab.id,
     name:
@@ -1626,6 +1639,7 @@ export function normalizeEntityTab(
     ...(singleRecord && tab.showInOverview ? { showInOverview: true } : {}),
     tableFlat,
     disableCreate,
+    showOnRecord,
   };
 }
 
@@ -2928,6 +2942,45 @@ export function groupEntityFields(
       layoutColSpan.get(name) ??
       ENTITY_FIELD_GROUP_COLUMNS,
   }));
+}
+
+/**
+ * Tab-area fields whose host tab is hidden on the record page (`showOnRecord:
+ * false`). Primary-strip fields are excluded — they already stay above tabs.
+ * Used so hiding a tab (e.g. «Обзор») never drops its field groups.
+ */
+export function resolveHiddenTabFieldGroups(
+  fields: readonly EntityField[],
+  tabs: readonly EntityTab[],
+  fieldGroups?: readonly EntityFieldGroup[],
+) {
+  const hiddenTabIds = new Set(
+    tabs.filter((tab) => !isEntityTabVisibleOnRecord(tab)).map((tab) => tab.id),
+  );
+  if (hiddenTabIds.size === 0) return [];
+
+  const groups = fieldGroups ? [...fieldGroups] : undefined;
+  const stranded = fields.filter((field) => {
+    if (isEntityNameField(field)) return false;
+    if (!hiddenTabIds.has(getEntityFieldTabId(field))) return false;
+    const name = getEntityFieldGroupName(field.group);
+    if (name === PRIMARY_ENTITY_FIELD_GROUP) return false;
+    return getEntityFieldGroupArea(name, groups) !== "primary";
+  });
+  if (stranded.length === 0) return [];
+
+  const tabIds = new Set(stranded.map((field) => getEntityFieldTabId(field)));
+  const meta = (groups ?? []).filter((group) => {
+    const owned = group.tabId?.trim() ?? "";
+    if (owned.length > 0 && tabIds.has(owned)) return true;
+    return stranded.some(
+      (field) => getEntityFieldGroupName(field.group) === group.name,
+    );
+  });
+
+  return groupEntityFields([...stranded], meta).filter(
+    (group) => group.fields.length > 0,
+  );
 }
 
 export function createEntityFieldGroupName(existingNames: string[]) {

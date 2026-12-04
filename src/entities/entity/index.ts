@@ -141,6 +141,8 @@ export {
   getEntityTabRecordsValueKey,
   isEntityFieldVisibleOnCreate,
   isEntityFieldVisibleOnRecord,
+  isEntityTabVisibleOnRecord,
+  resolveHiddenTabFieldGroups,
   isEntityContentTab,
   isEntityFieldsHostTab,
   getEntityFieldsHostTabIds,

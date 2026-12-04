@@ -92,19 +92,28 @@ export function PaymentTable({
 
   return (
     <Table
-      className="table-fixed text-[13px]"
+      className="table-fixed w-auto max-w-none text-[13px]"
       containerClassName="overflow-visible"
-      style={{ minWidth: tableWidth }}
+      style={{ width: tableWidth, minWidth: tableWidth }}
     >
+      <colgroup>
+        {columns.map((column) => (
+          <col
+            key={column.key}
+            style={{ width: column.width, minWidth: column.width }}
+          />
+        ))}
+      </colgroup>
       <TableHeader>
         <TableRow className="border-0 hover:bg-transparent">
           {columns.map((column) => (
             <TableHead
               key={column.key}
-              className={tableHeadClass}
-              style={{ width: column.width }}
+              title={column.label}
+              className={cn(tableHeadClass, "min-w-0 overflow-hidden")}
+              style={{ width: column.width, minWidth: column.width }}
             >
-              {column.label}
+              <span className="block truncate">{column.label}</span>
             </TableHead>
           ))}
         </TableRow>

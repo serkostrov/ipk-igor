@@ -7,40 +7,55 @@ import { PaymentTable } from "../../payment-calendar/ui/PaymentTable";
 import { UnallocatedTable } from "../../payment-calendar/ui/UnallocatedTable";
 import { DealEmptyState, DealPanel } from "./shared";
 
-/** Payment calendar rows of this deal (plan from stages vs. fact from ДДС). */
+export type PaymentCalendarPanelScope = "deal" | "stage";
+
+/** Payment calendar for a deal or a single contract stage (plan vs. ДДС fact). */
 export function DealPaymentCalendarPanel({
   record,
+  scope = "deal",
   onOpenRelation,
 }: {
   record: EntityRecord;
+  scope?: PaymentCalendarPanelScope;
   onOpenRelation?: (entityId: string, recordId: string) => void;
 }) {
   const { sources, ready, calendar } = usePaymentCalendar();
 
   const rows = useMemo(
-    () => calendar?.rows.filter((row) => row.stage.dealId === record.id) ?? [],
-    [calendar, record.id],
+    () =>
+      calendar?.rows.filter((row) =>
+        scope === "stage"
+          ? row.stage.id === record.id
+          : row.stage.dealId === record.id,
+      ) ?? [],
+    [calendar, record.id, scope],
   );
   const unallocated = useMemo(
     () =>
-      calendar?.unallocated.filter(
-        (item) => item.receipt.dealId === record.id,
+      calendar?.unallocated.filter((item) =>
+        scope === "stage"
+          ? item.receipt.stageId === record.id
+          : item.receipt.dealId === record.id,
       ) ?? [],
-    [calendar, record.id],
+    [calendar, record.id, scope],
   );
   const totals = useMemo(() => summarizePayments(rows), [rows]);
 
+  const description =
+    scope === "stage"
+      ? "Аванс и постоплата этого этапа и фактические поступления из ДДС."
+      : "Из платежного календаря: аванс и постоплата по этапам договоров сделки и фактические поступления из ДДС.";
+  const emptyLabel =
+    scope === "stage"
+      ? "Нет плановых платежей: укажите сумму и условия оплаты на этапе."
+      : "Нет плановых платежей: план строится по этапам договора с суммой.";
+
   return (
-    <DealPanel
-      title="План поступлений"
-      description="Из платежного календаря: аванс и постоплата по этапам договоров сделки и фактические поступления из ДДС."
-    >
+    <DealPanel title="План поступлений" description={description}>
       {!ready || !calendar || !sources ? (
         <Loader block label="Загрузка…" />
       ) : rows.length === 0 && unallocated.length === 0 ? (
-        <DealEmptyState>
-          Нет плановых платежей: план строится по этапам договора с суммой.
-        </DealEmptyState>
+        <DealEmptyState>{emptyLabel}</DealEmptyState>
       ) : (
         <div className="flex flex-col gap-4">
           {rows.length > 0 ? (

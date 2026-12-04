@@ -253,13 +253,23 @@ export {
   type ProjectGanttVisibility,
 } from "./project-gantt";
 export {
+  CONTRACT_STAGE_ENTITY_KEYS,
   DealCardHardcodeSlot,
   DealFinanceSummary,
   DealLinkedTabExtras,
+  DealPaymentCalendarPanel,
+  STAGE_PAYMENTS_HARDCODE_TAB_ID,
+  STAGE_PAYMENTS_HARDCODE_TAB_NAME,
+  StagePaymentsHardcodeSlot,
+  useStagePaymentsDds,
+  createStagePaymentsHardcodeTab,
   getDealCardSection,
+  isContractStagesEntity,
   isDealsEntity,
+  isStagePaymentsHardcodeTab,
   resolveDealCardVisibility,
   withDealCardHardcodeTabs,
+  withStagePaymentsHardcodeTab,
   type DealCardSection,
   type DealCardVisibility,
 } from "./deal-card";

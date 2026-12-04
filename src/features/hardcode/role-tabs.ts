@@ -7,7 +7,8 @@ import {
   DEAL_CALCULATION_TAB_ID,
   DEAL_EXPENSES_TAB_ID,
 } from "./deal-card/model/tabs";
-import { isDealsEntity } from "./deal-card/match";
+import { isContractStagesEntity, isDealsEntity } from "./deal-card/match";
+import { createStagePaymentsHardcodeTab } from "./deal-card/model/stage-payments-tab";
 import { isProjectsEntity } from "./project-gantt/match";
 import { createProjectGanttHardcodeTab } from "./project-gantt/model/gantt-tab";
 import { createTkpPriceHardcodeTab } from "./tkp-review/model/price-tab";
@@ -27,6 +28,7 @@ function hardcodeTab(id: string, name: string): EntityTab {
     singleRecord: false,
     tableFlat: false,
     disableCreate: false,
+    showOnRecord: true,
   };
 }
 
@@ -50,6 +52,9 @@ export function hardcodeRoleTabs(entity: Entity): EntityTab[] {
       hardcodeTab(DEAL_CALCULATION_TAB_ID, "Расчёт"),
       hardcodeTab(DEAL_EXPENSES_TAB_ID, "Расходы"),
     );
+  }
+  if (isContractStagesEntity(entity)) {
+    tabs.push(createStagePaymentsHardcodeTab());
   }
   return tabs;
 }

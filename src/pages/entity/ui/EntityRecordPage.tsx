@@ -66,6 +66,8 @@ import {
   groupEntityFields,
   isEntityFieldVisibleByConditions,
   isEntityFieldVisibleOnRecord,
+  isEntityTabVisibleOnRecord,
+  resolveHiddenTabFieldGroups,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -112,14 +114,17 @@ import {
   isDeptCalculationsEntity,
   isProjectGanttHardcodeTab,
   isProjectsEntity,
+  isStagePaymentsHardcodeTab,
   isTkpPriceHardcodeTab,
   ProjectGanttHardcodeSlot,
   resolveDealCardVisibility,
   resolveProjectGanttVisibility,
   resolveTkpReviewCostVisibility,
+  StagePaymentsHardcodeSlot,
   TkpReviewHardcodeSlot,
   withDealCardHardcodeTabs,
   withProjectGanttHardcodeTab,
+  withStagePaymentsHardcodeTab,
   withTkpPriceHardcodeTab,
 } from "@/features/hardcode";
 import { EntityRecordDialog } from "./EntityRecordDialog";
@@ -1382,6 +1387,17 @@ function EntityRecordContent({
     () => resolvePrimaryEntityFieldGroups(allLayoutFields, entity.fieldGroups),
     [allLayoutFields, entity.fieldGroups],
   );
+  // Fields from tabs with showOnRecord=false (e.g. hidden «Обзор») stay on the
+  // card above the tab bar — hiding the chip must not drop the layout.
+  const hiddenTabGroups = useMemo(
+    () =>
+      resolveHiddenTabFieldGroups(
+        allLayoutFields,
+        entity.tabs,
+        entity.fieldGroups,
+      ),
+    [allLayoutFields, entity.fieldGroups, entity.tabs],
+  );
   const userPrimaryFields = useMemo(() => {
     if (!isUsersEntity) return [];
     return (
@@ -1422,13 +1438,15 @@ function EntityRecordContent({
       entities,
       dealCardVisibility.showFinance,
     );
+    const withStagePayments = withStagePaymentsHardcodeTab(withDeal, entity);
     // «Только график» — только на сущности «Проекты». На «Разбор ТКП» иначе
     // схлопываются все вкладки (в т.ч. «Расчёты отделов») у рук. отделов.
     const scoped =
       projectGanttVisibility.ganttReviewOnly && isProjectsEntity(entity)
-        ? withDeal.filter((tab) => isProjectGanttHardcodeTab(tab))
-        : withDeal;
+        ? withStagePayments.filter((tab) => isProjectGanttHardcodeTab(tab))
+        : withStagePayments;
     return scoped.filter((tab) => {
+      if (!isEntityTabVisibleOnRecord(tab)) return false;
       if (!isRoleConfigurableTab(tab)) return true;
       return canTab(role, entity.id, tab.id, "view");
     });
@@ -1590,6 +1608,19 @@ function EntityRecordContent({
             />
           ) : null}
 
+          {hiddenTabGroups.length > 0 ? (
+            <RecordTabFields
+              ctx={valueContext}
+              record={record}
+              groups={hiddenTabGroups}
+              entity={entity}
+              entities={entities}
+              onListChange={handleListChange}
+              onOpenRelation={onOpenRelation}
+              emptyLabel=""
+            />
+          ) : null}
+
           {isDealRecord ? (
             <DealFinanceSummary entity={entity} record={record} />
           ) : null}
@@ -1656,6 +1687,39 @@ function EntityRecordContent({
                       record={record}
                       readOnly={!canUpdate}
                       onOpenRelation={onOpenRelation}
+                    />
+                  </TabsContent>
+                );
+              }
+
+              if (isStagePaymentsHardcodeTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <StagePaymentsHardcodeSlot
+                      entity={entity}
+                      record={record}
+                      onOpenRelation={onOpenRelation}
+                      renderDdsList={({
+                        dds,
+                        tab: ddsTab,
+                        receiptIds,
+                        createPresetValues,
+                        createPresetPlanLinks,
+                      }) => (
+                        <RecordEntityTabPanel
+                          tab={ddsTab}
+                          linkedEntity={dds}
+                          parentEntityId={entity.id}
+                          parentRecordId={record.id}
+                          entities={entities}
+                          onOpenRelation={onOpenRelation}
+                          readOnly={!canUpdate}
+                          extraRecordIds={receiptIds}
+                          createPresetValues={createPresetValues}
+                          createPresetPlanLinks={createPresetPlanLinks}
+                          emptyHint="Добавьте поступление ДДС — оно попадёт в план этого этапа."
+                        />
+                      )}
                     />
                   </TabsContent>
                 );

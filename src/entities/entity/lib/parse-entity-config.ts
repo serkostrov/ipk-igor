@@ -831,6 +831,7 @@ function parseTab(value: unknown): EntityTab | null {
     showInOverview: value.showInOverview === true,
     tableFlat: Boolean(value.tableFlat),
     disableCreate: Boolean(value.disableCreate),
+    showOnRecord: value.showOnRecord !== false,
   });
 }
 

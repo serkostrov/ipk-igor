@@ -979,8 +979,7 @@ function EntityTableViewInner({
     // Lock every column to its current pixel width, then change only one.
     const dataAreaWidth = Math.max(
       1,
-      dataAreaWidthPx ||
-        getEntityTableDataAreaWidthPx(table, fixedColsWidth),
+      dataAreaWidthPx || getEntityTableDataAreaWidthPx(table, fixedColsWidth),
     );
     const resizeMinPercent = minEntityTableColumnPercent(
       ENTITY_TABLE_RESIZE_MIN_WIDTH_PX,
