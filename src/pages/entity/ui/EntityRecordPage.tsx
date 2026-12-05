@@ -32,6 +32,7 @@ import {
   canViewRecordForDataScope,
   canViewRecordForLegalEntities,
   useCanEntity,
+  canEntity,
   useCurrentRole,
   useDisplayValueContext,
 } from "@/entities/access";
@@ -65,6 +66,8 @@ import {
   groupEntityFields,
   isEntityFieldVisibleByConditions,
   isEntityFieldVisibleOnRecord,
+  isEntityTabVisibleOnRecord,
+  resolveHiddenTabFieldGroups,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -111,15 +114,19 @@ import {
   isDeptCalculationsEntity,
   isProjectGanttHardcodeTab,
   isProjectsEntity,
+  isStagePaymentsHardcodeTab,
   isTkpPriceHardcodeTab,
   ProjectGanttHardcodeSlot,
   resolveDealCardVisibility,
   resolveProjectGanttVisibility,
   resolveTkpReviewCostVisibility,
+  StagePaymentsHardcodeSlot,
   TkpReviewHardcodeSlot,
   withDealCardHardcodeTabs,
   withProjectGanttHardcodeTab,
+  withStagePaymentsHardcodeTab,
   withTkpPriceHardcodeTab,
+  type ReceiptDraft,
 } from "@/features/hardcode";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { RecordEntityTabPanel } from "./RecordEntityTabPanel";
@@ -1238,6 +1245,7 @@ function RecordTabFields({
   const visibleGroups = groups.filter((group) => group.fields.length > 0);
 
   if (visibleGroups.length === 0) {
+    if (!emptyLabel) return null;
     return (
       <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
         {emptyLabel}
@@ -1361,6 +1369,7 @@ function EntityRecordContent({
   const role = useCurrentRole();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [receiptDraft, setReceiptDraft] = useState<ReceiptDraft | null>(null);
   const locationTabId =
     location.type === "record" &&
     location.entityId === entity.id &&
@@ -1410,6 +1419,17 @@ function EntityRecordContent({
     () => resolvePrimaryEntityFieldGroups(allLayoutFields, entity.fieldGroups),
     [allLayoutFields, entity.fieldGroups],
   );
+  // Fields from tabs with showOnRecord=false (e.g. hidden «Обзор») stay on the
+  // card above the tab bar — hiding the chip must not drop the layout.
+  const hiddenTabGroups = useMemo(
+    () =>
+      resolveHiddenTabFieldGroups(
+        allLayoutFields,
+        entity.tabs,
+        entity.fieldGroups,
+      ),
+    [allLayoutFields, entity.fieldGroups, entity.tabs],
+  );
   const userPrimaryFields = useMemo(() => {
     if (!isUsersEntity) return [];
     return (
@@ -1436,7 +1456,7 @@ function EntityRecordContent({
     [entity.id, role],
   );
   const isDealRecord = isDealsEntity(entity);
-  const entityTabs = useMemo(() => {
+  const visibleTabs = useMemo(() => {
     const withTkp = withTkpPriceHardcodeTab(entity.tabs, entity, entities, {
       showCommercialPricing: tkpCostVisibility.showCommercialPricing,
       recordValues: record.values,
@@ -1450,13 +1470,15 @@ function EntityRecordContent({
       entities,
       dealCardVisibility.showFinance,
     );
+    const withStagePayments = withStagePaymentsHardcodeTab(withDeal, entity);
     // «Только график» — только на сущности «Проекты». На «Разбор ТКП» иначе
     // схлопываются все вкладки (в т.ч. «Расчёты отделов») у рук. отделов.
     const scoped =
       projectGanttVisibility.ganttReviewOnly && isProjectsEntity(entity)
-        ? withDeal.filter((tab) => isProjectGanttHardcodeTab(tab))
-        : withDeal;
+        ? withStagePayments.filter((tab) => isProjectGanttHardcodeTab(tab))
+        : withStagePayments;
     return scoped.filter((tab) => {
+      if (!isEntityTabVisibleOnRecord(tab)) return false;
       if (!isRoleConfigurableTab(tab)) return true;
       return canTab(role, entity.id, tab.id, "view");
     });
@@ -1470,6 +1492,15 @@ function EntityRecordContent({
     role,
     tkpCostVisibility.showCommercialPricing,
   ]);
+  const hasOverview = visibleTabs.some(
+    (tab) => tab.id === ENTITY_OVERVIEW_TAB_ID,
+  );
+  const overviewPanels = hasOverview
+    ? visibleTabs.filter((tab) => tab.showInOverview)
+    : [];
+  const entityTabs = hasOverview
+    ? visibleTabs.filter((tab) => !tab.showInOverview)
+    : visibleTabs;
   const resolvedActiveTabId =
     entityTabs.find((tab) => tab.id === locationTabId)?.id ??
     entityTabs[0]?.id ??
@@ -1613,6 +1644,19 @@ function EntityRecordContent({
             />
           ) : null}
 
+          {hiddenTabGroups.length > 0 ? (
+            <RecordTabFields
+              ctx={valueContext}
+              record={record}
+              groups={hiddenTabGroups}
+              entity={entity}
+              entities={entities}
+              onListChange={handleListChange}
+              onOpenRelation={onOpenRelation}
+              emptyLabel=""
+            />
+          ) : null}
+
           {isDealRecord ? (
             <DealFinanceSummary entity={entity} record={record} />
           ) : null}
@@ -1652,6 +1696,7 @@ function EntityRecordContent({
                       record={record}
                       section={dealSection}
                       onOpenRelation={onOpenRelation}
+                      onCreateReceipt={setReceiptDraft}
                     />
                   </TabsContent>
                 );
@@ -1684,6 +1729,40 @@ function EntityRecordContent({
                 );
               }
 
+              if (isStagePaymentsHardcodeTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <StagePaymentsHardcodeSlot
+                      entity={entity}
+                      record={record}
+                      onOpenRelation={onOpenRelation}
+                      onCreateReceipt={setReceiptDraft}
+                      renderDdsList={({
+                        dds,
+                        tab: ddsTab,
+                        receiptIds,
+                        createPresetValues,
+                        createPresetPlanLinks,
+                      }) => (
+                        <RecordEntityTabPanel
+                          tab={ddsTab}
+                          linkedEntity={dds}
+                          parentEntityId={entity.id}
+                          parentRecordId={record.id}
+                          entities={entities}
+                          onOpenRelation={onOpenRelation}
+                          readOnly={!canUpdate}
+                          extraRecordIds={receiptIds}
+                          createPresetValues={createPresetValues}
+                          createPresetPlanLinks={createPresetPlanLinks}
+                          emptyHint="Добавьте поступление ДДС — оно попадёт в план этого этапа."
+                        />
+                      )}
+                    />
+                  </TabsContent>
+                );
+              }
+
               if (isEntityMirrorTab(tab)) {
                 return (
                   <TabsContent key={tab.id} value={tab.id} className="mt-0">
@@ -1709,6 +1788,7 @@ function EntityRecordContent({
                         record={record}
                         tab={tab}
                         onOpenRelation={onOpenRelation}
+                        onCreateReceipt={setReceiptDraft}
                       />
                     ) : null}
                     {linkedEntity ? (
@@ -1805,8 +1885,36 @@ function EntityRecordContent({
                     entities={entities}
                     onListChange={handleListChange}
                     onOpenRelation={onOpenRelation}
-                    emptyLabel="Дополнительных полей пока нет."
+                    emptyLabel={
+                      tab.id === ENTITY_OVERVIEW_TAB_ID && overviewPanels.length
+                        ? ""
+                        : "Дополнительных полей пока нет."
+                    }
                   />
+                  {tab.id === ENTITY_OVERVIEW_TAB_ID &&
+                    overviewPanels.map((panel) => {
+                      const linked = entities.find(
+                        (item) => item.id === panel.linkedEntityId,
+                      );
+                      if (!linked || !canEntity(role, linked.id, "read"))
+                        return null;
+                      return (
+                        <div key={panel.id} className="mt-4">
+                          <RecordEntityTabPanel
+                            tab={panel}
+                            linkedEntity={linked}
+                            parentEntityId={entity.id}
+                            parentRecordId={record.id}
+                            entities={entities}
+                            onOpenRelation={onOpenRelation}
+                            readOnly={
+                              !canEditRecord ||
+                              !canTab(role, entity.id, panel.id, "edit")
+                            }
+                          />
+                        </div>
+                      );
+                    })}
                 </TabsContent>
               );
             })}
@@ -1833,6 +1941,20 @@ function EntityRecordContent({
             : undefined
         }
       />
+
+      {receiptDraft ? (
+        <EntityRecordDialog
+          open
+          entity={receiptDraft.entity}
+          presetValues={receiptDraft.values}
+          presetPlanLinks={receiptDraft.links}
+          titleOverride="Оформить поступление"
+          onOpenRelation={onOpenRelation}
+          onOpenChange={(open) => {
+            if (!open) setReceiptDraft(null);
+          }}
+        />
+      ) : null}
 
       <RecordDeleteConfirmDialog
         open={deleteOpen}

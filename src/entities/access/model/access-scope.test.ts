@@ -383,6 +383,7 @@ async function main() {
       singleRecord: false,
       tableFlat: false,
       disableCreate: false,
+      showOnRecord: true,
     } satisfies EntityTab,
   ];
   assert(

@@ -4668,6 +4668,7 @@ export function EntityFieldsEditor({
                     {entityTabs.map((tab, tabIndex) => {
                       const isOverview = isEntityOverviewTab(tab);
                       const tabProtected = isOverview || tab.locked;
+                      const tabHiddenOnRecord = tab.showOnRecord === false;
                       const dropActive =
                         dropHighlight?.type === "tab" &&
                         dropHighlight.tabId === tab.id &&
@@ -4785,6 +4786,8 @@ export function EntityFieldsEditor({
                             dropActive &&
                               "bg-primary/10 text-primary ring-2 ring-primary/20",
                             isTabDragging && "opacity-40",
+                            tabHiddenOnRecord &&
+                              "text-muted-foreground/70 data-active:text-muted-foreground",
                             !readOnly &&
                               !isOverview &&
                               draggingId == null &&
@@ -4808,7 +4811,15 @@ export function EntityFieldsEditor({
                               )}
                             />
                           ) : null}
-                          <span className="shrink-0">{tab.name}</span>
+                          <span className="inline-flex shrink-0 items-center gap-1">
+                            {tabHiddenOnRecord ? (
+                              <EyeOff
+                                className="size-3.5 shrink-0 opacity-70"
+                                aria-label="Скрыта на странице записи"
+                              />
+                            ) : null}
+                            <span>{tab.name}</span>
+                          </span>
                           {readOnly ? null : (
                             <span
                               className={cn(
@@ -5211,8 +5222,10 @@ export function EntityFieldsEditor({
           tabId={subEntitySettings.tabId}
           tabName={subEntitySettingsTab.name}
           singleRecord={subEntitySettingsTab.singleRecord}
+          showInOverview={subEntitySettingsTab.showInOverview}
           tableFlat={subEntitySettingsTab.tableFlat}
           disableCreate={subEntitySettingsTab.disableCreate}
+          showOnRecord={subEntitySettingsTab.showOnRecord}
           entity={subEntitySettingsEntity}
         />
       ) : null}
@@ -5229,6 +5242,11 @@ export function EntityFieldsEditor({
         }
         initialSourceTabId={
           tabDialog.mode === "edit" ? (tabDialog.tab.sourceTabId ?? "") : ""
+        }
+        initialShowOnRecord={
+          tabDialog.mode === "edit"
+            ? tabDialog.tab.showOnRecord !== false
+            : true
         }
         hostEntity={entity}
         entities={entities}
@@ -5269,11 +5287,13 @@ export function EntityFieldsEditor({
                 name: data.name,
                 sourceRelationFieldId: data.sourceRelationFieldId,
                 sourceTabId: data.sourceTabId,
+                showOnRecord: data.showOnRecord,
               });
               return;
             }
             updateEntityTab(entity.id, tabDialog.tab.id, {
               name: data.name,
+              showOnRecord: data.showOnRecord,
             });
             return;
           }

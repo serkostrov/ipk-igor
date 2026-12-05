@@ -11,6 +11,10 @@ import {
 } from "@/entities/entity";
 import { findNamedField, findRelationTo, type DealCardSources } from "../match";
 import {
+  configuredField,
+  readConfiguredDdsDirection,
+} from "./contract-payment-settings";
+import {
   classifyDealExpense,
   resolveRequestAmountWithoutVat,
   sumPresent,
@@ -21,7 +25,6 @@ import {
 } from "./calculations";
 import { readDealManualInputs } from "./manual-fields";
 import { DEAL_OVERRIDES_KEY, parseDealOverrides } from "./overrides";
-import type { DealScheduleStageInput } from "./payment-schedule";
 
 export type DealCardRow = { id: string; title: string };
 
@@ -37,9 +40,6 @@ export type DealCardDeal = MoneyTriple & {
 
 export type DealCardContract = DealCardRow &
   MoneyTriple & { number: string; status: string };
-
-export type DealCardStage = DealCardRow &
-  DealScheduleStageInput & { contractId: string | null };
 
 export type DealCardAct = {
   id: string;
@@ -66,7 +66,6 @@ export type DealCardReceipt = DealCardRow & {
 export type DealCardData = {
   deal: DealCardDeal;
   contracts: DealCardContract[];
-  stages: DealCardStage[];
   acts: DealCardAct[];
   requests: DealCardRequest[];
   receipts: DealCardReceipt[];
@@ -152,12 +151,13 @@ function readContracts(
   dealId: string,
 ): DealCardContract[] {
   const entity = sources.contract;
-  if (!entity) return [];
-  const dealLink = findRelationTo(entity, sources.deal, ["Сделка"]);
+  const binding = sources.paymentSettings?.contract;
+  if (!entity || !binding) return [];
+  const dealLink = configuredField(entity, binding.deal);
   const ids = new Set([dealId]);
-  const withoutVat = findNamedField(entity, ["Сумма по этапам (без НДС)"]);
-  const withVat = findNamedField(entity, ["Сумма по этапам (с НДС)"]);
-  const vat = findNamedField(entity, ["Сумма НДС"]);
+  const withoutVat = configuredField(entity, binding.net);
+  const withVat = configuredField(entity, binding.gross);
+  const vat = configuredField(entity, binding.vat);
   const number = findNamedField(entity, ["Номер договора", "Номер"]);
   const status = findNamedField(entity, ["Стадия", "Статус"]);
   return ctx
@@ -174,49 +174,21 @@ function readContracts(
     }));
 }
 
-function readStages(
+function readStageIds(
   ctx: EntityValueContext,
   sources: DealCardSources,
   contractIds: ReadonlySet<string>,
-): DealCardStage[] {
+): Set<string> {
   const entity = sources.stage;
-  if (!entity) return [];
-  const contractLink = findRelationTo(entity, sources.contract, ["Договор"]);
-  const field = (names: readonly string[]) => findNamedField(entity, names);
-  const start = field(["Дата начала"]);
-  const end = field(["Дата окончания"]);
-  const order = field(["Порядок оплаты"]);
-  const amount = field(["Сумма по этапу (без НДС)", "Сумма без НДС"]);
-  const rate =
-    findNamedField(entity, ["Ставка НДС"], ["number"]) ?? field(["Ставка НДС"]);
-  const advance = field(["Сумма аванса без НДС", "Сумма аванса (без НДС)"]);
-  const advanceDate = field(["Дата аванса"]);
-  const deferral = field(["Отсрочка по договору, дней", "Отсрочка, дней"]);
-  const deferralKind = field(["Тип отсрочки, дни", "Тип отсрочки"]);
-
-  return ctx
-    .getRecords(entity.id)
-    .filter((record) => linkedTo(record, contractLink, contractIds))
-    .map((record) => {
-      const title = getEntityRecordTitle(ctx, entity, record);
-      return {
-        id: record.id,
-        title,
-        name: title,
-        contractId: firstRelationId(record, contractLink),
-        startDate: readRaw(record, start) || null,
-        endDate: readRaw(record, end) || null,
-        paymentOrder: readText(ctx, entity, record, order),
-        amountWithoutVat: readNumber(ctx, entity, record, amount),
-        vatRate: readNumber(ctx, entity, record, rate),
-        advanceWithoutVat: readNumber(ctx, entity, record, advance),
-        advanceDate: readRaw(record, advanceDate) || null,
-        deferralDays: readNumber(ctx, entity, record, deferral),
-        deferralBusinessDays: readText(ctx, entity, record, deferralKind)
-          .toLocaleLowerCase("ru")
-          .includes("рабоч"),
-      };
-    });
+  const binding = sources.paymentSettings?.stage;
+  if (!entity || !binding) return new Set();
+  const contractLink = configuredField(entity, binding.contract);
+  return new Set(
+    ctx
+      .getRecords(entity.id)
+      .filter((record) => linkedTo(record, contractLink, contractIds))
+      .map((record) => record.id),
+  );
 }
 
 type DealLinks = {
@@ -349,28 +321,21 @@ function readReceipts(
   dealId: string,
 ): DealCardReceipt[] {
   const entity = sources.dds;
-  if (!entity) return [];
-  const dealLink = findRelationTo(entity, sources.deal, ["Сделка"]);
-  const articleLink = findRelationTo(entity, sources.article, ["Статья"]);
-  const movement = findNamedField(entity, ["Тип движения", "Движение"]);
-  const articleMovement = findNamedField(sources.article, ["Тип движения"]);
-  const date = findNamedField(entity, ["Дата"]);
-  const withVat = findNamedField(entity, ["Сумма с НДС", "Сумма"]);
+  const binding = sources.paymentSettings?.dds;
+  if (!entity || !binding) return [];
+  const dealLink = configuredField(entity, binding.deal);
+  const date = configuredField(entity, binding.date);
+  const withVat = configuredField(entity, binding.gross);
   const ids = new Set([dealId]);
 
-  const isIncome = (record: EntityRecord) => {
-    let text = readText(ctx, entity, record, movement);
-    if (!text && sources.article && articleMovement) {
-      const articleId = firstRelationId(record, articleLink);
-      const article = articleId
-        ? ctx.getRecord(sources.article.id, articleId)
-        : undefined;
-      if (article) {
-        text = readText(ctx, sources.article, article, articleMovement);
-      }
-    }
-    return text.toLocaleLowerCase("ru").includes("поступ");
-  };
+  const isIncome = (record: EntityRecord) =>
+    readConfiguredDdsDirection(
+      ctx,
+      binding,
+      entity,
+      record,
+      sources.article,
+    ) === "income";
 
   return ctx
     .getRecords(entity.id)
@@ -417,11 +382,10 @@ export function collectDealCardData(
 ): DealCardData {
   const contracts = readContracts(ctx, sources, dealRecord.id);
   const contractIds = new Set(contracts.map((item) => item.id));
-  const stages = readStages(ctx, sources, contractIds);
   const links: DealLinks = {
     deal: new Set([dealRecord.id]),
     contracts: contractIds,
-    stages: new Set(stages.map((item) => item.id)),
+    stages: readStageIds(ctx, sources, contractIds),
     projects: readProjectIds(ctx, sources, dealRecord.id, contractIds),
   };
 
@@ -437,7 +401,6 @@ export function collectDealCardData(
   return {
     deal: readDeal(ctx, sources, dealRecord),
     contracts,
-    stages,
     acts: readActs(ctx, sources, links),
     requests: readRequests(ctx, sources, links),
     receipts: readReceipts(ctx, sources, dealRecord.id),

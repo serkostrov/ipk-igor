@@ -30,72 +30,29 @@ function isMenuIconName(value: unknown): value is MenuIconName {
   return typeof value === "string" && value in menuIconMap;
 }
 
-function isMenuItemShape(value: unknown): value is MenuItem {
-  if (!value || typeof value !== "object") return false;
-  const item = value as MenuItem;
-  if (
-    typeof item.id !== "string" ||
-    typeof item.label !== "string" ||
-    !isMenuIconName(item.icon)
-  ) {
-    return false;
-  }
-  if (item.entries === undefined) return true;
-  if (!Array.isArray(item.entries)) return false;
-  return item.entries.every(
-    (child) => isRawGroupEntry(child) || isRawItemEntry(child),
-  );
+function coerceMenuIcon(value: unknown, fallback: MenuIconName): MenuIconName {
+  return isMenuIconName(value) ? value : fallback;
 }
 
-function isMenuItem(value: unknown): value is MenuItem {
-  return isMenuItemShape(value);
+type RawRecord = Record<string, unknown>;
+
+function asRecord(value: unknown): RawRecord | null {
+  if (!value || typeof value !== "object") return null;
+  return value as RawRecord;
 }
 
-function isRawItemEntry(value: unknown): value is MenuItemEntry {
-  if (!value || typeof value !== "object") return false;
-  const entry = value as MenuEntry;
-  return entry.type === "item" && isMenuItemShape(entry);
+/** Minimal recoverable item: id + label. Icon and children are coerced. */
+function isRecoverableItem(value: unknown): value is RawRecord {
+  const item = asRecord(value);
+  if (!item) return false;
+  return typeof item.id === "string" && typeof item.label === "string";
 }
 
-type RawMenuGroup = {
-  id: string;
-  title: string;
-  icon?: unknown;
-  internal?: unknown;
-  items?: unknown;
-  entries?: unknown;
-};
-
-function isRawGroupShape(value: unknown): value is RawMenuGroup {
-  if (!value || typeof value !== "object") return false;
-  const group = value as {
-    id?: unknown;
-    title?: unknown;
-    items?: unknown;
-    entries?: unknown;
-  };
-  if (typeof group.id !== "string" || typeof group.title !== "string") {
-    return false;
-  }
-  const hasEntries = Array.isArray(group.entries);
-  const hasItems = Array.isArray(group.items);
-  if (!hasEntries && !hasItems) return false;
-  if (hasEntries) {
-    return (group.entries as unknown[]).every(
-      (entry) => isRawGroupEntry(entry) || isRawItemEntry(entry),
-    );
-  }
-  return (group.items as unknown[]).every(isMenuItem);
-}
-
-function isRawGroupEntry(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const entry = value as { type?: unknown };
-  return entry.type === "group" && isRawGroupShape(value);
-}
-
-function isRawMenuGroup(value: unknown): boolean {
-  return isRawGroupShape(value);
+/** Minimal recoverable group: id + title. Children are coerced. */
+function isRecoverableGroup(value: unknown): value is RawRecord {
+  const group = asRecord(value);
+  if (!group) return false;
+  return typeof group.id === "string" && typeof group.title === "string";
 }
 
 function normalizeChildEntries(entries: MenuEntry[] | undefined): MenuEntry[] {
@@ -117,7 +74,7 @@ export function normalizeItemEntry(item: MenuItem): MenuItemEntry {
       item.id === PAYMENT_CALENDAR_ITEM_ID && label === "Платёжный календарь"
         ? PAYMENT_CALENDAR_LABEL
         : label || "Новый пункт",
-    icon: isMenuIconName(item.icon) ? item.icon : DEFAULT_MENU_ITEM_ICON,
+    icon: coerceMenuIcon(item.icon, DEFAULT_MENU_ITEM_ICON),
     ...(nested.length > 0 ? { entries: nested } : {}),
   };
 }
@@ -137,7 +94,7 @@ export function normalizeGroup(group: {
   return {
     id: group.id,
     title: group.title.trim() || "Новая группа",
-    icon: isMenuIconName(group.icon) ? group.icon : DEFAULT_MENU_GROUP_ICON,
+    icon: coerceMenuIcon(group.icon, DEFAULT_MENU_GROUP_ICON),
     ...(group.internal === true ? { internal: true } : {}),
     entries,
   };
@@ -249,83 +206,107 @@ export function stripLegacyReportMenuEntries(config: MenuConfig): {
   return { config: { entries: stripped.entries }, changed: true };
 }
 
-function parseRawGroup(value: RawMenuGroup): MenuGroupEntry {
-  if (Array.isArray(value.entries)) {
-    return normalizeGroupEntry({
-      id: value.id,
-      title: value.title,
-      icon: value.icon,
-      internal: value.internal,
-      entries: value.entries.map((entry) =>
-        isRawGroupEntry(entry)
-          ? parseRawGroup(entry as RawMenuGroup)
-          : parseRawItem(entry as MenuItemEntry),
-      ),
-    });
+function salvageChildList(raw: unknown): MenuEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: MenuEntry[] = [];
+  for (const child of raw) {
+    const parsed = salvageEntry(child);
+    if (parsed) entries.push(parsed);
+  }
+  return entries;
+}
+
+function salvageItem(raw: RawRecord): MenuItemEntry {
+  const nested = salvageChildList(raw.entries);
+  return normalizeItemEntry({
+    id: String(raw.id),
+    label: String(raw.label),
+    icon: coerceMenuIcon(raw.icon, DEFAULT_MENU_ITEM_ICON),
+    ...(nested.length > 0 ? { entries: nested } : {}),
+  });
+}
+
+function salvageGroup(raw: RawRecord): MenuGroupEntry {
+  const fromEntries = Array.isArray(raw.entries)
+    ? salvageChildList(raw.entries)
+    : null;
+  const fromItems = Array.isArray(raw.items)
+    ? salvageChildList(
+        (raw.items as unknown[]).map((item) => {
+          const record = asRecord(item);
+          if (!record) return item;
+          return record.type === "group" ? record : { ...record, type: "item" };
+        }),
+      )
+    : [];
+
+  return normalizeGroupEntry({
+    id: String(raw.id),
+    title: String(raw.title),
+    icon: coerceMenuIcon(raw.icon, DEFAULT_MENU_GROUP_ICON),
+    internal: raw.internal === true,
+    entries: fromEntries ?? fromItems,
+  });
+}
+
+/**
+ * Recover one menu entry. Unknown icons are coerced; broken children are
+ * skipped. Returns null only when the entry cannot be identified at all.
+ */
+function salvageEntry(value: unknown): MenuEntry | null {
+  const raw = asRecord(value);
+  if (!raw) return null;
+
+  if (raw.type === "group") {
+    return isRecoverableGroup(raw) ? salvageGroup(raw) : null;
   }
 
-  const items = Array.isArray(value.items)
-    ? (value.items as MenuItem[]).filter(isMenuItem)
-    : [];
-  return normalizeGroupEntry({
-    id: value.id,
-    title: value.title,
-    icon: value.icon,
-    internal: value.internal,
-    items,
-  });
+  if (raw.type === "item") {
+    return isRecoverableItem(raw) ? salvageItem(raw) : null;
+  }
+
+  // Legacy group without `type` (from `{ groups: [...] }`).
+  if (isRecoverableGroup(raw) && !isRecoverableItem(raw)) {
+    return salvageGroup(raw);
+  }
+
+  if (isRecoverableItem(raw)) {
+    return salvageItem(raw);
+  }
+
+  if (isRecoverableGroup(raw)) {
+    return salvageGroup(raw);
+  }
+
+  return null;
 }
 
-function parseRawItem(value: MenuItem | MenuItemEntry): MenuItemEntry {
-  const nested = Array.isArray(value.entries)
-    ? value.entries.map((entry) =>
-        entry.type === "group"
-          ? parseRawGroup(entry as RawMenuGroup)
-          : parseRawItem(entry as MenuItemEntry),
-      )
-    : undefined;
-  return normalizeItemEntry({
-    id: value.id,
-    label: value.label,
-    icon: value.icon,
-    ...(nested && nested.length > 0 ? { entries: nested } : {}),
-  });
-}
-
+/**
+ * Parse stored menu JSON. Tolerant: bad icons/children are repaired or
+ * skipped so one broken entry never wipes the whole configured menu.
+ */
 export function parseMenuConfig(value: unknown): MenuConfig | null {
   if (!value || typeof value !== "object") return null;
   const data = value as Record<string, unknown>;
 
   if (Array.isArray(data.entries)) {
-    if (
-      data.entries.length > 0 &&
-      !data.entries.every(
-        (entry) => isRawGroupEntry(entry) || isRawItemEntry(entry),
-      )
-    ) {
-      return null;
+    const entries: MenuEntry[] = [];
+    for (const entry of data.entries) {
+      const parsed = salvageEntry(entry);
+      if (parsed) entries.push(parsed);
     }
-
-    return ensureSystemMenuItems({
-      entries: data.entries.map((entry) =>
-        isRawGroupEntry(entry)
-          ? parseRawGroup(entry as RawMenuGroup)
-          : parseRawItem(entry as MenuItemEntry),
-      ),
-    });
+    return ensureSystemMenuItems({ entries });
   }
 
   // Legacy shape: { groups: MenuGroup[] }
   if (!Array.isArray(data.groups)) return null;
-  if (data.groups.length > 0 && !data.groups.every(isRawMenuGroup)) {
-    return null;
-  }
 
-  return ensureSystemMenuItems({
-    entries: data.groups
-      .filter(isRawMenuGroup)
-      .map((group) => parseRawGroup(group as RawMenuGroup)),
-  });
+  const entries: MenuEntry[] = [];
+  for (const group of data.groups) {
+    if (!isRecoverableGroup(group)) continue;
+    entries.push(salvageGroup(group));
+  }
+  return ensureSystemMenuItems({ entries });
 }
 
 export function cloneDefaultMenuConfig(): MenuConfig {

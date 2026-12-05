@@ -32,10 +32,13 @@ type EntitySubEntitySettingsDialogProps = {
   tabName: string;
   /** Current «единичная запись» flag from the parent tab. */
   singleRecord?: boolean;
+  showInOverview?: boolean;
   /** Current «плоский список на вкладке» flag from the parent tab. */
   tableFlat?: boolean;
   /** Current «запрет добавления» flag from the parent tab. */
   disableCreate?: boolean;
+  /** Current visibility on the record page from the parent tab. */
+  showOnRecord?: boolean;
   entity: Entity;
 };
 
@@ -44,8 +47,10 @@ function EntitySubEntitySettingsForm({
   tabId,
   tabName,
   singleRecord: initialSingleRecord = false,
+  showInOverview: initialShowInOverview = false,
   tableFlat: initialTableFlat = false,
   disableCreate: initialDisableCreate = false,
+  showOnRecord: initialShowOnRecord = true,
   entity,
   onCancel,
 }: {
@@ -53,15 +58,19 @@ function EntitySubEntitySettingsForm({
   tabId: string;
   tabName: string;
   singleRecord?: boolean;
+  showInOverview?: boolean;
   tableFlat?: boolean;
   disableCreate?: boolean;
+  showOnRecord?: boolean;
   entity: Entity;
   onCancel: () => void;
 }) {
   const [name, setName] = useState(tabName);
   const [singleRecord, setSingleRecord] = useState(initialSingleRecord);
+  const [showInOverview, setShowInOverview] = useState(initialShowInOverview);
   const [tableFlat, setTableFlat] = useState(initialTableFlat);
   const [disableCreate, setDisableCreate] = useState(initialDisableCreate);
+  const [showOnRecord, setShowOnRecord] = useState(initialShowOnRecord);
   const [recordsDisplay, setRecordsDisplay] = useState<EntityRecordsDisplay>(
     normalizeEntityRecordsDisplay(entity.recordsDisplay),
   );
@@ -85,8 +94,10 @@ function EntitySubEntitySettingsForm({
     updateEntityTab(parentEntityId, tabId, {
       name: trimmedName,
       singleRecord,
+      showInOverview: singleRecord && showInOverview,
       tableFlat: showFlatToggle ? tableFlat : false,
       disableCreate,
+      showOnRecord,
     });
     updateEntity(entity.id, {
       recordsDisplay,
@@ -139,11 +150,28 @@ function EntitySubEntitySettingsForm({
         />
 
         <SettingSwitch
+          id="sub-entity-overview"
+          title="Показывать на основной вкладке"
+          description="Карточка связанной записи появится под полями основной вкладки родителя."
+          disabled={!singleRecord}
+          checked={singleRecord && showInOverview}
+          onCheckedChange={setShowInOverview}
+        />
+
+        <SettingSwitch
           id="sub-entity-disable-create"
           title="Запретить добавление"
           description="Скрыть кнопку «Добавить» на этой вкладке со страницы родительской записи. На странице самой сущности добавление не меняется."
           checked={disableCreate}
           onCheckedChange={setDisableCreate}
+        />
+
+        <SettingSwitch
+          id="sub-entity-show-on-record"
+          title="Показывать на странице записи"
+          description="Скрыть вкладку у карточки записи. В настройках сущности она останется."
+          checked={showOnRecord}
+          onCheckedChange={setShowOnRecord}
         />
 
         {showFlatToggle ? (
@@ -202,8 +230,10 @@ export function EntitySubEntitySettingsDialog({
   tabId,
   tabName,
   singleRecord = false,
+  showInOverview = false,
   tableFlat = false,
   disableCreate = false,
+  showOnRecord = true,
   entity,
 }: EntitySubEntitySettingsDialogProps) {
   return (
@@ -216,8 +246,10 @@ export function EntitySubEntitySettingsDialog({
             tabId={tabId}
             tabName={tabName}
             singleRecord={singleRecord}
+            showInOverview={showInOverview}
             tableFlat={tableFlat}
             disableCreate={disableCreate}
+            showOnRecord={showOnRecord}
             entity={entity}
             onCancel={() => onOpenChange(false)}
           />

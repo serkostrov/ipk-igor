@@ -1,10 +1,9 @@
 import {
   getEntityRecordTitle,
+  getEntityLinkedRecords,
+  getEntityRelationTargetId,
   getEntityTimelineSetup,
   getRecordFieldIds,
-  resolveEntityFieldSource,
-  type Entity,
-  getEntityRelationTargetId,
   type EntityField,
   type EntityRecord,
   type EntityValueContext,
@@ -14,28 +13,18 @@ import {
   firstRelationId,
   readNumber,
   readRaw,
-  readText,
 } from "../../deal-card/model/deal-data";
-import { roundMoney } from "../../deal-card/model/calculations";
 import {
-  findNamedField,
-  findRelationTo,
-  getCalendarArticleGroupField,
-  type PaymentCalendarSources,
-} from "../match";
+  configuredField,
+  readConfiguredDdsDirection,
+  readConfiguredIds,
+} from "../../deal-card/model/contract-payment-settings";
+import { roundMoney } from "../../deal-card/model/calculations";
+import { type PaymentCalendarSources } from "../match";
 import { resolveAmountWithoutVat } from "./amounts";
-import type {
-  CalendarReceipt,
-  CalendarStage,
-  DaysKind,
-  PaymentCondition,
-  RecordRef,
-} from "./types";
+import type { CalendarReceipt, CalendarStage, RecordRef } from "./types";
 
 const NOT_FOUND = "Запись не найдена";
-const MOVEMENT_NAMES = ["Тип движения", "Движение", "Вид движения"] as const;
-const INCOME_MARKERS = ["поступ", "приход", "доход"] as const;
-const EXPENSE_MARKERS = ["выбыти", "расход", "затрат"] as const;
 
 /**
  * Record behind a relation value. The field's declared target wins; otherwise
@@ -71,98 +60,50 @@ function readRef(
     : { id, name: NOT_FOUND, entityId: null };
 }
 
-function parseCondition(text: string): PaymentCondition {
-  const value = text.toLocaleLowerCase("ru");
-  if (!value.includes("аванс")) return "postpay";
-  return value.includes("постоплат") ? "advance-postpay" : "advance";
-}
-
-function parseDaysKind(text: string): DaysKind {
-  return text.toLocaleLowerCase("ru").includes("рабоч")
-    ? "business"
-    : "calendar";
-}
-
 function days(value: number | null): number {
   return Math.max(0, Math.round(value ?? 0));
-}
-
-/** A named receipt article wins; an unlabelled relation is safe only if unique. */
-function planArticleField(
-  owner: Entity | null,
-  article: Entity | null,
-  entities: readonly Entity[],
-) {
-  if (!owner || !article) return null;
-  const fields = owner.fields.filter((field) => {
-    const source = resolveEntityFieldSource(owner, field, entities);
-    return source && getEntityRelationTargetId(source.field) === article.id;
-  });
-  return (
-    findNamedField({ ...owner, fields }, [
-      "Статья планового поступления",
-      "Статья поступления",
-      "Статья ДДС",
-      "Статья",
-    ]) ??
-    (fields.length === 1 && !/расход|выбыти|затрат/i.test(fields[0]!.name)
-      ? fields[0]!
-      : null)
-  );
 }
 
 function readStages(
   ctx: EntityValueContext,
   sources: PaymentCalendarSources,
 ): CalendarStage[] {
-  const {
-    stage: entity,
-    contract,
-    deal,
-    legal,
-    counterparty,
-    article,
-  } = sources;
-  if (!entity) return [];
-  const field = (names: readonly string[]) => findNamedField(entity, names);
-  const columns = {
-    start: field(["Дата начала"]),
-    end: field(["Дата окончания"]),
-    order: field(["Порядок оплаты"]),
-    costWithVat: field(["Сумма по этапу (с НДС)", "Сумма с НДС"]),
-    cost: field(["Сумма по этапу (без НДС)", "Сумма без НДС"]),
-    vat: field(["Сумма НДС", "НДС"]),
-    rate: findNamedField(entity, ["Ставка НДС"], ["number"]),
-    advance: field(["Сумма аванса без НДС", "Сумма аванса (без НДС)"]),
-    advancePercent: field(["Процент аванса", "Аванс, %"]),
-    advanceDate: field(["Дата аванса"]),
-    acceptance: field(["Срок приёмки, дней", "Срок приемки, дней"]),
-    acceptanceKind: field(["Тип срока приёмки", "Тип срока приемки"]),
-    deferral: field(["Отсрочка по договору, дней", "Отсрочка, дней"]),
-    deferralKind: field(["Тип отсрочки, дни", "Тип отсрочки"]),
+  const { stage: entity, contract, deal, details, article, settings } = sources;
+  if (!entity || !details) return [];
+  const stage = settings.stage;
+  const fields = {
+    start: configuredField(entity, stage.start),
+    end: configuredField(entity, stage.end),
+    order: configuredField(entity, stage.order),
+    gross: configuredField(entity, stage.gross),
+    net: configuredField(entity, stage.net),
+    vat: configuredField(entity, stage.vat),
+    rate: configuredField(entity, stage.rate),
+    acceptance: configuredField(entity, stage.acceptance),
+    acceptanceKind: configuredField(entity, stage.acceptanceKind),
+  };
+  const payment = settings.details;
+  const detailFields = {
+    advanceNet: configuredField(details, payment.advanceNet),
+    advanceGross: configuredField(details, payment.advanceGross),
+    advanceDate: configuredField(details, payment.advanceDate),
+    deferral: configuredField(details, payment.deferral),
+    deferralKind: configuredField(details, payment.deferralKind),
   };
 
-  // Links are found by their target entity (created in the entity settings),
-  // names only break ties between several relations to the same entity.
   const setup = sources.dds ? getEntityTimelineSetup(sources.dds) : null;
-  const articleMovement =
-    article?.fields.find((field) => field.id === setup?.splitFieldId) ??
-    findNamedField(article, MOVEMENT_NAMES);
-  const articleActivity =
-    article?.fields.find((field) => field.id === setup?.clusterFieldId) ??
-    findNamedField(article, ["Вид деятельности", "Деятельность"]);
+  const articleMovement = configuredField(
+    article,
+    settings.dds.articleDirection,
+  );
+  const articleActivity = configuredField(
+    article,
+    setup?.clusterFieldId ?? undefined,
+  );
   const clientArticles = article
     ? ctx
         .getRecords(article.id)
-        .filter(
-          (record) =>
-            /^поступлени[ея] от клиентов$/iu.test(
-              getEntityRecordTitle(ctx, article, record).trim(),
-            ) &&
-            !/расход|выбыти/iu.test(
-              readText(ctx, article, record, articleMovement),
-            ),
-        )
+        .filter((record) => settings.planArticles.includes(record.id))
     : [];
   const defaultArticleId =
     clientArticles.length === 1 ? clientArticles[0]!.id : null;
@@ -183,41 +124,52 @@ function readStages(
     }
   }
   const owners = [entity, contract, deal];
-  const articleFields = owners.map((owner) =>
-    planArticleField(owner, article, ctx.entities),
+  const bindings = [settings.stage, settings.contract, settings.deal];
+  const articleFields = owners.map((owner, i) =>
+    configuredField(owner, bindings[i]?.planArticle),
   );
-  const activityFields = owners.map((owner) =>
-    findNamedField(
-      owner,
-      ["Вид деятельности", "Деятельность"],
-      ["list", "relation", "lookup", "belonging"],
-    ),
+  const activityFields = owners.map((owner, i) =>
+    configuredField(owner, bindings[i]?.activity),
   );
-  const stageContract = findRelationTo(entity, contract, ["Договор"]);
-  const stageDeal = findRelationTo(entity, deal, ["Сделка"]);
-  const contractDeal = findRelationTo(contract, deal, ["Сделка"]);
+  const stageContract = configuredField(entity, stage.contract);
+  const contractDeal = configuredField(contract, settings.contract.deal);
   const links = {
     legal: [
-      findRelationTo(entity, legal, ["Юрлицо"]),
-      findRelationTo(contract, legal, ["Юрлицо"]),
-      findRelationTo(deal, legal, ["Юрлицо"]),
+      null,
+      configuredField(contract, settings.contract.legal),
+      configuredField(deal, settings.deal.legal),
     ],
     counterparty: [
-      findRelationTo(entity, counterparty, ["Контрагент"]),
-      findRelationTo(contract, counterparty, ["Контрагент"]),
-      findRelationTo(deal, counterparty, ["Контрагент"]),
+      null,
+      configuredField(contract, settings.contract.counterparty),
+      configuredField(deal, settings.deal.counterparty),
     ],
   };
 
-  return ctx.getRecords(entity.id).map((record) => {
+  return ctx.getRecords(entity.id).map((record): CalendarStage => {
+    const order = readConfiguredIds(ctx, entity, record, fields.order)[0];
+    // Without a payment order the whole stage is due after its end, as the
+    // details formulas treat an empty advance.
+    const condition =
+      order === settings.order.advance
+        ? "advance"
+        : order === settings.order.mixed
+          ? "advance-postpay"
+          : "postpay";
+    const [detail] = getEntityLinkedRecords(
+      ctx,
+      details.id,
+      payment.stage,
+      record.id,
+    );
     const contractRef = readRef(ctx, record, stageContract);
     const contractRecord =
       contract && contractRef?.entityId === contract.id
         ? ctx.getRecord(contract.id, contractRef.id)
         : undefined;
-    const dealRef =
-      readRef(ctx, record, stageDeal) ??
-      (contractRecord ? readRef(ctx, contractRecord, contractDeal) : null);
+    const dealRef = contractRecord
+      ? readRef(ctx, contractRecord, contractDeal)
+      : null;
     const dealRecord =
       deal && dealRef?.entityId === deal.id
         ? ctx.getRecord(deal.id, dealRef.id)
@@ -251,8 +203,8 @@ function readStages(
     const outgoing =
       article &&
       articleRecord &&
-      /расход|выбыти/iu.test(
-        readText(ctx, article, articleRecord, articleMovement),
+      readConfiguredIds(ctx, article, articleRecord, articleMovement).includes(
+        settings.dds.expense,
       );
     const activityId = outgoing ? null : inheritedId(activityFields);
     const resolvedArticleId =
@@ -262,14 +214,18 @@ function readStages(
         : defaultArticleId);
     const number = (target: EntityField | null) =>
       readNumber(ctx, entity, record, target);
-    const rate = number(columns.rate);
-    const vatFactor = 1 + (rate ?? 0) / 100;
-    const withoutVat = number(columns.cost);
-    const withVat = number(columns.costWithVat);
+    const rate = number(fields.rate);
+    const withoutVat = number(fields.net);
+    const withVat = number(fields.gross);
+    const vat = number(fields.vat);
     const cost =
       withVat ??
-      (withoutVat != null ? roundMoney(withoutVat * vatFactor) : null);
-    const advance = number(columns.advance);
+      (withoutVat != null
+        ? roundMoney(withoutVat + (vat ?? (withoutVat * (rate ?? 0)) / 100))
+        : null);
+    const detailNumber = (target: EntityField | null) =>
+      detail ? readNumber(ctx, details, detail, target) : null;
+    const advance = detailNumber(detailFields.advanceNet);
 
     return {
       id: record.id,
@@ -280,26 +236,40 @@ function readStages(
       dealId: dealRef?.id ?? null,
       legal: inherited(links.legal),
       counterparty: inherited(links.counterparty),
-      startDate: readRaw(record, columns.start) || null,
-      endDate: readRaw(record, columns.end) || null,
-      condition: parseCondition(readText(ctx, entity, record, columns.order)),
+      startDate: readRaw(record, fields.start) || null,
+      endDate: readRaw(record, fields.end) || null,
+      condition,
       cost,
       costWithoutVat:
-        cost != null && (withVat != null || rate != null)
-          ? resolveAmountWithoutVat(cost, withoutVat, number(columns.vat), rate)
+        cost != null
+          ? resolveAmountWithoutVat(cost, withoutVat, vat, rate)
           : null,
-      advanceAmount: advance != null ? roundMoney(advance * vatFactor) : null,
-      advanceAmountWithoutVat: rate != null ? advance : null,
-      advancePercent: number(columns.advancePercent),
-      advanceDate: readRaw(record, columns.advanceDate) || null,
-      acceptanceDays: days(number(columns.acceptance)),
-      acceptanceKind: parseDaysKind(
-        readText(ctx, entity, record, columns.acceptanceKind),
-      ),
-      deferralDays: days(number(columns.deferral)),
-      deferralKind: parseDaysKind(
-        readText(ctx, entity, record, columns.deferralKind),
-      ),
+      advanceAmount:
+        advance == null ? null : detailNumber(detailFields.advanceGross),
+      advanceAmountWithoutVat: advance,
+      advancePercent: null,
+      advanceDate: detail
+        ? readRaw(detail, detailFields.advanceDate) || null
+        : null,
+      acceptanceDays: days(number(fields.acceptance)),
+      acceptanceKind:
+        stage.businessAcceptance &&
+        readConfiguredIds(ctx, entity, record, fields.acceptanceKind).includes(
+          stage.businessAcceptance,
+        )
+          ? "business"
+          : "calendar",
+      deferralDays: days(detailNumber(detailFields.deferral)),
+      deferralKind:
+        detail &&
+        readConfiguredIds(
+          ctx,
+          details,
+          detail,
+          detailFields.deferralKind,
+        ).includes(payment.businessDays)
+          ? "business"
+          : "calendar",
     };
   });
 }
@@ -324,55 +294,20 @@ export function createDdsOperationReader(
   ctx: EntityValueContext,
   sources: PaymentCalendarSources,
 ): ((record: EntityRecord) => DdsOperationDraft) | null {
-  const { dds: entity, deal, contract, stage, legal, counterparty } = sources;
-  const { article } = sources;
+  const { dds: entity, article, settings } = sources;
   if (!entity) return null;
-  const setup = getEntityTimelineSetup(entity);
-  const movement = findNamedField(entity, MOVEMENT_NAMES);
-  const articleMovement =
-    article?.fields.find((field) => field.id === setup?.splitFieldId) ??
-    findNamedField(article, MOVEMENT_NAMES);
-  const articleLink =
-    getCalendarArticleGroupField(entity, article, setup, ctx.entities) ??
-    findRelationTo(entity, article, ["Статья"]);
-  const date = findNamedField(entity, ["Дата"]);
-  const amount = findNamedField(entity, ["Сумма с НДС", "Сумма", "С НДС"]);
-  const withoutVat = findNamedField(entity, [
-    "Сумма без НДС",
-    "Сумма (без НДС)",
-    "Без НДС",
-  ]);
-  const vat = findNamedField(entity, ["Сумма НДС", "НДС"]);
-  const rate = findNamedField(entity, ["Ставка НДС", "НДС, %"]);
+  const config = settings.dds;
+  const date = configuredField(entity, config.date);
+  const amount = configuredField(entity, config.gross);
+  const withoutVat = configuredField(entity, config.net);
+  const vat = configuredField(entity, config.vat);
+  const rate = configuredField(entity, config.rate);
   const links = {
-    deal: findRelationTo(entity, deal, ["Сделка"]),
-    contract: findRelationTo(entity, contract, ["Договор"]),
-    stage: findRelationTo(entity, stage, ["Этап по договору", "Этап"]),
-    legal: findRelationTo(entity, legal, ["Юрлицо"]),
-    counterparty: findRelationTo(entity, counterparty, ["Контрагент"]),
-  };
-
-  // Movement lives on the operation, or on its article when the operation
-  // itself has none.
-  const readDirection = (
-    record: EntityRecord,
-  ): DdsOperationDraft["direction"] => {
-    let text = readText(ctx, entity, record, movement);
-    if (!text && article && articleMovement && articleLink) {
-      const articleId = getRecordFieldIds(ctx, entity, record, articleLink)[0];
-      const articleRecord = articleId
-        ? ctx.getRecord(article.id, articleId)
-        : undefined;
-      if (articleRecord) {
-        text = readText(ctx, article, articleRecord, articleMovement);
-      }
-    }
-    const value = text.toLocaleLowerCase("ru");
-    if (INCOME_MARKERS.some((marker) => value.includes(marker)))
-      return "income";
-    if (EXPENSE_MARKERS.some((marker) => value.includes(marker)))
-      return "expense";
-    return null;
+    deal: configuredField(entity, config.deal),
+    contract: configuredField(entity, config.contract),
+    stage: configuredField(entity, config.stage),
+    legal: configuredField(entity, config.legal),
+    counterparty: configuredField(entity, config.counterparty),
   };
 
   return (record) => {
@@ -380,7 +315,13 @@ export function createDdsOperationReader(
       readNumber(ctx, entity, record, field);
     const sum = number(amount);
     return {
-      direction: readDirection(record),
+      direction: readConfiguredDdsDirection(
+        ctx,
+        config,
+        entity,
+        record,
+        article,
+      ),
       date: extractIsoDate(readRaw(record, date)),
       amount: sum,
       amountWithoutVat:

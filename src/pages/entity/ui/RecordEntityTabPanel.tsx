@@ -60,7 +60,7 @@ import {
   ENTITY_FIELD_GROUP_COLUMNS,
   getEntityFieldDisplayName,
   getEntityRecordById,
-  getEntityRecords,
+  getEntityRecordsByIds,
   getEntityRecordTitle,
   getEntityRelationTargetId,
   getEntityTableDisplayColumnNumber,
@@ -128,6 +128,7 @@ import {
   isTkpDeptCalculationsBrowseOnlyRole,
   resolveDeptCalcTabEditGrant,
   type DeptCalcTabEditGrant,
+  type PlanLinkItem,
   TkpReviewHardcodeSlot,
 } from "@/features/hardcode";
 import { cn } from "@/shared/lib/cn";
@@ -140,7 +141,7 @@ import { DeptCalculationsView } from "./DeptCalculationsView";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 
 const dataTableHeadClass =
-  "h-9 border-b border-border bg-foreground/[0.045] px-3 text-[11px] font-semibold tracking-wide whitespace-nowrap text-foreground/65 uppercase";
+  "h-9 min-w-0 overflow-hidden border-b border-border bg-foreground/[0.045] px-3 text-[11px] font-semibold tracking-wide whitespace-nowrap text-foreground/65 uppercase";
 
 const dataTableActionsHeadClass =
   "h-9 w-24 min-w-24 max-w-24 border-b border-border bg-foreground/[0.045] px-2 text-right text-[11px] font-semibold tracking-wide text-foreground/65 uppercase";
@@ -168,6 +169,15 @@ type RecordEntityTabPanelProps = {
   revealDespiteScope?: boolean;
   /** Empty list copy. Writable tasks explain that create stays in the task. */
   emptyHint?: string;
+  /**
+   * Extra linked ids (e.g. ДДС fact for a stage from the payment calendar).
+   * Unioned with ids collected via the parent link field.
+   */
+  extraRecordIds?: readonly string[];
+  /** Merged into create presets (after the parent-link id). */
+  createPresetValues?: Record<string, string>;
+  /** Prefill «Плановое поступление» when creating a ДДС row from this tab. */
+  createPresetPlanLinks?: PlanLinkItem[];
 };
 
 type AddFlow = "closed" | "choice" | "existing";
@@ -665,9 +675,11 @@ function RecordsTable({
     });
   });
   const fixedColsWidth = canMutate ? ENTITY_TABLE_ACTIONS_WIDTH : 0;
+  // Embedded linked tables have no column resize — use header/content mins so
+  // many columns (e.g. ДДС) scroll horizontally instead of overlapping labels.
   const percentLayout = resolveEntityTableColumnLayout(
-    columns.map((column, index) => ({
-      tableWidthPercent: column.fields[0]?.tableWidthPercent ?? null,
+    columns.map((_, index) => ({
+      tableWidthPercent: null,
       minWidthPx: columnMinWidths[index] ?? 72,
     })),
     fixedColsWidth,
@@ -782,7 +794,7 @@ function RecordsTable({
   return (
     <div className="min-w-0 overflow-x-auto">
       <Table
-        className="table-fixed text-[13px]"
+        className="table-fixed w-auto max-w-none text-[13px]"
         containerClassName="overflow-visible"
         style={tableWidthStyle}
       >
@@ -814,6 +826,7 @@ function RecordsTable({
             {columns.map((column, index) => (
               <TableHead
                 key={column.id}
+                title={column.label}
                 className={cn(dataTableHeadClass, index === 0 && "pl-3.5")}
                 style={
                   percentLayout.usesPercentLayout
@@ -824,7 +837,7 @@ function RecordsTable({
                       }
                 }
               >
-                {column.label}
+                <span className="block truncate">{column.label}</span>
               </TableHead>
             ))}
             {canMutate ? (
@@ -1577,7 +1590,10 @@ function RecordCard({
 }) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
-  const fields = getRecordCardFields(entity, parentLinkFieldId);
+  const fields = getRecordCardFields(entity, parentLinkFieldId).filter(
+    (field) =>
+      isEntityFieldVisibleByConditions(valueContext, entity, record, field),
+  );
   const groups = groupEntityFields(fields, entity.fieldGroups).filter(
     (group) => group.fields.length > 0,
   );
@@ -1971,6 +1987,9 @@ export function RecordEntityTabPanel({
   readOnly = false,
   revealDespiteScope = false,
   emptyHint,
+  extraRecordIds,
+  createPresetValues,
+  createPresetPlanLinks,
 }: RecordEntityTabPanelProps) {
   const valueContext = useEntityValueContext();
   const role = useCurrentRole();
@@ -2044,6 +2063,7 @@ export function RecordEntityTabPanel({
     [hostEntity, parentRecord],
   );
 
+  const extraRecordIdsKey = extraRecordIds?.join("\0") ?? "";
   const recordsValue = useAsyncValue(async () => {
     let ids = await collectLinkedTabRecordIds({
       tab,
@@ -2059,13 +2079,13 @@ export function RecordEntityTabPanel({
         host: hostEntity,
       });
     }
+    if (extraRecordIds?.length) {
+      ids = [...new Set([...ids, ...extraRecordIds])];
+    }
     if (ids.length === 0) return [] as EntityRecord[];
-    const byId = new Map(
-      (await getEntityRecords(linkedEntity)).map((record) => [
-        record.id,
-        record,
-      ]),
-    );
+    const fetched = await getEntityRecordsByIds(linkedEntity, ids);
+    const byId = new Map(fetched.map((record) => [record.id, record]));
+    // Preserve caller order (link collection, then extras).
     const linked = ids
       .map((id) => byId.get(id))
       .filter((record): record is EntityRecord => record != null);
@@ -2099,6 +2119,8 @@ export function RecordEntityTabPanel({
   }, [
     currentUserRecordId,
     entities,
+    extraRecordIds,
+    extraRecordIdsKey,
     hostEntity,
     linkedEntity,
     parentEntityId,
@@ -2178,6 +2200,7 @@ export function RecordEntityTabPanel({
   const presetValues =
     dialogRecord === "new"
       ? {
+          ...(createPresetValues ?? {}),
           ...(parentLinkFieldId ? { [parentLinkFieldId]: parentRecordId } : {}),
           ...(createHierarchy && tableParentField
             ? {
@@ -2210,7 +2233,8 @@ export function RecordEntityTabPanel({
   function openAdd() {
     if (atSingleRecordLimit || !canAddLinked) return;
     setCreateHierarchy(null);
-    if (ownsLinkedRecords) {
+    // Without a parent link field there is nothing to «pick existing» against.
+    if (ownsLinkedRecords || !parentLinkFieldId) {
       setDialogRecord("new");
       return;
     }
@@ -2301,41 +2325,46 @@ export function RecordEntityTabPanel({
       />
     ) : null;
 
+  // Single-record tabs already name themselves in the tab bar — a second
+  // title row is noise. Add lives in the empty state when needed.
+  const showSectionHeader = !singleRecord;
+  const singleFilled = singleRecord && records.length > 0;
+
   return (
     <section
       className={cn(
         "overflow-hidden rounded-xl bg-card",
-        viewOnlyChrome ? "border-0" : "border border-border",
+        viewOnlyChrome || singleFilled ? "border-0" : "border border-border",
       )}
     >
-      <header
-        className={cn(
-          "flex flex-wrap items-center justify-between gap-3 border-b border-border",
-          viewOnlyChrome ? "px-1 pb-3" : "px-4 py-3",
-        )}
-      >
-        <h2 className="text-base font-semibold tracking-tight text-foreground">
-          {tab.name}
-        </h2>
-        <div className="flex items-center gap-3">
-          {singleRecord ? null : (
+      {showSectionHeader ? (
+        <header
+          className={cn(
+            "flex flex-wrap items-center justify-between gap-3 border-b border-border",
+            viewOnlyChrome ? "px-1 pb-3" : "px-4 py-3",
+          )}
+        >
+          <h2 className="text-base font-semibold tracking-tight text-foreground">
+            {tab.name}
+          </h2>
+          <div className="flex items-center gap-3">
             <span className="text-sm text-muted-foreground">
               {records.length} записей
             </span>
-          )}
-          {!atSingleRecordLimit && canAddLinked ? (
-            <Button
-              type="button"
-              size="sm"
-              className="gap-1.5"
-              onClick={openAdd}
-            >
-              <Plus className="size-3.5" />
-              Добавить
-            </Button>
-          ) : null}
-        </div>
-      </header>
+            {!atSingleRecordLimit && canAddLinked ? (
+              <Button
+                type="button"
+                size="sm"
+                className="gap-1.5"
+                onClick={openAdd}
+              >
+                <Plus className="size-3.5" />
+                Добавить
+              </Button>
+            ) : null}
+          </div>
+        </header>
+      ) : null}
 
       {records.length === 0 ? (
         <div className="flex flex-col gap-4">
@@ -2412,7 +2441,13 @@ export function RecordEntityTabPanel({
           />
         )
       ) : (
-        <div className={cn("grid gap-3 p-4", columnsClass)}>
+        <div
+          className={cn(
+            "grid gap-3",
+            columnsClass,
+            singleFilled ? "p-0" : "p-4",
+          )}
+        >
           {records.map((record) => (
             <RecordCard
               key={record.id}
@@ -2503,6 +2538,9 @@ export function RecordEntityTabPanel({
             entities={entities}
             softFillParent={softFillParent}
             presetValues={presetValues}
+            presetPlanLinks={
+              dialogRecord === "new" ? createPresetPlanLinks : undefined
+            }
             hiddenFieldIds={
               parentLinkFieldId ? new Set([parentLinkFieldId]) : undefined
             }
@@ -2510,19 +2548,20 @@ export function RecordEntityTabPanel({
             submitLabel="Сохранить"
             onOpenRelation={onOpenRelation}
             onSubmit={async (values, meta) => {
-              if (!parentLinkFieldId) return;
               if (dialogRecord === "new" && atSingleRecordLimit) return;
-              const previousLink =
-                dialogRecord && dialogRecord !== "new"
-                  ? dialogRecord.values[parentLinkFieldId]
-                  : "";
-              const nextValues = {
-                ...values,
-                [parentLinkFieldId]: serializeEntityRelationIds([
-                  ...parseEntityRelationIds(previousLink),
-                  parentRecordId,
-                ]),
-              };
+              const nextValues = parentLinkFieldId
+                ? {
+                    ...values,
+                    [parentLinkFieldId]: serializeEntityRelationIds([
+                      ...parseEntityRelationIds(
+                        dialogRecord && dialogRecord !== "new"
+                          ? dialogRecord.values[parentLinkFieldId]
+                          : "",
+                      ),
+                      parentRecordId,
+                    ]),
+                  }
+                : values;
               if (dialogRecord === "new") {
                 if (!canCreate) return;
                 const created = await createEntityRecordsWithUserSpawn(
@@ -2539,6 +2578,8 @@ export function RecordEntityTabPanel({
                 }
                 // A single-record tab already shows the record in place.
                 if (singleRecord) return;
+                // Stay on the host tab when the list is driven by calendar ids.
+                if (!parentLinkFieldId && extraRecordIds) return;
                 // Open the new card so the user can continue from the related entity.
                 onOpenRelation?.(linkedEntity.id, primary.id);
                 return;
