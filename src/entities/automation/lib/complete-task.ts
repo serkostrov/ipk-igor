@@ -54,6 +54,8 @@ import {
   processStageOptionIdsMatch,
 } from "./outcome-stage-action";
 import { pickAutomationOutcome } from "./pick-outcome";
+import { resolveProcessScenarioForStageGate } from "./resolve-process-scenario";
+import { resolveStageLeaveDestination } from "./resolve-stage-transition";
 import {
   runAfterAutomationTaskCompleteHook,
   runBeforeAutomationStageSpawnHook,
@@ -1014,8 +1016,8 @@ export async function completeAutomationTask(
     }
   }
 
-  // Decision «Да» without «Перейти на стадию» — advance to the next process
-  // stage so the BP does not stay stuck on the approval column.
+  // Decision «Да» without «Перейти на стадию» — advance via the stage gateway
+  // (branches / else), falling back to the next process stage.
   if (
     entity &&
     triggerFieldId &&
@@ -1035,13 +1037,35 @@ export async function completeAutomationTask(
         resolveEntityListFieldOptions(stageField, entities),
         currentStageId,
       );
-      if (nextStageId) {
+      const gate = resolveProcessScenarioForStageGate({
+        entityId: entity.id,
+        triggerFieldId,
+        values: patchedValues,
+        previousValues,
+      });
+      const resolution = resolveStageLeaveDestination({
+        transitions: gate?.scenario.stageTransitions ?? [],
+        fromOptionId: currentStageId,
+        fallbackToOptionId: nextStageId ?? undefined,
+        values: patchedValues,
+        previousValues,
+        entityId: entity.id,
+        entities,
+      });
+      const destination =
+        resolution.kind === "block"
+          ? ""
+          : normalizeProcessStageOptionId(resolution.optionId);
+      if (
+        destination &&
+        !processStageOptionIdsMatch(destination, currentStageId)
+      ) {
         try {
           await updateEntityRecord(entity.id, task.recordId, {
-            [triggerFieldId]: nextStageId,
+            [triggerFieldId]: destination,
           });
           // Reflect the advance only after the DB accepted it.
-          patchedValues[triggerFieldId] = nextStageId;
+          patchedValues[triggerFieldId] = destination;
         } catch (error: unknown) {
           console.error("[automation] decision stage advance failed", error);
         }

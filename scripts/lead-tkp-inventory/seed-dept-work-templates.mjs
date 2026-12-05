@@ -403,14 +403,11 @@ function buildWorkTemplatesDef() {
         unitSuffix: "%",
         tableOrder: 6,
         decimals: 2,
-        visibilityConditions: [
-          {
-            id: "condition-work-tax",
-            fieldId: IDS.workCategory,
-            operator: "in",
-            values: [OPT.catContract],
-          },
-        ],
+        // Legacy field — not used in line/template UI (status is enough).
+        showOnCreate: false,
+        showOnRecord: false,
+        showInTable: false,
+        visibilityConditions: [],
       }),
       baseField({
         id: IDS.workCoeff,
@@ -590,7 +587,7 @@ function buildLinesDef() {
         tableOrder: 8,
         listDependsOnFieldId: IDS.lineCalcType,
         listOptions: categoryOptions(),
-        hint: "Для «Часы» — трудозатраты; для «Сумма» — категория расходов. Подряд: ещё налоговый статус и налог %",
+        hint: "Для «Часы» — трудозатраты; для «Сумма» — категория расходов. Подряд: ещё налоговый статус",
         showInTable: true,
       }),
       baseField({
@@ -618,16 +615,13 @@ function buildLinesDef() {
         unitSuffix: "%",
         tableOrder: 12,
         decimals: 2,
-        required: true,
-        hint: "Ставка % к стоимости подрядной строки (учитывается в «Стоимость с налогом»)",
-        visibilityConditions: [
-          {
-            id: "condition-line-tax",
-            fieldId: IDS.lineCategory,
-            operator: "in",
-            values: [OPT.catContract],
-          },
-        ],
+        required: false,
+        // Kept for formula «Стоимость с налогом»; not shown in create/edit UI.
+        showOnCreate: false,
+        showOnRecord: false,
+        showInTable: false,
+        hint: "",
+        visibilityConditions: [],
       }),
       baseField({
         id: IDS.lineCoeff,

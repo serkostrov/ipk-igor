@@ -1,3 +1,4 @@
+import type { Entity } from "@/entities/entity";
 import { matchAutomationConditions } from "./evaluate-conditions";
 import {
   getStageTransitionPrimaryToOptionId,
@@ -21,6 +22,7 @@ export type StageTransitionResolution =
  * Resolve a requested stage move against configured edge gateways.
  * No matching transition → allow as requested.
  * Branches are evaluated top-down; first match wins, then «иначе».
+ * Pass `entityId` + `entities` so lookup conditions match the UI.
  */
 export function resolveStageTransition(input: {
   transitions: AutomationStageTransition[];
@@ -28,6 +30,8 @@ export function resolveStageTransition(input: {
   toOptionId: string;
   values: Record<string, string | undefined>;
   previousValues?: Record<string, string | undefined>;
+  entityId?: string | null;
+  entities?: Entity[];
 }): StageTransitionResolution {
   const from = input.fromOptionId.trim();
   const to = input.toOptionId.trim();
@@ -58,6 +62,8 @@ export function resolveStageTransition(input: {
   const conditionCtx = {
     values: input.values,
     previousValues: input.previousValues,
+    entityId: input.entityId,
+    entities: input.entities,
   };
 
   for (const branch of transition.branches) {
@@ -80,6 +86,49 @@ export function resolveStageTransition(input: {
     transition,
     message: "Условия перехода на эту стадию не выполнены",
   };
+}
+
+/**
+ * Resolve the destination stage when leaving `fromOptionId`.
+ * Prefers the configured gateway edge (branches / else); otherwise `fallbackTo`.
+ */
+export function resolveStageLeaveDestination(input: {
+  transitions: AutomationStageTransition[];
+  fromOptionId: string;
+  fallbackToOptionId?: string;
+  values: Record<string, string | undefined>;
+  previousValues?: Record<string, string | undefined>;
+  entityId?: string | null;
+  entities?: Entity[];
+}): StageTransitionResolution {
+  const from = input.fromOptionId.trim();
+  if (!from) {
+    const fallback = input.fallbackToOptionId?.trim() ?? "";
+    return { kind: "allow", optionId: fallback };
+  }
+
+  const edge =
+    input.transitions.find((item) => item.fromOptionId.trim() === from) ?? null;
+  if (!edge) {
+    const fallback = input.fallbackToOptionId?.trim() ?? "";
+    return { kind: "allow", optionId: fallback };
+  }
+
+  const primary = getStageTransitionPrimaryToOptionId(edge);
+  if (!primary) {
+    const fallback = input.fallbackToOptionId?.trim() ?? "";
+    return { kind: "allow", optionId: fallback };
+  }
+
+  return resolveStageTransition({
+    transitions: input.transitions,
+    fromOptionId: from,
+    toOptionId: primary,
+    values: input.values,
+    previousValues: input.previousValues,
+    entityId: input.entityId,
+    entities: input.entities,
+  });
 }
 
 export function findStageTransition(
