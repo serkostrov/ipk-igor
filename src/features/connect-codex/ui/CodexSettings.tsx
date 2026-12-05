@@ -4,7 +4,6 @@ import { useNow } from "@/shared/hooks/use-now";
 import { copyTextToClipboard } from "@/shared/lib/clipboard";
 import { getErrorMessage } from "@/shared/lib/error-message";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
-import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import {
