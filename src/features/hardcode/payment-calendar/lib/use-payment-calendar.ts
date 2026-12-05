@@ -3,6 +3,7 @@ import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, scopeValueContext } from "@/entities/access";
 import { useNow } from "@/shared/hooks/use-now";
 import { toProjectIsoDate } from "@/shared/lib/datetime";
+import { loadContractPaymentSettings } from "../../deal-card/model/contract-payment-settings";
 import {
   getRecordPrimeVersion,
   useEntityConfig,
@@ -27,15 +28,21 @@ export type PaymentCalendarState = {
   ready: boolean;
   calendar: PaymentCalendar | null;
   today: string;
+  loadingSettings: boolean;
 };
 
 /** Loads the entities the calendar reads and derives plan vs. fact rows. */
 export function usePaymentCalendar(): PaymentCalendarState {
   const { entities } = useEntityConfig();
   const ctx = useEntityValueContext();
+  const settings = useAsyncValue(loadContractPaymentSettings, []);
   const sources = useMemo(
-    () => resolvePaymentCalendarSources(entities),
-    [entities],
+    () =>
+      resolvePaymentCalendarSources(
+        entities,
+        settings.status === "ready" ? settings.value : null,
+      ),
+    [entities, settings],
   );
   const sourceIds = useMemo(
     () => (sources ? listPaymentCalendarSourceIds(sources) : []),
@@ -100,7 +107,8 @@ export function usePaymentCalendar(): PaymentCalendarState {
     primeVersion,
   ]);
   if (visibleIds.status === "error") throw visibleIds.error;
+  if (settings.status === "error") throw settings.error;
   if (allocations.status === "error") throw allocations.error;
   if (manual.status === "error") throw manual.error;
-  return calendar;
+  return { ...calendar, loadingSettings: settings.status === "loading" };
 }

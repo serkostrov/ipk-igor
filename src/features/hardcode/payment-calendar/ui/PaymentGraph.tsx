@@ -214,8 +214,8 @@ export function PaymentGraph({
   );
 
   const planRecordOf = useMemo(
-    () => createPlanRecordFactory(entity, sources, setup, entities),
-    [entity, sources, setup, entities],
+    () => createPlanRecordFactory(entity, sources, setup),
+    [entity, sources, setup],
   );
   const articleGroupField = getCalendarArticleGroupField(
     entity,

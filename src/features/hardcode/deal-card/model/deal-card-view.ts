@@ -12,10 +12,6 @@ import {
   type DealRevenueSource,
 } from "./calculations";
 import type { DealCardData } from "./deal-data";
-import {
-  buildDealPaymentSchedule,
-  type DealPaymentSchedule,
-} from "./payment-schedule";
 
 export type DealCardView = {
   financials: DealFinancials;
@@ -26,14 +22,11 @@ export type DealCardView = {
   profitability: ReturnType<typeof calculateDealProfitability>;
   /** The same calculation without hand-entered cell values. */
   automatic: ReturnType<typeof calculateDealProfitability>;
-  schedule: DealPaymentSchedule;
+  receivedTotal: number | null;
 };
 
 /** Derived numbers shared by the summary block and every deal tab. */
-export function buildDealCardView(
-  data: DealCardData,
-  today: string,
-): DealCardView {
+export function buildDealCardView(data: DealCardData): DealCardView {
   const signedActs = data.acts.filter((act) => !act.rejected);
   const plannedRevenue = resolvePlannedRevenue({
     stagesWithoutVat: data.contractTotals?.withoutVat ?? null,
@@ -67,10 +60,8 @@ export function buildDealCardView(
       ...profitabilityInput,
       overrides: NO_DEAL_OVERRIDES,
     }),
-    schedule: buildDealPaymentSchedule({
-      stages: data.stages,
-      receipts: data.receipts,
-      today,
-    }),
+    receivedTotal: sumPresent(
+      data.receipts.map((receipt) => receipt.amountWithVat),
+    ),
   };
 }

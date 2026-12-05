@@ -1,7 +1,6 @@
 import { useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, scopeValueContext } from "@/entities/access";
-import { todayIsoDate } from "@/shared/lib/business-days";
 import {
   useEntityConfig,
   useEntityValueContext,
@@ -16,6 +15,7 @@ import {
 } from "../match";
 import { buildDealCardView, type DealCardView } from "../model/deal-card-view";
 import { collectDealCardData, type DealCardData } from "../model/deal-data";
+import { loadContractPaymentSettings } from "../model/contract-payment-settings";
 
 export type DealCardState =
   | { ready: false; sources: DealCardSources }
@@ -30,9 +30,15 @@ export type DealCardState =
 export function useDealCard(entity: Entity, record: EntityRecord) {
   const { entities } = useEntityConfig();
   const ctx = useEntityValueContext();
+  const settings = useAsyncValue(loadContractPaymentSettings, []);
   const sources = useMemo(
-    () => resolveDealCardSources(entity, entities),
-    [entity, entities],
+    () =>
+      resolveDealCardSources(
+        entity,
+        entities,
+        settings.status === "ready" ? settings.value : null,
+      ),
+    [entity, entities, settings],
   );
   const sourceIds = useMemo(() => listDealCardSourceIds(sources), [sources]);
   const { ready } = usePageRecordScope(sourceIds);
@@ -52,15 +58,17 @@ export function useDealCard(entity: Entity, record: EntityRecord) {
       : null;
 
   const view = useMemo<DealCardState>(() => {
-    if (!ready || !scoped) return { ready: false, sources };
+    if (!ready || !scoped || settings.status === "loading")
+      return { ready: false, sources };
     const data = collectDealCardData(scoped, sources, record);
     return {
       ready: true,
       sources,
       data,
-      view: buildDealCardView(data, todayIsoDate()),
+      view: buildDealCardView(data),
     };
-  }, [ready, scoped, sources, record]);
+  }, [ready, scoped, sources, record, settings.status]);
+  if (settings.status === "error") throw settings.error;
   if (visibleIds.status === "error") throw visibleIds.error;
   return view;
 }

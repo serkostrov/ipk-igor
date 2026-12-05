@@ -29,13 +29,10 @@ export function resolvePostpayDate(stage: CalendarStage): string | null {
 export function resolveAdvanceAmount(stage: CalendarStage): number {
   const cost = stage.cost ?? 0;
   if (stage.condition === "postpay") return 0;
+  if (stage.condition === "advance") return roundMoney(cost);
   const raw =
     stage.advanceAmount ??
-    (stage.advancePercent != null
-      ? (cost * stage.advancePercent) / 100
-      : stage.condition === "advance"
-        ? cost
-        : 0);
+    (stage.advancePercent != null ? (cost * stage.advancePercent) / 100 : 0);
   return roundMoney(Math.min(cost, Math.max(0, raw)));
 }
 
@@ -64,7 +61,10 @@ export function buildStageParts(stage: CalendarStage): PlannedPart[] {
         ? net
         : advance === stage.advanceAmount &&
             stage.advanceAmountWithoutVat != null
-          ? stage.advanceAmountWithoutVat
+          ? Math.max(
+              0,
+              Math.min(net ?? Infinity, stage.advanceAmountWithoutVat),
+            )
           : splitPaymentAmount({ amount: cost, amountWithoutVat: net }, advance)
               .amountWithoutVat;
 
