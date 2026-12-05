@@ -371,6 +371,7 @@ function resolveRecordTitleOpenTarget(
 
 function RecordToolbar({
   onBack,
+  entityLabel,
   title,
   onTitleOpen,
   actions,
@@ -383,6 +384,8 @@ function RecordToolbar({
   deleteLabel = "Удалить",
 }: {
   onBack: () => void;
+  /** Current entity caption — shown inline as «Сущность: название». */
+  entityLabel?: string;
   title?: string;
   /** Open related parent / protocol from the title. */
   onTitleOpen?: () => void;
@@ -397,6 +400,26 @@ function RecordToolbar({
   editLabel?: string;
   deleteLabel?: string;
 }) {
+  const heading = (
+    <h1 className="min-w-0 truncate text-2xl font-semibold tracking-tight text-foreground">
+      {entityLabel ? (
+        <>
+          <span className="font-medium text-muted-foreground">
+            {entityLabel}:
+          </span>
+          {title ? (
+            <>
+              {" "}
+              <span className="text-foreground">{title}</span>
+            </>
+          ) : null}
+        </>
+      ) : (
+        (title ?? null)
+      )}
+    </h1>
+  );
+
   return (
     <div className="flex items-center justify-between gap-4">
       <div className="flex min-w-0 items-center gap-3">
@@ -410,8 +433,8 @@ function RecordToolbar({
         >
           <ArrowLeft />
         </Button>
-        {title ? (
-          onTitleOpen ? (
+        {entityLabel || title ? (
+          onTitleOpen && title ? (
             <button
               type="button"
               className="group/title flex min-w-0 items-center gap-1.5 text-left"
@@ -419,8 +442,17 @@ function RecordToolbar({
               title="Открыть связанную запись"
               aria-label={`Открыть связанную запись «${title}»`}
             >
-              <h1 className="truncate text-2xl font-semibold tracking-tight text-foreground transition-colors group-hover/title:text-primary group-hover/title:underline group-hover/title:underline-offset-4">
-                {title}
+              <h1 className="min-w-0 truncate text-2xl font-semibold tracking-tight transition-colors group-hover/title:text-primary group-hover/title:underline group-hover/title:underline-offset-4">
+                {entityLabel ? (
+                  <>
+                    <span className="font-medium text-muted-foreground transition-colors group-hover/title:text-primary/80">
+                      {entityLabel}:
+                    </span>{" "}
+                    <span>{title}</span>
+                  </>
+                ) : (
+                  title
+                )}
               </h1>
               <ArrowUpRight
                 className="size-4 shrink-0 text-muted-foreground transition-colors group-hover/title:text-primary"
@@ -428,9 +460,7 @@ function RecordToolbar({
               />
             </button>
           ) : (
-            <h1 className="truncate text-2xl font-semibold tracking-tight">
-              {title}
-            </h1>
+            heading
           )
         ) : null}
       </div>
@@ -1529,10 +1559,14 @@ function EntityRecordContent({
     void requestListChange(entity, record, field, optionId);
   }
 
+  const entityLabel =
+    entity.name.trim() || entity.namePlural.trim() || undefined;
+
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-8">
       <RecordToolbar
         onBack={onBack}
+        entityLabel={entityLabel}
         title={isUsersEntity ? undefined : title}
         onTitleOpen={
           titleOpenTarget && onOpenRelation

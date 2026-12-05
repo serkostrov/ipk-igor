@@ -269,6 +269,7 @@ export {
 } from "./lib/outcome-stage-action";
 export {
   findStageTransition,
+  resolveStageLeaveDestination,
   resolveStageTransition,
   stageTransitionIsConfigured,
   type StageTransitionResolution,
