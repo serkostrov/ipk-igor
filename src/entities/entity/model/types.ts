@@ -718,6 +718,29 @@ export type EntityTimeTracking = {
   context: Array<{ sourceFieldId: string; targetFieldId: string }>;
 };
 
+/**
+ * Interface captions where the common wording doesn't fit. Every string is
+ * optional; `{{entity}}` stands for the entity name.
+ */
+export type EntityLabels = {
+  /** Captions of the browse view tabs (missing — the common ones). */
+  views?: Partial<Record<EntityBrowseView, string>>;
+  /** Caption of the row column in the timeline view (default «Записи»). */
+  timelineRows?: string;
+  /** Record dialog texts. */
+  record?: {
+    /** Create dialog title (default «Новая запись»). */
+    create?: string;
+    /** Edit dialog title (default «Редактировать запись»). */
+    edit?: string;
+    /**
+     * What the dialog asks to fill, in genitive (default
+     * «сущности «{{entity}}»»): «Заполните поля …», «Измените поля …».
+     */
+    fields?: string;
+  };
+};
+
 export type Entity = {
   id: string;
   name: string;
@@ -734,6 +757,8 @@ export type Entity = {
    * `null` — first enabled browse view (table/kanban).
    */
   defaultView: EntityBrowseView | null;
+  /** Interface captions that differ from the common ones. */
+  labels?: EntityLabels | null;
   fields: EntityField[];
   /** Field shown in the compact header slot (next to title actions on the record page). */
   headerFieldId: string | null;
@@ -2550,6 +2575,49 @@ export const ENTITY_VIEW_OPTIONS: Array<{
     description: "Сроки и зависимости",
   },
 ];
+
+/** The caption with `{{entity}}` replaced; empty when the caption is not set. */
+function entityCaptionText(caption: string | undefined, name: string): string {
+  const trimmed = caption?.trim();
+  return trimmed ? trimmed.replaceAll("{{entity}}", name) : "";
+}
+
+/** Caption of a browse view tab of the entity. */
+export function getEntityViewLabel(
+  entity: Pick<Entity, "labels">,
+  view: EntityBrowseView,
+): string {
+  return (
+    entity.labels?.views?.[view]?.trim() ||
+    ENTITY_VIEW_OPTIONS.find((option) => option.value === view)?.label ||
+    view
+  );
+}
+
+/** Caption of the row column in the entity's timeline view. */
+export function getEntityTimelineRowsLabel(
+  entity: Pick<Entity, "labels">,
+): string {
+  return entity.labels?.timelineRows?.trim() || "Записи";
+}
+
+/** Title and description of the entity's record dialog in the given mode. */
+export function getEntityRecordDialogTexts(
+  entity: Pick<Entity, "name" | "namePlural" | "labels">,
+  mode: "create" | "edit",
+): { title: string; description: string } {
+  const name = entity.name.trim() || entity.namePlural.trim() || "Без названия";
+  const record = entity.labels?.record;
+  const title =
+    entityCaptionText(mode === "edit" ? record?.edit : record?.create, name) ||
+    (mode === "edit" ? "Редактировать запись" : "Новая запись");
+  const fields =
+    entityCaptionText(record?.fields, name) || `сущности «${name}»`;
+  return {
+    title,
+    description: `${mode === "edit" ? "Измените" : "Заполните"} поля ${fields}.`,
+  };
+}
 
 export const PRIMARY_ENTITY_FIELD_GROUP = "Основное";
 export const DEFAULT_ENTITY_FIELD_GROUP = "Общее";

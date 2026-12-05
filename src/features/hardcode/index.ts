@@ -89,6 +89,12 @@ export {
   type DeptCalcTabEditGrant,
 } from "./dept-calculations/lib/dept-calc-tab-edit-grant";
 
+export { DdsRegisterView } from "./dds-registry/ui/DdsRegisterView";
+export { useDdsRegisterBinding } from "./dds-registry/lib/use-dds-register";
+export { useDdsHiddenRecordIds } from "./dds-registry/lib/use-dds-hidden-record-ids";
+export { saveDdsCorrection } from "./dds-registry/api/registry-api";
+export { DdsReportView } from "./dds-report/ui/DdsReportView";
+
 export {
   resolveDdsAmountToneClass,
   DDS_EXPENSE_AMOUNT_CLASS,
@@ -96,16 +102,10 @@ export {
 } from "./dds/amount-tone";
 export {
   buildDdsWalletPartBreakdown,
-  buildDdsWalletPartSummaryRows,
-  buildDdsWalletSummaryRows,
-  groupDdsWalletSummaryByLegalEntity,
-  isDdsWalletCashFlowPanel,
   resolveDdsCashFlowConfig,
-  resolveDdsWalletSummarySetup,
   type DdsWalletCashFlow,
   type DdsWalletPartBreakdownRow,
   type DdsWalletSummaryLegalGroup,
-  type DdsWalletSummarySetup,
 } from "./dds/wallet-summary/model";
 export {
   matchWalletPart,
@@ -124,7 +124,6 @@ export {
 export { DdsWalletSummaryTable } from "./dds/wallet-summary/ui";
 export { DdsWalletTimelinePeriodBalances } from "./dds/wallet-summary/timeline-period-balances";
 export { DdsWalletTimelineSection } from "./dds/wallet-summary/timeline-section";
-export { HardcodeTimelineSlot } from "./ui/HardcodeTimelineSlot";
 
 export {
   buildProfitLossReport,

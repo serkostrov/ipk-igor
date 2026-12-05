@@ -972,6 +972,7 @@ export function addEntity(data: {
   description: string;
   views?: Entity["views"];
   defaultView?: Entity["defaultView"];
+  labels?: Entity["labels"];
 }) {
   const views = data.views ?? ["table"];
   const entity = normalizeEntity({
@@ -981,6 +982,7 @@ export function addEntity(data: {
     description: data.description,
     views,
     defaultView: normalizeEntityDefaultView(views, data.defaultView),
+    labels: data.labels ?? null,
     fields: [createEntityNameField(createId("field"))],
     headerFieldId: null,
     kanbanFieldId: null,
@@ -1022,6 +1024,7 @@ export function cloneEntity(
     description: string;
     views?: Entity["views"];
     defaultView?: Entity["defaultView"];
+    labels?: Entity["labels"];
   },
 ) {
   const plan = buildClonedEntityPlan(sourceId, config.entities, data);
@@ -1246,6 +1249,7 @@ export function updateEntity(
       | "nameTemplate"
       | "views"
       | "defaultView"
+      | "labels"
       | "recordColumns"
       | "recordsDisplay"
       | "tableParentFieldId"
@@ -4007,6 +4011,22 @@ async function saveRecord(
     }
     setEntityRecordValuesLocal(patch.entityId, patch.recordId, patch.values);
   }
+}
+
+/**
+ * Drop already-deleted records from local state — after a server-side
+ * cascade that ran outside `removeEntityRecord`. No remote call.
+ */
+export function removeEntityRecordsLocal(recordIds: Iterable<string>) {
+  const removed = new Set(recordIds);
+  if (removed.size === 0) return;
+  const entities = config.entities.map((entity) => {
+    const records = entity.records.filter((record) => !removed.has(record.id));
+    return records.length === entity.records.length
+      ? entity
+      : { ...entity, records };
+  });
+  setLocalConfig({ entities });
 }
 
 /** In-memory record values only (no remote persist). Reflects a confirmed save. */

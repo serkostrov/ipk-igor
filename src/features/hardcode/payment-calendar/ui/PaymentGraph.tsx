@@ -40,9 +40,10 @@ import {
 } from "@/pages/entity/ui/EntityBrowseFilters";
 import { TimelineGroupRecordsDialog } from "@/pages/entity/ui/TimelineGroupRecordsDialog";
 import { moneyOrDash } from "../../deal-card/model/format";
+import { useDdsWalletTimelineBalances } from "../../dds-registry/lib/use-dds-balances";
+import { useDdsRegisterBound } from "../../dds-registry/lib/use-dds-register";
 import { DdsWalletTimelinePeriodBalances } from "../../dds/wallet-summary/timeline-period-balances";
 import { DdsWalletTimelineSection } from "../../dds/wallet-summary/timeline-section";
-import { resolveDdsWalletSummarySetup } from "../../dds/wallet-summary/model";
 import {
   getCalendarArticleGroupField,
   type PaymentCalendarSources,
@@ -83,16 +84,6 @@ const LABEL_STICKY_CLASS =
   "sticky left-0 z-10 flex h-full shrink-0 items-center gap-1.5 border-r border-border pr-2 text-left shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]";
 const EMPTY_GROUPS: TimelineGroup[] = [];
 const EMPTY_RECORD_IDS: readonly string[] = [];
-
-function filtersWithoutField(
-  filters: EntityFiltersState,
-  fieldId: string,
-): EntityFiltersState {
-  if (!(fieldId in filters)) return filters;
-  const next = { ...filters };
-  delete next[fieldId];
-  return next;
-}
 
 type DisplayRow = {
   key: string;
@@ -298,36 +289,6 @@ export function PaymentGraph({
     [amountMode, factOperations],
   );
 
-  const walletSetup = useMemo(
-    () => resolveDdsWalletSummarySetup(entity, entities),
-    [entity, entities],
-  );
-  const walletHistoryRecords = useMemo(() => {
-    if (!walletSetup) return [];
-    const historyFilters = filtersWithoutField(
-      filters,
-      walletSetup.cashFlow.dateFieldId,
-    );
-    return records.filter(
-      (record) =>
-        recordMatchesSearch(valueContext, entity, record, search) &&
-        recordMatchesFilters(
-          valueContext,
-          entity,
-          record,
-          filterFields,
-          historyFilters,
-        ),
-    );
-  }, [
-    walletSetup,
-    entity,
-    filterFields,
-    filters,
-    records,
-    search,
-    valueContext,
-  ]);
   const groupsValue = useAsyncValue(
     () =>
       setup
@@ -359,6 +320,12 @@ export function PaymentGraph({
     }
     return buildGraphColumns(scale, dates, period, today);
   }, [scale, period, today, setup, factRecords, plansById]);
+
+  // Balance strips: the operations entity bound in the DDS settings has
+  // wallet balances, read from the server for every column at once.
+  const ddsBound = useDdsRegisterBound(entity.id);
+  const { balances: walletBalances, loading: walletBalancesLoading } =
+    useDdsWalletTimelineBalances({ entity, columns, enabled: ddsBound });
 
   const monthBands = useMemo(() => getGraphMonthBands(columns), [columns]);
   const showBand = monthBands.length > 0;
@@ -719,13 +686,13 @@ export function PaymentGraph({
           </div>
 
           <div className="relative">
-            {walletSetup && columns.length > 0 ? (
+            {ddsBound && columns.length > 0 ? (
               <DdsWalletTimelineSection
                 paymentColumnCount={showDeviations ? 3 : 2}
                 metric="opening"
                 title="Остаток на начало периода"
-                entity={entity}
-                historyRecords={walletHistoryRecords}
+                balances={walletBalances}
+                loading={walletBalancesLoading}
                 columns={columns}
                 listWidth={LIST_WIDTH}
                 chartWidth={chartWidth}
@@ -805,11 +772,11 @@ export function PaymentGraph({
                 </div>
               </div>
             ))}
-            {walletSetup && columns.length > 0 ? (
+            {ddsBound && columns.length > 0 ? (
               <DdsWalletTimelinePeriodBalances
                 paymentColumnCount={showDeviations ? 3 : 2}
-                entity={entity}
-                historyRecords={walletHistoryRecords}
+                balances={walletBalances}
+                loading={walletBalancesLoading}
                 columns={columns}
                 listWidth={LIST_WIDTH}
                 chartWidth={chartWidth}
@@ -822,7 +789,7 @@ export function PaymentGraph({
                 }
               />
             ) : null}
-            {displayRows.length === 0 && !walletSetup ? (
+            {displayRows.length === 0 && !ddsBound ? (
               <div className="px-4 py-8 text-center text-sm text-muted-foreground">
                 Нет данных для графика.
               </div>

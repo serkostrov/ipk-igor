@@ -36,6 +36,7 @@ import {
   applyEntityScheduleFieldSync,
   clearSiblingAllowManualFormulaValues,
   computeAllowManualFormulaSoftFill,
+  getEntityRecordDialogTexts,
   reconcileEntityScheduleValues,
   resolveEntityScheduleFields,
   isEntityComputedAutoValueEmpty,
@@ -107,6 +108,11 @@ type EntityRecordDialogProps = {
   requireAccountPassword?: boolean;
   /** When editing a Users account — optional password reset field. */
   allowAccountPasswordReset?: boolean;
+  /**
+   * Off for a form whose save is not the record's own (a DDS correction): the
+   * plan links belong to the record on screen, not to what the save creates.
+   */
+  showPlanLinks?: boolean;
   onOpenRelation?: (entityId: string, recordId: string) => void;
   onSubmit?: (
     values: Record<string, string>,
@@ -234,6 +240,7 @@ function EntityRecordForm({
   submitLabel,
   requireAccountPassword = false,
   allowAccountPasswordReset = false,
+  showPlanLinks = true,
   onOpenRelation,
   onCancel,
   onSubmit,
@@ -250,6 +257,7 @@ function EntityRecordForm({
   submitLabel?: string;
   requireAccountPassword?: boolean;
   allowAccountPasswordReset?: boolean;
+  showPlanLinks?: boolean;
   onOpenRelation?: (entityId: string, recordId: string) => void;
   onCancel: () => void;
   onSubmit: (
@@ -393,6 +401,7 @@ function EntityRecordForm({
     presetPlanLinks ?? null,
   );
   const isDdsOperation = isDdsOperationsEntity(entity);
+  const usesPlanLinks = isDdsOperation && showPlanLinks;
   const formulaSoftFill = useMemo(
     () =>
       computeAllowManualFormulaSoftFill({
@@ -523,6 +532,10 @@ function EntityRecordForm({
   }, [bodyFields, entity.fieldGroups, isSubEntity, isInternal, isEdit]);
   const entityLabel =
     entity.name.trim() || entity.namePlural.trim() || "Без названия";
+  const dialogTexts = getEntityRecordDialogTexts(
+    entity,
+    isEdit ? "edit" : "create",
+  );
 
   function setValue(fieldId: string, value: string) {
     const changedField = entity.fields.find((field) => field.id === fieldId);
@@ -615,16 +628,12 @@ function EntityRecordForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>
-          {titleOverride ?? (isEdit ? "Редактировать запись" : "Новая запись")}
-        </DialogTitle>
+        <DialogTitle>{titleOverride ?? dialogTexts.title}</DialogTitle>
         {titleOverride ? null : (
           <DialogDescription>
-            {isEdit
-              ? `Измените поля сущности «${entityLabel}».`
-              : needsPassword
-                ? `Создайте аккаунт «${entityLabel}» — запись и вход в систему.`
-                : `Заполните поля сущности «${entityLabel}».`}
+            {needsPassword
+              ? `Создайте аккаунт «${entityLabel}» — запись и вход в систему.`
+              : dialogTexts.description}
           </DialogDescription>
         )}
       </DialogHeader>
@@ -702,7 +711,7 @@ function EntityRecordForm({
             );
           })}
 
-        {isDdsOperation ? (
+        {usesPlanLinks ? (
           <PaymentPlanLinkSection
             entity={entity}
             recordId={draftRecordId}
@@ -797,7 +806,7 @@ function EntityRecordForm({
             setPending(true);
             setSubmitError(null);
             try {
-              if (isDdsOperation && (planLinks || isEdit)) {
+              if (usesPlanLinks && (planLinks || isEdit)) {
                 const error = await validatePaymentPlanLinks(
                   planForm,
                   planLinks,
@@ -810,7 +819,7 @@ function EntityRecordForm({
               if (createdBeforeLinkRetry)
                 await updateEntityRecord(entity.id, draftRecordId, nextValues);
               else await onSubmit(nextValues, meta);
-              if (isDdsOperation && planLinks) {
+              if (usesPlanLinks && planLinks) {
                 try {
                   await savePaymentPlanLinks(planForm, planLinks);
                 } catch (error: unknown) {
@@ -853,6 +862,7 @@ export function EntityRecordDialog({
   submitLabel,
   requireAccountPassword = false,
   allowAccountPasswordReset = false,
+  showPlanLinks = true,
   onOpenRelation,
   onSubmit,
 }: EntityRecordDialogProps) {
@@ -879,6 +889,7 @@ export function EntityRecordDialog({
             submitLabel={submitLabel}
             requireAccountPassword={requireAccountPassword}
             allowAccountPasswordReset={allowAccountPasswordReset}
+            showPlanLinks={showPlanLinks}
             onOpenRelation={onOpenRelation}
             onCancel={() => onOpenChange(false)}
             onSubmit={async (values, meta) => {

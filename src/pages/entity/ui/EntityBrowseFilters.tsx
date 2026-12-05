@@ -10,8 +10,11 @@ import {
 } from "@/entities/access";
 import { Button } from "@/shared/ui/button";
 import {
+  ClearableFilter,
   DateRangeFilterControl,
+  FilterClearButton,
   FilterValueLabel,
+  filterClearPadClass,
   filterControlClass,
 } from "@/shared/ui/filter-controls";
 import { Input } from "@/shared/ui/input";
@@ -404,8 +407,15 @@ export function EntityBrowseFilters({
           onChange={(event) => onSearchChange(event.target.value)}
           placeholder="Поиск"
           aria-label="Поиск по всем полям"
-          className={cn(filterSearchClass, "absolute inset-0 pl-8")}
+          className={cn(
+            filterSearchClass,
+            "absolute inset-0 pl-8",
+            search && filterClearPadClass,
+          )}
         />
+        {search ? (
+          <FilterClearButton label="Поиск" onClear={() => onSearchChange("")} />
+        ) : null}
       </div>
 
       {periodFilter ? <DateRangeFilterControl {...periodFilter} /> : null}
@@ -430,36 +440,42 @@ export function EntityBrowseFilters({
                 ? "Да"
                 : "Нет";
           return (
-            <Select
+            <ClearableFilter
               key={field.id}
-              value={value}
-              onValueChange={(next) => {
-                if (next == null || next === ENTITY_FILTER_ALL_OPTION) {
-                  setFilter(field.id, null);
-                  return;
-                }
-                setFilter(field.id, {
-                  kind: "boolean",
-                  value: String(next),
-                });
-              }}
+              label={label}
+              active={value !== ENTITY_FILTER_ALL_OPTION}
+              onClear={() => setFilter(field.id, null)}
             >
-              <SelectTrigger
-                id={fieldId}
-                size="sm"
-                className={filterControlClass}
-                aria-label={`Фильтр: ${label}`}
+              <Select
+                value={value}
+                onValueChange={(next) => {
+                  if (next == null || next === ENTITY_FILTER_ALL_OPTION) {
+                    setFilter(field.id, null);
+                    return;
+                  }
+                  setFilter(field.id, {
+                    kind: "boolean",
+                    value: String(next),
+                  });
+                }}
               >
-                <SelectValue>
-                  <FilterValueLabel label={label} value={display} />
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ENTITY_FILTER_ALL_OPTION}>Все</SelectItem>
-                <SelectItem value="true">Да</SelectItem>
-                <SelectItem value="false">Нет</SelectItem>
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  id={fieldId}
+                  size="sm"
+                  className={filterControlClass}
+                  aria-label={`Фильтр: ${label}`}
+                >
+                  <SelectValue>
+                    <FilterValueLabel label={label} value={display} />
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ENTITY_FILTER_ALL_OPTION}>Все</SelectItem>
+                  <SelectItem value="true">Да</SelectItem>
+                  <SelectItem value="false">Нет</SelectItem>
+                </SelectContent>
+              </Select>
+            </ClearableFilter>
           );
         }
 
@@ -476,66 +492,72 @@ export function EntityBrowseFilters({
           );
           const selected = getEntityListOption(listOptions, optionId);
           return (
-            <Select
+            <ClearableFilter
               key={field.id}
-              value={optionId || ENTITY_FILTER_ALL_OPTION}
-              onValueChange={(next) => {
-                if (next == null || next === ENTITY_FILTER_ALL_OPTION) {
-                  setFilter(field.id, null);
-                  return;
-                }
-                setFilter(field.id, {
-                  kind: "list",
-                  optionId: String(next),
-                });
-              }}
+              label={label}
+              active={optionId.length > 0}
+              onClear={() => setFilter(field.id, null)}
             >
-              <SelectTrigger
-                id={fieldId}
-                size="sm"
-                className={filterControlClass}
-                aria-label={`Фильтр: ${label}`}
+              <Select
+                value={optionId || ENTITY_FILTER_ALL_OPTION}
+                onValueChange={(next) => {
+                  if (next == null || next === ENTITY_FILTER_ALL_OPTION) {
+                    setFilter(field.id, null);
+                    return;
+                  }
+                  setFilter(field.id, {
+                    kind: "list",
+                    optionId: String(next),
+                  });
+                }}
               >
-                <SelectValue>
-                  <FilterValueLabel
-                    label={label}
-                    value={
-                      selected ? (
-                        <span className="inline-flex min-w-0 items-center gap-1.5">
-                          {listPresentation.listUseColors ? (
-                            <span
-                              className="size-2 shrink-0 rounded-full"
-                              style={{ backgroundColor: selected.color }}
-                              aria-hidden
-                            />
-                          ) : null}
-                          <span className="truncate">{selected.name}</span>
-                        </span>
-                      ) : (
-                        "все"
-                      )
-                    }
-                  />
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ENTITY_FILTER_ALL_OPTION}>Все</SelectItem>
-                {listOptions.map((option) => (
-                  <SelectItem key={option.id} value={option.id}>
-                    <span className="inline-flex items-center gap-1.5">
-                      {listPresentation.listUseColors ? (
-                        <span
-                          className="size-2 shrink-0 rounded-full"
-                          style={{ backgroundColor: option.color }}
-                          aria-hidden
-                        />
-                      ) : null}
-                      {option.name}
-                    </span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  id={fieldId}
+                  size="sm"
+                  className={filterControlClass}
+                  aria-label={`Фильтр: ${label}`}
+                >
+                  <SelectValue>
+                    <FilterValueLabel
+                      label={label}
+                      value={
+                        selected ? (
+                          <span className="inline-flex min-w-0 items-center gap-1.5">
+                            {listPresentation.listUseColors ? (
+                              <span
+                                className="size-2 shrink-0 rounded-full"
+                                style={{ backgroundColor: selected.color }}
+                                aria-hidden
+                              />
+                            ) : null}
+                            <span className="truncate">{selected.name}</span>
+                          </span>
+                        ) : (
+                          "все"
+                        )
+                      }
+                    />
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ENTITY_FILTER_ALL_OPTION}>Все</SelectItem>
+                  {listOptions.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>
+                      <span className="inline-flex items-center gap-1.5">
+                        {listPresentation.listUseColors ? (
+                          <span
+                            className="size-2 shrink-0 rounded-full"
+                            style={{ backgroundColor: option.color }}
+                            aria-hidden
+                          />
+                        ) : null}
+                        {option.name}
+                      </span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </ClearableFilter>
           );
         }
 
@@ -566,42 +588,48 @@ export function EntityBrowseFilters({
           const optionId = current?.kind === "list" ? current.optionId : "";
           const selected = recordOptions.find((item) => item.id === optionId);
           return (
-            <Select
+            <ClearableFilter
               key={field.id}
-              value={optionId || ENTITY_FILTER_ALL_OPTION}
-              onValueChange={(next) => {
-                if (next == null || next === ENTITY_FILTER_ALL_OPTION) {
-                  setFilter(field.id, null);
-                  return;
-                }
-                setFilter(field.id, {
-                  kind: "list",
-                  optionId: String(next),
-                });
-              }}
+              label={label}
+              active={optionId.length > 0}
+              onClear={() => setFilter(field.id, null)}
             >
-              <SelectTrigger
-                id={fieldId}
-                size="sm"
-                className={filterControlClass}
-                aria-label={`Фильтр: ${label}`}
+              <Select
+                value={optionId || ENTITY_FILTER_ALL_OPTION}
+                onValueChange={(next) => {
+                  if (next == null || next === ENTITY_FILTER_ALL_OPTION) {
+                    setFilter(field.id, null);
+                    return;
+                  }
+                  setFilter(field.id, {
+                    kind: "list",
+                    optionId: String(next),
+                  });
+                }}
               >
-                <SelectValue>
-                  <FilterValueLabel
-                    label={label}
-                    value={selected?.label ?? "все"}
-                  />
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={ENTITY_FILTER_ALL_OPTION}>Все</SelectItem>
-                {recordOptions.map((option) => (
-                  <SelectItem key={option.id} value={option.id}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+                <SelectTrigger
+                  id={fieldId}
+                  size="sm"
+                  className={filterControlClass}
+                  aria-label={`Фильтр: ${label}`}
+                >
+                  <SelectValue>
+                    <FilterValueLabel
+                      label={label}
+                      value={selected?.label ?? "все"}
+                    />
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ENTITY_FILTER_ALL_OPTION}>Все</SelectItem>
+                  {recordOptions.map((option) => (
+                    <SelectItem key={option.id} value={option.id}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </ClearableFilter>
           );
         }
 
@@ -653,73 +681,89 @@ export function EntityBrowseFilters({
           const current = filters[field.id];
           const from = current?.kind === "number" ? current.from : "";
           const to = current?.kind === "number" ? current.to : "";
+          const active = Boolean(from.trim() || to.trim());
           return (
-            <div
+            <ClearableFilter
               key={field.id}
-              className="col-span-2 flex min-w-0 items-center gap-1.5"
+              label={label}
+              active={active}
+              onClear={() => setFilter(field.id, null)}
+              className="col-span-2"
             >
-              <span className="shrink-0 text-xs text-muted-foreground">
-                {label}:
-              </span>
-              <Input
-                id={`${fieldId}-from`}
-                type="text"
-                inputMode="decimal"
-                value={from}
-                placeholder="От"
-                aria-label={`${label}: от`}
-                className={cn(filterControlClass, "flex-1")}
-                onChange={(event) => {
-                  setFilter(field.id, {
-                    kind: "number",
-                    from: normalizeEntityDecimalInput(event.target.value),
-                    to,
-                  });
-                }}
-              />
-              <span
-                className="shrink-0 text-xs text-muted-foreground"
-                aria-hidden
-              >
-                —
-              </span>
-              <Input
-                id={`${fieldId}-to`}
-                type="text"
-                inputMode="decimal"
-                value={to}
-                placeholder="До"
-                aria-label={`${label}: до`}
-                className={cn(filterControlClass, "flex-1")}
-                onChange={(event) => {
-                  setFilter(field.id, {
-                    kind: "number",
-                    from,
-                    to: normalizeEntityDecimalInput(event.target.value),
-                  });
-                }}
-              />
-            </div>
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {label}:
+                </span>
+                <Input
+                  id={`${fieldId}-from`}
+                  type="text"
+                  inputMode="decimal"
+                  value={from}
+                  placeholder="От"
+                  aria-label={`${label}: от`}
+                  className={cn(filterControlClass, "flex-1")}
+                  onChange={(event) => {
+                    setFilter(field.id, {
+                      kind: "number",
+                      from: normalizeEntityDecimalInput(event.target.value),
+                      to,
+                    });
+                  }}
+                />
+                <span
+                  className="shrink-0 text-xs text-muted-foreground"
+                  aria-hidden
+                >
+                  —
+                </span>
+                <Input
+                  id={`${fieldId}-to`}
+                  type="text"
+                  inputMode="decimal"
+                  value={to}
+                  placeholder="До"
+                  aria-label={`${label}: до`}
+                  className={cn(
+                    filterControlClass,
+                    "flex-1",
+                    active && filterClearPadClass,
+                  )}
+                  onChange={(event) => {
+                    setFilter(field.id, {
+                      kind: "number",
+                      from,
+                      to: normalizeEntityDecimalInput(event.target.value),
+                    });
+                  }}
+                />
+              </div>
+            </ClearableFilter>
           );
         }
 
         const textFilter = filters[field.id];
         const query = textFilter?.kind === "text" ? textFilter.query : "";
         return (
-          <Input
+          <ClearableFilter
             key={field.id}
-            id={fieldId}
-            value={query}
-            placeholder={label}
-            aria-label={`Фильтр: ${label}`}
-            className={filterControlClass}
-            onChange={(event) => {
-              setFilter(field.id, {
-                kind: "text",
-                query: event.target.value,
-              });
-            }}
-          />
+            label={label}
+            active={query.length > 0}
+            onClear={() => setFilter(field.id, null)}
+          >
+            <Input
+              id={fieldId}
+              value={query}
+              placeholder={label}
+              aria-label={`Фильтр: ${label}`}
+              className={cn(filterControlClass, query && filterClearPadClass)}
+              onChange={(event) => {
+                setFilter(field.id, {
+                  kind: "text",
+                  query: event.target.value,
+                });
+              }}
+            />
+          </ClearableFilter>
         );
       })}
 

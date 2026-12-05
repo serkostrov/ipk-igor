@@ -8,6 +8,7 @@ import {
 import { normalizeEntityRelationGroupsConfig } from "../model/relation-groups";
 import type {
   Entity,
+  EntityBrowseView,
   EntityConfig,
   EntityDeadlineConfig,
   EntityDependenciesConfig,
@@ -16,6 +17,7 @@ import type {
   EntityFieldGroup,
   EntityFieldType,
   EntityFormulaConfig,
+  EntityLabels,
   EntityListOption,
   EntityLookupConfig,
   EntityNumberDecimals,
@@ -110,6 +112,37 @@ function normalizeSystemKey(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
+}
+
+/** The interface captions of an entity as stored; null when none is set. */
+export function normalizeEntityLabels(value: unknown): EntityLabels | null {
+  if (!isRecord(value)) return null;
+  const caption = (text: unknown): string | undefined =>
+    typeof text === "string" && text.trim() ? text.trim() : undefined;
+
+  const rawViews = isRecord(value.views) ? value.views : {};
+  const viewEntries = (
+    ["table", "kanban", "timeline"] satisfies EntityBrowseView[]
+  ).flatMap((view) => {
+    const text = caption(rawViews[view]);
+    return text ? [[view, text] as const] : [];
+  });
+
+  const rawRecord = isRecord(value.record) ? value.record : {};
+  const record = {
+    create: caption(rawRecord.create),
+    edit: caption(rawRecord.edit),
+    fields: caption(rawRecord.fields),
+  };
+
+  const labels: EntityLabels = {};
+  if (viewEntries.length > 0) {
+    labels.views = Object.fromEntries(viewEntries);
+  }
+  const timelineRows = caption(value.timelineRows);
+  if (timelineRows) labels.timelineRows = timelineRows;
+  if (record.create || record.edit || record.fields) labels.record = record;
+  return Object.keys(labels).length > 0 ? labels : null;
 }
 
 /** Unique non-empty string ids (order preserved). */
@@ -1018,6 +1051,7 @@ export function normalizeEntity(
       views,
       (entity as { defaultView?: unknown }).defaultView,
     ),
+    labels: normalizeEntityLabels((entity as { labels?: unknown }).labels),
     fields: resolvedFields,
     headerFieldId: resolveHeaderFieldId(resolvedFields, entity.headerFieldId),
     kanbanFieldId: resolveKanbanFieldId(resolvedFields, entity.kanbanFieldId),
@@ -1089,6 +1123,7 @@ export function toEntityStructure(entity: Entity) {
     nameTemplate: entity.nameTemplate?.trim() ?? "",
     views,
     defaultView: normalizeEntityDefaultView(views, entity.defaultView),
+    labels: normalizeEntityLabels(entity.labels),
     fields: entity.fields.map((field) => normalizeEntityField(field)),
     headerFieldId: resolveHeaderFieldId(entity.fields, entity.headerFieldId),
     kanbanFieldId: resolveKanbanFieldId(entity.fields, entity.kanbanFieldId),
@@ -1181,6 +1216,7 @@ export function parseEntityConfig(value: unknown): EntityConfig {
         defaultView: isEntityBrowseView(item.defaultView)
           ? item.defaultView
           : null,
+        labels: normalizeEntityLabels(item.labels),
         fields,
         headerFieldId:
           typeof item.headerFieldId === "string" ? item.headerFieldId : null,

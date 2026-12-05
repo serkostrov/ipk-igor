@@ -1,0 +1,71 @@
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
+import { fetchDdsRegistryPage } from "../api/registry-api";
+import {
+  EMPTY_DDS_REGISTRY_CATALOGS,
+  NO_DDS_REGISTRY_COLUMNS,
+  type DdsRegistryCatalogs,
+  type DdsRegistryColumns,
+  type DdsRegistryFilter,
+  type DdsRegistryRow,
+  type DdsRegistryTotals,
+} from "../model/types";
+
+export type UseDdsRegistryInput = {
+  /**
+   * The bound operations entity. Its identity changes whenever one of its
+   * records does, which is what re-reads the page after an edit or a sync.
+   */
+  entity: Entity;
+  filter: DdsRegistryFilter;
+  page: number;
+  pageSize: number;
+};
+
+export type UseDdsRegistryResult = {
+  rows: DdsRegistryRow[];
+  total: number;
+  totals: DdsRegistryTotals;
+  catalogs: DdsRegistryCatalogs;
+  columns: DdsRegistryColumns;
+  hasOperations: boolean;
+  loading: boolean;
+};
+
+const ZERO_TOTALS: DdsRegistryTotals = { income: 0, expense: 0, net: 0 };
+
+/**
+ * One page of the DDS register, keyed on the filter + page so paging and
+ * filtering re-read. `useAsyncValue` keeps the previous value in flight, so
+ * the rows and the dropdown catalogs stay visible across a page change (no
+ * flash to empty) without any extra state.
+ */
+export function useDdsRegistry(
+  input: UseDdsRegistryInput,
+): UseDdsRegistryResult {
+  const { entity, filter, page, pageSize } = input;
+
+  const query = useAsyncValue(async () => {
+    // `entity` is only the change signal (see UseDdsRegistryInput.entity).
+    void entity;
+    return fetchDdsRegistryPage(
+      { userId: getCurrentUserRecordId() },
+      filter,
+      Math.max(0, (page - 1) * pageSize),
+      pageSize,
+    );
+  }, [filter, page, pageSize, entity]);
+  if (query.status === "error") throw query.error;
+
+  const ready = query.status === "ready" ? query.value : null;
+
+  return {
+    rows: ready?.rows ?? [],
+    total: ready?.total ?? 0,
+    totals: ready?.totals ?? ZERO_TOTALS,
+    catalogs: ready?.catalogs ?? EMPTY_DDS_REGISTRY_CATALOGS,
+    columns: ready?.columns ?? NO_DDS_REGISTRY_COLUMNS,
+    hasOperations: ready?.hasOperations ?? false,
+    loading: query.status !== "ready",
+  };
+}
