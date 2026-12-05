@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useNow } from "@/shared/hooks/use-now";
 import { copyTextToClipboard } from "@/shared/lib/clipboard";
 import { getErrorMessage } from "@/shared/lib/error-message";
@@ -10,7 +9,6 @@ import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import {
   codexMcpUrl,
-  fetchCodexStatus,
   fetchCodexToken,
   issueCodexToken,
   revokeCodexToken,
@@ -18,36 +16,17 @@ import {
   type CodexStatus,
 } from "../api/codex-api";
 
-export function CodexSettings() {
-  const status = useAsyncValue(fetchCodexStatus, []);
+export function CodexSettings({ status }: { status: CodexStatus }) {
   const [busy, setBusy] = useState(false);
   const [existingToken, setExistingToken] = useState("");
   const [updatedToken, setUpdatedToken] =
     useState<Omit<CodexStatus, "allowed">>();
-  const tokenStatus =
-    updatedToken ?? (status.status === "ready" ? status.value : null);
-  const expiresAt = tokenStatus?.expiresAt ?? null;
+  const tokenStatus = updatedToken ?? status;
+  const expiresAt = tokenStatus.expiresAt;
   const now = useNow(30_000, Boolean(expiresAt));
 
-  if (status.status === "loading") {
-    return <p role="status">Загрузка подключения Codex…</p>;
-  }
-
-  if (status.status === "error") {
-    return <Alert title="Не удалось загрузить подключение Codex" />;
-  }
-
-  if (!status.value.allowed) {
-    return (
-      <Alert
-        variant="info"
-        title="Подключение Codex недоступно для вашей роли"
-      />
-    );
-  }
-
   const hasActiveToken = !!expiresAt && Date.parse(expiresAt) > now;
-  const { canCopyToken, lastUsedAt } = updatedToken ?? status.value;
+  const { canCopyToken, lastUsedAt } = tokenStatus;
 
   async function issueToken() {
     setBusy(true);

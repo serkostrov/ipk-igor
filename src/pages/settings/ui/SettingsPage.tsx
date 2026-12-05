@@ -8,16 +8,17 @@ import { NotificationSettings } from "@/features/manage-notifications";
 import { RoleSettings } from "@/features/manage-roles";
 import { TimesheetSettings } from "@/features/hardcode/project-timesheet";
 import { DdsSettings } from "@/features/hardcode/finance-dashboards/ui/DdsSettings";
-import { CodexSettings } from "@/features/connect-codex";
+import { CodexSettings, fetchCodexStatus } from "@/features/connect-codex";
 import {
   SETTINGS_TAB_IDS,
-  isAdminRole,
   isSettingsTabId,
   useCanAccessSettings,
   useCanSettingsTab,
   useCurrentRole,
   type SettingsTabId,
 } from "@/entities/access";
+import { useSessionUser } from "@/entities/session";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import {
   settingsLocation,
@@ -106,7 +107,24 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canRoles = useCanSettingsTab("roles");
   const canTimesheet = useCanSettingsTab("timesheet");
   const canFinance = useCanSettingsTab("finance");
-  const canCodex = isAdminRole(useCurrentRole());
+  const roleId = useCurrentRole()?.id;
+  const userId = useSessionUser()?.id;
+  const codexStatus = useAsyncValue(
+    async () => ({
+      userId,
+      roleId,
+      status: await fetchCodexStatus(),
+    }),
+    [userId, roleId],
+  );
+  const currentCodexStatus =
+    codexStatus.status === "ready" &&
+    codexStatus.value.userId === userId &&
+    codexStatus.value.roleId === roleId
+      ? codexStatus.value.status
+      : null;
+  const canCodex = currentCodexStatus?.allowed === true;
+  const waitingForCodex = codexStatus.status !== "error" && !currentCodexStatus;
   const [storedTab, setStoredTab] = useLocalStorageState(
     SETTINGS_TAB_KEY,
     parseStoredSettingsTab,
@@ -173,6 +191,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
 
   useEffect(() => {
     if (location.type !== "settings" || !activeTab) return;
+    if (location.tab === "codex" && waitingForCodex) return;
     if (location.tab === activeTab) return;
     if (location.tab && tabs.includes(location.tab)) return;
     replace(
@@ -186,7 +205,15 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
             : undefined,
       }),
     );
-  }, [location, activeTab, tabs, replace, storedEntityId, storedEntityTabId]);
+  }, [
+    location,
+    activeTab,
+    tabs,
+    replace,
+    storedEntityId,
+    storedEntityTabId,
+    waitingForCodex,
+  ]);
 
   // Remember last settings tab / entity for restore after leaving settings.
   useEffect(() => {
@@ -200,7 +227,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     }
   }, [location, tabs, setStoredTab, setStoredEntityId, setStoredEntityTabId]);
 
-  if (!canAccess || tabs.length === 0 || !activeTab) {
+  if ((!canAccess && !canCodex) || tabs.length === 0 || !activeTab) {
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden p-8">
         <h1 className="text-2xl font-semibold tracking-tight">Настройки</h1>
@@ -365,14 +392,16 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
             </SettingsTabPanel>
           </TabsContent>
         ) : null}
-        {canCodex ? (
+        {canCodex && currentCodexStatus ? (
           <TabsContent
             value="codex"
             className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
           >
             <SettingsTabPanel>
               <SettingsTabsSticky tabs={tabs} />
-              {activeTab === "codex" ? <CodexSettings /> : null}
+              {activeTab === "codex" ? (
+                <CodexSettings key={userId} status={currentCodexStatus} />
+              ) : null}
             </SettingsTabPanel>
           </TabsContent>
         ) : null}

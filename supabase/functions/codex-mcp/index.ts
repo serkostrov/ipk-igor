@@ -41,6 +41,11 @@ const USER_ERROR_CODES = new Set([
 const taskForm = z.object({
   priorities: z.array(z.string()).min(1),
   statuses: z.array(z.string()).min(1),
+  isAdmin: z.boolean(),
+});
+const taskAccess = z.object({
+  stepIds: z.array(z.string()).nullable().optional(),
+  showSubtasks: z.boolean().optional(),
 });
 
 const date = z
@@ -60,6 +65,7 @@ const feedWrite = {
   openWorldHint: false,
 };
 const feedBucket = "feed-files";
+const taskBucket = "entity-files";
 const feedMaxFileBytes = 25 * 1024 * 1024;
 const feedMaxInlineFileBytes = 128 * 1024;
 const feedMaxAttachments = 10;
@@ -81,6 +87,52 @@ const receivedFile = z.object({
   file_name: fileName.optional(),
 });
 const uploadedFile = z.object({ uploadId: z.string().uuid(), fileName });
+const taskFiles = {
+  files: z
+    .array(receivedFile)
+    .max(10)
+    .optional()
+    .describe("Вложения, которые передал ChatGPT, с file_id и download_url"),
+  uploadedFiles: z
+    .array(uploadedFile)
+    .max(10)
+    .optional()
+    .describe(
+      "Файлы из prepare_task_upload или upload_task_file с тем же requestId",
+    ),
+};
+const taskFileLocation = {
+  tabId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("ID вкладки файлов из карточки. По умолчанию первая вкладка"),
+  folderId: z
+    .string()
+    .min(1)
+    .optional()
+    .describe("ID папки из карточки или uploadTarget кнопки этапа"),
+};
+const inlineFileFields = {
+  fileName: fileName.regex(/^[^/\\]+$/, "Передайте имя файла"),
+  mimeType: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .max(200)
+    .regex(/^[\w.+-]+\/[\w.+-]+$/),
+  contentBase64: z
+    .string()
+    .min(1)
+    .max(
+      Math.ceil(feedMaxInlineFileBytes / 3) * 4,
+      "Файл превышает лимит 128 КиБ",
+    )
+    .base64("Передайте содержимое файла в Base64")
+    .describe(
+      "Base64 исходных байтов файла без префикса data: и переносов строк",
+    ),
+};
 const feedFiles = {
   files: z
     .array(receivedFile)
@@ -160,13 +212,19 @@ function trustedFileUrl(url: URL) {
   );
 }
 
-async function downloadChatFile(file: z.infer<typeof receivedFile>) {
+async function downloadChatFile(
+  file: z.infer<typeof receivedFile>,
+  forTask = false,
+) {
   const signal = AbortSignal.timeout(25_000);
   let url = new URL(file.download_url);
   for (let redirects = 0; redirects < 4; redirects += 1) {
     if (!trustedFileUrl(url)) {
+      const alternative = forTask
+        ? "Используйте prepare_task_upload для файла с компьютера."
+        : "Откройте форму выбора файла через choose_post_files.";
       throw new CrmError(
-        `CRM не может получить вложение из источника ${url.host || url.protocol}. Откройте форму выбора файла через choose_post_files.`,
+        `CRM не может получить вложение из источника ${url.host || url.protocol}. ${alternative}`,
       );
     }
 
@@ -216,7 +274,11 @@ async function downloadChatFile(file: z.infer<typeof receivedFile>) {
     const imageExtension = feedImageExtensions[imageMimeType];
     return {
       content: new Blob(chunks, {
-        type: imageExtension ? imageMimeType : "application/octet-stream",
+        type: imageExtension
+          ? imageMimeType
+          : forTask && mimeType === "application/pdf"
+            ? mimeType
+            : "application/octet-stream",
       }),
       fileName:
         file.file_name ?? (imageExtension ? `photo.${imageExtension}` : "file"),
@@ -234,6 +296,14 @@ async function fileUploadId(key: string) {
     byte.toString(16).padStart(2, "0"),
   ).join("");
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
+function inlineBytes(encoded: string) {
+  const decoded = atob(encoded);
+  if (!decoded.length || decoded.length > feedMaxInlineFileBytes) {
+    throw new CrmError("Размер файла должен быть от 1 байта до 128 КиБ");
+  }
+  return Uint8Array.from(decoded, (value) => value.charCodeAt(0)).buffer;
 }
 
 function publicStorageOrigin(request: Request) {
@@ -522,22 +592,28 @@ function taskChanges(input: {
   description?: string;
   priority?: string;
   assigneeId?: string;
+  acceptorId?: string | null;
   deadline?: string;
   startBefore?: string;
   watcherIds?: string[];
   customerIds?: string[];
   result?: string;
+  status?: string;
+  parentTaskId?: string | null;
 }) {
   const changes: Record<string, unknown> = {
     title: input.title,
     description: input.description,
     priority: input.priority,
     assignee: input.assigneeId,
+    acceptor: input.acceptorId,
     deadline: input.deadline,
     startBefore: input.startBefore,
     watchers: input.watcherIds,
     customers: input.customerIds,
     result: input.result,
+    status: input.status,
+    parentTaskId: input.parentTaskId,
   };
   return Object.fromEntries(
     Object.entries(changes).filter(([, value]) => value !== undefined),
@@ -563,7 +639,7 @@ Deno.serve(async (request) => {
   if (!database) return new Response("Service unavailable", { status: 503 });
   const db = database;
 
-  const form = await db.rpc("codex_task_form", { p_token: token });
+  const form = await db.rpc("codex_mcp_session", { p_token: token });
   if (form.error?.code === "42501") return unauthorized();
   const parsedForm = taskForm.safeParse(form.data);
   if (form.error || !parsedForm.success) {
@@ -571,8 +647,9 @@ Deno.serve(async (request) => {
   }
   const priorities = parsedForm.data.priorities as [string, ...string[]];
   const statuses = parsedForm.data.statuses as [string, ...string[]];
+  const { isAdmin } = parsedForm.data;
 
-  async function rpc(
+  async function readRpc(
     fn: string,
     args: Record<string, unknown>,
   ): Promise<unknown> {
@@ -585,6 +662,44 @@ Deno.serve(async (request) => {
       );
     }
     return data;
+  }
+
+  async function rpc(
+    fn: string,
+    args: Record<string, unknown>,
+  ): Promise<unknown> {
+    if (isAdmin || fn.startsWith("codex_feed_")) return readRpc(fn, args);
+
+    const access = taskAccess.parse(
+      await readRpc("codex_mcp_task_access", { p_rpc: fn, p_args: args }),
+    );
+    const result = await readRpc(fn, args);
+    if (fn !== "codex_get_task" && fn !== "codex_task_time") return result;
+
+    const data = z.record(z.unknown()).parse(result);
+    const stepIds = new Set(access.stepIds ?? []);
+    const visibleSteps = z.array(
+      z.object({ automationTaskId: z.string() }).passthrough(),
+    );
+    if (fn === "codex_task_time" && args.p_action === "list") {
+      return {
+        ...data,
+        sessions: visibleSteps
+          .parse(data.sessions)
+          .filter((entry) => stepIds.has(entry.automationTaskId)),
+      };
+    }
+    if (fn === "codex_get_task") {
+      const { subtaskCount, subtasksAvailable, ...card } = data;
+      return {
+        ...card,
+        ...(access.showSubtasks ? { subtaskCount, subtasksAvailable } : {}),
+        actions: visibleSteps
+          .parse(data.actions)
+          .filter((entry) => stepIds.has(entry.automationTaskId)),
+      };
+    }
+    return result;
   }
 
   async function respond(action: () => Promise<unknown>): Promise<ToolResult> {
@@ -610,13 +725,146 @@ Deno.serve(async (request) => {
     );
   }
 
-  const withTaskLink = (data: Record<string, unknown>) => ({
-    ...data,
-    url: recordLink(data.entityId, data.id ?? data.taskId),
-  });
+  const withTaskLink = (data: Record<string, unknown>) => {
+    const parent = data.parentTask as
+      Record<string, unknown> | null | undefined;
+    return {
+      ...data,
+      url: recordLink(data.entityId, data.id ?? data.taskId),
+      parentTask: parent
+        ? {
+            ...parent,
+            url: recordLink(parent.entityId ?? data.entityId, parent.id),
+          }
+        : parent,
+    };
+  };
+  const taskStorage = db.storage.from(taskBucket);
+  const openAiFiles = { "openai/fileParams": ["files"] };
+  const widgetAccessible = { "openai/widgetAccessible": true };
+  const destructiveTaskWrite = { ...feedWrite, destructiveHint: true };
+
+  async function getTaskUploadPrefix(
+    requestId: string,
+    taskId?: string,
+    parentTaskId?: string,
+  ) {
+    return z.object({ prefix: z.string() }).parse(
+      await rpc("codex_task_file_target", {
+        p_request_id: requestId,
+        p_task_id: taskId ?? null,
+        p_parent_task_id: parentTaskId ?? null,
+      }),
+    ).prefix;
+  }
+
+  async function storeFile(
+    bucket: typeof taskStorage,
+    path: string,
+    content: Blob | ArrayBuffer,
+    contentType: string,
+  ) {
+    const { error } = await bucket.upload(path, content, {
+      upsert: false,
+      contentType,
+    });
+    if (error && !(await bucket.exists(path)).data) {
+      throw new CrmError(
+        "Не удалось загрузить файл в CRM. Повторите запрос с тем же requestId",
+      );
+    }
+  }
+
+  type TaskFileInput = {
+    files?: z.infer<typeof receivedFile>[];
+    uploadedFiles?: z.infer<typeof uploadedFile>[];
+  };
+
+  async function taskUploads(
+    input: TaskFileInput,
+    requestId: string,
+    taskId?: string,
+    parentTaskId?: string,
+  ) {
+    const { files = [], uploadedFiles = [] } = input;
+    if (files.length + uploadedFiles.length > 10) {
+      throw new CrmError("За один запрос можно прикрепить до 10 файлов");
+    }
+    if (!files.length) return uploadedFiles;
+    const prefix = await getTaskUploadPrefix(requestId, taskId, parentTaskId);
+    const attachments = [...uploadedFiles];
+    let total = 0;
+    for (const file of files) {
+      const uploadId = await fileUploadId(file.file_id);
+      if (attachments.some((attachment) => attachment.uploadId === uploadId))
+        continue;
+      const downloaded = await downloadChatFile(file, true);
+      total += downloaded.content.size;
+      if (total > feedMaxFileBytes)
+        throw new CrmError("Общий размер файлов превышает 25 МБ");
+      await storeFile(
+        taskStorage,
+        prefix + uploadId,
+        await downloaded.content.arrayBuffer(),
+        downloaded.content.type,
+      );
+      attachments.push({ uploadId, fileName: downloaded.fileName });
+    }
+    return attachments;
+  }
+
+  async function attachTaskFiles(
+    input: TaskFileInput & {
+      requestId: string;
+      tabId?: string;
+      folderId?: string;
+    },
+    taskId?: string,
+    createFields?: Record<string, unknown>,
+  ) {
+    const replay = z.object({ result: z.record(z.unknown()).nullable() }).parse(
+      await rpc("codex_task_write_result", {
+        p_request_id: input.requestId,
+        p_kind: "task_attach_files",
+      }),
+    ).result;
+    if (replay) return withTaskLink(replay);
+    const parentTaskId =
+      typeof createFields?.parentTaskId === "string"
+        ? createFields.parentTaskId
+        : undefined;
+    const files = await taskUploads(
+      input,
+      input.requestId,
+      taskId,
+      parentTaskId,
+    );
+    return withTaskLink(
+      z.record(z.unknown()).parse(
+        await rpc("codex_task_attach_files", {
+          p_task_id: taskId ?? null,
+          p_request_id: input.requestId,
+          p_tab_id: input.tabId ?? null,
+          p_folder_id: input.folderId ?? null,
+          p_files: files,
+          p_create_fields: createFields ?? null,
+        }),
+      ),
+    );
+  }
+
+  async function removeTaskObjects(paths: string[]) {
+    if (!paths.length) return;
+    const { error } = await taskStorage.remove(paths);
+    if (error) {
+      throw new CrmError(
+        "Вложение убрано из карточки. Повторите запрос с тем же requestId, чтобы завершить удаление из хранилища",
+      );
+    }
+  }
 
   const server = new McpServer(
-    { name: "ipk-crm", version: "2.3.2" },
+    { name: "ipk-crm", version: "2.6.0" },
     {
       instructions: [
         "Работа с общими задачами CRM и лентой новостей от имени владельца токена.",
@@ -624,6 +872,9 @@ Deno.serve(async (request) => {
         "Сотрудников ищи через find_users; если найдено несколько — уточни у пользователя.",
         "Статус задачи меняется только кнопками из actions в get_task (task_action), как в CRM.",
         "Для каждого изменения передавай новый requestId; при повторе того же запроса — тот же.",
+        "Уточняй принимающего через find_users и передавай acceptorId при создании или правке. Если CRM просит заполнить принимающего перед переходом, назначь его и повтори переход.",
+        "Чтобы создать подзадачу или посмотреть список подзадач, укажи parentTaskId в create_task или list_tasks. Для переноса подзадачи используй changes.parentTaskId в update_task.",
+        "Файлы задачи прикладывай через create_task или add_task_files. Для файла с компьютера вызови prepare_task_upload, отправь байты методом PUT и передай uploadId с тем же requestId. Если кнопка этапа требует файл, прикрепи в uploadTarget из get_task, затем выполни действие с новым requestId.",
         "Используй files, если клиент передаёт объект вложения с file_id и download_url. В ChatGPT открой choose_post_files, если пользователь хочет выбрать файлы или если ссылка вложения недоступна. Форма сама прикрепит файлы к указанному посту. Для нового поста используй полученные из формы uploadedFiles и requestId при публикации.",
         "Клиенты с доступом к локальным байтам могут вызвать upload_post_file для файлов до 128 КиБ или загрузить файл по ссылке из prepare_post_upload. Используй те же requestId и uploadId при прикреплении файлов.",
       ].join(" "),
@@ -644,20 +895,38 @@ Deno.serve(async (request) => {
       call("codex_find_users", { p_query: query }),
   );
 
+  const parentTaskId = z
+    .string()
+    .trim()
+    .min(1)
+    .describe("ID родительской общей задачи");
   const listTasks = z.object({
     role: z
       .enum(["any", "assignee", "setter", "watcher", "all"])
-      .default("any")
+      .optional()
       .describe(
-        "any — где сотрудник исполнитель, постановщик или наблюдатель; all — все задачи",
+        "any — задачи сотрудника; all — все задачи. С parentTaskId по умолчанию все подзадачи",
       ),
     userId: z
       .string()
       .optional()
       .describe("id сотрудника из find_users; по умолчанию — вы"),
-    statuses: z.array(z.enum(statuses)).optional(),
+    statuses: z
+      .array(z.string().trim().min(1))
+      .optional()
+      .describe(
+        "Статусы выбранного типа задачи. Для общих задач: " +
+          statuses.join(", "),
+      ),
+    subtasksOnly: z
+      .boolean()
+      .optional()
+      .describe("Ограничивает список подзадачами"),
     query: z.string().trim().max(100).optional(),
     deadlineTo: date.optional().describe("Срок не позже, YYYY-MM-DD"),
+    parentTaskId: parentTaskId
+      .optional()
+      .describe("Показывает прямые подзадачи указанной общей задачи"),
     limit: z.number().int().min(1).max(50).default(20),
     offset: z.number().int().min(0).default(0),
   });
@@ -666,7 +935,7 @@ Deno.serve(async (request) => {
     {
       title: "Список задач",
       description:
-        "Задачи с фильтрами по участнику, статусу, тексту и сроку. Сортировка по сроку. hasMore — есть следующая страница.",
+        "Задачи с фильтрами по участнику, статусу, тексту и сроку. Для списка подзадач укажите parentTaskId. Сортировка по сроку. hasMore — есть следующая страница.",
       inputSchema: listTasks.shape,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -686,7 +955,7 @@ Deno.serve(async (request) => {
     {
       title: "Карточка задачи",
       description:
-        "Поля, комментарии и доступные действия (кнопки этапа) задачи. Кнопки с onlyInCrm выполняются только в CRM.",
+        "Поля, файлы, комментарии, родительская задача, число подзадач и кнопки этапа. Список подзадач запрашивайте через list_tasks с parentTaskId. blockedReason объясняет, чего не хватает для перехода.",
       inputSchema: getTask.shape,
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -697,7 +966,15 @@ Deno.serve(async (request) => {
   const taskFields = {
     title: z.string().trim().min(1).max(300),
     description: z.string().trim().min(1),
-    priority: z.enum(priorities),
+    priority: z
+      .string()
+      .trim()
+      .min(1)
+      .describe(
+        "Приоритет выбранного типа задачи. Для общих задач: " +
+          priorities.join(", "),
+      ),
+    acceptorId: z.string().min(1).describe("id принимающего из find_users"),
     assigneeId: z.string().min(1).describe("id сотрудника из find_users"),
     deadline: date.describe("Срок, YYYY-MM-DD"),
     startBefore: date.describe("Начать до, YYYY-MM-DD"),
@@ -710,10 +987,13 @@ Deno.serve(async (request) => {
     description: taskFields.description,
     priority: taskFields.priority,
     assigneeId: taskFields.assigneeId,
+    acceptorId: taskFields.acceptorId.optional(),
     deadline: taskFields.deadline,
     startBefore: taskFields.startBefore.optional(),
     watcherIds: taskFields.watcherIds.optional(),
     customerIds: taskFields.customerIds.optional(),
+    parentTaskId: parentTaskId.optional(),
+    ...taskFiles,
     requestId,
   });
   server.registerTool(
@@ -721,7 +1001,7 @@ Deno.serve(async (request) => {
     {
       title: "Создать задачу",
       description:
-        "Создаёт задачу от имени владельца токена: он постановщик, статус и дата постановки — из настроек CRM.",
+        "Создаёт общую задачу. Укажите parentTaskId для подзадачи. Прикрепляет файлы из сообщения или из prepare_task_upload с тем же requestId без taskId.",
       inputSchema: createTask.shape,
       annotations: {
         readOnlyHint: false,
@@ -729,12 +1009,20 @@ Deno.serve(async (request) => {
         idempotentHint: true,
         openWorldHint: false,
       },
+      _meta: openAiFiles,
     },
-    ({ requestId, ...fields }: z.infer<typeof createTask>) =>
-      call(
-        "codex_create_task",
-        { p_request_id: requestId, p_fields: taskChanges(fields) },
-        withTaskLink,
+    ({
+      requestId,
+      files,
+      uploadedFiles,
+      ...fields
+    }: z.infer<typeof createTask>) =>
+      respond(() =>
+        attachTaskFiles(
+          { requestId, files, uploadedFiles },
+          undefined,
+          taskChanges(fields),
+        ),
       ),
   );
 
@@ -746,6 +1034,14 @@ Deno.serve(async (request) => {
         description: taskFields.description,
         priority: taskFields.priority,
         assigneeId: taskFields.assigneeId,
+        acceptorId: taskFields.acceptorId.nullable(),
+        status: z
+          .string()
+          .trim()
+          .min(1)
+          .describe(
+            "Статус из карточки. Только если для записи нет автоматизации статусов",
+          ),
         deadline: taskFields.deadline,
         startBefore: taskFields.startBefore,
         watcherIds: taskFields.watcherIds.describe(
@@ -755,6 +1051,11 @@ Deno.serve(async (request) => {
           "Полный новый список компаний-заказчиков",
         ),
         result: z.string().trim(),
+        parentTaskId: parentTaskId
+          .nullable()
+          .describe(
+            "Новая родительская задача. null убирает связь с родителем",
+          ),
       })
       .partial(),
     requestId,
@@ -764,7 +1065,7 @@ Deno.serve(async (request) => {
     {
       title: "Изменить задачу",
       description:
-        "Меняет поля задачи. Статус так не меняется — используйте task_action.",
+        "Меняет поля задачи. Через parentTaskId можно перенести подзадачу или сделать её самостоятельной. При включённой автоматизации меняйте статус кнопками через task_action.",
       inputSchema: updateTask.shape,
       annotations: {
         readOnlyHint: false,
@@ -828,14 +1129,70 @@ Deno.serve(async (request) => {
 
   const addComment = z.object({
     taskId: z.string().min(1),
-    text: z.string().trim().min(1).max(5000),
+    text: z.string().trim().max(5000).optional(),
+    links: z
+      .array(
+        z.object({
+          url: z
+            .string()
+            .trim()
+            .max(2048)
+            .url()
+            .regex(/^https?:\/\//i),
+          title: z.string().trim().max(200).optional(),
+        }),
+      )
+      .max(10)
+      .optional(),
+    ...taskFiles,
     requestId,
   });
+
+  type TaskCommentInput = z.infer<typeof addComment> & {
+    commentId?: string;
+    removeAttachmentIds?: string[];
+  };
+
+  function writeTaskComment(
+    action: "add" | "edit" | "remove",
+    input: TaskCommentInput,
+  ) {
+    return respond(async () => {
+      const replay = z
+        .object({ result: z.record(z.unknown()).nullable() })
+        .parse(
+          await rpc("codex_task_write_result", {
+            p_request_id: input.requestId,
+            p_kind: action === "add" ? "add_comment" : `task_comment_${action}`,
+          }),
+        ).result;
+      const { paths, ...result } = z
+        .object({ paths: z.array(z.string()).optional() })
+        .passthrough()
+        .parse(
+          replay ??
+            (await rpc("codex_task_comment_write", {
+              p_task_id: input.taskId,
+              p_request_id: input.requestId,
+              p_comment_id: input.commentId ?? null,
+              p_action: action,
+              p_text: input.text ?? null,
+              p_links: input.links ?? null,
+              p_files: await taskUploads(input, input.requestId, input.taskId),
+              p_remove_attachment_ids: input.removeAttachmentIds ?? [],
+            })),
+        );
+      await removeTaskObjects(paths ?? []);
+      return withTaskLink(result);
+    });
+  }
+
   server.registerTool(
     "add_task_comment",
     {
       title: "Комментарий к задаче",
-      description: "Добавляет комментарий во вкладку «Комментарии» задачи.",
+      description:
+        "Добавляет комментарий с текстом, ссылками и файлами во вкладку «Комментарии».",
       inputSchema: addComment.shape,
       annotations: {
         readOnlyHint: false,
@@ -843,13 +1200,363 @@ Deno.serve(async (request) => {
         idempotentHint: true,
         openWorldHint: false,
       },
+      _meta: openAiFiles,
     },
-    ({ taskId, text: body, requestId }: z.infer<typeof addComment>) =>
-      call(
-        "codex_add_task_comment",
-        { p_request_id: requestId, p_task_id: taskId, p_text: body },
-        withTaskLink,
-      ),
+    (input: z.infer<typeof addComment>) => writeTaskComment("add", input),
+  );
+
+  const editTaskComment = addComment.extend({
+    commentId: z.string().min(1),
+    removeAttachmentIds: ids.optional(),
+  });
+  server.registerTool(
+    "edit_task_comment",
+    {
+      title: "Изменить комментарий к задаче",
+      description:
+        "Изменяет собственный комментарий. Переданные ссылки заменяют список ссылок, новые файлы добавляются к существующим.",
+      inputSchema: editTaskComment.shape,
+      annotations: destructiveTaskWrite,
+      _meta: openAiFiles,
+    },
+    (input: z.infer<typeof editTaskComment>) => writeTaskComment("edit", input),
+  );
+
+  server.registerTool(
+    "delete_task_comment",
+    {
+      title: "Удалить комментарий к задаче",
+      description:
+        "Удаляет собственный комментарий из задачи. Используйте ID из карточки.",
+      inputSchema: {
+        taskId: z.string().min(1),
+        commentId: z.string().min(1),
+        requestId,
+      },
+      annotations: destructiveTaskWrite,
+    },
+    (input: { taskId: string; commentId: string; requestId: string }) =>
+      writeTaskComment("remove", input),
+  );
+
+  const prepareTaskUpload = z.object({
+    taskId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("ID существующей задачи. Для новой задачи не указывайте"),
+    parentTaskId: parentTaskId
+      .optional()
+      .describe("ID родителя при загрузке файла для новой подзадачи"),
+    requestId,
+  });
+  server.registerTool(
+    "prepare_task_upload",
+    {
+      title: "Получить ссылку для загрузки файла задачи",
+      description:
+        "Для новой подзадачи укажите parentTaskId. Отправьте байты методом PUT на uploadUrl и передайте uploadId, имя и тот же requestId.",
+      inputSchema: prepareTaskUpload.shape,
+      annotations: { ...feedWrite, idempotentHint: false },
+    },
+    ({ taskId, parentTaskId, requestId }: z.infer<typeof prepareTaskUpload>) =>
+      respond(async () => {
+        const prefix = await getTaskUploadPrefix(
+          requestId,
+          taskId,
+          parentTaskId,
+        );
+        const uploadId = crypto.randomUUID();
+        const { data, error } = await taskStorage.createSignedUploadUrl(
+          prefix + uploadId,
+          { upsert: false },
+        );
+        if (error) throw new CrmError("Не удалось создать ссылку для загрузки");
+        return {
+          uploadId,
+          uploadUrl: publicStorageLink(data.signedUrl, request),
+          method: "PUT",
+          maxBytes: feedMaxFileBytes,
+        };
+      }),
+  );
+
+  const uploadTaskFile = prepareTaskUpload.extend(inlineFileFields);
+  server.registerTool(
+    "upload_task_file",
+    {
+      title: "Загрузить небольшой файл для задачи",
+      description:
+        "Принимает реальные байты файла в Base64 до 128 КиБ. Передайте результат в uploadedFiles с тем же requestId.",
+      inputSchema: uploadTaskFile.shape,
+      annotations: feedWrite,
+    },
+    ({
+      taskId,
+      parentTaskId,
+      requestId,
+      fileName,
+      mimeType,
+      contentBase64,
+    }: z.infer<typeof uploadTaskFile>) =>
+      respond(async () => {
+        const prefix = await getTaskUploadPrefix(
+          requestId,
+          taskId,
+          parentTaskId,
+        );
+        const uploadId = await fileUploadId(
+          JSON.stringify([fileName, mimeType, contentBase64]),
+        );
+        const contentType =
+          feedImageExtensions[mimeType] || mimeType === "application/pdf"
+            ? mimeType
+            : "application/octet-stream";
+        await storeFile(
+          taskStorage,
+          prefix + uploadId,
+          inlineBytes(contentBase64),
+          contentType,
+        );
+        return { uploadId, fileName };
+      }),
+  );
+
+  const addTaskFiles = z.object({
+    taskId: z.string().min(1),
+    requestId,
+    ...taskFileLocation,
+    ...taskFiles,
+  });
+  server.registerTool(
+    "add_task_files",
+    {
+      title: "Прикрепить файлы к задаче",
+      description:
+        "Добавляет файлы в карточку задачи. Для обязательного вложения используйте tabId и folderId из uploadTarget кнопки этапа.",
+      inputSchema: addTaskFiles.shape,
+      annotations: feedWrite,
+      _meta: openAiFiles,
+    },
+    (input: z.infer<typeof addTaskFiles>) =>
+      respond(() => attachTaskFiles(input, input.taskId)),
+  );
+
+  const downloadTaskFile = z.object({
+    taskId: z.string().min(1),
+    attachmentId: z.string().min(1),
+    commentId: z.string().min(1).optional(),
+  });
+  server.registerTool(
+    "download_task_attachment",
+    {
+      title: "Скачать вложение задачи",
+      description:
+        "Выдаёт временную ссылку на файл из карточки задачи или комментария. Для комментария укажите commentId.",
+      inputSchema: downloadTaskFile.shape,
+      annotations: readOnly,
+    },
+    ({ taskId, attachmentId, commentId }: z.infer<typeof downloadTaskFile>) =>
+      respond(async () => {
+        const { path, fileName } = fileResult.parse(
+          await rpc("codex_task_file_path", {
+            p_task_id: taskId,
+            p_entry_id: attachmentId,
+            p_comment_id: commentId ?? null,
+          }),
+        );
+        const { data, error } = await taskStorage.createSignedUrl(path, 600, {
+          download: fileName,
+        });
+        if (error)
+          throw new CrmError("Не удалось создать ссылку для скачивания");
+        return {
+          fileName,
+          downloadUrl: publicStorageLink(data.signedUrl, request),
+          expiresIn: 600,
+        };
+      }),
+  );
+
+  const changeTaskFile = z.object({
+    taskId: z.string().min(1),
+    tabId: z.string().min(1),
+    requestId,
+    action: z.enum(["create_folder", "rename", "remove"]),
+    entryId: z.string().min(1).optional(),
+    name: fileName.optional(),
+    parentId: z.string().min(1).optional(),
+  });
+  server.registerTool(
+    "change_task_file",
+    {
+      title: "Управлять файлами и папками задачи",
+      description:
+        "Создаёт папку, переименовывает файл или папку, удаляет файл или пустую папку. ID вкладки и записи берите из карточки задачи.",
+      inputSchema: changeTaskFile.shape,
+      annotations: destructiveTaskWrite,
+    },
+    ({
+      taskId,
+      tabId,
+      requestId,
+      action,
+      entryId,
+      name,
+      parentId,
+    }: z.infer<typeof changeTaskFile>) =>
+      respond(async () => {
+        const { path, ...result } = z
+          .object({ path: z.string().nullable() })
+          .passthrough()
+          .parse(
+            await rpc("codex_task_file_change", {
+              p_task_id: taskId,
+              p_tab_id: tabId,
+              p_request_id: requestId,
+              p_action: action,
+              p_entry_id: entryId ?? null,
+              p_name: name ?? null,
+              p_parent_id: parentId ?? null,
+            }),
+          );
+        if (path) await removeTaskObjects([path]);
+        return withTaskLink(result);
+      }),
+  );
+
+  const taskTimeQuery = z.object({
+    taskId: z.string().min(1),
+    automationTaskId: z.string().min(1).optional(),
+  });
+  server.registerTool(
+    "list_task_time",
+    {
+      title: "Посмотреть учёт времени по задаче",
+      description:
+        "Показывает учёт времени карточки в journal и время этапов в sessions. С automationTaskId показывает время только этого этапа.",
+      inputSchema: taskTimeQuery.shape,
+      annotations: readOnly,
+    },
+    ({ taskId, automationTaskId }: z.infer<typeof taskTimeQuery>) =>
+      respond(async () => {
+        const stepTime = await rpc("codex_task_time", {
+          p_task_id: taskId,
+          p_step_id: automationTaskId ?? null,
+          p_action: "list",
+          p_request_id: null,
+          p_seconds: null,
+        });
+        if (automationTaskId) return stepTime;
+        const journal = await rpc("codex_task_journal_time", {
+          p_task_id: taskId,
+          p_action: "list",
+          p_request_id: null,
+          p_input: {},
+        });
+        return { ...(stepTime as Record<string, unknown>), journal };
+      }),
+  );
+
+  const taskTimeChange = taskTimeQuery.extend({
+    action: z.enum(["start", "stop", "add", "update", "remove"]),
+    seconds: z.number().int().min(1).max(86400).optional(),
+    startedAt: z.string().datetime({ offset: true }).optional(),
+    endedAt: z.string().datetime({ offset: true }).optional(),
+    comment: z.string().trim().max(5000).optional(),
+    entryId: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("ID своей записи из журнала времени карточки"),
+    requestId,
+  });
+  server.registerTool(
+    "record_task_time",
+    {
+      title: "Записать время по задаче",
+      description:
+        "Без automationTaskId работает с журналом «Учёт времени» карточки. С ним — с таймером этапа (start, stop, add). Для журнала можно указать интервал или длительность, а также изменить или удалить свою запись по entryId.",
+      inputSchema: taskTimeChange.shape,
+      annotations: feedWrite,
+    },
+    ({
+      taskId,
+      automationTaskId,
+      action,
+      requestId,
+      ...entry
+    }: z.infer<typeof taskTimeChange>) =>
+      respond(async () => {
+        if (!automationTaskId) {
+          return rpc("codex_task_journal_time", {
+            p_task_id: taskId,
+            p_action: action,
+            p_request_id: requestId,
+            p_input: entry,
+          });
+        }
+        if (action === "update" || action === "remove") {
+          throw new CrmError(
+            "Изменение и удаление доступны для записей журнала карточки. Передайте entryId без automationTaskId",
+          );
+        }
+        if (
+          entry.startedAt ||
+          entry.endedAt ||
+          entry.comment ||
+          entry.entryId
+        ) {
+          throw new CrmError(
+            "Для таймера этапа доступна только длительность. Уберите automationTaskId для записи в журнал карточки",
+          );
+        }
+        return rpc("codex_task_time", {
+          p_task_id: taskId,
+          p_step_id: automationTaskId,
+          p_action: action,
+          p_request_id: requestId,
+          p_seconds: entry.seconds ?? null,
+        });
+      }),
+  );
+
+  const taskHistory = z.object({
+    taskId: z.string().min(1),
+    limit: z.number().int().min(1).max(50).default(20),
+    offset: z.number().int().min(0).default(0),
+  });
+  server.registerTool(
+    "get_task_history",
+    {
+      title: "История изменений задачи",
+      description:
+        "Показывает историю изменений полей задачи, автора и дату изменения.",
+      inputSchema: taskHistory.shape,
+      annotations: readOnly,
+    },
+    ({ taskId, limit, offset }: z.infer<typeof taskHistory>) =>
+      call("codex_task_history", {
+        p_task_id: taskId,
+        p_limit: limit,
+        p_offset: offset,
+      }),
+  );
+
+  server.registerTool(
+    "delete_task",
+    {
+      title: "Удалить общую задачу",
+      description:
+        "Удаляет карточку общей задачи и связанные записи тем же способом, что CRM. Используйте только по прямой просьбе удалить задачу.",
+      inputSchema: { taskId: z.string().min(1), requestId },
+      annotations: destructiveTaskWrite,
+    },
+    ({ taskId, requestId }: { taskId: string; requestId: string }) =>
+      call("codex_task_delete", {
+        p_task_id: taskId,
+        p_request_id: requestId,
+      }),
   );
 
   server.registerTool(
@@ -865,8 +1572,6 @@ Deno.serve(async (request) => {
   );
 
   const storage = db.storage.from(feedBucket);
-  const openAiFiles = { "openai/fileParams": ["files"] };
-  const widgetAccessible = { "openai/widgetAccessible": true };
   const withPostLink = (data: Record<string, unknown>) => ({
     ...data,
     url: link(`/feed/${encodeURIComponent(String(data.postId ?? data.id))}`),
@@ -892,22 +1597,6 @@ Deno.serve(async (request) => {
       throw new CrmError("Не более 10 вложений на публикацию");
     }
     return target;
-  }
-
-  async function storeFeedFile(
-    path: string,
-    content: Blob | ArrayBuffer,
-    contentType: string,
-  ) {
-    const { error } = await storage.upload(path, content, {
-      upsert: false,
-      contentType,
-    });
-    if (error && !(await storage.exists(path)).data) {
-      throw new CrmError(
-        "Не удалось загрузить файл в CRM. Повторите запрос с тем же requestId",
-      );
-    }
   }
 
   function writePost(
@@ -942,7 +1631,8 @@ Deno.serve(async (request) => {
           if (!stored.data) {
             const downloaded = await downloadChatFile(file);
             name = downloaded.fileName;
-            await storeFeedFile(
+            await storeFile(
+              storage,
               path,
               downloaded.content,
               downloaded.content.type,
@@ -1244,24 +1934,7 @@ Deno.serve(async (request) => {
       .optional()
       .describe("Укажите при добавлении файла к существующему посту"),
     requestId: requestId.describe("requestId будущей публикации или правки"),
-    fileName: fileName.regex(/^[^/\\]+$/, "Передайте имя файла"),
-    mimeType: z
-      .string()
-      .trim()
-      .toLowerCase()
-      .max(200)
-      .regex(/^[\w.+-]+\/[\w.+-]+$/),
-    contentBase64: z
-      .string()
-      .min(1)
-      .max(
-        Math.ceil(feedMaxInlineFileBytes / 3) * 4,
-        "Файл превышает лимит 128 КиБ",
-      )
-      .base64("Передайте содержимое файла в Base64")
-      .describe(
-        "Base64 исходных байтов файла без префикса data: и переносов строк",
-      ),
+    ...inlineFileFields,
   });
   server.registerTool(
     "upload_post_file",
@@ -1281,24 +1954,16 @@ Deno.serve(async (request) => {
       contentBase64,
     }: z.infer<typeof uploadPostFile>) =>
       respond(async () => {
-        const decoded = atob(contentBase64);
-        if (decoded.length > feedMaxInlineFileBytes) {
-          throw new CrmError("Файл превышает лимит 128 КиБ");
-        }
-
         const { prefix } = await requireUploadTarget(requestId, postId ?? null);
         const uploadId = await fileUploadId(
           JSON.stringify([fileName, mimeType, contentBase64]),
         );
         const path = prefix + uploadId;
         if (!(await storage.exists(path)).data) {
-          const bytes = Uint8Array.from(decoded, (value) =>
-            value.charCodeAt(0),
-          );
           const type = feedImageExtensions[mimeType]
             ? mimeType
             : "application/octet-stream";
-          await storeFeedFile(path, bytes.buffer, type);
+          await storeFile(storage, path, inlineBytes(contentBase64), type);
         }
         return { uploadId, fileName };
       }),
