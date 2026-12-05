@@ -3229,7 +3229,6 @@ const TEMPLATE_COPY_FIELD_NAMES = new Set([
   "тип расчета",
   "категория расходов",
   "налоговый статус",
-  "налог",
   "коэффициент",
 ]);
 
@@ -3251,7 +3250,8 @@ function isWorkTemplatesEntity(
 
 /**
  * When a relation to «Шаблоны работ» changes, copy calc defaults onto this
- * record (тип / категория / налог / коэффициент). Overwrites on change per ТЗ.
+ * record (тип / категория / налоговый статус / коэффициент). Overwrites on
+ * change per ТЗ. «Налог %» is not copied — not used in the line UI.
  */
 function softFillFieldsFromTemplateRelation(
   entity: Entity,

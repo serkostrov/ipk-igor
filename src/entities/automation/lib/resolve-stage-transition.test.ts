@@ -13,7 +13,10 @@ import {
   normalizeAutomationStageTransition,
   type AutomationStageTransition,
 } from "../model/types";
-import { resolveStageTransition } from "./resolve-stage-transition";
+import {
+  resolveStageLeaveDestination,
+  resolveStageTransition,
+} from "./resolve-stage-transition";
 
 function equalsCondition(fieldId: string, value: string): AutomationConditions {
   return {
@@ -26,6 +29,21 @@ function equalsCondition(fieldId: string, value: string): AutomationConditions {
         fieldId,
         operator: "equals",
         value,
+      },
+    ],
+  };
+}
+
+function notEmptyCondition(fieldId: string): AutomationConditions {
+  return {
+    version: 1,
+    match: "all",
+    rules: [
+      {
+        kind: "rule",
+        id: createAutomationConditionId(),
+        fieldId,
+        operator: "notEmpty",
       },
     ],
   };
@@ -211,6 +229,64 @@ function assert(condition: unknown, message: string): asserts condition {
   assert(
     miss.kind === "redirect" && miss.optionId === "c",
     "legacy miss redirects to else",
+  );
+}
+
+// 6) «заполнено» on relation — empty / [] → else, id → primary
+{
+  const gate = transition({
+    fromOptionId: "manager",
+    branches: [
+      createAutomationStageTransitionBranch(
+        "gip",
+        notEmptyCondition("project"),
+      ),
+    ],
+    elseOptionId: "gd",
+  });
+
+  const empty = resolveStageTransition({
+    transitions: [gate],
+    fromOptionId: "manager",
+    toOptionId: "gip",
+    values: { project: "" },
+  });
+  assert(
+    empty.kind === "redirect" && empty.optionId === "gd",
+    "empty project → else",
+  );
+
+  const emptyArray = resolveStageTransition({
+    transitions: [gate],
+    fromOptionId: "manager",
+    toOptionId: "gip",
+    values: { project: "[]" },
+  });
+  assert(
+    emptyArray.kind === "redirect" && emptyArray.optionId === "gd",
+    "[] project → else",
+  );
+
+  const filled = resolveStageTransition({
+    transitions: [gate],
+    fromOptionId: "manager",
+    toOptionId: "gip",
+    values: { project: "proj-1" },
+  });
+  assert(
+    filled.kind === "allow" && filled.optionId === "gip",
+    "filled project → primary",
+  );
+
+  const leave = resolveStageLeaveDestination({
+    transitions: [gate],
+    fromOptionId: "manager",
+    fallbackToOptionId: "gip",
+    values: { project: "" },
+  });
+  assert(
+    leave.kind === "redirect" && leave.optionId === "gd",
+    "leave destination uses else when project empty",
   );
 }
 

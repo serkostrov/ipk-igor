@@ -96,7 +96,10 @@ function parseIds(raw: string | undefined): string[] {
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (Array.isArray(parsed)) {
-      return parsed.filter((item): item is string => typeof item === "string");
+      return parsed
+        .filter((item): item is string => typeof item === "string")
+        .map((item) => item.trim())
+        .filter(Boolean);
     }
   } catch {
     // single id or comma-separated
@@ -108,6 +111,13 @@ function parseIds(raw: string | undefined): string[] {
       .filter(Boolean);
   }
   return [raw.trim()];
+}
+
+/** Presence check aligned with SQL `notEmpty` / empty relation `[]`. */
+function valueIsPresent(raw: string | undefined): boolean {
+  const current = (raw ?? "").trim();
+  if (!current) return false;
+  return parseIds(current).length > 0;
 }
 
 function asNumber(raw: string | undefined): number | null {
@@ -127,12 +137,9 @@ function matchRule(
 
   switch (rule.operator) {
     case "empty":
-      return current.trim() === "" || currentIds.length === 0;
+      return !valueIsPresent(current);
     case "notEmpty":
-      return (
-        current.trim() !== "" &&
-        (currentIds.length > 0 || !current.startsWith("["))
-      );
+      return valueIsPresent(current);
     case "equals":
       return (
         current === (rule.value ?? "") || currentIds.includes(rule.value ?? "")

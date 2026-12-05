@@ -531,6 +531,8 @@ export async function applyRecordListChange(
           toOptionId,
           values: record.values,
           previousValues,
+          entityId: entity.id,
+          entities,
         });
         if (resolution.kind === "block") {
           // Conditions often depend on fields filled by beforeEnter — ensure

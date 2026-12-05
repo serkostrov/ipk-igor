@@ -1473,12 +1473,6 @@ function DepartmentBlock({
                                       {taxStatusLabel ? (
                                         <span className="mt-0.5 block text-xs text-muted-foreground">
                                           {taxStatusLabel}
-                                          {lineFields.tax &&
-                                          (
-                                            line.values[lineFields.tax.id] ?? ""
-                                          ).trim()
-                                            ? ` · ${(line.values[lineFields.tax.id] ?? "").trim()}%`
-                                            : ""}
                                         </span>
                                       ) : null}
                                     </span>

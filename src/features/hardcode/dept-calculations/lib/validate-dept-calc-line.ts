@@ -1,6 +1,7 @@
 /**
  * Shared rules for a «Подзадача отдела» row: sum lines need an expense
- * category; подряд needs tax status + tax %. Hours lines may omit category.
+ * category; подряд needs tax status (ИП / СЗ / ГПХ / ООО). Hours lines may
+ * omit category. Tax % is not required — routing uses status only.
  */
 
 import {
@@ -60,11 +61,6 @@ export function validateDeptCalcLineValues(options: {
     : "";
   if (!taxStatusId) {
     return "Для подрядных работ укажите налоговый статус (ИП / СЗ / ГПХ / ООО)";
-  }
-
-  const taxRaw = fields.tax ? (values[fields.tax.id] ?? "").trim() : "";
-  if (!taxRaw) {
-    return "Для подрядных работ укажите налог, % (ставка к стоимости строки)";
   }
 
   return null;
