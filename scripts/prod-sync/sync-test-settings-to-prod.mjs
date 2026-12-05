@@ -94,6 +94,13 @@ const PENDING_MIGRATIONS = [
   "20261130120000_skip_gip_in_dept_fill_fanout.sql",
   "20261130140000_update_tkp_price_revision.sql",
   "20261130150000_fix_update_tkp_price_revision_uuid.sql",
+  // Stage-transition gateway parity with test (function replaces only).
+  "20261204160000_fix_stage_transition_branches_and_optional_assignee.sql",
+  "20261205120000_stage_gate_lookup_enrich_and_branches.sql",
+  // Skipped on purpose (unsafe for prod data / out of CRM settings scope):
+  // - 20261203* payment_details* that INSERT/UPDATE entity_records or rewrite
+  //   app_documents in place (definitions still sync via entities upsert)
+  // - all Codex migrations (news/tasks/founder access)
 ];
 
 function loadEnvFile(path) {
