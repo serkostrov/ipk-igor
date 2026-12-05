@@ -11,17 +11,22 @@ import { Input } from "@/shared/ui/input";
 import {
   codexMcpUrl,
   fetchCodexStatus,
+  fetchCodexToken,
   issueCodexToken,
   revokeCodexToken,
+  saveCodexToken,
+  type CodexStatus,
 } from "../api/codex-api";
 
 export function CodexSettings() {
   const status = useAsyncValue(fetchCodexStatus, []);
   const [busy, setBusy] = useState(false);
-  const [token, setToken] = useState<string | null>(null);
-  const [updatedExpiry, setUpdatedExpiry] = useState<string | null>();
-  const savedExpiry = status.status === "ready" ? status.value.expiresAt : null;
-  const expiresAt = updatedExpiry === undefined ? savedExpiry : updatedExpiry;
+  const [existingToken, setExistingToken] = useState("");
+  const [updatedToken, setUpdatedToken] =
+    useState<Omit<CodexStatus, "allowed">>();
+  const tokenStatus =
+    updatedToken ?? (status.status === "ready" ? status.value : null);
+  const expiresAt = tokenStatus?.expiresAt ?? null;
   const now = useNow(30_000, Boolean(expiresAt));
 
   if (status.status === "loading") {
@@ -42,15 +47,19 @@ export function CodexSettings() {
   }
 
   const hasActiveToken = !!expiresAt && Date.parse(expiresAt) > now;
-  const lastUsedAt =
-    updatedExpiry === undefined ? status.value.lastUsedAt : null;
+  const { canCopyToken, lastUsedAt } = updatedToken ?? status.value;
 
   async function issueToken() {
     setBusy(true);
     try {
       const result = await issueCodexToken();
-      setUpdatedExpiry(result.expiresAt);
-      setToken(result.token);
+      setUpdatedToken({
+        expiresAt: result.expiresAt,
+        lastUsedAt: null,
+        canCopyToken: true,
+      });
+      setExistingToken("");
+      toast.success("Токен выпущен");
     } catch (error) {
       toast.error(getErrorMessage(error, "Не удалось выпустить токен"));
     } finally {
@@ -62,11 +71,46 @@ export function CodexSettings() {
     setBusy(true);
     try {
       await revokeCodexToken();
-      setUpdatedExpiry(null);
-      setToken(null);
+      setUpdatedToken({
+        expiresAt: null,
+        lastUsedAt: null,
+        canCopyToken: false,
+      });
+      setExistingToken("");
       toast.success("Токен отозван");
     } catch (error) {
       toast.error(getErrorMessage(error, "Не удалось отозвать токен"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveToken() {
+    setBusy(true);
+    try {
+      await saveCodexToken(existingToken);
+      setExistingToken("");
+      setUpdatedToken({ expiresAt, lastUsedAt, canCopyToken: true });
+      toast.success("Действующий токен сохранён");
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Не удалось сохранить токен"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function copyToken(format: "token" | "bearer" | "chatgpt") {
+    setBusy(true);
+    try {
+      const token = await fetchCodexToken();
+      const values = {
+        token,
+        bearer: `Bearer ${token}`,
+        chatgpt: `${codexMcpUrl}?token=${encodeURIComponent(token)}`,
+      };
+      await copy(values[format]);
+    } catch (error) {
+      toast.error(getErrorMessage(error, "Не удалось получить токен"));
     } finally {
       setBusy(false);
     }
@@ -119,7 +163,11 @@ export function CodexSettings() {
             : "Выпустите токен на 30 дней."}
         </p>
         <div className="flex flex-wrap gap-2">
-          <Button disabled={busy} onClick={() => void issueToken()}>
+          <Button
+            variant={hasActiveToken ? "outline" : "default"}
+            disabled={busy}
+            onClick={() => void issueToken()}
+          >
             {hasActiveToken ? "Заменить токен" : "Выпустить токен"}
           </Button>
           {hasActiveToken && (
@@ -133,36 +181,29 @@ export function CodexSettings() {
           )}
         </div>
       </div>
-      {token && hasActiveToken && (
+      {hasActiveToken && canCopyToken && (
         <div className="flex flex-col gap-2 rounded-md border p-3">
-          <label htmlFor="codex-token" className="text-sm font-medium">
-            Скопируйте токен. Он показывается один раз.
-          </label>
           <div className="flex flex-wrap gap-2">
-            <Input
-              id="codex-token"
-              className="min-w-40 flex-1 font-mono"
-              value={token}
-              readOnly
-              autoComplete="off"
-              spellCheck={false}
-            />
             <Button
               variant="outline"
-              onClick={() => void copy(`Bearer ${token}`)}
+              disabled={busy}
+              onClick={() => void copyToken("token")}
+            >
+              Копировать токен
+            </Button>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => void copyToken("bearer")}
             >
               Копировать Bearer
             </Button>
             <Button
               variant="outline"
-              onClick={() =>
-                void copy(`${codexMcpUrl}?token=${encodeURIComponent(token)}`)
-              }
+              disabled={busy}
+              onClick={() => void copyToken("chatgpt")}
             >
               Адрес для ChatGPT
-            </Button>
-            <Button variant="ghost" onClick={() => setToken(null)}>
-              Скрыть
             </Button>
           </div>
           <p className="text-sm text-muted-foreground">
@@ -171,6 +212,39 @@ export function CodexSettings() {
             токен: никому его не передавайте.
           </p>
         </div>
+      )}
+      {hasActiveToken && !canCopyToken && (
+        <form
+          className="flex flex-col gap-2 rounded-md border p-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void saveToken();
+          }}
+        >
+          <label htmlFor="codex-existing-token" className="text-sm font-medium">
+            Сохранить действующий токен
+          </label>
+          <p className="text-sm text-muted-foreground" id="codex-token-hint">
+            Вставьте токен, строку Bearer из Codex или адрес для ChatGPT. После
+            сохранения токен можно будет копировать здесь.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <Input
+              id="codex-existing-token"
+              className="min-w-40 flex-1 font-mono"
+              type="password"
+              value={existingToken}
+              onChange={(event) => setExistingToken(event.target.value)}
+              autoComplete="off"
+              aria-describedby="codex-token-hint"
+              disabled={busy}
+              required
+            />
+            <Button type="submit" disabled={busy || !existingToken.trim()}>
+              Сохранить токен
+            </Button>
+          </div>
+        </form>
       )}
     </section>
   );
