@@ -97,6 +97,7 @@ import {
   useCurrentUserRecordId,
   useEntityConfig,
   useEntityValueContext,
+  viewerMayEditProjectTaskRecord,
   type Entity,
   type EntityField,
   type EntityRecord,
@@ -111,10 +112,12 @@ import {
   resolveLinkedTabParentLinkFieldId,
   type AutomationTask,
 } from "@/entities/automation";
+import { useSessionUser } from "@/entities/session";
 import {
   canEntity,
   canField,
   filterVisibleEntityRecords,
+  isAdminRole,
   readVisibleEntityRecords,
   useCurrentRole,
   useDisplayValueContext,
@@ -476,6 +479,7 @@ function RecordsTable({
   flat = false,
   onEdit,
   onDelete,
+  canMutateRecord,
   onOpenRecord,
   onOpenNested,
   onCreateNestedChild,
@@ -488,6 +492,8 @@ function RecordsTable({
   flat?: boolean;
   onEdit?: (record: EntityRecord) => void;
   onDelete?: (record: EntityRecord) => void;
+  /** Per-record edit/delete (e.g. «Задачи»: only постановщик). */
+  canMutateRecord?: (record: EntityRecord) => boolean;
   /** Row click — open full record page. */
   onOpenRecord?: (record: EntityRecord) => void;
   onOpenNested?: (entityId: string, recordId: string) => void;
@@ -936,7 +942,8 @@ function RecordsTable({
                             className="inline-flex items-center justify-end gap-0.5"
                             onClick={(event) => event.stopPropagation()}
                           >
-                            {onEdit ? (
+                            {onEdit &&
+                            (canMutateRecord?.(parentRecord) ?? true) ? (
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -948,7 +955,8 @@ function RecordsTable({
                                 <Pencil className="size-3.5" />
                               </Button>
                             ) : null}
-                            {onDelete ? (
+                            {onDelete &&
+                            (canMutateRecord?.(parentRecord) ?? true) ? (
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -1312,7 +1320,7 @@ function RecordsTable({
                           <Plus className="size-3.5" />
                         </Button>
                       ) : null}
-                      {onEdit ? (
+                      {onEdit && (canMutateRecord?.(record) ?? true) ? (
                         <Button
                           type="button"
                           variant="ghost"
@@ -1324,7 +1332,7 @@ function RecordsTable({
                           <Pencil className="size-3.5" />
                         </Button>
                       ) : null}
-                      {onDelete ? (
+                      {onDelete && (canMutateRecord?.(record) ?? true) ? (
                         <Button
                           type="button"
                           variant="ghost"
@@ -1993,6 +2001,8 @@ export function RecordEntityTabPanel({
 }: RecordEntityTabPanelProps) {
   const valueContext = useEntityValueContext();
   const role = useCurrentRole();
+  const sessionUser = useSessionUser();
+  const authUserId = sessionUser?.id ?? null;
   const canCreate = canEntity(role, linkedEntity.id, "create");
   const canUpdate = canEntity(role, linkedEntity.id, "update");
   const canDelete = canEntity(role, linkedEntity.id, "delete");
@@ -2001,6 +2011,13 @@ export function RecordEntityTabPanel({
   const browseOnlyDeptCalcs = isTkpDeptCalculationsBrowseOnlyRole(role);
   /** Parent may force read-only (task preview); ACL update gates edit/delete. */
   const canEditLinked = !readOnly && canUpdate;
+  const canMutateLinkedRecord = (record: EntityRecord) =>
+    canEditLinked &&
+    viewerMayEditProjectTaskRecord(linkedEntity, record, {
+      authUserId,
+      currentUserRecordId,
+      isAdmin: isAdminRole(role),
+    });
   /** Dept-calc table: approve/browse roles must not add rows even if ACL drifts. */
   const canAddLinked =
     !readOnly &&
@@ -2414,12 +2431,21 @@ export function RecordEntityTabPanel({
             records={records}
             parentLinkFieldId={parentLinkFieldId}
             flat={tableFlat}
+            canMutateRecord={canMutateLinkedRecord}
             onEdit={
-              canEditLinked ? (record) => setDialogRecord(record) : undefined
+              canEditLinked
+                ? (record) => {
+                    if (!canMutateLinkedRecord(record)) return;
+                    setDialogRecord(record);
+                  }
+                : undefined
             }
             onDelete={
               canEditLinked && canDelete
-                ? (record) => setPendingDelete(record)
+                ? (record) => {
+                    if (!canMutateLinkedRecord(record)) return;
+                    setPendingDelete(record);
+                  }
                 : undefined
             }
             onOpenRecord={
@@ -2463,12 +2489,14 @@ export function RecordEntityTabPanel({
               }
               onOpenRelation={onOpenRelation}
               onEdit={
-                canEditLinked && !isDeptCalculationsEntity(linkedEntity)
+                canEditLinked &&
+                !isDeptCalculationsEntity(linkedEntity) &&
+                canMutateLinkedRecord(record)
                   ? () => setDialogRecord(record)
                   : undefined
               }
               onDelete={
-                canEditLinked && canDelete
+                canEditLinked && canDelete && canMutateLinkedRecord(record)
                   ? () => setPendingDelete(record)
                   : undefined
               }

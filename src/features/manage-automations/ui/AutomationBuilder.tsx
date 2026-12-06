@@ -144,6 +144,56 @@ function makeSnap(
   };
 }
 
+/**
+ * When entity+trigger accidentally has several processes, pick the one that
+ * still holds the configured tasks — otherwise the canvas shows «Нет заданий»
+ * while the other process keeps spawning real tasks.
+ */
+function pickProcessForEntityTrigger(input: {
+  processes: AutomationProcess[];
+  scenarios: AutomationScenario[];
+  templates: AutomationTaskTemplate[];
+  entityId: string;
+  triggerFieldId: string;
+}): AutomationProcess | null {
+  const { processes, scenarios, templates, entityId, triggerFieldId } = input;
+  if (!entityId || !triggerFieldId) return null;
+
+  const matches = processes.filter(
+    (item) =>
+      item.entityId === entityId && item.triggerFieldId === triggerFieldId,
+  );
+  if (matches.length === 0) return null;
+  if (matches.length === 1) return matches[0]!;
+
+  const templatesByScenario = new Map<string, number>();
+  for (const template of templates) {
+    templatesByScenario.set(
+      template.scenarioId,
+      (templatesByScenario.get(template.scenarioId) ?? 0) + 1,
+    );
+  }
+  const templateCount = (processId: string) => {
+    let total = 0;
+    for (const scenario of scenarios) {
+      if (scenario.processId !== processId) continue;
+      total += templatesByScenario.get(scenario.id) ?? 0;
+    }
+    return total;
+  };
+
+  return (
+    matches
+      .slice()
+      .sort(
+        (a, b) =>
+          templateCount(b.id) - templateCount(a.id) ||
+          Number(b.enabled) - Number(a.enabled) ||
+          a.id.localeCompare(b.id),
+      )[0] ?? null
+  );
+}
+
 function templatesChanged(
   prev: AutomationTaskTemplate | undefined,
   next: AutomationTaskTemplate,
@@ -193,24 +243,63 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
     () => entity?.fields.filter((field) => field.type === "list") ?? [],
     [entity],
   );
+  const preferredEntityProcess = useMemo(() => {
+    if (!resolvedEntityId) return null;
+    const entityProcesses = processes.filter(
+      (item) => item.entityId === resolvedEntityId,
+    );
+    if (entityProcesses.length === 0) return null;
+    const byTrigger = new Map<string, AutomationProcess[]>();
+    for (const item of entityProcesses) {
+      const list = byTrigger.get(item.triggerFieldId) ?? [];
+      list.push(item);
+      byTrigger.set(item.triggerFieldId, list);
+    }
+    let best: AutomationProcess | null = null;
+    let bestCount = -1;
+    for (const [triggerFieldId, group] of byTrigger) {
+      const picked = pickProcessForEntityTrigger({
+        processes: group,
+        scenarios,
+        templates,
+        entityId: resolvedEntityId,
+        triggerFieldId,
+      });
+      if (!picked) continue;
+      let count = 0;
+      for (const scenario of scenarios) {
+        if (scenario.processId !== picked.id) continue;
+        count += templates.filter(
+          (item) => item.scenarioId === scenario.id,
+        ).length;
+      }
+      if (count > bestCount) {
+        bestCount = count;
+        best = picked;
+      }
+    }
+    return best;
+  }, [processes, scenarios, templates, resolvedEntityId]);
+
   const resolvedTriggerFieldId =
     (storedTriggerFieldId &&
     listFields.some((field) => field.id === storedTriggerFieldId)
       ? storedTriggerFieldId
       : null) ||
-    processes.find((item) => item.entityId === resolvedEntityId)
-      ?.triggerFieldId ||
+    preferredEntityProcess?.triggerFieldId ||
     listFields[0]?.id ||
     "";
 
   const process = useMemo(
     () =>
-      processes.find(
-        (item) =>
-          item.entityId === resolvedEntityId &&
-          item.triggerFieldId === resolvedTriggerFieldId,
-      ) ?? null,
-    [processes, resolvedEntityId, resolvedTriggerFieldId],
+      pickProcessForEntityTrigger({
+        processes,
+        scenarios,
+        templates,
+        entityId: resolvedEntityId,
+        triggerFieldId: resolvedTriggerFieldId,
+      }),
+    [processes, scenarios, templates, resolvedEntityId, resolvedTriggerFieldId],
   );
 
   const processScenarios = useMemo(
@@ -636,6 +725,41 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
         setUndoStack([]);
         setSeededScenarioId(next.id);
         return { process, scenario: next };
+      }
+
+      // Re-check after await gaps — never seed a second process for the same
+      // entity+trigger (duplicate empties blank the canvas while tasks still fire).
+      const existingProcess = pickProcessForEntityTrigger({
+        processes,
+        scenarios,
+        templates,
+        entityId: resolvedEntityId,
+        triggerFieldId: resolvedTriggerFieldId,
+      });
+      if (existingProcess) {
+        const existingScenario =
+          scenarios
+            .filter((item) => item.processId === existingProcess.id)
+            .slice()
+            .sort(
+              (a, b) =>
+                Number(b.isDefault) - Number(a.isDefault) ||
+                (processTemplateCount.get(b.id) ?? 0) -
+                  (processTemplateCount.get(a.id) ?? 0) ||
+                a.createdAt.localeCompare(b.createdAt),
+            )[0] ?? null;
+        if (existingScenario) {
+          setScenarioId(existingScenario.id);
+          const snap = makeSnap(
+            existingScenario,
+            templates.filter((item) => item.scenarioId === existingScenario.id),
+          );
+          setDraft(snap);
+          setSaved(cloneSnap(snap));
+          setUndoStack([]);
+          setSeededScenarioId(existingScenario.id);
+          return { process: existingProcess, scenario: existingScenario };
+        }
       }
 
       const created = createDefaultProcess({
@@ -1385,8 +1509,36 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
     const nextEntity = entities.find((item) => item.id === nextId);
     const nextLists =
       nextEntity?.fields.filter((field) => field.type === "list") ?? [];
-    const existing = processes.find((item) => item.entityId === nextId);
-    const nextField = existing?.triggerFieldId ?? nextLists[0]?.id ?? "";
+    const entityProcesses = processes.filter(
+      (item) => item.entityId === nextId,
+    );
+    let preferred: AutomationProcess | null = null;
+    let preferredCount = -1;
+    const seenTriggers = new Set<string>();
+    for (const candidate of entityProcesses) {
+      if (seenTriggers.has(candidate.triggerFieldId)) continue;
+      seenTriggers.add(candidate.triggerFieldId);
+      const picked = pickProcessForEntityTrigger({
+        processes,
+        scenarios,
+        templates,
+        entityId: nextId,
+        triggerFieldId: candidate.triggerFieldId,
+      });
+      if (!picked) continue;
+      let count = 0;
+      for (const scenario of scenarios) {
+        if (scenario.processId !== picked.id) continue;
+        count += templates.filter(
+          (item) => item.scenarioId === scenario.id,
+        ).length;
+      }
+      if (count > preferredCount) {
+        preferredCount = count;
+        preferred = picked;
+      }
+    }
+    const nextField = preferred?.triggerFieldId ?? nextLists[0]?.id ?? "";
     setStoredTriggerFieldId(nextField || null);
     setScenarioId(null);
     setStageId(null);

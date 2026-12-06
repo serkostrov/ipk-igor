@@ -78,7 +78,9 @@ type EntityBoardViewProps = {
   chromeCollapsed?: boolean;
   onChromeCollapsedChange?: (collapsed: boolean) => void;
   columnResizeMode?: boolean;
+  hiddenColumnIds?: ReadonlySet<string>;
   onEditRecord?: (record: EntityRecord) => void;
+  canMutateRecord?: (record: EntityRecord) => boolean;
   onOpenRecord?: (record: EntityRecord) => void;
   onOpenRelation?: (entityId: string, recordId: string) => void;
   onCreateChildRecord?: (groupValue: string, subgroupValue?: string) => void;
@@ -385,7 +387,9 @@ function BoardPanel({
   filters,
   onFiltersChange,
   columnResizeMode = false,
+  hiddenColumnIds,
   onEditRecord,
+  canMutateRecord,
   onOpenRecord,
   onOpenRelation,
   onCreateChildRecord,
@@ -406,7 +410,9 @@ function BoardPanel({
   filters: EntityFiltersState;
   onFiltersChange: (next: EntityFiltersState) => void;
   columnResizeMode?: boolean;
+  hiddenColumnIds?: ReadonlySet<string>;
   onEditRecord?: (record: EntityRecord) => void;
+  canMutateRecord?: (record: EntityRecord) => boolean;
   onOpenRecord?: (record: EntityRecord) => void;
   onOpenRelation?: (entityId: string, recordId: string) => void;
   onCreateChildRecord?: (groupValue: string, subgroupValue?: string) => void;
@@ -425,7 +431,9 @@ function BoardPanel({
           title={title}
           hideFilters
           columnResizeMode={columnResizeMode}
+          hiddenColumnIds={hiddenColumnIds}
           onEditRecord={onEditRecord}
+          canMutateRecord={canMutateRecord}
           onOpenRecord={onOpenRecord}
           onOpenRelation={onOpenRelation}
           onCreateChildRecord={onCreateChildRecord}
@@ -487,7 +495,9 @@ export function EntityBoardView({
   chromeCollapsed = false,
   onChromeCollapsedChange,
   columnResizeMode = false,
+  hiddenColumnIds,
   onEditRecord,
+  canMutateRecord,
   onOpenRecord,
   onOpenRelation,
   onCreateChildRecord,
@@ -717,7 +727,9 @@ export function EntityBoardView({
         records={records}
         title={title}
         columnResizeMode={columnResizeMode}
+        hiddenColumnIds={hiddenColumnIds}
         onEditRecord={onEditRecord}
+        canMutateRecord={canMutateRecord}
         onOpenRecord={onOpenRecord}
         onOpenRelation={onOpenRelation}
         onCreateChildRecord={onCreateChildRecord}
@@ -795,7 +807,9 @@ export function EntityBoardView({
               filters={filters}
               onFiltersChange={handleFiltersChange}
               columnResizeMode={columnResizeMode}
+              hiddenColumnIds={hiddenColumnIds}
               onEditRecord={onEditRecord}
+              canMutateRecord={canMutateRecord}
               onOpenRecord={onOpenRecord}
               onOpenRelation={onOpenRelation}
               onCreateChildRecord={onCreateChildRecord}

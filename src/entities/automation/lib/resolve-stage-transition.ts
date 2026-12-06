@@ -2,6 +2,7 @@ import type { Entity } from "@/entities/entity";
 import { matchAutomationConditions } from "./evaluate-conditions";
 import {
   getStageTransitionPrimaryToOptionId,
+  stageTransitionBranchTargets,
   type AutomationStageTransition,
 } from "../model/types";
 
@@ -23,6 +24,11 @@ export type StageTransitionResolution =
  * No matching transition → allow as requested.
  * Branches are evaluated top-down; first match wins, then «иначе».
  * Pass `entityId` + `entities` so lookup conditions match the UI.
+ *
+ * Gateways apply when leaving `from` toward *any* configured destination
+ * (Если / Иначе-если / Иначе). Requesting the «иначе» stage still evaluates
+ * conditions — otherwise empty-field branches never win when a task outcome
+ * hard-codes the next sequential stage.
  */
 export function resolveStageTransition(input: {
   transitions: AutomationStageTransition[];
@@ -39,10 +45,9 @@ export function resolveStageTransition(input: {
     return { kind: "allow", optionId: to };
   }
 
-  const transition = findStageTransition(input.transitions, from, to);
+  const transition = findStageGatewayForMove(input.transitions, from, to);
   if (!transition) {
-    // No edge for this pair — allow free manual moves. Conditioned gates
-    // apply only to the exact from→primary-then edges that were configured.
+    // Destination is outside this stage's gateway — free manual / return moves.
     return { kind: "allow", optionId: to };
   }
 
@@ -78,6 +83,9 @@ export function resolveStageTransition(input: {
 
   const elseId = transition.elseOptionId.trim();
   if (elseId && elseId !== from) {
+    if (elseId === to) {
+      return { kind: "allow", optionId: to };
+    }
     return { kind: "redirect", optionId: elseId, transition };
   }
 
@@ -131,6 +139,10 @@ export function resolveStageLeaveDestination(input: {
   });
 }
 
+/**
+ * Builder / canvas helper: edge keyed by from → primary «Тогда».
+ * Do not use for runtime routing — prefer `findStageGatewayForMove`.
+ */
 export function findStageTransition(
   transitions: AutomationStageTransition[],
   fromOptionId: string,
@@ -145,6 +157,30 @@ export function findStageTransition(
         getStageTransitionPrimaryToOptionId(item) === to,
     ) ?? null
   );
+}
+
+/**
+ * Runtime gateway lookup: from → any branch / else destination.
+ * Falls back to the classic from→primary edge so requesting «Тогда» still gates
+ * even when primary equals a previous else id on another edge.
+ */
+export function findStageGatewayForMove(
+  transitions: AutomationStageTransition[],
+  fromOptionId: string,
+  toOptionId: string,
+) {
+  const from = fromOptionId.trim();
+  const to = toOptionId.trim();
+  if (!from || !to) return null;
+
+  const byDestination =
+    transitions.find((item) => {
+      if (item.fromOptionId.trim() !== from) return false;
+      return stageTransitionBranchTargets(item).includes(to);
+    }) ?? null;
+  if (byDestination) return byDestination;
+
+  return findStageTransition(transitions, from, to);
 }
 
 export function stageTransitionIsConfigured(

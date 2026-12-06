@@ -12,6 +12,7 @@ import {
   setEntityRecordMutationGuard,
   syncUsersRoleOptions,
   updateEntityRecord,
+  viewerMayEditProjectTaskRecord,
 } from "@/entities/entity";
 import { fetchRolesConfig, saveRolesConfig } from "../api/roles-config-api";
 import {
@@ -23,6 +24,7 @@ import {
   canEntity,
   canViewRecordForDataScope,
   canViewRecordForLegalEntities,
+  isAdminRole,
 } from "../model/permissions";
 import {
   ROLE_ADMIN_ID,
@@ -74,7 +76,17 @@ function installRecordMutationGuard() {
     ) {
       return false;
     }
-    return canViewRecordForLegalEntities(currentRole, entity, record, entities);
+    if (!canViewRecordForLegalEntities(currentRole, entity, record, entities)) {
+      return false;
+    }
+    if (action === "update" || action === "delete") {
+      return viewerMayEditProjectTaskRecord(entity, record, {
+        authUserId: currentAuthUserId,
+        currentUserRecordId,
+        isAdmin: isAdminRole(currentRole),
+      });
+    }
+    return true;
   });
 }
 

@@ -55,7 +55,10 @@ import {
 } from "./outcome-stage-action";
 import { pickAutomationOutcome } from "./pick-outcome";
 import { resolveProcessScenarioForStageGate } from "./resolve-process-scenario";
-import { resolveStageLeaveDestination } from "./resolve-stage-transition";
+import {
+  resolveStageLeaveDestination,
+  resolveStageTransition,
+} from "./resolve-stage-transition";
 import {
   runAfterAutomationTaskCompleteHook,
   runBeforeAutomationStageSpawnHook,
@@ -829,11 +832,42 @@ export async function completeAutomationTask(
           sourceTaskId: task.id,
         })
       : null;
-  const destinationStageId = stageChanges
+  let destinationStageId = stageChanges
     ? normalizeProcessStageOptionId(
         getOutcomeStageOptionId(outcome.actions, triggerFieldId),
       )
     : "";
+  // Outcomes often hard-code the sequential next stage («Иначе»). Resolve the
+  // gateway so empty-field «Если» still wins before spawn / RPC side-effects.
+  if (destinationStageId && entity && triggerFieldId) {
+    const currentStageId = normalizeProcessStageOptionId(
+      task.triggerOptionId ?? "",
+    );
+    if (
+      currentStageId &&
+      !processStageOptionIdsMatch(currentStageId, destinationStageId)
+    ) {
+      const gate = resolveProcessScenarioForStageGate({
+        entityId: entity.id,
+        triggerFieldId,
+        values: valuesForForm,
+        previousValues,
+      });
+      const resolution = resolveStageTransition({
+        transitions: gate?.scenario.stageTransitions ?? [],
+        fromOptionId: currentStageId,
+        toOptionId: destinationStageId,
+        values: valuesForForm,
+        previousValues,
+        entityId: entity.id,
+        entities,
+      });
+      if (resolution.kind === "block") {
+        throw new Error(resolution.message);
+      }
+      destinationStageId = normalizeProcessStageOptionId(resolution.optionId);
+    }
+  }
   // Lower bound with skew cushion so server `created_at` is not missed.
   const spawnAfterMs = Date.now() - 15_000;
 
@@ -947,6 +981,15 @@ export async function completeAutomationTask(
     for (const action of outcome.actions) {
       if (action.kind !== "setField" || !action.fieldId.trim()) continue;
       const field = entity.fields.find((item) => item.id === action.fieldId);
+      // Prefer gateway-resolved stage over the hard-coded outcome value.
+      if (
+        triggerFieldId &&
+        action.fieldId === triggerFieldId &&
+        destinationStageId
+      ) {
+        patchedValues[action.fieldId] = destinationStageId;
+        continue;
+      }
       patchedValues[action.fieldId] = await resolveAutomationActionValue(
         action.value,
         valuesForForm,
@@ -958,6 +1001,32 @@ export async function completeAutomationTask(
           datetimeWithTime: field?.datetimeWithTime,
           actorUserId: actorUserId ?? getCurrentUserRecordId(),
         },
+      );
+    }
+  } else if (triggerFieldId && destinationStageId) {
+    patchedValues[triggerFieldId] = destinationStageId;
+  }
+
+  // Until the SQL gate also evaluates «Иначе» destinations, correct a hard-coded
+  // sequential stage to the gateway winner (e.g. empty → «Если»).
+  if (
+    entity &&
+    triggerFieldId &&
+    destinationStageId &&
+    !processStageOptionIdsMatch(
+      patchedValues[triggerFieldId] ?? "",
+      destinationStageId,
+    )
+  ) {
+    try {
+      await updateEntityRecord(entity.id, task.recordId, {
+        [triggerFieldId]: destinationStageId,
+      });
+      patchedValues[triggerFieldId] = destinationStageId;
+    } catch (error: unknown) {
+      console.error(
+        "[automation] gateway stage correction after complete failed",
+        error,
       );
     }
   }
