@@ -5,7 +5,6 @@ import {
   ChevronDown,
   ChevronUp,
   Columns3,
-  Pencil,
   Settings,
   Table2,
 } from "lucide-react";
@@ -30,19 +29,23 @@ import {
   resolveEntityDefaultView,
   resolveEntityTableParentField,
   resolveEntityTableSubgroupField,
+  getCurrentUserRecordId,
   useEntityConfig,
   useEntityStatus,
   usePageRecordScope,
+  viewerMayEditProjectTaskRecord,
   type EntityBrowseView,
   type EntityRecord,
 } from "@/entities/entity";
 import {
   ROLE_EMPLOYEE_ID,
+  isAdminRole,
   useCanEntity,
   useCanInviteUsers,
   useCanSettingsTab,
   useCurrentRole,
 } from "@/entities/access";
+import { useSessionUser } from "@/entities/session";
 import { isSupabaseConfigured } from "@/shared/api/supabase";
 import {
   entityListLocation,
@@ -52,6 +55,11 @@ import {
   useAppNavigate,
 } from "@/shared/lib/navigation";
 import { EntityTimelineSettingsDialog } from "@/features/manage-entities";
+import {
+  EntityTableColumnPrefsMenu,
+  getEntityTableColumnOptions,
+  useEntityTableColumnPrefs,
+} from "@/features/entity-table-column-prefs";
 import {
   isDeptCalculationsEntity,
   isTkpDepartmentHeadRole,
@@ -157,12 +165,24 @@ export function EntityPage({
   const { go, replace, back, openRecord } = useAppNavigate();
   const locationState = useAppLocationState();
   const role = useCurrentRole();
+  const sessionUser = useSessionUser();
+  const authUserId = sessionUser?.id ?? null;
+  const currentUserRecordId = getCurrentUserRecordId();
   const canReadEntity = useCanEntity(entityId, "read");
   const canCreateEntity = useCanEntity(entityId, "create");
   const canInvite = useCanInviteUsers();
   const canOpenEntitySettings = useCanSettingsTab("entities");
   const deptCalcBrowseReadOnly =
     isTkpDepartmentHeadRole(role) || isTkpDeptCalculationsBrowseOnlyRole(role);
+  const canMutateRecord = useMemo(() => {
+    if (!entity) return undefined;
+    return (record: EntityRecord) =>
+      viewerMayEditProjectTaskRecord(entity, record, {
+        authUserId,
+        currentUserRecordId,
+        isAdmin: isAdminRole(role),
+      });
+  }, [authUserId, currentUserRecordId, entity, role]);
   const locationView =
     location.type === "entity" && location.entityId === entityId
       ? location.view
@@ -196,6 +216,11 @@ export function EntityPage({
   if (columnResizeMode && locationView && locationView !== "table") {
     setColumnResizeMode(false);
   }
+  const columnPrefs = useEntityTableColumnPrefs(entityId);
+  const tableColumnOptions = useMemo(
+    () => (entity ? getEntityTableColumnOptions(entity, role) : []),
+    [entity, role],
+  );
 
   const editRecordId = locationState?.editRecordId ?? null;
 
@@ -352,8 +377,9 @@ export function EntityPage({
     openRecord(currentEntity.id, record.id);
   }
 
-  /** Pencil — always quick-edit dialog. */
+  /** Pencil — always quick-edit dialog (setter-only on «Задачи»). */
   function editRecordLocal(record: EntityRecord) {
+    if (canMutateRecord && !canMutateRecord(record)) return;
     setCreateOpen(false);
     setEditingRecord(record);
   }
@@ -374,28 +400,28 @@ export function EntityPage({
       }}
     />
   ) : null;
-  const showColumnResizeAction =
+  const showColumnResize =
     activeView === "table" &&
     canOpenEntitySettings &&
     !isDeptCalculationsEntity(currentEntity);
-  const columnResizeAction = showColumnResizeAction ? (
-    <Button
-      type="button"
-      variant={columnResizeMode ? "default" : "outline"}
-      size="icon"
-      className="shrink-0"
-      aria-label="Изменить ширину колонок"
-      aria-pressed={columnResizeMode}
-      title={
-        columnResizeMode
-          ? "Готово — выйти из режима ширины колонок"
-          : "Изменить ширину колонок"
-      }
-      onClick={() => setColumnResizeMode((current) => !current)}
-    >
-      <Pencil className="size-4" />
-    </Button>
-  ) : null;
+  const showColumnVisibility =
+    activeView === "table" &&
+    !isDeptCalculationsEntity(currentEntity) &&
+    tableColumnOptions.length > 0;
+  const columnsAction =
+    showColumnVisibility || showColumnResize ? (
+      <EntityTableColumnPrefsMenu
+        columns={showColumnVisibility ? tableColumnOptions : []}
+        hiddenColumnIds={columnPrefs.hiddenColumnIds}
+        onSetHidden={columnPrefs.setColumnHidden}
+        onReset={columnPrefs.resetHiddenColumns}
+        loading={columnPrefs.loading}
+        visibilityDisabled={!columnPrefs.canPersist}
+        showResize={showColumnResize}
+        resizeMode={columnResizeMode}
+        onResizeModeChange={setColumnResizeMode}
+      />
+    ) : null;
   const entitySettingsAction = canOpenEntitySettings ? (
     <Button
       type="button"
@@ -417,9 +443,9 @@ export function EntityPage({
     </Button>
   ) : null;
   const headerActions =
-    columnResizeAction || entitySettingsAction || addAction ? (
+    columnsAction || entitySettingsAction || addAction ? (
       <div className="flex items-center gap-2">
-        {columnResizeAction}
+        {columnsAction}
         {entitySettingsAction}
         {addAction}
       </div>
@@ -476,7 +502,9 @@ export function EntityPage({
         records: scope.records,
         title,
         columnResizeMode,
+        hiddenColumnIds: columnPrefs.hiddenColumnIds,
         onEditRecord: canOpenRecord ? editRecordLocal : undefined,
+        canMutateRecord,
         onOpenRecord: canOpenRecord ? openRecordLocal : undefined,
         onOpenRelation,
         onCreateChildRecord:

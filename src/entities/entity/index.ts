@@ -434,6 +434,14 @@ export {
   recordMatchesOwnScope,
 } from "./model/own-scope";
 export {
+  PROJECT_TASKS_ENTITY_ID,
+  PROJECT_TASKS_SETTER_FIELD_ID,
+  findProjectTaskSetterField,
+  isProjectTasksEntity,
+  isViewerProjectTaskSetter,
+  viewerMayEditProjectTaskRecord,
+} from "./model/project-task-edit-policy";
+export {
   findParentVisibilityLinks,
   recordMatchesParentVisibility,
   resolveEntityTabParentLinkFieldId,

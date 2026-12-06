@@ -290,4 +290,90 @@ function assert(condition: unknown, message: string): asserts condition {
   );
 }
 
+// 7) Requesting «иначе» still evaluates branches (task outcome hard-codes else)
+{
+  function emptyCondition(fieldId: string): AutomationConditions {
+    return {
+      version: 1,
+      match: "all",
+      rules: [
+        {
+          kind: "rule",
+          id: createAutomationConditionId(),
+          fieldId,
+          operator: "empty",
+        },
+      ],
+    };
+  }
+
+  const gate = transition({
+    fromOptionId: "reviewer",
+    branches: [
+      createAutomationStageTransitionBranch(
+        "accepted",
+        emptyCondition("acceptor"),
+      ),
+    ],
+    elseOptionId: "acceptor_review",
+  });
+
+  const emptyToElse = resolveStageTransition({
+    transitions: [gate],
+    fromOptionId: "reviewer",
+    toOptionId: "acceptor_review",
+    values: { acceptor: "" },
+  });
+  assert(
+    emptyToElse.kind === "redirect" && emptyToElse.optionId === "accepted",
+    "empty + move to else → redirect to Если",
+  );
+
+  const emptyToThen = resolveStageTransition({
+    transitions: [gate],
+    fromOptionId: "reviewer",
+    toOptionId: "accepted",
+    values: { acceptor: "" },
+  });
+  assert(
+    emptyToThen.kind === "allow" && emptyToThen.optionId === "accepted",
+    "empty + move to Если → allow",
+  );
+
+  const filledToElse = resolveStageTransition({
+    transitions: [gate],
+    fromOptionId: "reviewer",
+    toOptionId: "acceptor_review",
+    values: { acceptor: "user-1" },
+  });
+  assert(
+    filledToElse.kind === "allow" &&
+      filledToElse.optionId === "acceptor_review",
+    "filled + move to else → allow else",
+  );
+
+  const filledToThen = resolveStageTransition({
+    transitions: [gate],
+    fromOptionId: "reviewer",
+    toOptionId: "accepted",
+    values: { acceptor: "user-1" },
+  });
+  assert(
+    filledToThen.kind === "redirect" &&
+      filledToThen.optionId === "acceptor_review",
+    "filled + move to Если → redirect to else",
+  );
+
+  const freeMove = resolveStageTransition({
+    transitions: [gate],
+    fromOptionId: "reviewer",
+    toOptionId: "rework",
+    values: { acceptor: "" },
+  });
+  assert(
+    freeMove.kind === "allow" && freeMove.optionId === "rework",
+    "move outside gateway stays free",
+  );
+}
+
 console.log("resolve-stage-transition.test.ts: ok");

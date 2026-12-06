@@ -31,6 +31,7 @@ import {
   canTab,
   canViewRecordForDataScope,
   canViewRecordForLegalEntities,
+  isAdminRole,
   useCanEntity,
   canEntity,
   useCurrentRole,
@@ -99,6 +100,7 @@ import {
   useEntityConfig,
   useEntityForRecord,
   useEntityValueContext,
+  viewerMayEditProjectTaskRecord,
   type Entity,
   type EntityField,
   type EntityRecord,
@@ -1362,11 +1364,20 @@ function EntityRecordContent({
     isEntityTimeSessionsTab(tab),
   );
   const canUpdate = useCanEntity(entity.id, "update");
-  /** Host «Расчёты отделов» — edit only via lines / inline срок, never card dialog. */
-  const canEditRecord = canUpdate && !isDeptCalculationsEntity(entity);
-  const canDelete = useCanEntity(entity.id, "delete");
-  const canCreate = useCanEntity(entity.id, "create");
   const role = useCurrentRole();
+  const sessionUser = useSessionUser();
+  const authUserId = sessionUser?.id ?? null;
+  const currentUserRecordId = getCurrentUserRecordId();
+  const mayEditAsSetter = viewerMayEditProjectTaskRecord(entity, record, {
+    authUserId,
+    currentUserRecordId,
+    isAdmin: isAdminRole(role),
+  });
+  /** Host «Расчёты отделов» — edit only via lines / inline срок, never card dialog. */
+  const canEditRecord =
+    canUpdate && !isDeptCalculationsEntity(entity) && mayEditAsSetter;
+  const canDelete = useCanEntity(entity.id, "delete") && mayEditAsSetter;
+  const canCreate = useCanEntity(entity.id, "create");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [receiptDraft, setReceiptDraft] = useState<ReceiptDraft | null>(null);

@@ -268,6 +268,7 @@ export {
   withoutOutcomeStageAction,
 } from "./lib/outcome-stage-action";
 export {
+  findStageGatewayForMove,
   findStageTransition,
   resolveStageLeaveDestination,
   resolveStageTransition,
