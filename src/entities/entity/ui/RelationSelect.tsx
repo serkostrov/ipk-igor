@@ -1,8 +1,16 @@
-import { useLayoutEffect, useMemo, useRef, useState, type Ref } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
+import { getErrorMessage } from "@/shared/lib/error-message";
 import {
   parseEntityRelationIds,
   serializeEntityRelationIds,
@@ -11,9 +19,26 @@ import {
 import { cn } from "@/shared/lib/cn";
 
 const CHIP_GAP_PX = 4;
+/** The pause before the list is read for a typed search. */
+const SEARCH_DEBOUNCE_MS = 250;
 
 type RelationSelectProps = {
-  options: RelationRecordOption[];
+  /**
+   * Options of the field. Without `loadOptions` this is the list (the search
+   * filters it here); with it — only the titles already known, e.g. of the
+   * current values, until the list is read.
+   */
+  options?: RelationRecordOption[];
+  /**
+   * Reads the options as the user searches: `query` narrows the list where
+   * the records are, and the records in `ids` (the current selection) always
+   * come back, so a chosen value keeps its title. Keep the function stable —
+   * a new one re-reads the list.
+   */
+  loadOptions?: (
+    query: string,
+    ids: readonly string[],
+  ) => Promise<RelationRecordOption[]>;
   value: string;
   onChange: (value: string) => void;
   /**
@@ -21,6 +46,7 @@ type RelationSelectProps = {
    * Does not change the selection.
    */
   onOpenOption?: (optionId: string) => void;
+  /** Several records at once (ticked); a single one reads as a plain select. */
   multiple?: boolean;
   placeholder?: string;
   disabled?: boolean;
@@ -234,8 +260,33 @@ function RelationOverflowChips({
   );
 }
 
+/** How the current read of a `loadOptions` list is going. */
+type RelationRead =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "error"; message: string };
+
+function optionsById(options: readonly RelationRecordOption[]) {
+  return new Map(options.map((option) => [option.id, option] as const));
+}
+
+/** `base` plus the options it does not hold yet (or holds under another label). */
+function withOptions(
+  base: ReadonlyMap<string, RelationRecordOption>,
+  incoming: readonly RelationRecordOption[],
+): ReadonlyMap<string, RelationRecordOption> {
+  let next: Map<string, RelationRecordOption> | null = null;
+  for (const option of incoming) {
+    if (base.get(option.id)?.label === option.label) continue;
+    next ??= new Map(base);
+    next.set(option.id, option);
+  }
+  return next ?? base;
+}
+
 export function RelationSelect({
-  options,
+  options = [],
+  loadOptions,
   value,
   onChange,
   onOpenOption,
@@ -253,21 +304,76 @@ export function RelationSelect({
     return multiple ? ids : ids.slice(0, 1);
   }, [multiple, value]);
 
+  // A list read through `loadOptions`: the last list read and every option
+  // it ever returned. Together with `options` they title the selected values.
+  const [readOptions, setReadOptions] = useState<RelationRecordOption[]>([]);
+  const [loadedSeen, setLoadedSeen] = useState<
+    ReadonlyMap<string, RelationRecordOption>
+  >(() => new Map());
+  const [read, setRead] = useState<RelationRead>({ status: "idle" });
+  const seenOptions = useMemo(
+    () => withOptions(optionsById(options), [...loadedSeen.values()]),
+    [loadedSeen, options],
+  );
+  const requestRef = useRef(0);
+  const loadRef = useRef(loadOptions);
+  useEffect(() => {
+    loadRef.current = loadOptions;
+  }, [loadOptions]);
+
+  const search = query.trim();
+  const missesTitle = selectedIds.some((itemId) => !seenOptions.has(itemId));
+
+  useEffect(() => {
+    if (!loadOptions) return;
+    // The list is read while the popover is open; a selected value without a
+    // title is read once, so the trigger never shows a bare id.
+    if (!open && !missesTitle) return;
+    const request = ++requestRef.current;
+    const timer = window.setTimeout(
+      () => {
+        setRead({ status: "loading" });
+        loadRef.current?.(search, selectedIds).then(
+          (result) => {
+            if (request !== requestRef.current) return;
+            setReadOptions(result);
+            setLoadedSeen((seen) => withOptions(seen, result));
+            setRead({ status: "idle" });
+          },
+          (error: unknown) => {
+            if (request !== requestRef.current) return;
+            setReadOptions([]);
+            setRead({
+              status: "error",
+              message: getErrorMessage(error, "Не удалось загрузить варианты"),
+            });
+          },
+        );
+      },
+      search ? SEARCH_DEBOUNCE_MS : 0,
+    );
+    return () => window.clearTimeout(timer);
+  }, [loadOptions, missesTitle, open, search, selectedIds]);
+
+  const staticById = useMemo(() => optionsById(options), [options]);
   const selectedOptions = useMemo(
     () =>
       selectedIds
-        .map((itemId) => options.find((option) => option.id === itemId))
+        .map((itemId) =>
+          loadOptions ? seenOptions.get(itemId) : staticById.get(itemId),
+        )
         .filter((option): option is RelationRecordOption => option != null),
-    [options, selectedIds],
+    [loadOptions, seenOptions, selectedIds, staticById],
   );
 
-  const filteredOptions = useMemo(() => {
+  const listOptions = useMemo(() => {
+    if (loadOptions) return readOptions;
     const needle = query.trim().toLowerCase();
     if (!needle) return options;
     return options.filter((option) =>
       option.label.toLowerCase().includes(needle),
     );
-  }, [options, query]);
+  }, [loadOptions, options, query, readOptions]);
 
   function select(optionId: string) {
     if (!multiple) {
@@ -327,6 +433,14 @@ export function RelationSelect({
             onRemove={remove}
             onOpen={onOpenOption}
           />
+        ) : !multiple && !onOpenOption ? (
+          // A single choice reads as any select's: the title, nothing to uncheck.
+          <span
+            className="min-w-0 flex-1 truncate text-left"
+            title={selectedOptions[0]!.label}
+          >
+            {selectedOptions[0]!.label}
+          </span>
         ) : (
           <span className="flex min-w-0 flex-1 items-center overflow-hidden">
             <RelationChip
@@ -355,12 +469,20 @@ export function RelationSelect({
           />
         </div>
         <div className="max-h-56 overflow-y-auto p-1">
-          {filteredOptions.length === 0 ? (
+          {read.status === "loading" && listOptions.length === 0 ? (
+            <p className="px-2.5 py-3 text-center text-sm text-muted-foreground">
+              Загрузка…
+            </p>
+          ) : read.status === "error" ? (
+            <p className="px-2.5 py-3 text-center text-sm text-destructive">
+              {read.message}
+            </p>
+          ) : listOptions.length === 0 ? (
             <p className="px-2.5 py-3 text-center text-sm text-muted-foreground">
               Ничего не найдено
             </p>
           ) : (
-            filteredOptions.map((option) => {
+            listOptions.map((option) => {
               const checked = selectedIds.includes(option.id);
               return (
                 <button
@@ -374,18 +496,29 @@ export function RelationSelect({
                   )}
                   onClick={() => select(option.id)}
                 >
-                  <span
-                    className={cn(
-                      "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
-                      checked
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background",
-                    )}
-                    aria-hidden
-                  >
-                    {checked ? <Check className="size-3" /> : null}
+                  {/* Several choices are ticked; a single one is simply current. */}
+                  {multiple ? (
+                    <span
+                      className={cn(
+                        "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                        checked
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-background",
+                      )}
+                      aria-hidden
+                    >
+                      {checked ? <Check className="size-3" /> : null}
+                    </span>
+                  ) : null}
+                  <span className="min-w-0 flex-1 truncate">
+                    {option.label}
                   </span>
-                  <span className="min-w-0 truncate">{option.label}</span>
+                  {!multiple && checked ? (
+                    <Check
+                      className="size-4 shrink-0 text-primary"
+                      aria-hidden
+                    />
+                  ) : null}
                 </button>
               );
             })

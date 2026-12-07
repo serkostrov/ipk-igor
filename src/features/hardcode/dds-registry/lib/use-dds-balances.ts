@@ -1,0 +1,116 @@
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { fromDayNumber } from "@/shared/lib/business-days";
+import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
+import {
+  fetchDdsWalletBalances,
+  fetchDdsWalletPeriodBalances,
+} from "../api/registry-api";
+import {
+  buildDdsBalanceTimeline,
+  EMPTY_DDS_WALLET_TIMELINE,
+} from "../model/balances";
+import {
+  EMPTY_DDS_WALLET_BALANCES,
+  type DdsWalletBalances,
+  type DdsWalletPeriod,
+} from "../model/types";
+import type {
+  DdsWalletTimelineBalances,
+  DdsWalletTimelineColumn,
+} from "../../dds/wallet-summary/model";
+
+export type UseDdsWalletBalancesInput = {
+  /** The bound operations entity; re-reads when one of its records changes. */
+  entity: Entity;
+  walletId: string | null;
+  legalId: string | null;
+  /** The balances period (empty start = from the starting balances). */
+  dateFrom: string | null;
+  dateTo: string | null;
+};
+
+/**
+ * Wallet balances for the register's period. Only the wallet and legal-entity
+ * filters narrow the panel, so the other register filters never re-read it.
+ * `loading` lasts until the first read lands, a later one keeps the previous
+ * balances on screen.
+ */
+export function useDdsWalletBalances(input: UseDdsWalletBalancesInput): {
+  balances: DdsWalletBalances;
+  loading: boolean;
+} {
+  const { entity, walletId, legalId, dateFrom, dateTo } = input;
+
+  const query = useAsyncValue(async () => {
+    // `entity` is only the change signal (see UseDdsWalletBalancesInput.entity).
+    void entity;
+    return fetchDdsWalletBalances(
+      { userId: getCurrentUserRecordId() },
+      { walletId, legalId },
+      dateFrom,
+      dateTo,
+    );
+  }, [entity, walletId, legalId, dateFrom, dateTo]);
+  if (query.status === "error") throw query.error;
+
+  return query.status === "ready"
+    ? { balances: query.value, loading: false }
+    : { balances: EMPTY_DDS_WALLET_BALANCES, loading: true };
+}
+
+/** The period of a graph column: from its first day to its last. */
+function columnPeriod(column: DdsWalletTimelineColumn): DdsWalletPeriod {
+  const from = fromDayNumber(column.start);
+  return {
+    from,
+    to: fromDayNumber(column.start + Math.max(column.days, 1) - 1),
+  };
+}
+
+export type UseDdsWalletTimelineBalancesInput = {
+  /** The bound operations entity; re-reads when one of its records changes. */
+  entity: Entity;
+  /** The period columns of the graph (read again when their list changes). */
+  columns: readonly DdsWalletTimelineColumn[];
+  /** When false, nothing is read (the entity is not bound to the DDS). */
+  enabled: boolean;
+};
+
+/**
+ * Period balances of the wallets for the balance strips of a timeline — one
+ * server read for all the columns, with no record filter: the strips show the
+ * true balances of the periods. `loading` lasts until the first read lands,
+ * a later one keeps the previous balances on screen.
+ */
+export function useDdsWalletTimelineBalances(
+  input: UseDdsWalletTimelineBalancesInput,
+): { balances: DdsWalletTimelineBalances; loading: boolean } {
+  const { entity, columns, enabled } = input;
+
+  // The graph rebuilds its `columns` array on every filter change; the read
+  // follows the column list, so it is keyed by content, not by array identity.
+  const columnSpec = JSON.stringify(columns);
+
+  const query = useAsyncValue(async () => {
+    // `entity` is only the change signal (see UseDdsWalletBalancesInput.entity).
+    void entity;
+    const periodColumns = JSON.parse(columnSpec) as DdsWalletTimelineColumn[];
+    if (!enabled || periodColumns.length === 0) {
+      return EMPTY_DDS_WALLET_TIMELINE;
+    }
+    const balances = await fetchDdsWalletPeriodBalances(
+      { userId: getCurrentUserRecordId() },
+      { walletId: null, legalId: null },
+      periodColumns.map(columnPeriod),
+    );
+    return buildDdsBalanceTimeline(
+      balances,
+      periodColumns.map((column) => column.key),
+    );
+  }, [entity, columnSpec, enabled]);
+  if (query.status === "error") throw query.error;
+
+  return query.status === "ready"
+    ? { balances: query.value, loading: false }
+    : { balances: EMPTY_DDS_WALLET_TIMELINE, loading: enabled };
+}

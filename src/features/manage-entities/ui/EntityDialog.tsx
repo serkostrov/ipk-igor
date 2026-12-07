@@ -2,11 +2,13 @@ import { useState } from "react";
 import {
   ChartGantt,
   Check,
+  ChevronRight,
   Columns3,
   EyeOff,
   Pin,
   Settings,
   Table2,
+  Type,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
@@ -40,6 +42,7 @@ import {
   type EntityView,
 } from "@/entities/entity";
 import { EntityKanbanSettingsDialog } from "./EntityKanbanSettingsDialog";
+import { EntityLabelsDialog } from "./EntityLabelsDialog";
 import { EntityTableSettingsDialog } from "./EntityTableSettingsDialog";
 import { EntityTimelineSettingsDialog } from "./EntityTimelineSettingsDialog";
 
@@ -88,6 +91,7 @@ function EntityForm({
   onCancel,
   onSubmit,
   onOpenViewSettings,
+  onOpenLabels,
 }: {
   entity?: Entity | null;
   sourceEntities: Entity[];
@@ -95,6 +99,7 @@ function EntityForm({
   onCancel: () => void;
   onSubmit: (data: EntityFormData) => void;
   onOpenViewSettings: (view: ViewSettingsKind) => void;
+  onOpenLabels: () => void;
 }) {
   const isEdit = Boolean(entity);
   const [sourceEntityId, setSourceEntityId] = useState<string | null>(null);
@@ -388,6 +393,33 @@ function EntityForm({
               );
             })}
           </div>
+
+          {canConfigureViews ? (
+            <button
+              type="button"
+              className="flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:bg-muted/40"
+              onClick={onOpenLabels}
+            >
+              <span
+                className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
+                aria-hidden
+              >
+                <Type className="size-3.5" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-medium leading-none">
+                  Подписи в интерфейсе
+                </span>
+                <span className="mt-1 block truncate text-[11px] leading-none text-muted-foreground">
+                  Названия вкладок и окна записи
+                </span>
+              </span>
+              <ChevronRight
+                className="size-4 shrink-0 text-muted-foreground"
+                aria-hidden
+              />
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -432,13 +464,17 @@ export function EntityDialog({
   const [viewSettings, setViewSettings] = useState<ViewSettingsKind | null>(
     null,
   );
+  const [labelsOpen, setLabelsOpen] = useState(false);
 
   return (
     <>
       <Dialog
         open={open}
         onOpenChange={(next) => {
-          if (!next) setViewSettings(null);
+          if (!next) {
+            setViewSettings(null);
+            setLabelsOpen(false);
+          }
           onOpenChange(next);
         }}
       >
@@ -452,6 +488,7 @@ export function EntityDialog({
               onCancel={() => onOpenChange(false)}
               onSubmit={onSubmit}
               onOpenViewSettings={setViewSettings}
+              onOpenLabels={() => setLabelsOpen(true)}
             />
           ) : null}
         </DialogContent>
@@ -464,6 +501,11 @@ export function EntityDialog({
             onOpenChange={(next) => {
               if (!next) setViewSettings(null);
             }}
+            entity={liveEntity}
+          />
+          <EntityLabelsDialog
+            open={labelsOpen}
+            onOpenChange={setLabelsOpen}
             entity={liveEntity}
           />
           <EntityKanbanSettingsDialog

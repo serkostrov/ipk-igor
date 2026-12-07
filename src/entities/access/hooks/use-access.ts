@@ -15,6 +15,7 @@ import {
   canMenuItem,
   canSettingsTab,
   canTab,
+  ddsLevel,
   entityScope,
   isAdminRole,
 } from "../model/permissions";
@@ -130,6 +131,10 @@ export function useCanInviteUsers() {
 
 export function useCanAccessHistory() {
   return canAccessHistory(useCurrentRole());
+}
+
+export function useDdsLevel() {
+  return ddsLevel(useCurrentRole());
 }
 
 export function useCanAccessAutomationTasks() {

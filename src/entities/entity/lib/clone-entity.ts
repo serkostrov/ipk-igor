@@ -12,6 +12,7 @@ import {
   type EntityFieldDefaultValue,
   type EntityFieldGroup,
   type EntityFormulaConfig,
+  type EntityLabels,
   type EntityListOption,
   type EntityLookupConfig,
   type EntityPageLayout,
@@ -25,7 +26,7 @@ import {
   type EntityTimelineConfig,
   type EntityView,
 } from "../model/types";
-import { normalizeEntity } from "./parse-entity-config";
+import { normalizeEntity, normalizeEntityLabels } from "./parse-entity-config";
 
 function createId(prefix: string) {
   return `${prefix}-${crypto.randomUUID()}`;
@@ -632,6 +633,7 @@ function cloneEntityStructure(
     ),
     views: meta.views,
     defaultView: meta.defaultView,
+    labels: source.labels,
     fields,
     headerFieldId: source.headerFieldId
       ? (mapId(maps.fieldIdMap, source.headerFieldId) ?? null)
@@ -740,6 +742,8 @@ export type CloneEntityOverrides = {
   description: string;
   views?: EntityView[];
   defaultView?: EntityBrowseView | null;
+  /** Interface captions of the copy (undefined — keep the source's). */
+  labels?: EntityLabels | null;
 };
 
 export type CloneEntityPlan = {
@@ -781,7 +785,7 @@ export function buildClonedEntityPlan(
 
   const newRootId = maps.entityIdMap.get(source.id)!;
   const views = overrides.views ?? source.views;
-  const root = cloneEntityStructure(source, maps, {
+  const cloned = cloneEntityStructure(source, maps, {
     name: overrides.name.trim() || source.name,
     namePlural: overrides.namePlural.trim() || source.namePlural,
     description: overrides.description.trim(),
@@ -793,6 +797,10 @@ export function buildClonedEntityPlan(
     parentEntityId: null,
     clearSystem: true,
   });
+  const root =
+    overrides.labels === undefined
+      ? cloned
+      : { ...cloned, labels: normalizeEntityLabels(overrides.labels) };
 
   const ownedClones: Entity[] = [];
   for (const id of ownedIds) {

@@ -42,6 +42,7 @@ export type {
   EntityPageRow,
   EntityTimelineConfig,
   EntityTimeTracking,
+  EntityLabels,
   EntityTabFileEntry,
   EntityTabKind,
   EntityMirrorTabResolution,
@@ -132,6 +133,9 @@ export {
   isEntityBrowseView,
   normalizeEntityDefaultView,
   resolveEntityDefaultView,
+  getEntityViewLabel,
+  getEntityTimelineRowsLabel,
+  getEntityRecordDialogTexts,
   getVisibleEntities,
   groupEntityFields,
   isEntityFieldType,
@@ -485,7 +489,10 @@ export {
   type InviteUserInput,
 } from "./api/invite-user-api";
 export { ensureCurrentUserProfile } from "./api/ensure-user-profile-api";
-export { fetchEntityRecordsForEntity } from "./api/entity-records-api";
+export {
+  fetchEntityRecordsForEntity,
+  parseEntityRecordRow,
+} from "./api/entity-records-api";
 export {
   useCurrentUserRecordId,
   useEntityConfig,
@@ -715,6 +722,7 @@ export {
   getEntityTimelineDates,
   getEntityTimelineSetup,
   getTimelineRowOptionFields,
+  withEntityDatePart,
   getTimelineRowTargetEntity,
   type EntityTimelineSetup,
 } from "./model/timeline";
@@ -771,6 +779,7 @@ export {
   removeEntityListOption,
   moveEntityListOption,
   removeEntityRecord,
+  removeEntityRecordsLocal,
   removeEntityTab,
   renameEntityFieldGroup,
   reorderEntityFieldGroups,
