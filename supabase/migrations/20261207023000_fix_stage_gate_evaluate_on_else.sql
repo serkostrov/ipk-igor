@@ -233,7 +233,7 @@ comment on function public.automation_gate_stage_transitions() is
 -- «На проверке принимающего» when Принимающий is filled.
 do $$
 declare
-  template_id constant text := 'atpl-8e111476-9050-4409-9a41-38ca2325a253';
+  target_template_id constant text := 'atpl-8e111476-9050-4409-9a41-38ca2325a253';
   status_field constant text := 'field-23ba3461-8017-4cb4-86e6-41c5c69a39ee';
   then_stage constant text := 'list-dde116b7-0405-40db-b6f2-b26d031dcbe7';
   else_stage constant text := 'list-6510ad5a-625b-40c3-80df-76bf416481e4';
@@ -266,7 +266,7 @@ begin
       from jsonb_array_elements(coalesce(t.outcomes, '[]'::jsonb)) o
     ),
     updated_at = now()
-  where t.id = template_id
+  where t.id = target_template_id
     and t.outcomes::text like '%' || else_stage || '%';
 
   update public.automation_tasks task
@@ -301,7 +301,7 @@ begin
       )
     ),
     updated_at = now()
-  where task.template_id = template_id
+  where task.template_id = target_template_id
     and task.status in ('pending', 'returned')
     and task.config::text like '%' || else_stage || '%';
 end;

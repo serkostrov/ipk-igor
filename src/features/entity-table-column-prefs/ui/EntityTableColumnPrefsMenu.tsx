@@ -141,9 +141,7 @@ export function EntityTableColumnPrefsMenu({
                   <DropdownMenuCheckboxItem
                     key={column.id}
                     checked={checked}
-                    disabled={
-                      visibilityDisabled || required || lockHide
-                    }
+                    disabled={visibilityDisabled || required || lockHide}
                     onCheckedChange={(next) => {
                       if (visibilityDisabled || required) return;
                       const show = next === true;
