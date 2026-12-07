@@ -5,7 +5,10 @@ import { notifyError } from "@/shared/lib/notify";
 import { formatDateDisplay } from "@/shared/lib/format-date";
 import { withTimeout } from "@/shared/lib/with-timeout";
 import { purgeFieldFromAutomations } from "@/entities/automation/store/automation-store";
-import { syncEntityMenuItems } from "@/entities/menu";
+import {
+  removeEntityLinkedMenuItem,
+  syncEntityMenuItems,
+} from "@/entities/menu";
 import {
   deleteNotificationsForRecords,
   purgeFieldFromNotificationRules,
@@ -384,6 +387,9 @@ function applyRemoteStructureDelete(entityId: string) {
   setLocalConfig({
     entities: config.entities.filter((item) => item.id !== entityId),
   });
+  // Drop only this entity's menu item — never prune the whole tree against a
+  // partial catalog (that emptied folders and re-added roots as circle-help).
+  removeEntityLinkedMenuItem(entityId);
   syncEntityMenuItems(menuLabels(config.entities));
 }
 
@@ -1305,6 +1311,9 @@ export async function removeEntity(id: string): Promise<void> {
     }
   }
 
+  for (const entityId of removeIds) {
+    removeEntityLinkedMenuItem(entityId);
+  }
   persistStructure({
     entities: config.entities.filter((entity) => !removeIds.has(entity.id)),
   });
