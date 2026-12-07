@@ -9,7 +9,7 @@
 
 do $$
 declare
-  entity_id constant text := 'entity-40393e1d-46a4-4cdd-9cf7-d82f3cf38b1b';
+  target_entity_id constant text := 'entity-40393e1d-46a4-4cdd-9cf7-d82f3cf38b1b';
   status_field constant text := 'field-23ba3461-8017-4cb4-86e6-41c5c69a39ee';
   acceptor_field constant text := 'field-1b7be50f-7eaf-453f-85c7-f312bbf4c4e0';
   then_stage constant text := 'list-dde116b7-0405-40db-b6f2-b26d031dcbe7';
@@ -23,8 +23,8 @@ begin
     to_jsonb(then_stage),
     true
   )
-  where entity_id = entity_id
-    and field_values->>'status_field' = else_stage
+  where public.entity_records.entity_id = target_entity_id
+    and field_values->>status_field = else_stage
     and (
       coalesce(nullif(btrim(field_values->>acceptor_field), ''), '') = ''
       or field_values->>acceptor_field = '[]'
@@ -40,8 +40,8 @@ begin
     to_jsonb(else_stage),
     true
   )
-  where entity_id = entity_id
-    and field_values->>'status_field' = then_stage
+  where public.entity_records.entity_id = target_entity_id
+    and field_values->>status_field = then_stage
     and not (
       coalesce(nullif(btrim(field_values->>acceptor_field), ''), '') = ''
       or field_values->>acceptor_field = '[]'
