@@ -1,5 +1,5 @@
 import { createNotification } from "@/entities/notification";
-import type { Entity } from "../model/types";
+import type { Entity, EntityTabRecordMention } from "../model/types";
 import {
   extractNewMentionedUserIds,
   listMentionableUsers,
@@ -11,6 +11,8 @@ export type NotifyRecordMentionsInput = {
   recordId: string;
   text: string;
   previousText?: string;
+  mentions?: readonly EntityTabRecordMention[];
+  previousMentions?: readonly EntityTabRecordMention[];
   /** Users-record id of the author — excluded from recipients. */
   authorId?: string | null;
   entityName?: string;
@@ -29,6 +31,8 @@ export async function notifyRecordMentions(
     input.previousText ?? "",
     input.text,
     users,
+    input.previousMentions,
+    input.mentions,
   );
   if (newIds.length === 0) return;
 

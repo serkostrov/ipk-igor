@@ -1,4 +1,4 @@
-import type { Entity } from "../model/types";
+import type { Entity, EntityTabRecordMention } from "../model/types";
 import {
   getSystemUsersEntity,
   getSystemUserName,
@@ -110,7 +110,17 @@ export function applyMentionInsertion(
 export function extractMentionedUserIds(
   text: string,
   users: readonly MentionableUser[],
+  mentions?: readonly EntityTabRecordMention[],
 ): string[] {
+  if (mentions?.length) {
+    return Array.from(
+      new Set(
+        splitRecordMentionSegments(text, users, mentions).flatMap((segment) =>
+          segment.kind === "mention" ? [segment.userId] : [],
+        ),
+      ),
+    );
+  }
   if (!text.includes("@") || users.length === 0) return [];
   const lower = text.toLocaleLowerCase("ru");
   const found: string[] = [];
@@ -146,14 +156,49 @@ export function extractNewMentionedUserIds(
   previousText: string,
   nextText: string,
   users: readonly MentionableUser[],
+  previousMentions?: readonly EntityTabRecordMention[],
+  nextMentions?: readonly EntityTabRecordMention[],
 ): string[] {
-  const prev = new Set(extractMentionedUserIds(previousText, users));
-  return extractMentionedUserIds(nextText, users).filter((id) => !prev.has(id));
+  const prev = new Set(
+    extractMentionedUserIds(previousText, users, previousMentions),
+  );
+  return extractMentionedUserIds(nextText, users, nextMentions).filter(
+    (id) => !prev.has(id),
+  );
+}
+
+/** Keep mentions whose text is outside a change made in the textarea. */
+export function rebaseRecordMentions(
+  previous: string,
+  next: string,
+  mentions: readonly EntityTabRecordMention[],
+): EntityTabRecordMention[] {
+  if (!mentions.length) return [];
+  const oldChars = Array.from(previous);
+  const newChars = Array.from(next);
+  const shortest = Math.min(oldChars.length, newChars.length);
+  let prefix = 0;
+  while (prefix < shortest && oldChars[prefix] === newChars[prefix]) prefix++;
+  let suffix = 0;
+  while (
+    suffix < shortest - prefix &&
+    oldChars[oldChars.length - suffix - 1] ===
+      newChars[newChars.length - suffix - 1]
+  )
+    suffix++;
+  const shift = newChars.length - oldChars.length;
+  return mentions.flatMap((mention) => {
+    if (mention.end <= prefix) return [mention];
+    if (mention.start < oldChars.length - suffix) return [];
+    return [
+      { ...mention, start: mention.start + shift, end: mention.end + shift },
+    ];
+  });
 }
 
 export type RecordMentionSegment =
   | { kind: "text"; value: string }
-  | { kind: "mention"; value: string; userId: string }
+  | { kind: "mention"; value: string; userId: string; explicit?: true }
   | { kind: "link"; value: string; href: string };
 
 const NOTE_URL_RE = /(?:https?:\/\/|www\.)[^\s<>"'`]+/gi;
@@ -197,11 +242,30 @@ export function splitRecordTextLinkSegments(
 export function splitRecordMentionSegments(
   text: string,
   users: readonly MentionableUser[],
+  mentions: readonly EntityTabRecordMention[] = [],
 ): RecordMentionSegment[] {
   if (!text) return [];
 
   const withMentions: RecordMentionSegment[] = [];
-  if (!text.includes("@") || users.length === 0) {
+  const positions = new Map<number, { end: number; userId: string }>();
+  if (mentions.length) {
+    const offsets = [0];
+    for (const character of text)
+      offsets.push(offsets[offsets.length - 1]! + character.length);
+    for (const mention of mentions) {
+      const start = offsets[mention.start];
+      const end = offsets[mention.end];
+      if (
+        start != null &&
+        end != null &&
+        end > start + 1 &&
+        text[start] === "@"
+      ) {
+        positions.set(start, { end, userId: mention.userId });
+      }
+    }
+  }
+  if (!text.includes("@") || (users.length === 0 && positions.size === 0)) {
     withMentions.push({ kind: "text", value: text });
   } else {
     let cursor = 0;
@@ -209,6 +273,20 @@ export function splitRecordMentionSegments(
 
     for (let i = 0; i < text.length; i++) {
       if (text[i] !== "@") continue;
+      const explicit = positions.get(i);
+      if (explicit) {
+        if (i > cursor)
+          withMentions.push({ kind: "text", value: text.slice(cursor, i) });
+        withMentions.push({
+          kind: "mention",
+          value: text.slice(i, explicit.end),
+          userId: explicit.userId,
+          explicit: true,
+        });
+        cursor = explicit.end;
+        i = explicit.end - 1;
+        continue;
+      }
       if (i > 0) {
         const prev = text[i - 1]!;
         if (!/\s/.test(prev) && prev !== "(" && prev !== "[" && prev !== "«") {
