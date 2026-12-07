@@ -6,16 +6,13 @@ const SETTINGS_ID = "default";
 
 /**
  * One broken config reference reported by `dds_settings_validate`: a mapped
- * entity that no longer exists (`entity`), a mapped article RECORD that was
- * deleted (`record`, from the `articles.kinds` mapping), a field a slot
- * points at that is gone (`field`), a flag slot pointing at a field that is
- * not boolean (`type`, `ref` is the field's real type), or an option of a
- * list field that is gone (`option`).
+ * entity that no longer exists (`entity`), or a mapped article RECORD that was
+ * deleted (`record`, from the `articles.kinds` mapping).
  */
 export type DdsSettingsIssue = {
   path: string;
   ref: string;
-  kind: "entity" | "record" | "field" | "type" | "option";
+  kind: "entity" | "record";
 };
 
 /** Config references (entities) that no longer exist. Empty — clean. */
@@ -44,36 +41,6 @@ export async function fetchDdsSettings(): Promise<DdsSettings | null> {
   return config as DdsSettings;
 }
 
-let settingsRequest: Promise<DdsSettings | null> | null = null;
-/** What the request settled to; `undefined` — it has not settled yet. */
-let settingsLoaded: DdsSettings | null | undefined;
-
-/**
- * The DDS mapping, loaded once per app run — pages only need it to know
- * whether they are bound to DDS. A save replaces the cached copy.
- */
-export function loadDdsSettings(): Promise<DdsSettings | null> {
-  settingsRequest ??= fetchDdsSettings()
-    .then((settings) => {
-      settingsLoaded = settings;
-      return settings;
-    })
-    .catch((error: unknown) => {
-      settingsRequest = null;
-      throw error;
-    });
-  return settingsRequest;
-}
-
-/**
- * The settings a read has already settled to in this app run, without
- * waiting for it; `undefined` — no read has settled yet (see `loadDdsSettings`).
- * Lets a page decide synchronously what it shows instead of guessing first.
- */
-export function readLoadedDdsSettings(): DdsSettings | null | undefined {
-  return settingsLoaded;
-}
-
 /** Persist the DDS config (admin). */
 export async function saveDdsSettings(config: DdsSettings): Promise<void> {
   if (!isSupabaseConfigured || !supabase) {
@@ -88,6 +55,4 @@ export async function saveDdsSettings(config: DdsSettings): Promise<void> {
     { onConflict: "id" },
   );
   if (error) throw error;
-  settingsLoaded = config;
-  settingsRequest = Promise.resolve(config);
 }

@@ -1,0 +1,9 @@
+{
+  "mode": "apply",
+  "note": "DB rollback succeeded; HTTP verify false-negative on PostgREST cache. Confirmed via pg catalogs.",
+  "entityRecords": 5966,
+  "dds_dashboard_slices": "restored",
+  "dds_registry_page": "removed",
+  "registerMigrationRemoved": true,
+  "safeEntityRemoved": true
+}

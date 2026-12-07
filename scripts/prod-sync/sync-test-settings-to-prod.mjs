@@ -121,8 +121,8 @@ const PENDING_MIGRATIONS = [
   "20261207133000_fix_empty_condition_group_match.sql",
   "20261207150000_bind_stage_acceptance_on_details.sql",
   "20261207170000_fix_payment_request_manager_project_gateway.sql",
-  "20261207200000_dds_register_rpc.sql",
   // Skipped on purpose (unsafe for prod data / out of CRM settings scope):
+  // - 20261207200000_dds_register_rpc.sql (rolled back on prod; keep pre-register DDS)
   // - 20261203* payment_details* that INSERT/UPDATE entity_records or rewrite
   //   app_documents in place
   // - 20261207160000_fix_pbk_task_status_by_acceptor_empty.sql (rewrites records)

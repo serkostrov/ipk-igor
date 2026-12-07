@@ -3,7 +3,6 @@ import {
   createAdminRole,
   createEmployeeRole,
   isDataScope,
-  isDdsLevel,
   isSettingsTabId,
   normalizeEntityAccess,
   ROLE_ADMIN_ID,
@@ -158,7 +157,6 @@ function parsePermissions(value: unknown): RolePermissions {
     canAccessNewsFeed: value.canAccessNewsFeed !== false,
     canCreateNewsPosts: value.canCreateNewsPosts === true,
     legalEntityIds: parseLegalEntityIds(value.legalEntityIds),
-    ddsLevel: isDdsLevel(value.ddsLevel) ? value.ddsLevel : null,
     entities: parseEntities(value.entities),
   };
   if (automationTasksScope === "filter") {

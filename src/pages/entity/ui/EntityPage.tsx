@@ -1,5 +1,4 @@
 import { AsyncValue } from "@/shared/ui/async-value";
-import { Loader } from "@/shared/ui/loader";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ChartGantt,
@@ -63,14 +62,9 @@ import {
   useEntityTableColumnPrefs,
 } from "@/features/entity-table-column-prefs";
 import {
-  DdsRegisterView,
-  DdsReportView,
   isDeptCalculationsEntity,
   isTkpDepartmentHeadRole,
   isTkpDeptCalculationsBrowseOnlyRole,
-  saveDdsCorrection,
-  useDdsHiddenRecordIds,
-  useDdsRegisterBinding,
 } from "@/features/hardcode";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { EntityRecordPage } from "./EntityRecordPage";
@@ -85,10 +79,6 @@ import {
 } from "./entity-board-chrome";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { EntityTimelineView, TimelineScaleTabs } from "./EntityTimelineView";
-import {
-  ReportCellRecordsDialog,
-  type ReportCellRecords,
-} from "./ReportCellRecordsDialog";
 import { HiddenRecordsBar } from "./HiddenRecordsBar";
 import { useEntityRecordScope } from "./use-entity-record-scope";
 import { parseTimelineScale, type TimelineScale } from "../lib/timeline-layout";
@@ -166,21 +156,6 @@ export function EntityPage({
   const scope = useEntityRecordScope(
     !isInternal && recordId ? null : (entity ?? null),
   );
-  const ddsBinding = useDdsRegisterBinding(entityId);
-  const ddsRegisterBound = ddsBinding === "register";
-  // The register decides what the viewer sees of the operations entity: its
-  // generic views (the kanban) never show a record the register hides.
-  const ddsHiddenRecordIds = useDdsHiddenRecordIds({
-    entity: entity ?? null,
-    enabled: ddsRegisterBound,
-  });
-  const viewRecords = useMemo(
-    () =>
-      ddsHiddenRecordIds
-        ? scope.records.filter((record) => !ddsHiddenRecordIds.has(record.id))
-        : scope.records,
-    [scope.records, ddsHiddenRecordIds],
-  );
   const location = useAppLocation();
   const { go, replace, back, openRecord } = useAppNavigate();
   const locationState = useAppLocationState();
@@ -216,14 +191,7 @@ export function EntityPage({
   >(null);
   const [timelineSettingsOpen, setTimelineSettingsOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<EntityRecord | null>(null);
-  /** What a view that asked for the edit runs once the dialog has saved. */
-  const [editSaved, setEditSaved] = useState<(() => void) | null>(null);
-  /** The record a DDS correction is being written for. */
-  const [correctingRecord, setCorrectingRecord] = useState<EntityRecord | null>(
-    null,
-  );
   const [handledEditId, setHandledEditId] = useState<string | null>(null);
-  const [reportCell, setReportCell] = useState<ReportCellRecords | null>(null);
   const [timelineScale, setTimelineScale] = useLocalStorageState(
     `entity-timeline-scale:${entityId}`,
     parseTimelineScale,
@@ -343,10 +311,6 @@ export function EntityPage({
         : browseViews[0];
   const isUsersEntity = currentEntity.systemKey === SYSTEM_ENTITY_KEY_USERS;
   const canOpenRecord = currentEntity.fields.length > 0;
-  // The DDS operations entity (bound in the DDS settings) shows the register
-  // instead of the generic table and the DDS report instead of the timeline.
-  const showDdsRegister = ddsRegisterBound && activeView === "table";
-  const showDdsReport = ddsRegisterBound && activeView === "timeline";
   const canCreateRecord =
     canOpenRecord &&
     canCreateEntity &&
@@ -422,28 +386,6 @@ export function EntityPage({
     setEditingRecord(record);
   }
 
-  /**
-   * Register rows carry only an id — load the record, then the same dialog.
-   * `onSaved` runs once the dialog has saved.
-   */
-  function editRecordById(recordId: string, onSaved?: () => void) {
-    void getEntityRecordById(currentEntity, recordId).then((record) => {
-      if (!record) return;
-      setEditSaved(() => onSaved ?? null);
-      editRecordLocal(record);
-    });
-  }
-
-  /** «Исправить»: the same form, prefilled with the record; its save stands
-   * in for the record instead of overwriting it. */
-  function correctRecordById(recordId: string) {
-    void getEntityRecordById(currentEntity, recordId).then((record) => {
-      if (!record) return;
-      setEditingRecord(null);
-      setCorrectingRecord(record);
-    });
-  }
-
   const tableParentField = resolveEntityTableParentField(currentEntity);
   const tableSubgroupField = resolveEntityTableSubgroupField(currentEntity);
 
@@ -462,7 +404,6 @@ export function EntityPage({
   ) : null;
   const showColumnResize =
     activeView === "table" &&
-    !showDdsRegister &&
     canOpenEntitySettings &&
     !isDeptCalculationsEntity(currentEntity);
   const showColumnVisibility =
@@ -514,13 +455,11 @@ export function EntityPage({
   const hiddenRecordsAction =
     scope.hiddenCount > 0 ? <HiddenRecordsBar scope={scope} /> : undefined;
   const timelineScaleAction =
-    activeView === "timeline" && !showDdsReport ? (
+    activeView === "timeline" ? (
       <TimelineScaleTabs value={timelineScale} onChange={setTimelineScale} />
     ) : null;
   const showBoardChromeToggle =
-    activeView === "table" &&
-    !showDdsRegister &&
-    entityHasBoardChrome(currentEntity);
+    activeView === "table" && entityHasBoardChrome(currentEntity);
   const boardChromeAction = showBoardChromeToggle ? (
     <Button
       type="button"
@@ -548,31 +487,12 @@ export function EntityPage({
     ) : undefined;
 
   function renderView(view: EntityBrowseView) {
-    // The DDS settings are still being read: whether this is the register,
-    // the report or the generic view is not known yet — show the reading
-    // itself, not the generic table for a moment.
-    if (ddsBinding === "unknown" && (view === "table" || view === "timeline")) {
-      return (
-        <div className="flex min-h-0 flex-1 items-center justify-center rounded-xl border border-border bg-card shadow-xs">
-          <Loader label="Загрузка…" />
-        </div>
-      );
-    }
     if (view === "table") {
-      if (showDdsRegister) {
-        return (
-          <DdsRegisterView
-            entity={currentEntity}
-            onEditRecord={canOpenRecord ? editRecordById : undefined}
-            onCorrectRecord={canOpenRecord ? correctRecordById : undefined}
-          />
-        );
-      }
       if (isDeptCalculationsEntity(currentEntity)) {
         return (
           <DeptCalculationsView
             entity={currentEntity}
-            records={viewRecords}
+            records={scope.records}
             editableRecordIds={
               deptCalcBrowseReadOnly ? new Set<string>() : null
             }
@@ -581,7 +501,7 @@ export function EntityPage({
       }
       const tableProps = {
         entity: currentEntity,
-        records: viewRecords,
+        records: scope.records,
         title,
         columnResizeMode,
         hiddenColumnIds: columnPrefs.hiddenColumnIds,
@@ -610,18 +530,10 @@ export function EntityPage({
       );
     }
     if (view === "timeline") {
-      if (showDdsReport) {
-        return (
-          <DdsReportView
-            entity={currentEntity}
-            onBrowseRecords={setReportCell}
-          />
-        );
-      }
       return (
         <EntityTimelineView
           entity={currentEntity}
-          records={viewRecords}
+          records={scope.records}
           scale={timelineScale}
           onOpenRecord={canOpenRecord ? editRecordLocal : undefined}
           onConfigure={() => setTimelineSettingsOpen(true)}
@@ -631,7 +543,7 @@ export function EntityPage({
     return (
       <EntityKanbanView
         entity={currentEntity}
-        records={viewRecords}
+        records={scope.records}
         hiddenOptionIds={scope.showHidden ? null : scope.hiddenOptionIds}
         title={title}
         onOpenRecord={canOpenRecord ? openRecordLocal : undefined}
@@ -701,13 +613,6 @@ export function EntityPage({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-8">
       {content}
-      {ddsRegisterBound ? (
-        <ReportCellRecordsDialog
-          entity={currentEntity}
-          cell={reportCell}
-          onClose={() => setReportCell(null)}
-        />
-      ) : null}
       {canCreateRecord ? (
         <EntityRecordDialog
           open={createOpen}
@@ -783,10 +688,7 @@ export function EntityPage({
         <EntityRecordDialog
           open={editingRecord != null}
           onOpenChange={(open) => {
-            if (!open) {
-              setEditingRecord(null);
-              setEditSaved(null);
-            }
+            if (!open) setEditingRecord(null);
           }}
           entity={currentEntity}
           record={editingRecord}
@@ -805,43 +707,8 @@ export function EntityPage({
                     await setSystemUserPassword(editingRecord.id, password);
                   }
                 }
-              : editSaved && editingRecord
-                ? async (values) => {
-                    await updateEntityRecord(
-                      currentEntity.id,
-                      editingRecord.id,
-                      values,
-                    );
-                    editSaved();
-                  }
-                : undefined
+              : undefined
           }
-        />
-      ) : null}
-      {canOpenRecord ? (
-        <EntityRecordDialog
-          open={correctingRecord != null}
-          onOpenChange={(open) => {
-            if (!open) setCorrectingRecord(null);
-          }}
-          entity={currentEntity}
-          record={correctingRecord}
-          titleOverride="Исправить операцию"
-          submitLabel="Исправить"
-          showPlanLinks={false}
-          onOpenRelation={onOpenRelation}
-          onSubmit={async (values) => {
-            if (!correctingRecord) return;
-            const result = await saveDdsCorrection(
-              { userId: getCurrentUserRecordId() },
-              correctingRecord.id,
-              values,
-            );
-            // Saving again from the same level updates the standing correction.
-            for (const record of result.records) {
-              appendEntityRecord(currentEntity.id, record);
-            }
-          }}
         />
       ) : null}
       <EntityTimelineSettingsDialog

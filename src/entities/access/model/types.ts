@@ -68,27 +68,6 @@ export function isDataScope(value: string): value is DataScope {
   );
 }
 
-/**
- * Уровень роли в журнале операций ДДС: роль видит операции своего уровня и
- * ниже. Замены операции (разбивка, исправление) подменяют её только для тех,
- * чей уровень не ниже уровня замены.
- */
-export type DdsLevel = 1 | 2 | 3;
-
-/** Уровни ДДС от низшего к высшему. */
-export const DDS_LEVELS: readonly DdsLevel[] = [1, 2, 3];
-
-/** Как уровень называется в интерфейсе — в редакторе роли и в настройках ДДС. */
-export const DDS_LEVEL_LABELS: Record<DdsLevel, string> = {
-  1: "1 — низший",
-  2: "2 — средний",
-  3: "3 — высший",
-};
-
-export function isDdsLevel(value: unknown): value is DdsLevel {
-  return DDS_LEVELS.some((level) => level === value);
-}
-
 export type SettingsTabId =
   | "menu"
   | "entities"
@@ -137,8 +116,6 @@ export type RolePermissions = {
    * если пересекаются с этим списком. Новые юрлица появляются в пикере роли.
    */
   legalEntityIds: string[];
-  /** Уровень ДДС роли; нет — роль не участвует в уровнях и видит всё. */
-  ddsLevel?: DdsLevel | null;
   entities: EntityAccess[] | "*";
 };
 

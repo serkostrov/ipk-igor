@@ -1,20 +1,17 @@
 /**
- * Admin-managed DDS config (singleton `dds_settings`). Mirrors the timesheet
- * settings pattern: the client maps which ENTITIES and which FIELDS the
- * backend RPC reads; the RPCs (dds_dashboard_slices, dds_registry_*) resolve
- * the records.
+ * Admin-managed DDS dashboard config (singleton `dds_settings`). Mirrors the
+ * timesheet settings pattern: the client maps which ENTITIES and which FIELDS
+ * the backend RPC reads; the RPC (dds_dashboard_slices) resolves the records.
  *
  * All field refs are single-hop field ids on their owning entity (DDS needs no
  * relation-hop traversal — every value lives directly on the source record).
  */
 
-import { DDS_LEVELS, type DdsLevel } from "@/entities/access";
 import {
   getEntityRelationTargetId,
   SYSTEM_USERS_ENTITY_ID,
   type Entity,
 } from "@/entities/entity";
-import { WALLET_PARTS, type WalletPart } from "../../dds/wallet-parts";
 
 /**
  * A typed field reference by path. A single-hop path reads a field directly on
@@ -62,57 +59,7 @@ export type DdsOperationsConfig = {
    * deferred expense over N months. OPIU-only; the DDS dashboard ignores it.
    */
   rbpMonths: DdsFieldRef;
-  /** Register-only slot (optional): counterparty (relation → display name). */
-  counterparty?: DdsFieldRef;
-  /** Register-only slot: «Назначение платежа» free text. */
-  purpose?: DdsFieldRef;
-  /** Register-only slot: the «Проверено» boolean. */
-  verified?: DdsFieldRef;
-  /** Register-only slot: the «Архив» boolean of an archived operation. */
-  archived?: DdsFieldRef;
-  /**
-   * Register-only slot: the «Ставка НДС» number. Transfers between wallets
-   * are made out with rate 0, so their two operations carry no VAT.
-   */
-  vatRate?: DdsFieldRef;
-  /** Register-only slot: the safe an operation is kept in (→ safes). */
-  safe?: DdsFieldRef;
 };
-
-/**
- * «Сейфы» — the breakdown of the settlement account of a wallet by safes
- * (the old «аналитика сейфа»). Every safe is a record with the wallet it
- * belongs to and its own starting balance; together with the operations
- * without a safe they add up to the wallet's р/с — safes are a breakdown of
- * that balance, not money of their own.
- */
-export type DdsSafesConfig = {
-  entityId: string | null;
-  /** Display-name field of the safe record. */
-  name: DdsFieldRef;
-  /** Relation to the wallet the safe belongs to. */
-  wallet: DdsFieldRef;
-  startingBalance: DdsFieldRef;
-  /**
-   * DDS levels safes are shown to — the column of the register, the filter,
-   * the breakdown of a wallet's balance and the rows of the report. A role
-   * without a level is shown them always; a level that is not still names
-   * the safe of an operation when it enters it. Nothing is chosen by
-   * default: until a level is picked here, no level is shown safes.
-   */
-  visibleLevels?: DdsLevel[];
-};
-
-/**
- * The levels safes are shown to, lowest first: those the settings hold —
- * none until they are picked.
- */
-export function ddsSafeLevels(
-  safes: Pick<DdsSafesConfig, "visibleLevels"> | undefined,
-): DdsLevel[] {
-  const stored = safes?.visibleLevels;
-  return DDS_LEVELS.filter((level) => stored?.includes(level));
-}
 
 /**
  * «Акты» source for the P&L (ОПиУ) report — revenue net of VAT. OPIU-only; the
@@ -190,41 +137,7 @@ export type DdsArticlesConfig = {
   movement: DdsFieldRef;
   /** Explicit record→kind mapping (optional on old stored configs). */
   kinds?: DdsArticleKinds;
-  /** «Часть кошелька» list field on the article. */
-  walletPart?: DdsFieldRef;
-  walletPartOptions?: DdsWalletPartOptions;
-  /** «Вид деятельности» list field on the article. */
-  activity?: DdsFieldRef;
-  /**
-   * Options of the article «Вид деятельности» that mark a technical activity
-   * — money that only moves between own accounts; the report leaves them out.
-   */
-  technicalActivityOptions?: string[];
 };
-
-/**
- * Option ids of the article «Часть кошелька» field per wallet part. An
- * article's part is its own option, else its parent's, else р/с.
- */
-export type DdsWalletPartOptions = Record<WalletPart, string[]>;
-
-export function blankDdsWalletPartOptions(): DdsWalletPartOptions {
-  return { main: [], deposit: [], overdraft: [], factoring: [] };
-}
-
-/** Normalize a possibly-absent/partial stored `walletPartOptions` block. */
-export function ddsWalletPartOptions(
-  articles: Pick<DdsArticlesConfig, "walletPartOptions">,
-): DdsWalletPartOptions {
-  const stored = articles.walletPartOptions;
-  const base = blankDdsWalletPartOptions();
-  if (!stored) return base;
-  for (const part of WALLET_PARTS) {
-    const value = stored[part];
-    if (Array.isArray(value)) base[part] = value.filter((id) => !!id);
-  }
-  return base;
-}
 
 export type DdsWalletsConfig = {
   entityId: string | null;
@@ -234,19 +147,8 @@ export type DdsWalletsConfig = {
   /** Relation to the departments catalog — for «свой отдел» scope on wallets. */
   department?: DdsFieldRef;
   startingBalance: DdsFieldRef;
-  /**
-   * Starting balance per wallet part (register balances). `main` falls back
-   * to `startingBalance`; an unmapped part starts from 0.
-   */
-  startingBalances?: Partial<Record<WalletPart, DdsFieldRef>>;
   overdraftLimit: DdsFieldRef;
   factoringLimit: DdsFieldRef;
-  /**
-   * DDS level of the wallet — 1, 2 or 3 in a number or text field; empty —
-   * no level. A wallet of a level is seen and used only by the levels not
-   * below its own.
-   */
-  level?: DdsFieldRef;
 };
 
 export type DdsDictionaryConfig = {
@@ -293,8 +195,6 @@ export type DdsSettings = {
   acts: DdsActsConfig;
   /** Department-scope wiring. Optional — legacy configs predate it. */
   access?: DdsAccessConfig;
-  /** Safes of the wallets. Optional — absent when safes are not kept. */
-  safes?: DdsSafesConfig;
 };
 
 export function blankDdsOperations(): DdsOperationsConfig {
@@ -314,22 +214,6 @@ export function blankDdsOperations(): DdsOperationsConfig {
     status: null,
     doneStatusOptions: [],
     rbpMonths: null,
-    counterparty: null,
-    purpose: null,
-    verified: null,
-    archived: null,
-    vatRate: null,
-    safe: null,
-  };
-}
-
-export function blankDdsSafes(): DdsSafesConfig {
-  return {
-    entityId: null,
-    name: null,
-    wallet: null,
-    startingBalance: null,
-    visibleLevels: [],
   };
 }
 
@@ -372,10 +256,6 @@ export function blankDdsSettings(): DdsSettings {
       parent: null,
       movement: null,
       kinds: blankDdsArticleKinds(),
-      walletPart: null,
-      walletPartOptions: blankDdsWalletPartOptions(),
-      activity: null,
-      technicalActivityOptions: [],
     },
     wallets: {
       entityId: null,
@@ -392,25 +272,17 @@ export function blankDdsSettings(): DdsSettings {
     plannedOutflows: blankDdsPlanned(),
     acts: blankDdsActs(),
     access: blankDdsAccess(),
-    safes: blankDdsSafes(),
   };
 }
 
-/**
- * A stored field ref that does not hold against the schema: `field` — its
- * path breaks on an entity that DOES still exist (entity-level breakage is
- * surfaced elsewhere, and the RPC degrades such refs to null); `type` — a
- * flag slot points at a field that is not boolean (`ref` is its real type).
- */
-export type DdsFieldIssue = {
-  path: string;
-  ref: string;
-  kind: "field" | "type";
-};
+/** A stored field ref whose path breaks on an entity that DOES still exist. */
+export type DdsFieldIssue = { path: string; ref: string };
 
 /**
- * Field refs that do not hold against the current schema (see DdsFieldIssue).
- * Pure over the loaded entity list — no round-trip.
+ * Field refs whose path breaks against the current schema: a hop points at a
+ * field missing from an entity that still exists (entity-level breakage is
+ * surfaced elsewhere, and the RPC degrades such refs to null). Pure over the
+ * loaded entity list — no round-trip.
  */
 export function findStaleDdsFieldRefs(
   settings: DdsSettings,
@@ -427,25 +299,11 @@ export function findStaleDdsFieldRefs(
       if (!entity) return; // entity-level gap — surfaced elsewhere
       const field = entity.fields.find((f) => f.id === path[i]);
       if (!field) {
-        issues.push({ path: `${label}[${i}]`, ref: path[i], kind: "field" });
+        issues.push({ path: `${label}[${i}]`, ref: path[i] });
         return;
       }
       const target = getEntityRelationTargetId(field);
       entity = target ? (byId.get(target) ?? null) : null;
-    }
-  };
-  // A flag slot («Архив», «Проверено») must be a boolean field of the
-  // operations entity itself: the register reads the flag off the record.
-  const checkFlag = (label: string, ref: DdsFieldRef | null) => {
-    const path = ddsRefPath(ref);
-    const field =
-      path.length > 0
-        ? byId
-            .get(settings.operations.entityId ?? "")
-            ?.fields.find((f) => f.id === path[0])
-        : undefined;
-    if (field && field.type !== "boolean") {
-      issues.push({ path: label, ref: field.type, kind: "type" });
     }
   };
 
@@ -461,24 +319,6 @@ export function findStaleDdsFieldRefs(
   check("operations.amountWithoutVat", ops.entityId, ops.amountWithoutVat);
   check("operations.status", ops.entityId, ops.status);
   check("operations.rbpMonths", ops.entityId, ops.rbpMonths);
-  check("operations.counterparty", ops.entityId, ops.counterparty ?? null);
-  check("operations.purpose", ops.entityId, ops.purpose ?? null);
-  check("operations.verified", ops.entityId, ops.verified ?? null);
-  check("operations.archived", ops.entityId, ops.archived ?? null);
-  checkFlag("operations.verified", ops.verified ?? null);
-  checkFlag("operations.archived", ops.archived ?? null);
-  check("operations.vatRate", ops.entityId, ops.vatRate ?? null);
-  check("operations.safe", ops.entityId, ops.safe ?? null);
-
-  if (settings.safes) {
-    check("safes.name", settings.safes.entityId, settings.safes.name);
-    check("safes.wallet", settings.safes.entityId, settings.safes.wallet);
-    check(
-      "safes.startingBalance",
-      settings.safes.entityId,
-      settings.safes.startingBalance,
-    );
-  }
 
   check("articles.name", settings.articles.entityId, settings.articles.name);
   check(
@@ -492,17 +332,6 @@ export function findStaleDdsFieldRefs(
     settings.articles.movement,
   );
 
-  check(
-    "articles.walletPart",
-    settings.articles.entityId,
-    settings.articles.walletPart ?? null,
-  );
-  check(
-    "articles.activity",
-    settings.articles.entityId,
-    settings.articles.activity ?? null,
-  );
-
   const w = settings.wallets;
   check("wallets.name", w.entityId, w.name);
   check("wallets.legalEntity", w.entityId, w.legalEntity);
@@ -510,14 +339,6 @@ export function findStaleDdsFieldRefs(
   check("wallets.startingBalance", w.entityId, w.startingBalance);
   check("wallets.overdraftLimit", w.entityId, w.overdraftLimit);
   check("wallets.factoringLimit", w.entityId, w.factoringLimit);
-  check("wallets.level", w.entityId, w.level ?? null);
-  for (const part of WALLET_PARTS) {
-    check(
-      `wallets.startingBalances.${part}`,
-      w.entityId,
-      w.startingBalances?.[part] ?? null,
-    );
-  }
 
   check(
     "legalEntities.name",

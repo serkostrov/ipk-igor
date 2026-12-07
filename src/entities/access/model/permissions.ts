@@ -38,10 +38,8 @@ import {
 } from "@/entities/entity";
 import {
   ROLE_ADMIN_ID,
-  isDdsLevel,
   normalizeEntityAccess,
   type DataScope,
-  type DdsLevel,
   type EntityAccess,
   type EntityAction,
   type FieldAccessMode,
@@ -399,12 +397,6 @@ export function canAccessHistory(role: Role | null | undefined): boolean {
   if (!role) return false;
   if (isAdminRole(role)) return true;
   return role.permissions.canAccessHistory;
-}
-
-/** Уровень ДДС роли; null — роль не участвует в уровнях и видит всё. */
-export function ddsLevel(role: Role | null | undefined): DdsLevel | null {
-  const level = role?.permissions.ddsLevel;
-  return isDdsLevel(level) ? level : null;
 }
 
 export function canAccessAutomationTasks(
