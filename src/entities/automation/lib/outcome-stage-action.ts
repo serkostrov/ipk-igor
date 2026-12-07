@@ -40,7 +40,11 @@ export function isAffirmativeDecisionOutcome(
     label === "ok" ||
     label === "согласовано" ||
     label === "утвердить" ||
-    label === "approve"
+    label === "approve" ||
+    label === "принято" ||
+    label === "принять" ||
+    label.startsWith("принять ") ||
+    label.startsWith("принято ")
   ) {
     return true;
   }
@@ -49,7 +53,9 @@ export function isAffirmativeDecisionOutcome(
     label === "no" ||
     label === "отклонить" ||
     label === "reject" ||
-    label === "на доработку"
+    label === "на доработку" ||
+    label.startsWith("вернуть") ||
+    label.startsWith("отклонить")
   ) {
     return false;
   }

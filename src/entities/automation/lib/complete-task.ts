@@ -981,7 +981,6 @@ export async function completeAutomationTask(
     for (const action of outcome.actions) {
       if (action.kind !== "setField" || !action.fieldId.trim()) continue;
       const field = entity.fields.find((item) => item.id === action.fieldId);
-      // Prefer gateway-resolved stage over the hard-coded outcome value.
       if (
         triggerFieldId &&
         action.fieldId === triggerFieldId &&
@@ -1003,31 +1002,47 @@ export async function completeAutomationTask(
         },
       );
     }
-  } else if (triggerFieldId && destinationStageId) {
-    patchedValues[triggerFieldId] = destinationStageId;
   }
 
-  // Until the SQL gate also evaluates «Иначе» destinations, correct a hard-coded
-  // sequential stage to the gateway winner (e.g. empty → «Если»).
+  // Process stage after complete: trust post-gate RPC when it already left the
+  // hard-coded outcome value; otherwise apply the client gateway winner.
+  // Skip while completeWhen=all still waits on sibling assignees.
+  const outcomeStageId = stageChanges
+    ? normalizeProcessStageOptionId(
+        getOutcomeStageOptionId(outcome.actions, triggerFieldId),
+      )
+    : "";
+  const rpcStageId = normalizeProcessStageOptionId(
+    rpcResult.fieldValues?.[triggerFieldId] ?? "",
+  );
   if (
-    entity &&
     triggerFieldId &&
-    destinationStageId &&
-    !processStageOptionIdsMatch(
-      patchedValues[triggerFieldId] ?? "",
-      destinationStageId,
-    )
+    !rpcResult.waitingForAssignees &&
+    (destinationStageId || rpcStageId)
   ) {
-    try {
-      await updateEntityRecord(entity.id, task.recordId, {
-        [triggerFieldId]: destinationStageId,
-      });
-      patchedValues[triggerFieldId] = destinationStageId;
-    } catch (error: unknown) {
-      console.error(
-        "[automation] gateway stage correction after complete failed",
-        error,
-      );
+    const gateRedirected =
+      Boolean(rpcStageId) &&
+      Boolean(outcomeStageId) &&
+      !processStageOptionIdsMatch(rpcStageId, outcomeStageId);
+    const appliedStageId = gateRedirected
+      ? rpcStageId
+      : destinationStageId || rpcStageId;
+    patchedValues[triggerFieldId] = appliedStageId;
+    if (
+      entity &&
+      appliedStageId &&
+      !processStageOptionIdsMatch(rpcStageId, appliedStageId)
+    ) {
+      try {
+        await updateEntityRecord(entity.id, task.recordId, {
+          [triggerFieldId]: appliedStageId,
+        });
+      } catch (error: unknown) {
+        console.error(
+          "[automation] gateway stage correction after complete failed",
+          error,
+        );
+      }
     }
   }
 
