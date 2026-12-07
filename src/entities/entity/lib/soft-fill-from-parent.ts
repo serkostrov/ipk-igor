@@ -3,20 +3,65 @@
  * record that opened the dialog (tab / related ask / gantt host).
  *
  * - Child relation → parent entity: write the parent record id.
- * - Child relation → same target as a parent relation: copy the parent's ids.
+ * - Child relation → same target as a *matching* parent relation: copy ids.
+ *   Match by field id, then by display name — never «first Users field on
+ *   parent» (that wrongly filled Принимающий / Наблюдатель from Постановщик).
  */
 
+import { getEntityFieldDisplayName } from "../model/field";
 import {
   getEntityRelationTargetId,
   parseEntityRelationIds,
   serializeEntityRelationIds,
   type Entity,
+  type EntityField,
   type EntityRecord,
 } from "../model/types";
 import {
   getEntityValueContext,
   sanitizeEntityRelationDependencies,
 } from "../model/field-value";
+
+function normalizeRelationFieldName(value: string): string {
+  return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+}
+
+function isRelationLike(field: EntityField): boolean {
+  return field.type === "relation" || field.type === "belonging";
+}
+
+/**
+ * Parent field to copy from for an empty child relation with the same target.
+ * Prefer identical id, then same display name among relations to that target.
+ */
+export function resolveSoftFillParentRelationField(
+  parentEntity: Entity,
+  childField: EntityField,
+  targetId: string,
+): EntityField | null {
+  const sameId = parentEntity.fields.find(
+    (candidate) =>
+      candidate.id === childField.id &&
+      isRelationLike(candidate) &&
+      getEntityRelationTargetId(candidate) === targetId,
+  );
+  if (sameId) return sameId;
+
+  const childName = normalizeRelationFieldName(
+    getEntityFieldDisplayName(childField),
+  );
+  if (!childName) return null;
+
+  return (
+    parentEntity.fields.find(
+      (candidate) =>
+        isRelationLike(candidate) &&
+        getEntityRelationTargetId(candidate) === targetId &&
+        normalizeRelationFieldName(getEntityFieldDisplayName(candidate)) ===
+          childName,
+    ) ?? null
+  );
+}
 
 export function softFillRelationsFromParentRecord(options: {
   childEntity: Entity;
@@ -42,7 +87,7 @@ export function softFillRelationsFromParentRecord(options: {
   let changed = false;
 
   for (const field of childEntity.fields) {
-    if (field.type !== "relation" && field.type !== "belonging") continue;
+    if (!isRelationLike(field)) continue;
     if (parseEntityRelationIds(next[field.id]).length > 0) continue;
 
     const targetId = getEntityRelationTargetId(field);
@@ -54,12 +99,11 @@ export function softFillRelationsFromParentRecord(options: {
       continue;
     }
 
-    const parentField =
-      parentEntity.fields.find(
-        (candidate) =>
-          (candidate.type === "relation" || candidate.type === "belonging") &&
-          getEntityRelationTargetId(candidate) === targetId,
-      ) ?? null;
+    const parentField = resolveSoftFillParentRelationField(
+      parentEntity,
+      field,
+      targetId,
+    );
     if (!parentField) continue;
 
     const ids = parseEntityRelationIds(parentValues[parentField.id]);
