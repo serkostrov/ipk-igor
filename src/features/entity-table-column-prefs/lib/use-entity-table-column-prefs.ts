@@ -12,10 +12,63 @@ import { getAutomationErrorMessage } from "@/shared/lib/error-message";
 const SAVE_DEBOUNCE_MS = 350;
 
 /**
+ * Marker in `hidden_column_ids`: prefs already include default-hidden extras.
+ * Legacy rows (schema hides only) merge `defaultHiddenColumnIds` on read until
+ * the user saves again (then the marker is written).
+ */
+export const ENTITY_TABLE_COLUMN_PREFS_V2 = "__col_prefs_v2__";
+
+function uniqueIds(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const id of ids) {
+    const next = id.trim();
+    if (!next || seen.has(next)) continue;
+    seen.add(next);
+    out.push(next);
+  }
+  return out;
+}
+
+function stripPrefsMarkers(ids: readonly string[]): string[] {
+  return ids.filter((id) => id !== ENTITY_TABLE_COLUMN_PREFS_V2);
+}
+
+function withPrefsMarker(ids: readonly string[]): string[] {
+  return uniqueIds([...stripPrefsMarkers(ids), ENTITY_TABLE_COLUMN_PREFS_V2]);
+}
+
+/**
+ * Resolve hidden ids: schema hides from prefs + extras hidden by default.
+ * Legacy saved prefs (no v2 marker) merge defaults on every read.
+ */
+export function resolveEntityTableHiddenColumnIds(input: {
+  savedHiddenColumnIds: readonly string[] | null;
+  hasSavedPrefs: boolean;
+  defaultHiddenColumnIds: readonly string[];
+}): string[] {
+  const defaults = uniqueIds(input.defaultHiddenColumnIds);
+  if (!input.hasSavedPrefs || input.savedHiddenColumnIds == null) {
+    return defaults;
+  }
+  const saved = uniqueIds(input.savedHiddenColumnIds);
+  if (saved.includes(ENTITY_TABLE_COLUMN_PREFS_V2)) {
+    return stripPrefsMarkers(saved);
+  }
+  return uniqueIds([...saved, ...defaults]);
+}
+
+/**
  * Per-user hidden table columns for one entity — loaded/saved in Supabase.
  * Optimistic UI; persists after a short debounce.
+ *
+ * `defaultHiddenColumnIds` — extras not in schema «В таблице»; hidden until
+ * the user enables them (reset restores this set).
  */
-export function useEntityTableColumnPrefs(entityId: string) {
+export function useEntityTableColumnPrefs(
+  entityId: string,
+  defaultHiddenColumnIds: readonly string[] = [],
+) {
   const sessionUser = useSessionUser();
   const userId = sessionUser?.id ?? null;
   const [draftHiddenIds, setDraftHiddenIds] = useState<string[] | null>(null);
@@ -33,9 +86,25 @@ export function useEntityTableColumnPrefs(entityId: string) {
     return fetchUserEntityTablePrefs(entityId);
   }, [entityId, userId]);
 
-  const remoteHiddenIds =
-    prefsResult.status === "ready" ? prefsResult.value.hiddenColumnIds : null;
-  const effectiveIds = draftHiddenIds ?? remoteHiddenIds ?? [];
+  const remotePrefs = prefsResult.status === "ready" ? prefsResult.value : null;
+  const hasSavedPrefs = remotePrefs?.updatedAt != null;
+  const defaultKey = defaultHiddenColumnIds.join("\0");
+  const defaultIds = useMemo(
+    () => (defaultKey ? defaultKey.split("\0") : []),
+    [defaultKey],
+  );
+
+  const resolvedIds = useMemo(
+    () =>
+      resolveEntityTableHiddenColumnIds({
+        savedHiddenColumnIds: remotePrefs?.hiddenColumnIds ?? null,
+        hasSavedPrefs,
+        defaultHiddenColumnIds: defaultIds,
+      }),
+    [remotePrefs?.hiddenColumnIds, hasSavedPrefs, defaultIds],
+  );
+
+  const effectiveIds = draftHiddenIds ?? resolvedIds;
   const hiddenKey = effectiveIds.join("\0");
   const hiddenColumnIds = useMemo(
     () => new Set(hiddenKey ? hiddenKey.split("\0") : []),
@@ -67,11 +136,11 @@ export function useEntityTableColumnPrefs(entityId: string) {
       setSaving(true);
       void saveUserEntityTablePrefs({
         entityId: targetEntityId,
-        hiddenColumnIds: next,
+        hiddenColumnIds: withPrefsMarker(next),
       })
         .then((saved) => {
           if (entityId !== targetEntityId || userId !== targetUserId) return;
-          setDraftHiddenIds(saved.hiddenColumnIds);
+          setDraftHiddenIds(stripPrefsMarkers(saved.hiddenColumnIds));
         })
         .catch((error: unknown) => {
           console.error("[user-prefs] save table columns failed", error);
@@ -92,7 +161,7 @@ export function useEntityTableColumnPrefs(entityId: string) {
 
   function setColumnHidden(columnId: string, hidden: boolean) {
     const id = columnId.trim();
-    if (!id) return;
+    if (!id || id === ENTITY_TABLE_COLUMN_PREFS_V2) return;
     const next = new Set(effectiveIds);
     if (hidden) next.add(id);
     else next.delete(id);
@@ -102,8 +171,9 @@ export function useEntityTableColumnPrefs(entityId: string) {
   }
 
   function resetHiddenColumns() {
-    setDraftHiddenIds([]);
-    schedulePersist([]);
+    const list = [...defaultIds];
+    setDraftHiddenIds(list);
+    schedulePersist(list);
   }
 
   return {

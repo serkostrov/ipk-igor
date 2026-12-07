@@ -57,6 +57,7 @@ import {
 import { EntityTimelineSettingsDialog } from "@/features/manage-entities";
 import {
   EntityTableColumnPrefsMenu,
+  getDefaultHiddenEntityTableColumnIds,
   getEntityTableColumnOptions,
   useEntityTableColumnPrefs,
 } from "@/features/entity-table-column-prefs";
@@ -216,10 +217,17 @@ export function EntityPage({
   if (columnResizeMode && locationView && locationView !== "table") {
     setColumnResizeMode(false);
   }
-  const columnPrefs = useEntityTableColumnPrefs(entityId);
   const tableColumnOptions = useMemo(
     () => (entity ? getEntityTableColumnOptions(entity, role) : []),
     [entity, role],
+  );
+  const defaultHiddenColumnIds = useMemo(
+    () => getDefaultHiddenEntityTableColumnIds(tableColumnOptions),
+    [tableColumnOptions],
+  );
+  const columnPrefs = useEntityTableColumnPrefs(
+    entityId,
+    defaultHiddenColumnIds,
   );
 
   const editRecordId = locationState?.editRecordId ?? null;

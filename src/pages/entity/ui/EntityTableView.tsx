@@ -43,8 +43,6 @@ import {
   getEntityListParentField,
   getEntityRelationTargetId,
   getEntityTableDisplayColumnNumber,
-  getEntityTableFields,
-  isEntityInternal,
   getEntityUrlHref,
   getVisibleListOptions,
   resolveEntityListFieldOptions,
@@ -95,7 +93,6 @@ import {
   type EntityRecordSortDirection,
 } from "@/entities/entity";
 import {
-  canField,
   readVisibleEntityRecords,
   useCanEntity,
   useCurrentRole,
@@ -114,7 +111,10 @@ import {
   isTkpDeptCalculationsBrowseOnlyRole,
   resolveDdsAmountToneClass,
 } from "@/features/hardcode";
-import { filterVisibleEntityTableColumns } from "@/features/entity-table-column-prefs";
+import {
+  filterVisibleEntityTableColumns,
+  getEntityTableEligibleFields,
+} from "@/features/entity-table-column-prefs";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { pluralRu } from "@/shared/lib/plural";
 import { TreeBranchGuides } from "@/shared/ui/tree-branch-guides";
@@ -485,15 +485,10 @@ function EntityTableViewInner({
       ? 1
       : 0;
   const role = useCurrentRole();
-  const tableFields = useMemo(() => {
-    const fields = getEntityTableFields(entity.fields, {
-      preferArrayOrder: isEntityInternal(entity),
-    }).filter((field) => canField(role, entity.id, field.id, "view"));
-    if (!parentField) return fields;
-    return fields.filter(
-      (field) => field.id !== parentField.id && field.id !== subgroupField?.id,
-    );
-  }, [entity, parentField, role, subgroupField]);
+  const tableFields = useMemo(
+    () => getEntityTableEligibleFields(entity, role),
+    [entity, role],
+  );
   const tableColumns = useMemo(() => {
     const columns = buildEntityTableDisplayColumns(tableFields);
     if (!hiddenColumnIds || hiddenColumnIds.size === 0) return columns;

@@ -1004,14 +1004,9 @@ export async function completeAutomationTask(
     }
   }
 
-  // Process stage after complete: trust post-gate RPC when it already left the
-  // hard-coded outcome value; otherwise apply the client gateway winner.
+  // Process stage after complete: prefer post-gate RPC (source of truth).
+  // Fall back to the client gateway winner when RPC omitted field values.
   // Skip while completeWhen=all still waits on sibling assignees.
-  const outcomeStageId = stageChanges
-    ? normalizeProcessStageOptionId(
-        getOutcomeStageOptionId(outcome.actions, triggerFieldId),
-      )
-    : "";
   const rpcStageId = normalizeProcessStageOptionId(
     rpcResult.fieldValues?.[triggerFieldId] ?? "",
   );
@@ -1020,13 +1015,7 @@ export async function completeAutomationTask(
     !rpcResult.waitingForAssignees &&
     (destinationStageId || rpcStageId)
   ) {
-    const gateRedirected =
-      Boolean(rpcStageId) &&
-      Boolean(outcomeStageId) &&
-      !processStageOptionIdsMatch(rpcStageId, outcomeStageId);
-    const appliedStageId = gateRedirected
-      ? rpcStageId
-      : destinationStageId || rpcStageId;
+    const appliedStageId = rpcStageId || destinationStageId;
     patchedValues[triggerFieldId] = appliedStageId;
     if (
       entity &&
@@ -1065,10 +1054,9 @@ export async function completeAutomationTask(
   // ship with empty actions — otherwise the record stays on the previous
   // column and the «ТОГДА» gateway keeps blocking manual moves.
   // Skip if SQL already landed (avoids a second fieldEnter / duplicate spawn).
+  // Same-stage setField does not count as an advance (misconfigured accept).
   const launchPhase = task.config.launchPhase ?? "onEnter";
-  const hasExplicitStage = outcome.actions.some(
-    (action) => action.kind === "setField" && action.fieldId === triggerFieldId,
-  );
+  const hasAdvancingStage = stageChanges;
   if (launchPhase === "beforeEnter") {
     const destination = normalizeProcessStageOptionId(
       task.config.triggerOptionId?.trim() ?? "",
@@ -1083,7 +1071,7 @@ export async function completeAutomationTask(
       entity &&
       triggerFieldId &&
       destination &&
-      !hasExplicitStage &&
+      !hasAdvancingStage &&
       !alreadyLanded
     ) {
       try {
@@ -1100,14 +1088,14 @@ export async function completeAutomationTask(
     }
   }
 
-  // Decision «Да» without «Перейти на стадию» — advance via the stage gateway
-  // (branches / else), falling back to the next process stage.
+  // Decision accept without a real stage advance (empty actions or FROM→FROM
+  // setField) — leave via the stage gateway (Если/Иначе), else next option.
   if (
     entity &&
     triggerFieldId &&
     launchPhase === "onEnter" &&
     task.config.kind === "decision" &&
-    !hasExplicitStage &&
+    !hasAdvancingStage &&
     !rpcResult.waitingForAssignees &&
     !assigneeDefersProcessStage(task.config.assignee) &&
     isAffirmativeDecisionOutcome(outcome)
