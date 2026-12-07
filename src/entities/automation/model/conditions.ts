@@ -142,6 +142,9 @@ function normalizeNode(
         if (rule) rules.push(rule);
       });
     }
+    // Empty groups are UI placeholders — do not persist / load them.
+    // Otherwise match:"any" + empty group used to always match.
+    if (rules.length === 0) return null;
     return {
       kind: "group",
       id:

@@ -91,6 +91,54 @@ export const AUTOMATION_CONDITION_PARITY_CASES: ConditionParityCase[] = [
     expected: true,
   },
   {
+    id: "any-with-empty-group-ignores-placeholder",
+    conditions: {
+      version: 1,
+      match: "any",
+      rules: [
+        {
+          kind: "rule",
+          id: "r1",
+          fieldId: "role",
+          operator: "in",
+          values: ["role-gd"],
+        },
+        {
+          kind: "group",
+          id: "g-empty",
+          match: "all",
+          rules: [],
+        },
+      ],
+    },
+    values: { role: "role-project-manager" },
+    expected: false,
+  },
+  {
+    id: "any-with-empty-group-still-matches-real-rule",
+    conditions: {
+      version: 1,
+      match: "any",
+      rules: [
+        {
+          kind: "rule",
+          id: "r1",
+          fieldId: "role",
+          operator: "in",
+          values: ["role-gd"],
+        },
+        {
+          kind: "group",
+          id: "g-empty",
+          match: "all",
+          rules: [],
+        },
+      ],
+    },
+    values: { role: "role-gd" },
+    expected: true,
+  },
+  {
     id: "field-transition",
     conditions: {
       version: 1,
