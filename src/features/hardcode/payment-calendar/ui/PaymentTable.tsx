@@ -171,7 +171,7 @@ export function PaymentTable({
                 {KIND_LABELS[row.kind]}
               </TableCell>
               <TableCell className={tableCellClass}>
-                {row.kind === "postpay"
+                {stage.acceptanceDays > 0
                   ? formatPeriod(stage.acceptanceDays, stage.acceptanceKind)
                   : "—"}
               </TableCell>
