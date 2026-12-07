@@ -14,7 +14,6 @@ import type {
 } from "../model/types";
 import {
   DEFAULT_MENU_GROUP_ICON,
-  DEFAULT_MENU_ITEM_ICON,
   getMenuEntryChildren,
   groupHasProtectedItems,
   isEntityLinkedMenuItem,
@@ -30,6 +29,10 @@ import {
   normalizeItemEntry,
   stripLegacyReportMenuEntries,
 } from "../lib/parse-menu-config";
+import {
+  pruneManagedMenuEntries,
+  syncManagedMenuEntries,
+} from "../lib/sync-managed-menu-entries";
 
 export type MenuStatus = "idle" | "loading" | "ready" | "error";
 
@@ -109,7 +112,7 @@ function flushPendingEntitySync() {
   if (!pendingEntitySync) return;
   const pending = pendingEntitySync;
   pendingEntitySync = null;
-  syncManagedMenuItems(pending, isEntityLinkedMenuItem);
+  syncEntityMenuItems(pending);
 }
 
 function createId(prefix: string) {
@@ -219,64 +222,6 @@ function findEntryLocation(
   return null;
 }
 
-function syncEntries(
-  entries: MenuEntry[],
-  pending: Map<string, string>,
-  isManaged: (itemId: string) => boolean,
-): { entries: MenuEntry[]; changed: boolean } {
-  let changed = false;
-  const nextEntries: MenuEntry[] = [];
-
-  for (const entry of entries) {
-    if (entry.type === "item") {
-      const nested = entry.entries?.length
-        ? syncEntries(entry.entries, pending, isManaged)
-        : { entries: [] as MenuEntry[], changed: false };
-      if (nested.changed) changed = true;
-
-      if (isManaged(entry.id) && !pending.has(entry.id)) {
-        // Entity removed — promote nested entries instead of dropping them.
-        changed = true;
-        nextEntries.push(...nested.entries);
-        continue;
-      }
-
-      const nextLabel = pending.get(entry.id);
-      if (nextLabel !== undefined) {
-        pending.delete(entry.id);
-        nextEntries.push(
-          nested.changed || nested.entries.length > 0
-            ? normalizeItemEntry({
-                ...entry,
-                entries: nested.entries,
-              })
-            : entry,
-        );
-        continue;
-      }
-
-      nextEntries.push(
-        nested.changed
-          ? normalizeItemEntry({ ...entry, entries: nested.entries })
-          : entry,
-      );
-      continue;
-    }
-
-    const nested = syncEntries(entry.entries, pending, isManaged);
-    if (nested.changed) {
-      changed = true;
-      nextEntries.push(
-        normalizeGroupEntry({ ...entry, entries: nested.entries }),
-      );
-    } else {
-      nextEntries.push(entry);
-    }
-  }
-
-  return { entries: nextEntries, changed };
-}
-
 export function getMenuConfig() {
   return config;
 }
@@ -349,47 +294,12 @@ export function setMenuConfig(next: MenuConfig) {
 }
 
 /**
- * Keeps managed menu items in sync with their sources:
- * - creates missing root items
- * - removes orphaned managed items (nested children are promoted)
- * Existing labels and placement stay as configured in the menu.
- *
- * An empty `sources` list must not run: it would delete every managed item
- * from groups, and the next full sync would re-append them at the root.
- */
-function syncManagedMenuItems(
-  sources: Array<{ id: string; label: string }>,
-  isManaged: (itemId: string) => boolean,
-) {
-  if (sources.length === 0) return;
-
-  const pending = new Map(
-    sources.map((source) => [source.id, source.label.trim() || "Без названия"]),
-  );
-
-  const synced = syncEntries(config.entries, pending, isManaged);
-  let changed = synced.changed;
-  const nextEntries = [...synced.entries];
-
-  for (const [id, label] of pending) {
-    changed = true;
-    nextEntries.push(
-      normalizeItemEntry({
-        id,
-        label,
-        icon: DEFAULT_MENU_ITEM_ICON,
-      }),
-    );
-  }
-
-  if (changed) {
-    persist({ entries: nextEntries });
-  }
-}
-
-/**
  * Sync entity-linked menu items. Queued until menu init finishes so an
  * empty pre-load config cannot wipe folders/icons in the database.
+ *
+ * Add/update only — does not remove items. Use `removeEntityLinkedMenuItem`
+ * when an entity is deleted. Partial catalogs must never prune (that emptied
+ * folders and re-added every entity at root as circle-help).
  */
 export function syncEntityMenuItems(
   entities: Array<{ id: string; label: string }>,
@@ -398,7 +308,31 @@ export function syncEntityMenuItems(
     pendingEntitySync = entities;
     return;
   }
-  syncManagedMenuItems(entities, isEntityLinkedMenuItem);
+  const synced = syncManagedMenuEntries(
+    config.entries,
+    entities,
+    isEntityLinkedMenuItem,
+    false,
+  );
+  if (synced.changed) {
+    persist({ entries: synced.entries });
+  }
+}
+
+/**
+ * Remove one entity-linked menu item after the entity is deleted.
+ * Nested children are promoted so folders stay intact.
+ */
+export function removeEntityLinkedMenuItem(entityId: string) {
+  const id = entityId.trim();
+  if (!id || !isEntityLinkedMenuItem(id)) return;
+
+  const synced = pruneManagedMenuEntries(
+    config.entries,
+    (itemId) => itemId === id,
+  );
+  if (!synced.changed) return;
+  persist({ entries: synced.entries });
 }
 
 export function addMenuGroup(
