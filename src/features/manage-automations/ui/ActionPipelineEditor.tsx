@@ -51,6 +51,7 @@ import {
   getEntityFieldTypeLabel,
   getEntityRelationTargetId,
   getEntityTabKindLabel,
+  getEntityTabLinkFieldIds,
   getRelationGroupsLevelEntityId,
   isEntityComputedFieldType,
   isEntityFilesTab,
@@ -1199,6 +1200,11 @@ function ActionFields({
         fields={fields}
         selectedIds={action.fieldIds}
         title="Обязательные поля"
+        tabLinkFieldIds={
+          sourceEntity
+            ? getEntityTabLinkFieldIds(sourceEntity.id, entities)
+            : undefined
+        }
         onChange={(fieldIds) => onChange({ ...action, fieldIds })}
       />
     );
@@ -1731,20 +1737,40 @@ function createViewEntityFieldId() {
   return `vent-${crypto.randomUUID()}`;
 }
 
-function isViewableContextField(field: EntityField) {
-  return field.type !== "dependencies";
+function isViewableContextField(
+  field: EntityField,
+  tabLinkFieldIds?: ReadonlySet<string>,
+) {
+  if (field.type === "dependencies") return false;
+  // Tab-link fields exist for parent reverse links and are usually hidden;
+  // never offer them when a real form field with the same name exists.
+  if (tabLinkFieldIds?.has(field.id)) return false;
+  return true;
+}
+
+function preferMappingField(
+  current: EntityField | undefined,
+  next: EntityField,
+): EntityField {
+  if (!current) return next;
+  if (current.showOnRecord === next.showOnRecord) return next;
+  return next.showOnRecord ? next : current;
 }
 
 function suggestViewEntityMatches(
   target: Entity,
   trigger: Entity,
+  tabLinkFieldIds?: ReadonlySet<string>,
 ): AutomationViewEntityField["matches"] {
-  const triggerByName = new Map(
-    trigger.fields.map((field) => [normalizeMappingFieldName(field), field]),
-  );
+  const triggerByName = new Map<string, EntityField>();
+  for (const field of trigger.fields) {
+    if (!isViewableContextField(field, tabLinkFieldIds)) continue;
+    const key = normalizeMappingFieldName(field);
+    triggerByName.set(key, preferMappingField(triggerByName.get(key), field));
+  }
   const matches: AutomationViewEntityField["matches"] = [];
   for (const field of target.fields) {
-    if (!isViewableContextField(field)) continue;
+    if (!isViewableContextField(field, tabLinkFieldIds)) continue;
     if (field.type === "file" || field.type === "period") continue;
     const source = triggerByName.get(normalizeMappingFieldName(field));
     if (!source) continue;
@@ -1754,9 +1780,13 @@ function suggestViewEntityMatches(
   }
   if (matches.length > 0) return matches;
   const firstTrigger =
-    trigger.fields.find((field) => isViewableContextField(field)) ?? null;
+    trigger.fields.find((field) =>
+      isViewableContextField(field, tabLinkFieldIds),
+    ) ?? null;
   const firstEntity =
-    target.fields.find((field) => isViewableContextField(field)) ?? null;
+    target.fields.find((field) =>
+      isViewableContextField(field, tabLinkFieldIds),
+    ) ?? null;
   if (firstTrigger && firstEntity) {
     return [
       {
@@ -1779,8 +1809,6 @@ function ViewFieldEditor({
   entities: Entity[];
   onChange: (action: AutomationAction) => void;
 }) {
-  const triggerFields =
-    sourceEntity?.fields.filter(isViewableContextField) ?? [];
   const relatedFields = useMemo(
     () => action.relatedFields ?? [],
     [action.relatedFields],
@@ -1793,6 +1821,26 @@ function ViewFieldEditor({
     () => new Map(entities.map((item) => [item.id, item])),
     [entities],
   );
+  const triggerTabLinkFieldIds = useMemo(
+    () =>
+      sourceEntity
+        ? getEntityTabLinkFieldIds(sourceEntity.id, entities)
+        : new Set<string>(),
+    [entities, sourceEntity],
+  );
+  const triggerFields = useMemo(() => {
+    if (!sourceEntity) return [];
+    const selected = new Set(action.fieldIds);
+    return sourceEntity.fields.filter((field) => {
+      if (!isViewableContextField(field)) return false;
+      // Prefer form fields; keep a wrongly selected tab-link visible so it can
+      // be removed from the task form config.
+      if (triggerTabLinkFieldIds.has(field.id) && !selected.has(field.id)) {
+        return false;
+      }
+      return true;
+    });
+  }, [action.fieldIds, sourceEntity, triggerTabLinkFieldIds]);
 
   const usedRelatedKeys = useMemo(
     () =>
@@ -1814,9 +1862,10 @@ function ViewFieldEditor({
         const targetId = getEntityRelationTargetId(relation);
         const target = targetId ? entityById.get(targetId) : undefined;
         if (!target) return null;
+        const tabLinkIds = getEntityTabLinkFieldIds(target.id, entities);
         const availableFields = target.fields.filter(
           (field) =>
-            isViewableContextField(field) &&
+            isViewableContextField(field, tabLinkIds) &&
             !usedRelatedKeys.has(`${relation.id}:${field.id}`),
         );
         if (availableFields.length === 0) return null;
@@ -1831,15 +1880,16 @@ function ViewFieldEditor({
           availableFields: EntityField[];
         } => item != null,
       );
-  }, [entityById, sourceEntity, usedRelatedKeys]);
+  }, [entities, entityById, sourceEntity, usedRelatedKeys]);
 
   const linkedTabPickers = useMemo(() => {
     if (!sourceEntity) return [];
     return getAskRelatedLinkedTabs(sourceEntity, entities)
       .map(({ tab, target }) => {
+        const tabLinkIds = getEntityTabLinkFieldIds(target.id, entities);
         const availableFields = target.fields.filter(
           (field) =>
-            isViewableContextField(field) &&
+            isViewableContextField(field, tabLinkIds) &&
             !isEntityParentLinkField(field, tab.parentLinkFieldId) &&
             !usedRelatedKeys.has(`tab:${tab.id}:${field.id}`),
         );
@@ -1949,10 +1999,17 @@ function ViewFieldEditor({
     const preferred =
       entities.find((item) => item.id !== sourceEntity.id) ?? entities[0];
     if (!preferred) return;
+    const preferredTabLinks = getEntityTabLinkFieldIds(preferred.id, entities);
     const field =
-      preferred.fields.find(isViewableContextField) ?? preferred.fields[0];
+      preferred.fields.find((item) =>
+        isViewableContextField(item, preferredTabLinks),
+      ) ?? preferred.fields[0];
     if (!field) return;
-    const matches = suggestViewEntityMatches(preferred, sourceEntity);
+    const matches = suggestViewEntityMatches(
+      preferred,
+      sourceEntity,
+      triggerTabLinkFieldIds,
+    );
     if (matches.length === 0) return;
     setEntityFields([
       ...entityFields,
@@ -1987,6 +2044,7 @@ function ViewFieldEditor({
         selectedIds={action.fieldIds}
         title="Показать в форме задачи"
         hint="Только просмотр — чтобы заполнять другие поля на их основе"
+        tabLinkFieldIds={triggerTabLinkFieldIds}
         onChange={setFieldIds}
       />
 
@@ -2155,10 +2213,15 @@ function ViewFieldEditor({
             <div className="flex flex-col gap-2">
               {entityFields.map((item) => {
                 const target = entityById.get(item.entityId) ?? null;
+                const targetTabLinks = target
+                  ? getEntityTabLinkFieldIds(target.id, entities)
+                  : new Set<string>();
                 const targetFields =
-                  target?.fields.filter(isViewableContextField) ?? [];
-                const triggerMatchFields = sourceEntity.fields.filter(
-                  isViewableContextField,
+                  target?.fields.filter((field) =>
+                    isViewableContextField(field, targetTabLinks),
+                  ) ?? [];
+                const triggerMatchFields = sourceEntity.fields.filter((field) =>
+                  isViewableContextField(field, triggerTabLinkFieldIds),
                 );
                 return (
                   <div
@@ -2177,12 +2240,18 @@ function ViewFieldEditor({
                               updateEntityField(item.id, { entityId });
                               return;
                             }
+                            const nextTabLinks = getEntityTabLinkFieldIds(
+                              nextTarget.id,
+                              entities,
+                            );
                             const nextField =
-                              nextTarget.fields.find(isViewableContextField) ??
-                              nextTarget.fields[0];
+                              nextTarget.fields.find((field) =>
+                                isViewableContextField(field, nextTabLinks),
+                              ) ?? nextTarget.fields[0];
                             const matches = suggestViewEntityMatches(
                               nextTarget,
                               sourceEntity,
+                              triggerTabLinkFieldIds,
                             );
                             updateEntityField(item.id, {
                               entityId,
@@ -2316,29 +2385,52 @@ function ViewFieldEditor({
   );
 }
 
+function fieldPickerLabel(
+  field: EntityField,
+  tabLinkFieldIds?: ReadonlySet<string>,
+  duplicateNames?: ReadonlySet<string>,
+) {
+  const base = getEntityFieldDisplayName(field);
+  if (tabLinkFieldIds?.has(field.id)) return `${base} · вкладка`;
+  if (duplicateNames?.has(base) && !field.showOnRecord) {
+    return `${base} · скрытое`;
+  }
+  return base;
+}
+
 function RequireFieldsEditor({
   fields,
   selectedIds,
   onChange,
   title,
   hint,
+  tabLinkFieldIds,
 }: {
   fields: EntityField[];
   selectedIds: string[];
   onChange: (fieldIds: string[]) => void;
   title: string;
   hint?: string;
+  tabLinkFieldIds?: ReadonlySet<string>;
 }) {
-  const options = useMemo<EntityListOption[]>(
-    () =>
-      fields.map((field) => ({
-        id: field.id,
-        name: getEntityFieldDisplayName(field),
-        color: "#94a3b8",
-        parentOptionId: null,
-      })),
-    [fields],
-  );
+  const options = useMemo<EntityListOption[]>(() => {
+    const nameCounts = new Map<string, number>();
+    for (const field of fields) {
+      const name = getEntityFieldDisplayName(field);
+      nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    }
+    const duplicateNames = new Set(
+      [...nameCounts.entries()]
+        .filter(([, count]) => count > 1)
+        .map(([name]) => name),
+    );
+    return fields.map((field) => ({
+      id: field.id,
+      name: fieldPickerLabel(field, tabLinkFieldIds, duplicateNames),
+      color: "#94a3b8",
+      parentOptionId: null,
+    }));
+  }, [fields, tabLinkFieldIds]);
   const knownIds = useMemo(
     () => new Set(options.map((option) => option.id)),
     [options],

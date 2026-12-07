@@ -75,6 +75,24 @@ export const stagePaymentBindings = [
   },
   {
     section: "details",
+    key: "acceptance",
+    title: "Приёмка этапа, дней",
+    kind: "number",
+  },
+  {
+    section: "details",
+    key: "acceptanceKind",
+    title: "Тип приёмки, дни",
+    kind: "list",
+  },
+  {
+    section: "details",
+    key: "businessAcceptance",
+    title: "Рабочие дни приёмки",
+    kind: "option",
+  },
+  {
+    section: "details",
     key: "deferral",
     title: "Срок отсрочки",
     kind: "number",
@@ -88,7 +106,7 @@ export const stagePaymentBindings = [
   {
     section: "details",
     key: "businessDays",
-    title: "Рабочие дни",
+    title: "Рабочие дни отсрочки",
     kind: "option",
   },
 ] as const satisfies readonly Slot[];
@@ -112,7 +130,9 @@ export function paymentBindingOptions(
     const sourceId =
       slot.section === "order"
         ? settings.stage.order
-        : settings.details.deferralKind;
+        : slot.key === "businessAcceptance"
+          ? settings.details.acceptanceKind
+          : settings.details.deferralKind;
     const source = owner.fields.find((field) => field.id === sourceId);
     return source
       ? resolveEntityListFieldOptions(source, entities).map(({ id, name }) => ({

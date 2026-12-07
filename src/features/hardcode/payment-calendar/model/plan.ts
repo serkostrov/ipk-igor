@@ -14,14 +14,31 @@ function addDays(iso: string, days: number, kind: DaysKind): string {
     : addCalendarDays(iso, days);
 }
 
+/** Дата окончания приёмки = окончание этапа + срок приёмки. */
+export function resolveAcceptanceDate(stage: CalendarStage): string | null {
+  const end = extractIsoDate(stage.endDate);
+  if (!end) return null;
+  return addDays(end, stage.acceptanceDays, stage.acceptanceKind);
+}
+
+/**
+ * Плановая дата аванса в колонке «План. дата»:
+ * «Дата аванса» + «Приемка этапа, дней» (календарные / рабочие).
+ */
+export function resolveAdvanceDueDate(stage: CalendarStage): string | null {
+  const base = extractIsoDate(stage.advanceDate);
+  if (!base) return null;
+  if (stage.acceptanceDays <= 0) return base;
+  return addDays(base, stage.acceptanceDays, stage.acceptanceKind);
+}
+
 /**
  * Дата постоплаты = окончание этапа + срок приёмки + период отсрочки.
  * Оба периода считаются последовательно, каждый со своим типом дней.
  */
 export function resolvePostpayDate(stage: CalendarStage): string | null {
-  const end = extractIsoDate(stage.endDate);
-  if (!end) return null;
-  const accepted = addDays(end, stage.acceptanceDays, stage.acceptanceKind);
+  const accepted = resolveAcceptanceDate(stage);
+  if (!accepted) return null;
   return addDays(accepted, stage.deferralDays, stage.deferralKind);
 }
 
@@ -74,7 +91,7 @@ export function buildStageParts(stage: CalendarStage): PlannedPart[] {
       key: `${stage.id}:advance`,
       stage,
       kind: "advance",
-      dueDate: extractIsoDate(stage.advanceDate),
+      dueDate: resolveAdvanceDueDate(stage),
       amount: advance,
       amountWithoutVat: advanceNet,
     });

@@ -42,6 +42,7 @@ export type {
   EntityPageRow,
   EntityTimelineConfig,
   EntityTimeTracking,
+  EntityLabels,
   EntityTabFileEntry,
   EntityTabKind,
   EntityMirrorTabResolution,
@@ -132,6 +133,9 @@ export {
   isEntityBrowseView,
   normalizeEntityDefaultView,
   resolveEntityDefaultView,
+  getEntityViewLabel,
+  getEntityTimelineRowsLabel,
+  getEntityRecordDialogTexts,
   getVisibleEntities,
   groupEntityFields,
   isEntityFieldType,
@@ -434,6 +438,14 @@ export {
   recordMatchesOwnScope,
 } from "./model/own-scope";
 export {
+  PROJECT_TASKS_ENTITY_ID,
+  PROJECT_TASKS_SETTER_FIELD_ID,
+  findProjectTaskSetterField,
+  isProjectTasksEntity,
+  isViewerProjectTaskSetter,
+  viewerMayEditProjectTaskRecord,
+} from "./model/project-task-edit-policy";
+export {
   findParentVisibilityLinks,
   recordMatchesParentVisibility,
   resolveEntityTabParentLinkFieldId,
@@ -477,7 +489,10 @@ export {
   type InviteUserInput,
 } from "./api/invite-user-api";
 export { ensureCurrentUserProfile } from "./api/ensure-user-profile-api";
-export { fetchEntityRecordsForEntity } from "./api/entity-records-api";
+export {
+  fetchEntityRecordsForEntity,
+  parseEntityRecordRow,
+} from "./api/entity-records-api";
 export {
   useCurrentUserRecordId,
   useEntityConfig,
@@ -707,6 +722,7 @@ export {
   getEntityTimelineDates,
   getEntityTimelineSetup,
   getTimelineRowOptionFields,
+  withEntityDatePart,
   getTimelineRowTargetEntity,
   type EntityTimelineSetup,
 } from "./model/timeline";
@@ -763,6 +779,7 @@ export {
   removeEntityListOption,
   moveEntityListOption,
   removeEntityRecord,
+  removeEntityRecordsLocal,
   removeEntityTab,
   renameEntityFieldGroup,
   reorderEntityFieldGroups,

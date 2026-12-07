@@ -215,27 +215,42 @@ function matchRule(
   }
 }
 
+/**
+ * Empty nested groups are UI placeholders — they must not count as a match.
+ * Otherwise `match: "any"` + empty group always wins (e.g. payment-request
+ * Draft → «Проверка Глав. бух.» for every initiator role).
+ */
+function isMeaningfulConditionNode(node: AutomationConditionNode): boolean {
+  if (node.kind === "group") {
+    return node.rules.some(isMeaningfulConditionNode);
+  }
+  return true;
+}
+
 function matchNode(
   node: AutomationConditionNode,
   ctx: AutomationConditionEvalContext,
 ): boolean {
   if (node.kind === "group") {
-    if (node.rules.length === 0) return true;
+    const rules = node.rules.filter(isMeaningfulConditionNode);
+    if (rules.length === 0) return false;
     return node.match === "any"
-      ? node.rules.some((rule) => matchRule(rule, ctx))
-      : node.rules.every((rule) => matchRule(rule, ctx));
+      ? rules.some((rule) => matchNode(rule, ctx))
+      : rules.every((rule) => matchNode(rule, ctx));
   }
   return matchRule(node, ctx);
 }
 
-/** Empty rules always match (no constraint). */
+/** Empty rules always match (no constraint). Empty nested groups are ignored. */
 export function matchAutomationConditions(
   conditions: AutomationConditions | null | undefined,
   ctx: AutomationConditionEvalContext,
 ): boolean {
-  if (!conditions || conditions.rules.length === 0) return true;
+  if (!conditions) return true;
+  const rules = conditions.rules.filter(isMeaningfulConditionNode);
+  if (rules.length === 0) return true;
   const resolved = withLookupValues(ctx);
   return conditions.match === "any"
-    ? conditions.rules.some((node) => matchNode(node, resolved))
-    : conditions.rules.every((node) => matchNode(node, resolved));
+    ? rules.some((node) => matchNode(node, resolved))
+    : rules.every((node) => matchNode(node, resolved));
 }

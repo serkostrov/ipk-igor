@@ -43,8 +43,6 @@ import {
   getEntityListParentField,
   getEntityRelationTargetId,
   getEntityTableDisplayColumnNumber,
-  getEntityTableFields,
-  isEntityInternal,
   getEntityUrlHref,
   getVisibleListOptions,
   resolveEntityListFieldOptions,
@@ -95,7 +93,6 @@ import {
   type EntityRecordSortDirection,
 } from "@/entities/entity";
 import {
-  canField,
   readVisibleEntityRecords,
   useCanEntity,
   useCurrentRole,
@@ -114,6 +111,10 @@ import {
   isTkpDeptCalculationsBrowseOnlyRole,
   resolveDdsAmountToneClass,
 } from "@/features/hardcode";
+import {
+  filterVisibleEntityTableColumns,
+  getEntityTableEligibleFields,
+} from "@/features/entity-table-column-prefs";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { pluralRu } from "@/shared/lib/plural";
 import { TreeBranchGuides } from "@/shared/ui/tree-branch-guides";
@@ -258,6 +259,11 @@ type EntityTableViewProps = {
   title: string;
   /** Pencil — quick edit dialog. */
   onEditRecord?: (record: EntityRecord) => void;
+  /**
+   * Per-record edit/delete affordance (e.g. «Задачи»: only постановщик).
+   * When omitted, entity ACL alone decides.
+   */
+  canMutateRecord?: (record: EntityRecord) => boolean;
   /** Row click — open full record (optional). */
   onOpenRecord?: (record: EntityRecord) => void;
   onOpenRelation?: (entityId: string, recordId: string) => void;
@@ -273,6 +279,8 @@ type EntityTableViewProps = {
    * their width while one is resized; overflow enables horizontal scroll.
    */
   columnResizeMode?: boolean;
+  /** Personal hide set (`EntityTableDisplayColumn.id`) from user prefs. */
+  hiddenColumnIds?: ReadonlySet<string>;
 };
 
 function SortIcon({
@@ -376,11 +384,13 @@ function EntityTableViewInner({
   records,
   title,
   onEditRecord,
+  canMutateRecord,
   onOpenRecord,
   onOpenRelation,
   onCreateChildRecord,
   hideFilters = false,
   columnResizeMode = false,
+  hiddenColumnIds,
 }: EntityTableViewProps) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
@@ -475,19 +485,15 @@ function EntityTableViewInner({
       ? 1
       : 0;
   const role = useCurrentRole();
-  const tableFields = useMemo(() => {
-    const fields = getEntityTableFields(entity.fields, {
-      preferArrayOrder: isEntityInternal(entity),
-    }).filter((field) => canField(role, entity.id, field.id, "view"));
-    if (!parentField) return fields;
-    return fields.filter(
-      (field) => field.id !== parentField.id && field.id !== subgroupField?.id,
-    );
-  }, [entity, parentField, role, subgroupField]);
-  const tableColumns = useMemo(
-    () => buildEntityTableDisplayColumns(tableFields),
-    [tableFields],
+  const tableFields = useMemo(
+    () => getEntityTableEligibleFields(entity, role),
+    [entity, role],
   );
+  const tableColumns = useMemo(() => {
+    const columns = buildEntityTableDisplayColumns(tableFields);
+    if (!hiddenColumnIds || hiddenColumnIds.size === 0) return columns;
+    return filterVisibleEntityTableColumns(columns, hiddenColumnIds);
+  }, [hiddenColumnIds, tableFields]);
 
   const columnResizeScopeKey = `${entity.id}:${tableColumns.length}:${columnResizeMode ? 1 : 0}`;
   const [activeColumnResizeScopeKey, setActiveColumnResizeScopeKey] =
@@ -2111,7 +2117,8 @@ function EntityTableViewInner({
                                 {hierarchyMeta?.childCount ?? 0}
                               </span>
                             ) : null}
-                            {onEditRecord ? (
+                            {onEditRecord &&
+                            (canMutateRecord?.(record) ?? true) ? (
                               <Button
                                 type="button"
                                 variant="ghost"
@@ -2123,7 +2130,8 @@ function EntityTableViewInner({
                                 <Pencil className="size-3.5" />
                               </Button>
                             ) : null}
-                            {canDelete ? (
+                            {canDelete &&
+                            (canMutateRecord?.(record) ?? true) ? (
                               <Button
                                 type="button"
                                 variant="ghost"

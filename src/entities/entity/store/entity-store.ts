@@ -5,7 +5,10 @@ import { notifyError } from "@/shared/lib/notify";
 import { formatDateDisplay } from "@/shared/lib/format-date";
 import { withTimeout } from "@/shared/lib/with-timeout";
 import { purgeFieldFromAutomations } from "@/entities/automation/store/automation-store";
-import { syncEntityMenuItems } from "@/entities/menu";
+import {
+  removeEntityLinkedMenuItem,
+  syncEntityMenuItems,
+} from "@/entities/menu";
 import {
   deleteNotificationsForRecords,
   purgeFieldFromNotificationRules,
@@ -384,6 +387,9 @@ function applyRemoteStructureDelete(entityId: string) {
   setLocalConfig({
     entities: config.entities.filter((item) => item.id !== entityId),
   });
+  // Drop only this entity's menu item — never prune the whole tree against a
+  // partial catalog (that emptied folders and re-added roots as circle-help).
+  removeEntityLinkedMenuItem(entityId);
   syncEntityMenuItems(menuLabels(config.entities));
 }
 
@@ -966,6 +972,7 @@ export function addEntity(data: {
   description: string;
   views?: Entity["views"];
   defaultView?: Entity["defaultView"];
+  labels?: Entity["labels"];
 }) {
   const views = data.views ?? ["table"];
   const entity = normalizeEntity({
@@ -975,6 +982,7 @@ export function addEntity(data: {
     description: data.description,
     views,
     defaultView: normalizeEntityDefaultView(views, data.defaultView),
+    labels: data.labels ?? null,
     fields: [createEntityNameField(createId("field"))],
     headerFieldId: null,
     kanbanFieldId: null,
@@ -1016,6 +1024,7 @@ export function cloneEntity(
     description: string;
     views?: Entity["views"];
     defaultView?: Entity["defaultView"];
+    labels?: Entity["labels"];
   },
 ) {
   const plan = buildClonedEntityPlan(sourceId, config.entities, data);
@@ -1240,6 +1249,7 @@ export function updateEntity(
       | "nameTemplate"
       | "views"
       | "defaultView"
+      | "labels"
       | "recordColumns"
       | "recordsDisplay"
       | "tableParentFieldId"
@@ -1305,6 +1315,9 @@ export async function removeEntity(id: string): Promise<void> {
     }
   }
 
+  for (const entityId of removeIds) {
+    removeEntityLinkedMenuItem(entityId);
+  }
   persistStructure({
     entities: config.entities.filter((entity) => !removeIds.has(entity.id)),
   });
@@ -3998,6 +4011,22 @@ async function saveRecord(
     }
     setEntityRecordValuesLocal(patch.entityId, patch.recordId, patch.values);
   }
+}
+
+/**
+ * Drop already-deleted records from local state — after a server-side
+ * cascade that ran outside `removeEntityRecord`. No remote call.
+ */
+export function removeEntityRecordsLocal(recordIds: Iterable<string>) {
+  const removed = new Set(recordIds);
+  if (removed.size === 0) return;
+  const entities = config.entities.map((entity) => {
+    const records = entity.records.filter((record) => !removed.has(record.id));
+    return records.length === entity.records.length
+      ? entity
+      : { ...entity, records };
+  });
+  setLocalConfig({ entities });
 }
 
 /** In-memory record values only (no remote persist). Reflects a confirmed save. */

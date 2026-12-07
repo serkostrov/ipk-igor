@@ -33,6 +33,9 @@ export type ContractPaymentSettings = {
     | "deferral"
     | "deferralKind"
     | "businessDays"
+    | "acceptance"
+    | "acceptanceKind"
+    | "businessAcceptance"
   >;
   contract: Fields<
     "deal" | "net" | "gross" | "vat" | "legal" | "counterparty"
