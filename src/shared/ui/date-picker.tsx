@@ -104,6 +104,8 @@ type DatePickerProps = {
   "aria-label"?: string;
   className?: string;
   disabled?: boolean;
+  /** Inclusive min `YYYY-MM-DD` — earlier days are not selectable. */
+  min?: string;
   /** Inclusive max `YYYY-MM-DD` — later days are not selectable. */
   max?: string;
 };
@@ -116,6 +118,7 @@ export function DatePicker({
   "aria-label": ariaLabel,
   className,
   disabled = false,
+  min,
   max,
 }: DatePickerProps) {
   const selected = parseISODate(value);
@@ -259,15 +262,17 @@ export function DatePicker({
             const isSelected = selected ? isSameDay(day, selected) : false;
             const isToday = isSameDay(day, today);
             const iso = toISODate(day);
+            const beforeMin = Boolean(min && iso < min);
             const afterMax = Boolean(max && iso > max);
+            const outOfRange = beforeMin || afterMax;
 
             return (
               <button
                 key={day.toISOString()}
                 type="button"
-                disabled={afterMax}
+                disabled={outOfRange}
                 onClick={() => {
-                  if (afterMax) return;
+                  if (outOfRange) return;
                   onChange(iso);
                   setOpen(false);
                 }}
@@ -276,9 +281,9 @@ export function DatePicker({
                   !inMonth && "text-muted-foreground/40",
                   inMonth &&
                     !isSelected &&
-                    !afterMax &&
+                    !outOfRange &&
                     "text-foreground hover:bg-muted",
-                  afterMax && "cursor-not-allowed text-muted-foreground/35",
+                  outOfRange && "cursor-not-allowed text-muted-foreground/35",
                   isToday && !isSelected && "ring-1 ring-primary/35 ring-inset",
                   isSelected &&
                     "bg-primary font-medium text-primary-foreground hover:bg-primary/90",
@@ -308,8 +313,14 @@ export function DatePicker({
             variant="ghost"
             size="sm"
             className="text-primary hover:bg-primary/10 hover:text-primary"
+            disabled={Boolean(
+              (min && toISODate(today) < min) ||
+              (max && toISODate(today) > max),
+            )}
             onClick={() => {
               const next = toISODate(today);
+              if (min && next < min) return;
+              if (max && next > max) return;
               onChange(next);
               setVisibleMonth(startOfMonth(today));
               setOpen(false);

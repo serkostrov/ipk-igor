@@ -8,6 +8,7 @@ import { NotificationSettings } from "@/features/manage-notifications";
 import { RoleSettings } from "@/features/manage-roles";
 import { TimesheetSettings } from "@/features/hardcode/project-timesheet";
 import { DdsSettings } from "@/features/hardcode/finance-dashboards/ui/DdsSettings";
+import { WorkCalendarSettings } from "@/features/manage-work-calendar";
 import { CodexSettings, fetchCodexStatus } from "@/features/connect-codex";
 import {
   SETTINGS_TAB_IDS,
@@ -67,6 +68,9 @@ function SettingsTabsList({ tabs }: { tabs: SettingsTab[] }) {
         {tabs.includes("finance") ? (
           <TabsTrigger value="finance">ДДС</TabsTrigger>
         ) : null}
+        {tabs.includes("calendar") ? (
+          <TabsTrigger value="calendar">Календарь</TabsTrigger>
+        ) : null}
         {tabs.includes("codex") ? (
           <TabsTrigger value="codex">Codex</TabsTrigger>
         ) : null}
@@ -107,6 +111,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canRoles = useCanSettingsTab("roles");
   const canTimesheet = useCanSettingsTab("timesheet");
   const canFinance = useCanSettingsTab("finance");
+  const canCalendar = useCanSettingsTab("calendar");
   const roleId = useCurrentRole()?.id;
   const userId = useSessionUser()?.id;
   const codexStatus = useAsyncValue(
@@ -150,6 +155,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "roles") return canRoles;
       if (tab === "timesheet") return canTimesheet;
       if (tab === "finance") return canFinance;
+      if (tab === "calendar") return canCalendar;
       return false;
     });
     if (canCodex) allowedTabs.push("codex");
@@ -162,6 +168,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canRoles,
     canTimesheet,
     canFinance,
+    canCalendar,
     canCodex,
   ]);
 
@@ -392,6 +399,20 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
             </SettingsTabPanel>
           </TabsContent>
         ) : null}
+
+        {canCalendar ? (
+          <TabsContent
+            value="calendar"
+            className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          >
+            <SettingsTabPanel>
+              <WorkCalendarSettings
+                leading={<SettingsTabsList tabs={tabs} />}
+              />
+            </SettingsTabPanel>
+          </TabsContent>
+        ) : null}
+
         {canCodex && currentCodexStatus ? (
           <TabsContent
             value="codex"

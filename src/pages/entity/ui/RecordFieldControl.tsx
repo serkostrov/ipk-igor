@@ -10,6 +10,7 @@ import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, useCurrentRole } from "@/entities/access";
 import {
   createEntityDraftRecord,
+  DaysCountControl,
   getEntityRecordById,
   getRelationGroupsLevelEntityId,
   ListSelect,
@@ -32,6 +33,9 @@ import {
   isValidEntityEmail,
   resolveTkpGipDepartmentRecordId,
   coerceEntityDatetimeStoredValue,
+  clampNumberInputToRestrictionMax,
+  getDatetimeRestrictionMinDate,
+  getNumberRestrictionMaxValue,
   useTkpGipExtrasResolver,
   useTkpGipLeadContext,
   entityNumberInputPlaceholder,
@@ -612,6 +616,24 @@ export function RecordFieldControl({
     );
   }
 
+  if (field.type === "daysCount") {
+    return (
+      <div className="flex flex-col gap-2">
+        {labelNode}
+        {hint ? (
+          <span className="text-xs text-muted-foreground">{hint}</span>
+        ) : null}
+        <DaysCountControl
+          id={id}
+          value={value}
+          config={field.daysCount}
+          aria-label={label}
+          onChange={onChange}
+        />
+      </div>
+    );
+  }
+
   if (field.type === "relation" || field.type === "belonging") {
     const belongingTarget =
       field.type === "belonging"
@@ -755,6 +777,15 @@ export function RecordFieldControl({
     const schedule = resolveEntityScheduleFields(entity);
     const isScheduleEnd = schedule?.endField.id === field.id;
     const scheduleCaption = isScheduleEnd ? "связан с длительностью" : null;
+    const draftForRestrictions = createEntityDraftRecord(
+      values ?? { [field.id]: value },
+      recordId,
+    );
+    const minDate = getDatetimeRestrictionMinDate(field, {
+      ctx,
+      entity,
+      record: draftForRestrictions,
+    });
 
     return (
       <div className="flex flex-col gap-2">
@@ -777,9 +808,11 @@ export function RecordFieldControl({
             <DatePicker
               id={`${id}-date`}
               value={date}
+              min={minDate ?? undefined}
               max={maxDate}
               aria-label={`${label}: дата`}
               onChange={(next) => {
+                if (minDate && next && next < minDate) return;
                 if (maxDate && next && next > maxDate) return;
                 onChange(joinDatetime(next, time));
               }}
@@ -795,9 +828,11 @@ export function RecordFieldControl({
           <DatePicker
             id={`${id}-date`}
             value={date}
+            min={minDate ?? undefined}
             max={maxDate}
             aria-label={label}
             onChange={(next) => {
+              if (minDate && next && next < minDate) return;
               if (maxDate && next && next > maxDate) return;
               onChange(next);
             }}
@@ -871,6 +906,16 @@ export function RecordFieldControl({
     const unit = field.unitSuffix?.trim() || null;
     // Keep placeholder/value clear of the unit suffix (e.g. «раб. дн.»).
     const unitPadCh = unit ? Math.max(5, unit.length + 2.5) : 0;
+    const decimals = getEntityFieldFractionDigits(field);
+    const draftForRestrictions = createEntityDraftRecord(
+      values ?? { [field.id]: value },
+      recordId,
+    );
+    const maxValue = getNumberRestrictionMaxValue(field, {
+      ctx,
+      entity,
+      record: draftForRestrictions,
+    });
     return (
       <div className="flex flex-col gap-2">
         {labelNode}
@@ -888,9 +933,10 @@ export function RecordFieldControl({
             style={unit ? { paddingRight: `${unitPadCh}ch` } : undefined}
             onChange={(event) =>
               onChange(
-                normalizeEntityDecimalInput(
-                  event.target.value,
-                  getEntityFieldFractionDigits(field),
+                clampNumberInputToRestrictionMax(
+                  normalizeEntityDecimalInput(event.target.value, decimals),
+                  maxValue,
+                  decimals,
                 ),
               )
             }

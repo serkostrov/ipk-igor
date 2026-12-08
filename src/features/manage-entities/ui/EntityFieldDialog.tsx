@@ -35,6 +35,7 @@ import {
   ConditionBuilder,
   DEFAULT_ENTITY_FIELD_GROUP,
   ENTITY_FIELD_TYPE_GROUPS,
+  createDefaultDaysCountConfig,
   getEntityFieldDisplayName,
   getEntityFieldTypeLabel,
   getEntityListSourceCandidates,
@@ -85,10 +86,13 @@ import {
 } from "@/shared/ui/setting-controls";
 import { TemplateFieldInput } from "@/features/manage-automations/ui/TemplateFieldInput";
 import { DeadlineSettings } from "./DeadlineSettings";
+import { DatetimeRestrictionsSettings } from "./DatetimeRestrictionsSettings";
+import { NumberRestrictionsSettings } from "./NumberRestrictionsSettings";
 import {
   DefaultValueSettings,
   MANUAL_COMPUTED_DESCRIPTION,
 } from "./DefaultValueSettings";
+import { DaysCountSettings } from "./DaysCountSettings";
 import { FormulaSettings } from "./FormulaSettings";
 import { LookupSettings } from "./LookupSettings";
 import { RelationFilterSettings } from "./RelationFilterSettings";
@@ -146,7 +150,7 @@ export type EntityFieldFormData = {
    * Empty — titles are entered per record.
    */
   nameTemplate: string;
-  /** Formula, rollup, lookup, default value, relation filter, deadline… */
+  /** Formula, rollup, lookup, default value, relation filter, deadline, restrictions… */
   settings: EntityFieldTypeSettings;
 };
 
@@ -1943,6 +1947,9 @@ function EntityFieldForm({
       return;
     }
     setType(resolved);
+    if (resolved === "daysCount" && typeSettings.daysCount == null) {
+      patchTypeSettings({ daysCount: createDefaultDaysCountConfig() });
+    }
     if (resolved !== "number") {
       setUseAsSum(false);
       setSumFieldIds([]);
@@ -2363,6 +2370,12 @@ function EntityFieldForm({
                     onChange={setDecimals}
                   />
                 ) : null}
+                {type === "daysCount" ? (
+                  <DaysCountSettings
+                    value={typeSettings.daysCount}
+                    onChange={(daysCount) => patchTypeSettings({ daysCount })}
+                  />
+                ) : null}
                 {type === "lookup" ? (
                   <LookupSettings
                     entity={currentEntity}
@@ -2516,6 +2529,17 @@ function EntityFieldForm({
                     onCheckedChange={setIncludeInTotal}
                   />
                 ) : null}
+                {effectiveType === "number" ? (
+                  <NumberRestrictionsSettings
+                    entity={currentEntity}
+                    entities={entities}
+                    fieldId={field?.id ?? null}
+                    value={typeSettings.numberRestrictions}
+                    onChange={(numberRestrictions) =>
+                      patchTypeSettings({ numberRestrictions })
+                    }
+                  />
+                ) : null}
                 {type === "formula" ? (
                   <SettingSwitch
                     id="entity-field-formula-show-on-create"
@@ -2578,6 +2602,12 @@ function EntityFieldForm({
                           )
                         : decimals
                     }
+                    daysCountConfig={
+                      defaultValueControlType === "daysCount"
+                        ? (lookupDefaultTarget?.field.daysCount ??
+                          typeSettings.daysCount)
+                        : null
+                    }
                     relationOptions={computedDefaultRelationOptions}
                     relationMultiple={
                       defaultValueControlType === "belonging"
@@ -2609,6 +2639,17 @@ function EntityFieldForm({
                     onChange={(deadline) => patchTypeSettings({ deadline })}
                   />
                 ) : null}
+                {isDatetimeType ? (
+                  <DatetimeRestrictionsSettings
+                    entity={currentEntity}
+                    entities={entities}
+                    fieldId={field?.id ?? null}
+                    value={typeSettings.datetimeRestrictions}
+                    onChange={(datetimeRestrictions) =>
+                      patchTypeSettings({ datetimeRestrictions })
+                    }
+                  />
+                ) : null}
                 {effectiveType === "boolean" ? (
                   <SettingSwitch
                     id="entity-field-boolean-inline"
@@ -2630,6 +2671,7 @@ function EntityFieldForm({
                     listAllowOther={field?.listAllowOther ?? false}
                     listUseColors={listPresentation?.listUseColors ?? false}
                     decimals={decimals}
+                    daysCountConfig={typeSettings.daysCount}
                     relationOptions={relationDefaultOptions}
                     relationMultiple={
                       effectiveType === "belonging" ? false : relationMultiple

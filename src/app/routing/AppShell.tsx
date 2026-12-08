@@ -16,6 +16,7 @@ import {
 import { initMenuConfig, useMenuConfig, useMenuStatus } from "@/entities/menu";
 import { initAutomationConfig } from "@/entities/automation";
 import { initNotificationConfig } from "@/entities/notification";
+import { initWorkCalendarConfig } from "@/entities/work-calendar";
 import {
   canEntity,
   getRolesConfig,
@@ -210,6 +211,9 @@ export function AppShell() {
         if (isSupabaseConfigured) {
           void initAutomationConfig();
           void initNotificationConfig();
+          void initWorkCalendarConfig();
+        } else {
+          void initWorkCalendarConfig();
         }
 
         await withTimeout(

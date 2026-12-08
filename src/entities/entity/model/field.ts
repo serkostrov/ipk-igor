@@ -12,6 +12,10 @@ export type EntityFieldType =
   | "numberSum"
   | "boolean"
   | "datetime"
+  /**
+   * Day count with calendar/work kind (JSON `{days, kind}`).
+   */
+  | "daysCount"
   | "time"
   | "period"
   | "phone"
@@ -56,6 +60,7 @@ export const ENTITY_FIELD_TYPE_OPTIONS: Array<{
   { value: "number", label: "Число" },
   { value: "boolean", label: "Да/Нет" },
   { value: "datetime", label: "Дата" },
+  { value: "daysCount", label: "Количество дней" },
   { value: "time", label: "Время" },
   { value: "period", label: "Период" },
   { value: "phone", label: "Телефон" },
@@ -90,6 +95,7 @@ export const ENTITY_FIELD_TYPE_GROUPS: Array<{
       "number",
       "boolean",
       "datetime",
+      "daysCount",
       "time",
       "period",
       "phone",
@@ -122,7 +128,8 @@ export function isEntityStructuredFieldType(type: EntityFieldType) {
     type === "file" ||
     type === "dependencies" ||
     type === "relationGroups" ||
-    type === "period"
+    type === "period" ||
+    type === "daysCount"
   );
 }
 
@@ -186,7 +193,9 @@ export function isEntityUnitFieldType(type: EntityFieldType) {
 
 /** Types with numeric values: number filters, column totals, numeric widths. */
 export function isEntityNumericFieldType(type: EntityFieldType) {
-  return type === "numberSum" || isEntityUnitFieldType(type);
+  return (
+    type === "numberSum" || type === "daysCount" || isEntityUnitFieldType(type)
+  );
 }
 
 /** Declared formula result kind (`"number"` when unset / not a formula). */
@@ -693,6 +702,105 @@ export function entityFieldInputType(type: EntityFieldType) {
   return "text";
 }
 
+/** Calendar vs work days for `daysCount` fields. */
+export type EntityDaysCountDayKind = "calendar" | "work";
+
+export type EntityDaysCountValue = {
+  days: number;
+  kind: EntityDaysCountDayKind;
+};
+
+export type EntityDaysCountConfig = {
+  /** When true, the form asks calendar vs work; otherwise uses `defaultDayKind`. */
+  askDayKind: boolean;
+  /** Kind when the ask toggle is off (and initial kind when ask is on). */
+  defaultDayKind: EntityDaysCountDayKind;
+};
+
+export const ENTITY_DAYS_COUNT_KIND_OPTIONS: Array<{
+  value: EntityDaysCountDayKind;
+  label: string;
+}> = [
+  { value: "calendar", label: "Календарные" },
+  { value: "work", label: "Рабочие" },
+];
+
+export function createDefaultDaysCountConfig(): EntityDaysCountConfig {
+  return { askDayKind: false, defaultDayKind: "work" };
+}
+
+export function getDaysCountDayKindLabel(kind: EntityDaysCountDayKind) {
+  return (
+    ENTITY_DAYS_COUNT_KIND_OPTIONS.find((item) => item.value === kind)?.label ??
+    kind
+  );
+}
+
+export function parseEntityDaysCount(
+  value: string | undefined,
+): EntityDaysCountValue | null {
+  const raw = value?.trim() ?? "";
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return null;
+    const record = parsed as Record<string, unknown>;
+    const daysRaw =
+      typeof record.days === "number"
+        ? record.days
+        : typeof record.days === "string"
+          ? Number(record.days)
+          : NaN;
+    if (!Number.isFinite(daysRaw)) return null;
+    const kind =
+      record.kind === "calendar" || record.kind === "work" ? record.kind : null;
+    if (!kind) return null;
+    return { days: Math.trunc(daysRaw), kind };
+  } catch {
+    // Plain integer leftover → work days.
+    const asNumber = Number(raw.replace(",", "."));
+    if (!Number.isFinite(asNumber)) return null;
+    return { days: Math.trunc(asNumber), kind: "work" };
+  }
+}
+
+export function serializeEntityDaysCount(
+  value: EntityDaysCountValue | null | undefined,
+): string {
+  if (!value || !Number.isFinite(value.days)) return "";
+  return JSON.stringify({
+    days: Math.trunc(value.days),
+    kind: value.kind === "calendar" ? "calendar" : "work",
+  });
+}
+
+export function isEntityDaysCountFilled(value: string | undefined) {
+  return parseEntityDaysCount(value) != null;
+}
+
+/** e.g. `5 раб.` / `3 кал.` */
+export function formatEntityDaysCountDisplay(value: string | undefined) {
+  const parsed = parseEntityDaysCount(value);
+  if (!parsed) return "—";
+  const kindShort = parsed.kind === "work" ? "раб." : "кал.";
+  return `${parsed.days} ${kindShort}`;
+}
+
+export function normalizeDaysCountConfig(
+  value: unknown,
+): EntityDaysCountConfig | undefined {
+  if (typeof value !== "object" || value == null || Array.isArray(value)) {
+    return undefined;
+  }
+  const raw = value as Record<string, unknown>;
+  const defaultDayKind: EntityDaysCountDayKind =
+    raw.defaultDayKind === "calendar" ? "calendar" : "work";
+  return {
+    askDayKind: raw.askDayKind === true,
+    defaultDayKind,
+  };
+}
+
 /** Clamp unknown → 0…max (default 2). */
 export function normalizeEntityNumberDecimals(
   value: unknown,
@@ -916,15 +1024,39 @@ export function formatEntityNumberSumDisplay(
 
 /** Normalize a typed value before storing it (phone «+», decimal comma). */
 export function normalizeEntityFieldInputValue(
-  field: { type: EntityFieldType; decimals?: EntityNumberDecimals },
+  field: {
+    type: EntityFieldType;
+    decimals?: EntityNumberDecimals;
+    daysCount?: EntityDaysCountConfig;
+  },
   value: string,
 ): string {
   if (field.type === "phone") return normalizeEntityPhoneValue(value);
   if (field.type === "number") {
+    // Mapping from `daysCount` may pass JSON `{days, kind}` (not plain numbers).
+    const trimmed = value.trim();
+    if (trimmed.startsWith("{")) {
+      const daysCount = parseEntityDaysCount(trimmed);
+      if (daysCount) {
+        return normalizeEntityDecimalInput(
+          String(daysCount.days),
+          normalizeEntityNumberDecimals(field.decimals),
+        );
+      }
+    }
     return normalizeEntityDecimalInput(
       value,
       normalizeEntityNumberDecimals(field.decimals),
     );
+  }
+  if (field.type === "daysCount") {
+    const parsed = parseEntityDaysCount(value);
+    if (!parsed) return "";
+    const kind =
+      field.daysCount && !field.daysCount.askDayKind
+        ? field.daysCount.defaultDayKind
+        : parsed.kind;
+    return serializeEntityDaysCount({ days: parsed.days, kind });
   }
   if (field.type === "datetime") {
     // Collapse legacy period JSON to a single ISO date when saving.
@@ -1016,6 +1148,7 @@ export function formatEntityScalarFieldValue(
     return formatDatetimeOrDash(normalized);
   }
   if (type === "period") return formatEntityPeriodDisplay(raw);
+  if (type === "daysCount") return formatEntityDaysCountDisplay(raw);
   if (type === "time") {
     const match = /^(\d{1,2}):(\d{2})$/.exec(raw);
     if (!match) return raw.length > 0 ? raw : "—";

@@ -285,8 +285,8 @@ export function DateRangePicker({
 
         <p className="px-3 pt-2 text-[11px] text-muted-foreground">
           {selectingEnd
-            ? "Выберите дату окончания"
-            : "Выберите дату начала, затем окончания"}
+            ? "Выберите конец периода или ещё раз этот же день"
+            : "Один день — два клика по дате. Период — начало, затем конец"}
         </p>
 
         <div className="grid grid-cols-7 gap-0.5 px-3 pt-1">
@@ -316,16 +316,16 @@ export function DateRangePicker({
                 type="button"
                 onClick={() => pickDay(day)}
                 className={cn(
-                  "relative flex size-8 items-center justify-center text-sm transition-colors",
+                  "relative flex size-8 items-center justify-center rounded-[min(var(--radius-md),10px)] text-sm transition-colors",
                   !inMonth && "text-muted-foreground/40",
                   inMonth &&
                     !isEdge &&
                     !inRange &&
                     "text-foreground hover:bg-muted",
-                  inRange && "bg-primary/10 text-foreground",
+                  inRange && "rounded-none bg-primary/10 text-foreground",
                   isToday && !isEdge && "ring-1 ring-primary/35 ring-inset",
                   isEdge &&
-                    "rounded-[min(var(--radius-md),10px)] bg-primary font-medium text-primary-foreground hover:bg-primary/90",
+                    "bg-primary font-medium text-primary-foreground hover:bg-primary/90",
                   isStart &&
                     endT != null &&
                     startT !== endT &&
@@ -334,7 +334,6 @@ export function DateRangePicker({
                     startT != null &&
                     startT !== endT &&
                     "rounded-l-none",
-                  inRange && "rounded-none",
                 )}
               >
                 {day.getDate()}
@@ -357,21 +356,39 @@ export function DateRangePicker({
           >
             Очистить
           </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-primary hover:bg-primary/10 hover:text-primary"
-            onClick={() => {
-              const iso = toISODate(today);
-              onChange({ start: iso, end: iso });
-              setDraftStart(null);
-              setVisibleMonth(startOfMonth(today));
-              setOpen(false);
-            }}
-          >
-            Сегодня
-          </Button>
+          <div className="flex items-center gap-1">
+            {draftStart ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground hover:bg-muted"
+                onClick={() => {
+                  const iso = toISODate(draftStart);
+                  onChange({ start: iso, end: iso });
+                  setDraftStart(null);
+                  setOpen(false);
+                }}
+              >
+                Только этот день
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="text-primary hover:bg-primary/10 hover:text-primary"
+              onClick={() => {
+                const iso = toISODate(today);
+                onChange({ start: iso, end: iso });
+                setDraftStart(null);
+                setVisibleMonth(startOfMonth(today));
+                setOpen(false);
+              }}
+            >
+              Сегодня
+            </Button>
+          </div>
         </div>
       </PopoverContent>
     </Popover>

@@ -1,6 +1,7 @@
 import {
   canEntityFieldAllowManualInput,
   compileFormulaText,
+  createDefaultDaysCountConfig,
   emptyEntityRelationGroupsConfig,
   formulaToDisplay,
   getEntityFormulaOperands,
@@ -13,11 +14,14 @@ import {
   suggestFormulaResultType,
   type Entity,
   type EntityDeadlineConfig,
+  type EntityDatetimeRestrictionsConfig,
+  type EntityNumberRestrictionsConfig,
   type EntityDependenciesConfig,
   type EntityField,
   type EntityFieldDefaultValue,
   type EntityFieldType,
   type EntityFormulaResultType,
+  type EntityDaysCountConfig,
   type EntityLookupConfig,
   type EntityNumberDecimals,
   type EntityNumberSignColor,
@@ -35,11 +39,14 @@ export type EntityFieldTypeSettings = Pick<
   | "rollup"
   | "lookup"
   | "relatedTimeHours"
+  | "daysCount"
   | "dependencies"
   | "relationGroups"
   | "defaultValue"
   | "relationFilter"
   | "deadline"
+  | "datetimeRestrictions"
+  | "numberRestrictions"
   | "numberDisplay"
   | "numberSignColor"
   | "allowManualInput"
@@ -61,11 +68,14 @@ export type FieldTypeSettingsDraft = {
   rollup: EntityRollupConfig | null;
   lookup: EntityLookupConfig | null;
   relatedTimeHours: EntityRelatedTimeHoursConfig | null;
+  daysCount: EntityDaysCountConfig | null;
   dependencies: EntityDependenciesConfig;
   relationGroups: EntityRelationGroupsConfig;
   defaultValue: EntityFieldDefaultValue | null;
   relationFilter: EntityRelationFilter | null;
   deadline: EntityDeadlineConfig | null;
+  datetimeRestrictions: EntityDatetimeRestrictionsConfig | null;
+  numberRestrictions: EntityNumberRestrictionsConfig | null;
   progress: boolean;
   signColor: EntityNumberSignColor | null;
 };
@@ -84,6 +94,7 @@ const DEFAULT_VALUE_TYPES = new Set<EntityFieldType>([
   "number",
   "boolean",
   "datetime",
+  "daysCount",
   "time",
   "period",
   "phone",
@@ -107,6 +118,7 @@ export function isEntityNumericSettingsType(
   type: EntityFieldType,
   formulaResultType: EntityFormulaResultType = "number",
 ) {
+  if (type === "daysCount") return false;
   if (type === "formula" && formulaResultType === "date") return false;
   return isEntityNumericFieldType(type);
 }
@@ -195,6 +207,7 @@ export function createFieldTypeSettingsDraft(
     rollup: field?.rollup ?? null,
     lookup: field?.lookup ?? null,
     relatedTimeHours: field?.relatedTimeHours ?? null,
+    daysCount: field?.daysCount ?? null,
     dependencies: field?.dependencies ?? { sameFieldId: null },
     relationGroups: field?.relationGroups
       ? {
@@ -213,6 +226,8 @@ export function createFieldTypeSettingsDraft(
     defaultValue: field?.defaultValue ?? null,
     relationFilter: field?.relationFilter ?? null,
     deadline: field?.deadline ?? null,
+    datetimeRestrictions: field?.datetimeRestrictions ?? null,
+    numberRestrictions: field?.numberRestrictions ?? null,
     progress: field?.numberDisplay === "progress",
     signColor: field?.numberSignColor ?? null,
   };
@@ -324,6 +339,10 @@ export function resolveFieldTypeSettings(
       type === "relatedTimeHours"
         ? (draft.relatedTimeHours ?? undefined)
         : undefined,
+    daysCount:
+      type === "daysCount"
+        ? (draft.daysCount ?? createDefaultDaysCountConfig())
+        : undefined,
     dependencies: type === "dependencies" ? draft.dependencies : undefined,
     relationGroups:
       type === "relationGroups" ? draft.relationGroups : undefined,
@@ -331,6 +350,12 @@ export function resolveFieldTypeSettings(
     relationFilter:
       type === "relation" ? (draft.relationFilter ?? undefined) : undefined,
     deadline: type === "datetime" ? (draft.deadline ?? undefined) : undefined,
+    datetimeRestrictions:
+      type === "datetime"
+        ? (draft.datetimeRestrictions ?? undefined)
+        : undefined,
+    numberRestrictions:
+      type === "number" ? (draft.numberRestrictions ?? undefined) : undefined,
     numberDisplay:
       !formulaIsDate &&
       draft.progress &&

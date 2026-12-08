@@ -23,7 +23,7 @@ export function resolveAcceptanceDate(stage: CalendarStage): string | null {
 
 /**
  * Плановая дата аванса в колонке «План. дата»:
- * «Дата аванса» + «Приемка этапа, дней» (календарные / рабочие).
+ * «Дата аванса» + «Приёмка этапа» (`daysCount`, календарные / рабочие).
  */
 export function resolveAdvanceDueDate(stage: CalendarStage): string | null {
   const base = extractIsoDate(stage.advanceDate);
@@ -33,8 +33,8 @@ export function resolveAdvanceDueDate(stage: CalendarStage): string | null {
 }
 
 /**
- * Дата постоплаты = окончание этапа + срок приёмки + период отсрочки.
- * Оба периода считаются последовательно, каждый со своим типом дней.
+ * Дата постоплаты = окончание этапа + приёмка + отсрочка по договору.
+ * Оба периода из `daysCount`, считаются последовательно, каждый со своим типом.
  */
 export function resolvePostpayDate(stage: CalendarStage): string | null {
   const accepted = resolveAcceptanceDate(stage);

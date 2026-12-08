@@ -11,7 +11,10 @@ import {
   ENTITY_DEPENDENCY_TYPE_LABELS,
   ENTITY_LIST_OTHER_OPTION_ID,
   formatEntityDependencyLag,
+  formatEntityDaysCountDisplay,
   formatEntityFieldScalarValue,
+  parseEntityDaysCount,
+  serializeEntityDaysCount,
   formatEntityNumberDisplay,
   formatEntityNumberSumDisplay,
   getEntityFieldDisplayName,
@@ -1050,6 +1053,7 @@ export function resolveEntityComputedManualEditField(
         sumFieldIds: [],
         datetimeWithTime: false,
         deadline: undefined,
+        datetimeRestrictions: undefined,
         numberDisplay: undefined,
         numberSignColor: undefined,
         unitSuffix: null,
@@ -1138,6 +1142,7 @@ export function getEntityFieldValueKind(
     case "rollup":
     case "timeHours":
     case "relatedTimeHours":
+    case "daysCount":
       return "number";
     case "formula":
       return getEntityFormulaResultType(field) === "date" ? "date" : "number";
@@ -1295,6 +1300,26 @@ function sumOrNull(values: Array<number | null>): number | null {
   return numbers.reduce((sum, value) => sum + value, 0);
 }
 
+/**
+ * Calendar `YYYY-MM-DD` for date-valued fields (datetime, date formula,
+ * lookup→date, period start). `null` when empty / not a date kind.
+ */
+export function getRecordFieldIsoDate(
+  ctx: EntityValueContext,
+  entity: Entity,
+  record: EntityRecord,
+  field: EntityField,
+): string | null {
+  if (getEntityFieldValueKind(entity, field, ctx.entities) !== "date") {
+    return null;
+  }
+  if (field.type === "period") {
+    return parseEntityPeriod(record.values[field.id])?.start ?? null;
+  }
+  const value = getRecordFieldFormulaValue(ctx, entity, record, field);
+  return typeof value === "string" ? extractIsoDate(value) : null;
+}
+
 /** Numeric value for totals, sorting, rollups and formulas (`null` — empty). */
 export function getRecordFieldNumber(
   ctx: EntityValueContext,
@@ -1306,6 +1331,10 @@ export function getRecordFieldNumber(
     case "number": {
       const value = parseEntityDecimal(record.values[field.id] ?? "");
       return Number.isFinite(value) ? value : null;
+    }
+    case "daysCount": {
+      const parsed = parseEntityDaysCount(record.values[field.id]);
+      return parsed ? parsed.days : null;
     }
     case "numberSum": {
       const ids = normalizeEntitySumFieldIds(field.sumFieldIds);
@@ -1546,6 +1575,7 @@ export function getRecordFieldFormulaValue(
     case "rollup":
     case "timeHours":
     case "relatedTimeHours":
+    case "daysCount":
       return getRecordFieldNumber(ctx, entity, record, field);
     case "formula":
       return resolveFormulaOperandValue(ctx, entity, record, field);
@@ -2193,6 +2223,8 @@ export function formatRecordFieldValue(
         record.values[field.id],
         ctx.entities,
       );
+    case "daysCount":
+      return formatEntityDaysCountDisplay(record.values[field.id]);
     case "relation":
     case "belonging": {
       const target = ctx.entityById.get(getEntityRelationTargetId(field) ?? "");
@@ -3531,6 +3563,10 @@ export function resolveEntityFieldDefaultValue(
         const period = parseEntityPeriod(config.value);
         return period ? serializeEntityPeriod(period) : null;
       }
+      if (field.type === "daysCount") {
+        const daysCount = parseEntityDaysCount(config.value);
+        return daysCount ? serializeEntityDaysCount(daysCount) : null;
+      }
       return config.value;
   }
 }
@@ -3638,7 +3674,8 @@ export function getEntityFormulaOperands(
         field.type !== "file" &&
         field.type !== "dependencies" &&
         field.type !== "relationGroups" &&
-        field.type !== "period",
+        field.type !== "period" &&
+        field.type !== "daysCount",
     )
     .map((field) => ({ id: field.id, name: getEntityFieldDisplayName(field) }));
 }

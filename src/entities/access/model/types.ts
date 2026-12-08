@@ -96,7 +96,8 @@ export type SettingsTabId =
   | "notifications"
   | "roles"
   | "timesheet"
-  | "finance";
+  | "finance"
+  | "calendar";
 
 export type RolePermissions = {
   menuItemIds: string[] | "*";
@@ -181,6 +182,7 @@ export const SETTINGS_TAB_IDS: SettingsTabId[] = [
   "roles",
   "timesheet",
   "finance",
+  "calendar",
 ];
 
 export function isSettingsTabId(value: string): value is SettingsTabId {
