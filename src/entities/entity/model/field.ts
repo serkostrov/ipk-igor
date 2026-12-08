@@ -1120,6 +1120,11 @@ export function formatEntityNumberDisplay(
 ): string {
   const trimmed = value.trim().replace(/\s/g, "");
   if (!trimmed) return "";
+  // Legacy number field still holding `daysCount` JSON after migration.
+  if (trimmed.startsWith("{")) {
+    const daysCount = formatEntityDaysCountDisplay(trimmed);
+    if (daysCount !== "—") return daysCount;
+  }
   const numeric = parseEntityDecimal(trimmed);
   if (!Number.isFinite(numeric)) return value.trim();
 
@@ -1149,6 +1154,10 @@ export function formatEntityScalarFieldValue(
   }
   if (type === "period") return formatEntityPeriodDisplay(raw);
   if (type === "daysCount") return formatEntityDaysCountDisplay(raw);
+  // Snapshot still "number"/"text" while value is already daysCount JSON.
+  if (raw.startsWith("{") && parseEntityDaysCount(raw)) {
+    return formatEntityDaysCountDisplay(raw);
+  }
   if (type === "time") {
     const match = /^(\d{1,2}):(\d{2})$/.exec(raw);
     if (!match) return raw.length > 0 ? raw : "—";
