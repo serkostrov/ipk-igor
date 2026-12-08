@@ -37,6 +37,9 @@ function overlayLiveFieldPresentation(
   return overlayLiveListCatalog(
     {
       ...versioned,
+      // `daysCount` replaces number+list; old schema snapshots still say
+      // "number" while values are already `{days, kind}` JSON.
+      type: live.type === "daysCount" ? "daysCount" : versioned.type,
       name: live.name,
       hint: live.hint,
       group: live.group,
