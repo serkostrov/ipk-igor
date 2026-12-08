@@ -507,6 +507,7 @@ export {
   buildEntityNoteAttachmentStoragePath,
   copyEntityFileObject,
   deleteEntityFileObject,
+  downloadEntityFileBytes,
   getEntityFileDownloadUrl,
   uploadEntityFieldFile,
   uploadEntityFile,

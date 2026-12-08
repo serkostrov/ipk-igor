@@ -170,6 +170,26 @@ export async function getEntityFileDownloadUrl(
   return data.signedUrl;
 }
 
+/**
+ * Read file bytes via the Storage API (auth’d). Prefer this over `fetch(signedUrl)`
+ * when the browser needs the body (zip / preview) — signed URLs often fail CORS.
+ */
+export async function downloadEntityFileBytes(
+  storagePath: string,
+): Promise<Uint8Array> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error("Хранилище файлов недоступно");
+  }
+
+  const { data, error } = await supabase.storage
+    .from(ENTITY_FILES_BUCKET)
+    .download(storagePath);
+
+  if (error) throw error;
+  if (!data) throw new Error("Не удалось скачать файл");
+  return new Uint8Array(await data.arrayBuffer());
+}
+
 /** Duplicate a storage object (e.g. when copying files between records). */
 export async function copyEntityFileObject(
   fromPath: string,
