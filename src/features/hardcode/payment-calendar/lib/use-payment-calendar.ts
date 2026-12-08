@@ -1,8 +1,12 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, scopeValueContext } from "@/entities/access";
 import { useNow } from "@/shared/hooks/use-now";
 import { toProjectIsoDate } from "@/shared/lib/datetime";
+import {
+  getWorkCalendarConfig,
+  subscribeWorkCalendarConfig,
+} from "@/entities/work-calendar";
 import { loadContractPaymentSettings } from "../../deal-card/model/contract-payment-settings";
 import {
   getRecordPrimeVersion,
@@ -78,6 +82,12 @@ export function usePaymentCalendar(): PaymentCalendarState {
   // Relation targets not kept in the store are primed into `ctx` in place
   // (same object), so the prime version is what signals "labels resolved".
   const primeVersion = getRecordPrimeVersion();
+  // Plan dates use the work calendar + Russian production calendar.
+  const workCalendar = useSyncExternalStore(
+    subscribeWorkCalendarConfig,
+    getWorkCalendarConfig,
+    getWorkCalendarConfig,
+  );
 
   const calendar = useMemo(() => {
     if (!sources || !ready || !scoped) {
@@ -105,6 +115,7 @@ export function usePaymentCalendar(): PaymentCalendarState {
     manualReceiptIds,
     today,
     primeVersion,
+    workCalendar,
   ]);
   if (visibleIds.status === "error") throw visibleIds.error;
   if (settings.status === "error") throw settings.error;
