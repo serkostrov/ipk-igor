@@ -1,4 +1,5 @@
 import { zipSync } from "fflate";
+import { downloadEntityFileBytes } from "../api/entity-files-api";
 import {
   downloadEntityFileFromUrl,
   resolveEntityFileUrl,
@@ -12,28 +13,42 @@ function sanitizeFileName(name: string): string {
   return trimmed || "file";
 }
 
-async function fetchEntryBytes(entry: EntityTabFileEntry): Promise<Uint8Array> {
-  const href = await resolveEntityFileUrl(entry);
-  if (href.startsWith("data:")) {
-    const comma = href.indexOf(",");
-    if (comma < 0) throw new Error(`Файл «${entry.name}» недоступен`);
-    const meta = href.slice(0, comma);
-    const payload = href.slice(comma + 1);
-    if (meta.includes(";base64")) {
-      const binary = atob(payload);
-      const bytes = new Uint8Array(binary.length);
-      for (let i = 0; i < binary.length; i += 1) {
-        bytes[i] = binary.charCodeAt(i);
-      }
-      return bytes;
+function decodeDataUrl(href: string, fileName: string): Uint8Array {
+  const comma = href.indexOf(",");
+  if (comma < 0) throw new Error(`Файл «${fileName}» недоступен`);
+  const meta = href.slice(0, comma);
+  const payload = href.slice(comma + 1);
+  if (meta.includes(";base64")) {
+    const binary = atob(payload);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) {
+      bytes[i] = binary.charCodeAt(i);
     }
-    return new TextEncoder().encode(decodeURIComponent(payload));
+    return bytes;
   }
-  const response = await fetch(href);
-  if (!response.ok) {
-    throw new Error(`Не удалось скачать «${entry.name}»`);
+  return new TextEncoder().encode(decodeURIComponent(payload));
+}
+
+async function fetchEntryBytes(entry: EntityTabFileEntry): Promise<Uint8Array> {
+  const dataUrl = entry.dataUrl?.trim();
+  if (dataUrl) return decodeDataUrl(dataUrl, entry.name);
+
+  const storagePath = entry.storagePath?.trim();
+  if (storagePath) {
+    try {
+      return await downloadEntityFileBytes(storagePath);
+    } catch (error: unknown) {
+      const detail =
+        error instanceof Error && error.message.trim()
+          ? error.message.trim()
+          : "ошибка хранилища";
+      throw new Error(`Не удалось скачать «${entry.name}»: ${detail}`, {
+        cause: error,
+      });
+    }
   }
-  return new Uint8Array(await response.arrayBuffer());
+
+  throw new Error(`Файл «${entry.name}» недоступен`);
 }
 
 /** Download one Files-tab file without opening the viewer. */
@@ -86,12 +101,8 @@ export async function downloadEntityTabFolder(
   const zipped = zipSync(zipEntries, { level: 1 });
   const blob = new Blob([zipped], { type: "application/zip" });
   const objectUrl = URL.createObjectURL(blob);
-  try {
-    const base = sanitizeFileName(
-      folderName?.trim() || folder?.name || "folder",
-    );
-    downloadEntityFileFromUrl(objectUrl, `${base}.zip`);
-  } finally {
-    URL.revokeObjectURL(objectUrl);
-  }
+  const base = sanitizeFileName(folderName?.trim() || folder?.name || "folder");
+  downloadEntityFileFromUrl(objectUrl, `${base}.zip`);
+  // Defer revoke so the browser can start the download from the object URL.
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
 }
