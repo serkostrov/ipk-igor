@@ -3,6 +3,7 @@ import {
   Check,
   ClipboardPen,
   Clock,
+  Download,
   ExternalLink,
   FileText,
   Folder,
@@ -15,6 +16,9 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
+  countFilesUnderFolder,
+  downloadEntityTabFile,
+  downloadEntityTabFolder,
   getEntityRecordById,
   filterEntityFieldGroupsForTab,
   formatEntityFileSize,
@@ -302,6 +306,7 @@ function FilesPreview({
 }) {
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [destinationId, setDestinationId] = useState<string>("");
   const [actionError, setActionError] = useState<string | null>(null);
@@ -418,6 +423,36 @@ function FilesPreview({
     if (entry.kind !== "file") return;
     setActionError(null);
     setViewerId(entry.id);
+  }
+
+  async function downloadFile(entry: EntityTabFileEntry) {
+    if (entry.kind !== "file") return;
+    setActionError(null);
+    setDownloadingId(entry.id);
+    try {
+      await downloadEntityTabFile(entry);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Не удалось скачать файл",
+      );
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
+  async function downloadFolder(entry: EntityTabFileEntry) {
+    if (entry.kind !== "folder") return;
+    setActionError(null);
+    setDownloadingId(entry.id);
+    try {
+      await downloadEntityTabFolder(entries, entry.id, entry.name);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Не удалось скачать папку",
+      );
+    } finally {
+      setDownloadingId(null);
+    }
   }
 
   async function moveSelected() {
@@ -604,11 +639,12 @@ function FilesPreview({
             : null;
 
           if (isFile) {
+            const busy = downloadingId === entry.id || moving;
             return (
               <li key={entry.id} style={{ paddingLeft: indent }}>
                 <div
                   className={cn(
-                    "flex items-start gap-2 rounded-lg border px-2.5 py-2 transition-colors",
+                    "group/row flex items-start gap-2 rounded-lg border px-2.5 py-2 transition-colors",
                     selected
                       ? "border-primary/40 bg-primary/5"
                       : "border-border/60 bg-background",
@@ -625,7 +661,7 @@ function FilesPreview({
                       )}
                       aria-label={selected ? "Снять выбор" : "Выбрать"}
                       aria-pressed={selected}
-                      disabled={moving}
+                      disabled={busy}
                       onClick={() => toggleSelected(entry.id)}
                     >
                       {selected ? <Check className="size-2.5" /> : null}
@@ -669,15 +705,31 @@ function FilesPreview({
                       />
                     ) : null}
                   </button>
+                  {canOpen ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="mt-0.5 size-7 shrink-0 text-muted-foreground opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/row:opacity-100 sm:focus-within:opacity-100"
+                      aria-label="Скачать"
+                      title="Скачать"
+                      disabled={busy}
+                      onClick={() => void downloadFile(entry)}
+                    >
+                      <Download className="size-3.5" />
+                    </Button>
+                  ) : null}
                 </div>
               </li>
             );
           }
 
+          const folderFileCount = countFilesUnderFolder(entries, entry.id);
+          const folderBusy = downloadingId === entry.id || moving;
           return (
             <li
               key={entry.id}
-              className="flex items-center gap-2.5 rounded-lg border border-border/50 bg-muted/20 px-3 py-2 text-sm"
+              className="group/row flex items-center gap-2.5 rounded-lg border border-border/50 bg-muted/20 px-3 py-2 text-sm"
               style={{ marginLeft: indent }}
             >
               <Folder
@@ -692,8 +744,24 @@ function FilesPreview({
                 {entry.name}
               </span>
               <span className="shrink-0 text-[11px] text-muted-foreground">
-                папка
+                {folderFileCount > 0
+                  ? `${folderFileCount} ${pluralRu(folderFileCount, "файл", "файла", "файлов")}`
+                  : "папка"}
               </span>
+              {folderFileCount > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-7 shrink-0 text-muted-foreground opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/row:opacity-100 sm:focus-within:opacity-100"
+                  aria-label="Скачать папку"
+                  title="Скачать папку"
+                  disabled={folderBusy}
+                  onClick={() => void downloadFolder(entry)}
+                >
+                  <Download className="size-3.5" />
+                </Button>
+              ) : null}
             </li>
           );
         })}
