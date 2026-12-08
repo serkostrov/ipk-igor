@@ -659,6 +659,10 @@ export {
   type EntityFileViewerItem,
 } from "./lib/file-preview";
 export {
+  downloadEntityTabFile,
+  downloadEntityTabFolder,
+} from "./lib/download-tab-files";
+export {
   normalizeEntityFilesUploadTarget,
   resolveEntityCreateUpload,
 } from "./lib/files-upload-target";

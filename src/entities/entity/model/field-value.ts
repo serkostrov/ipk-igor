@@ -3497,15 +3497,21 @@ export function sanitizeEntityRelationDependencies(
   entity: Entity,
   values: Record<string, string>,
   entities: readonly Entity[],
+  options?: {
+    /**
+     * Soft-fill empty relation destinations from lookups (default true).
+     * Disable when seeding a create form from a parent record so participant
+     * fields (наблюдатель, принимающий, …) stay empty for free pick.
+     */
+    syncLookups?: boolean;
+  },
 ): Record<string, string> {
+  const syncLookups = options?.syncLookups !== false;
   const sanitized = sanitizeDependentRelationValues(entity, values, entities);
   const groupsClean = sanitizeRelationGroupsValues(entity, sanitized, entities);
-  const mirrored = syncRelationsFromLookups(
-    entity,
-    groupsClean,
-    entities,
-    null,
-  );
+  const mirrored = syncLookups
+    ? syncRelationsFromLookups(entity, groupsClean, entities, null)
+    : groupsClean;
   const afterMirror =
     mirrored === groupsClean
       ? groupsClean
