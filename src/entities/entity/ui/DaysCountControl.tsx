@@ -37,7 +37,7 @@ function toDraft(
   };
 }
 
-/** Number of days + optional calendar/work kind picker. */
+/** Number of days + optional calendar/work kind picker above a full-width input. */
 export function DaysCountControl({
   id,
   value,
@@ -67,31 +67,10 @@ export function DaysCountControl({
   }
 
   return (
-    <div className={cn("flex min-w-0 flex-wrap items-center gap-2", className)}>
-      <Input
-        id={id}
-        type="number"
-        inputMode="numeric"
-        step={1}
-        disabled={disabled}
-        aria-label={ariaLabel ?? "Количество дней"}
-        className={cn("h-9 w-[6.5rem] tabular-nums shadow-xs", inputClassName)}
-        value={value.trim() ? String(draft.days) : ""}
-        placeholder="0"
-        onChange={(event) => {
-          const raw = event.target.value.trim();
-          if (raw === "") {
-            onChange("");
-            return;
-          }
-          const parsed = Number(raw);
-          if (!Number.isFinite(parsed)) return;
-          commit({ days: parsed, kind });
-        }}
-      />
+    <div className={cn("flex min-w-0 flex-col gap-2", className)}>
       {config.askDayKind ? (
         <div
-          className="flex flex-wrap gap-1"
+          className="flex flex-wrap gap-1.5"
           role="group"
           aria-label="Тип дней"
         >
@@ -118,6 +97,27 @@ export function DaysCountControl({
           дни
         </span>
       )}
+      <Input
+        id={id}
+        type="number"
+        inputMode="numeric"
+        step={1}
+        disabled={disabled}
+        aria-label={ariaLabel ?? "Количество дней"}
+        className={cn("h-9 w-full tabular-nums shadow-xs", inputClassName)}
+        value={value.trim() ? String(draft.days) : ""}
+        placeholder="0"
+        onChange={(event) => {
+          const raw = event.target.value.trim();
+          if (raw === "") {
+            onChange("");
+            return;
+          }
+          const parsed = Number(raw);
+          if (!Number.isFinite(parsed)) return;
+          commit({ days: parsed, kind });
+        }}
+      />
     </div>
   );
 }

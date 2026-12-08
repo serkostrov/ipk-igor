@@ -752,8 +752,15 @@ export function parseEntityDaysCount(
           ? Number(record.days)
           : NaN;
     if (!Number.isFinite(daysRaw)) return null;
-    const kind =
-      record.kind === "calendar" || record.kind === "work" ? record.kind : null;
+    const kindRaw =
+      typeof record.kind === "string" ? record.kind.trim().toLowerCase() : "";
+    // Accept payment-calendar "business" as an alias of entity "work".
+    const kind: EntityDaysCountDayKind | null =
+      kindRaw === "calendar"
+        ? "calendar"
+        : kindRaw === "work" || kindRaw === "business"
+          ? "work"
+          : null;
     if (!kind) return null;
     return { days: Math.trunc(daysRaw), kind };
   } catch {

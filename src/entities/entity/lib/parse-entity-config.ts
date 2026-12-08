@@ -785,10 +785,28 @@ export function normalizeEntitySchemaVersion(value: unknown): number {
   return Math.floor(n);
 }
 
+/**
+ * Coerce a jsonb field value to the string the store keeps.
+ * Object-shaped values (daysCount / period / …) become JSON text — never
+ * `String(object)` → "[object Object]".
+ */
+export function coerceStoredFieldValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value == null) return "";
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "";
+    }
+  }
+  return String(value);
+}
+
 export function normalizeEntityRecord(record: EntityRecord): EntityRecord {
   const values: Record<string, string> = {};
   for (const [key, value] of Object.entries(record.values ?? {})) {
-    values[key] = typeof value === "string" ? value : String(value ?? "");
+    values[key] = coerceStoredFieldValue(value);
   }
   const authUserId =
     typeof record.authUserId === "string" && record.authUserId.trim().length > 0

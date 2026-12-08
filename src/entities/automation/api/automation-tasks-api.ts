@@ -290,8 +290,16 @@ function parseRpcFieldValues(value: unknown): Record<string, string> | null {
   }
   const out: Record<string, string> = {};
   for (const [key, item] of Object.entries(value)) {
+    if (item == null) continue;
+    // Keep object-shaped values as JSON text (same as entity record load).
     if (typeof item === "string") out[key] = item;
-    else if (item != null) out[key] = String(item);
+    else if (typeof item === "object") {
+      try {
+        out[key] = JSON.stringify(item);
+      } catch {
+        out[key] = "";
+      }
+    } else out[key] = String(item);
   }
   return out;
 }
