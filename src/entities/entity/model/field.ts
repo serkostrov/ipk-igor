@@ -778,6 +778,75 @@ export function isEntityDaysCountFilled(value: string | undefined) {
   return parseEntityDaysCount(value) != null;
 }
 
+/** Stored value is daysCount JSON (`{days, kind}`), not a plain number. */
+export function isEntityDaysCountStoredValue(
+  value: string | undefined,
+): boolean {
+  const raw = value?.trim() ?? "";
+  return raw.startsWith("{") && parseEntityDaysCount(raw) != null;
+}
+
+/**
+ * Payment-terms fields that were number+list before `daysCount` and may still
+ * be typed as number until the schema snapshot catches up.
+ */
+function isLegacyDaysCountFieldName(name: string): boolean {
+  const normalized = name.trim().toLowerCase();
+  if (!normalized) return false;
+  if (normalized.includes("отсрочк")) return true;
+  if (
+    normalized === "приемка этапа" ||
+    normalized === "приёмка этапа" ||
+    normalized.startsWith("приемка этапа") ||
+    normalized.startsWith("приёмка этапа")
+  ) {
+    return true;
+  }
+  return /срок при[её]мки|приемк.*дн|приёмк.*дн/.test(normalized);
+}
+
+/**
+ * Whether this field is daysCount by type or a legacy payment day field still
+ * typed as number/text.
+ */
+export function isEntityDaysCountField(field: {
+  type: EntityFieldType;
+  name?: string;
+}): boolean {
+  if (field.type === "daysCount") return true;
+  if (field.type !== "number" && field.type !== "text") return false;
+  return isLegacyDaysCountFieldName(field.name ?? "");
+}
+
+/** Control/display: declared daysCount field, or value already stored as JSON. */
+export function shouldRenderDaysCountControl(
+  field: { type: EntityFieldType; name?: string },
+  value?: string,
+): boolean {
+  return isEntityDaysCountField(field) || isEntityDaysCountStoredValue(value);
+}
+
+/** Promote a legacy number/text field to daysCount for controls / normalize. */
+export function asEntityDaysCountField<
+  T extends { type: EntityFieldType; daysCount?: EntityDaysCountConfig },
+>(field: T): T & { type: "daysCount"; daysCount: EntityDaysCountConfig } {
+  if (field.type === "daysCount") {
+    return {
+      ...field,
+      type: "daysCount",
+      daysCount: field.daysCount ?? createDefaultDaysCountConfig(),
+    };
+  }
+  return {
+    ...field,
+    type: "daysCount",
+    daysCount: field.daysCount ?? {
+      askDayKind: true,
+      defaultDayKind: "work",
+    },
+  };
+}
+
 /** e.g. `5 раб.` / `3 кал.` */
 export function formatEntityDaysCountDisplay(value: string | undefined) {
   const parsed = parseEntityDaysCount(value);
@@ -1026,14 +1095,28 @@ export function formatEntityNumberSumDisplay(
 export function normalizeEntityFieldInputValue(
   field: {
     type: EntityFieldType;
+    name?: string;
     decimals?: EntityNumberDecimals;
     daysCount?: EntityDaysCountConfig;
   },
   value: string,
 ): string {
   if (field.type === "phone") return normalizeEntityPhoneValue(value);
+  // Legacy payment day fields must keep `{days, kind}` (not collapse to number).
+  if (isEntityDaysCountField(field)) {
+    const daysField = asEntityDaysCountField(field);
+    const trimmed = value.trim();
+    if (!trimmed) return "";
+    const parsed = parseEntityDaysCount(trimmed);
+    if (!parsed) return "";
+    const kind =
+      daysField.daysCount && !daysField.daysCount.askDayKind
+        ? daysField.daysCount.defaultDayKind
+        : parsed.kind;
+    return serializeEntityDaysCount({ days: parsed.days, kind });
+  }
   if (field.type === "number") {
-    // Mapping from `daysCount` may pass JSON `{days, kind}` (not plain numbers).
+    // Mapping from `daysCount` onto a real number field → keep the day count.
     const trimmed = value.trim();
     if (trimmed.startsWith("{")) {
       const daysCount = parseEntityDaysCount(trimmed);
@@ -1048,15 +1131,6 @@ export function normalizeEntityFieldInputValue(
       value,
       normalizeEntityNumberDecimals(field.decimals),
     );
-  }
-  if (field.type === "daysCount") {
-    const parsed = parseEntityDaysCount(value);
-    if (!parsed) return "";
-    const kind =
-      field.daysCount && !field.daysCount.askDayKind
-        ? field.daysCount.defaultDayKind
-        : parsed.kind;
-    return serializeEntityDaysCount({ days: parsed.days, kind });
   }
   if (field.type === "datetime") {
     // Collapse legacy period JSON to a single ISO date when saving.

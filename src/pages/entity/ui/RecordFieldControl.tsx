@@ -10,8 +10,10 @@ import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, useCurrentRole } from "@/entities/access";
 import {
   createEntityDraftRecord,
+  asEntityDaysCountField,
   DaysCountControl,
   getEntityRecordById,
+  shouldRenderDaysCountControl,
   getRelationGroupsLevelEntityId,
   ListSelect,
   RelationGroupsFieldControl,
@@ -616,7 +618,8 @@ export function RecordFieldControl({
     );
   }
 
-  if (field.type === "daysCount") {
+  if (shouldRenderDaysCountControl(field, value)) {
+    const daysField = asEntityDaysCountField(field);
     return (
       <div className="flex flex-col gap-2">
         {labelNode}
@@ -626,7 +629,7 @@ export function RecordFieldControl({
         <DaysCountControl
           id={id}
           value={value}
-          config={field.daysCount}
+          config={daysField.daysCount}
           aria-label={label}
           onChange={onChange}
         />

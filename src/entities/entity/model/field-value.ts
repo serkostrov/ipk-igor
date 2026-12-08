@@ -13,6 +13,7 @@ import {
   formatEntityDependencyLag,
   formatEntityDaysCountDisplay,
   formatEntityFieldScalarValue,
+  isEntityDaysCountField,
   parseEntityDaysCount,
   serializeEntityDaysCount,
   formatEntityNumberDisplay,
@@ -1328,8 +1329,19 @@ export function getRecordFieldNumber(
   field: EntityField,
 ): number | null {
   switch (field.type) {
-    case "number": {
-      const value = parseEntityDecimal(record.values[field.id] ?? "");
+    case "number":
+    case "text": {
+      if (isEntityDaysCountField(field)) {
+        const parsed = parseEntityDaysCount(record.values[field.id]);
+        return parsed ? parsed.days : null;
+      }
+      if (field.type !== "number") return null;
+      const raw = record.values[field.id] ?? "";
+      if (raw.trim().startsWith("{")) {
+        const parsed = parseEntityDaysCount(raw);
+        if (parsed) return parsed.days;
+      }
+      const value = parseEntityDecimal(raw);
       return Number.isFinite(value) ? value : null;
     }
     case "daysCount": {
@@ -2225,6 +2237,11 @@ export function formatRecordFieldValue(
       );
     case "daysCount":
       return formatEntityDaysCountDisplay(record.values[field.id]);
+    case "number":
+      if (isEntityDaysCountField(field)) {
+        return formatEntityDaysCountDisplay(record.values[field.id]);
+      }
+      return formatEntityFieldScalarValue(field, record.values[field.id]);
     case "relation":
     case "belonging": {
       const target = ctx.entityById.get(getEntityRelationTargetId(field) ?? "");
