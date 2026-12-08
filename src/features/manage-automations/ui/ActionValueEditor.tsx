@@ -30,8 +30,10 @@ import {
   isEntityComputedFieldType,
   isEntityRelationGroupsConfigReady,
   isEntityRelationLikeFieldType,
+  asEntityDaysCountField,
   DaysCountControl,
   ListSelect,
+  shouldRenderDaysCountControl,
   normalizeEntityDecimalInput,
   RelationGroupsFieldControl,
   RelationSelect,
@@ -1305,7 +1307,8 @@ function ActionValueEditorBody({
     );
   }
 
-  if (field.type === "daysCount") {
+  if (shouldRenderDaysCountControl(field, value)) {
+    const daysField = asEntityDaysCountField(field);
     return (
       <div className={shellClass}>
         <ModeSelect
@@ -1332,7 +1335,7 @@ function ActionValueEditorBody({
         {mode === "custom" ? (
           <DaysCountControl
             value={value}
-            config={field.daysCount}
+            config={daysField.daysCount}
             aria-label="Количество дней"
             className={valueGrowClass}
             inputClassName="h-8"
