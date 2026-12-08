@@ -4,6 +4,8 @@ import {
   getEntityRelationTargetId,
   getEntityTimelineSetup,
   getRecordFieldIds,
+  isEntityDaysCountField,
+  isEntityDaysCountStoredValue,
   type Entity,
   type EntityField,
   type EntityRecord,
@@ -71,22 +73,46 @@ function days(value: number | null): number {
   return Math.max(0, Math.round(value ?? 0));
 }
 
+function normalizeFieldName(name: string) {
+  return name.trim().toLowerCase().replaceAll("ё", "е");
+}
+
 function fieldByNames(
   entity: { fields: EntityField[] } | null | undefined,
   names: readonly string[],
 ) {
   if (!entity) return null;
-  const wanted = new Set(names.map((name) => name.trim().toLowerCase()));
+  const wanted = new Set(names.map(normalizeFieldName));
   return (
-    entity.fields.find((field) =>
-      wanted.has(field.name.trim().toLowerCase()),
-    ) ?? null
+    entity.fields.find((field) => wanted.has(normalizeFieldName(field.name))) ??
+    null
+  );
+}
+
+/** Fuzzy fallback when bindings / exact titles drifted after daysCount migration. */
+function fieldByDayRole(
+  entity: { fields: EntityField[] } | null | undefined,
+  role: "acceptance" | "deferral",
+) {
+  if (!entity) return null;
+  return (
+    entity.fields.find((field) => {
+      if (!isEntityDaysCountField(field) && field.type !== "number")
+        return false;
+      const name = normalizeFieldName(field.name);
+      return role === "acceptance"
+        ? name.includes("приемк")
+        : name.includes("отсрочк");
+    }) ?? null
   );
 }
 
 type DaysPeriod = { days: number; kind: DaysKind };
 
-/** Prefer `daysCount`; fall back to legacy number + list kind. */
+/**
+ * Prefer `daysCount` `{days, kind}`; fall back to legacy number + list kind.
+ * Name-matched number fields and already-stored JSON also take the new path.
+ */
 function readPeriod(
   ctx: EntityValueContext,
   entity: Entity,
@@ -96,11 +122,17 @@ function readPeriod(
   businessOptionId: string | undefined,
 ): DaysPeriod | null {
   if (!record || !daysField) return null;
-  if (daysField.type === "daysCount") {
-    return readDaysCountPeriod(record.values[daysField.id]);
+  const raw = record.values[daysField.id];
+  // New shape: declared daysCount, stored JSON, or healed name without a kind list.
+  if (
+    daysField.type === "daysCount" ||
+    isEntityDaysCountStoredValue(raw) ||
+    (isEntityDaysCountField(daysField) && !kindField)
+  ) {
+    return readDaysCountPeriod(raw);
   }
-  const raw = (record.values[daysField.id] ?? "").trim();
-  if (!raw) return null;
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
   const amount = days(readNumber(ctx, entity, record, daysField));
   let kind: DaysKind = "calendar";
   if (kindField) {
@@ -146,9 +178,13 @@ function readStages(
       configuredField(details, payment.acceptance) ??
       fieldByNames(details, [
         "Приемка этапа",
+        "Приёмка этапа",
         "Приемка этапа, дней",
+        "Приёмка этапа, дней",
+        "Срок приемки, дней",
         "Срок приёмки, дней",
-      ]),
+      ]) ??
+      fieldByDayRole(details, "acceptance"),
     acceptanceKind:
       configuredField(details, payment.acceptanceKind) ??
       fieldByNames(details, ["Тип приемки, дни", "Тип приёмки, дни"]),
@@ -157,7 +193,8 @@ function readStages(
       fieldByNames(details, [
         "Отсрочка по договору",
         "Отсрочка по договору, дней",
-      ]),
+      ]) ??
+      fieldByDayRole(details, "deferral"),
     deferralKind: configuredField(details, payment.deferralKind),
   };
 
