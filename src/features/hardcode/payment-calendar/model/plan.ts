@@ -1,36 +1,51 @@
 import { extractIsoDate } from "@/shared/lib/business-days";
 import { roundMoney } from "../../deal-card/model/calculations";
 import { splitPaymentAmount } from "./amounts";
-import { addPaymentPeriodDays } from "./payment-working-days";
+import {
+  shiftPaymentPeriodDays,
+  toNextPaymentWorkingDay,
+} from "./payment-working-days";
 import type { CalendarStage, PlannedPart } from "./types";
 
-/** Дата окончания приёмки = окончание этапа + срок приёмки. */
+/**
+ * Intermediate end of acceptance (no weekend/holiday snap).
+ * Used as the base for deferral; only the final due date snaps.
+ */
 export function resolveAcceptanceDate(stage: CalendarStage): string | null {
   const end = extractIsoDate(stage.endDate);
   if (!end) return null;
-  return addPaymentPeriodDays(end, stage.acceptanceDays, stage.acceptanceKind);
+  return shiftPaymentPeriodDays(
+    end,
+    stage.acceptanceDays,
+    stage.acceptanceKind,
+  );
 }
 
 /**
- * Плановая дата аванса = «Дата аванса» как есть.
+ * Плановая дата аванса = «Дата аванса».
  * Приёмка и отсрочка влияют только на постоплату.
  * Если дата выпала на выходной/праздник — следующий рабочий день.
  */
 export function resolveAdvanceDueDate(stage: CalendarStage): string | null {
   const base = extractIsoDate(stage.advanceDate);
   if (!base) return null;
-  return addPaymentPeriodDays(base, 0, "calendar");
+  return toNextPaymentWorkingDay(base);
 }
 
 /**
- * Дата постоплаты = окончание этапа + приёмка + отсрочка по договору.
- * Периоды считаются последовательно; каждый результат с нерабочего дня
- * переносится на следующий рабочий (календарь настроек + производственный РФ).
+ * Дата постоплаты = окончание этапа + приёмка + отсрочка.
+ * Периоды считаются подряд без промежуточного переноса; ст. 193 ГК РФ
+ * применяется один раз к итоговой плановой дате.
  */
 export function resolvePostpayDate(stage: CalendarStage): string | null {
   const accepted = resolveAcceptanceDate(stage);
   if (!accepted) return null;
-  return addPaymentPeriodDays(accepted, stage.deferralDays, stage.deferralKind);
+  const due = shiftPaymentPeriodDays(
+    accepted,
+    stage.deferralDays,
+    stage.deferralKind,
+  );
+  return toNextPaymentWorkingDay(due);
 }
 
 /** Сумма аванса: сумма важнее процента, но не больше стоимости этапа. */

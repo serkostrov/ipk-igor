@@ -43,21 +43,30 @@ export function toNextPaymentWorkingDay(iso: string): string {
 }
 
 /**
- * Add a payment period, then land on a working day when the result is off.
- * - calendar — every day counts, then snap off weekends/holidays;
- * - business — only working days count (settings calendar + РФ).
+ * Shift by a payment period without landing on a working day.
+ * Calendar days count every day; business days skip weekends/holidays.
+ * Intermediate chain steps must not snap — only the final due date does.
  */
-export function addPaymentPeriodDays(
+export function shiftPaymentPeriodDays(
   iso: string,
   days: number,
   kind: DaysKind,
 ): string {
   const base = extractIsoDate(iso);
   if (!base) return iso;
-  if (days <= 0) return toNextPaymentWorkingDay(base);
-  const shifted =
-    kind === "business"
-      ? addBusinessDays(base, days, isPaymentWorkingDay)
-      : addCalendarDays(base, days);
-  return toNextPaymentWorkingDay(shifted);
+  if (days <= 0) return base;
+  return kind === "business"
+    ? addBusinessDays(base, days, isPaymentWorkingDay)
+    : addCalendarDays(base, days);
+}
+
+/**
+ * Final due date: shift by the period, then land on a working day if needed.
+ */
+export function addPaymentDueDays(
+  iso: string,
+  days: number,
+  kind: DaysKind,
+): string {
+  return toNextPaymentWorkingDay(shiftPaymentPeriodDays(iso, days, kind));
 }
