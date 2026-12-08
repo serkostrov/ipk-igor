@@ -22,6 +22,7 @@ export type ContractPaymentSettings = {
   stage: Fields<
     "contract" | "start" | "end" | "order" | "gross" | "net" | "vat" | "rate"
   > &
+    /** Legacy: acceptance used to live on the stage before details embed. */
     Partial<Fields<"acceptance" | "acceptanceKind" | "businessAcceptance">> &
     PlanArticleFields;
   order: Fields<"advance" | "mixed" | "postpay">;
@@ -30,13 +31,23 @@ export type ContractPaymentSettings = {
     | "advanceNet"
     | "advanceGross"
     | "advanceDate"
+    /** `daysCount`: отсрочка по договору. */
     | "deferral"
-    | "deferralKind"
-    | "businessDays"
+    /** `daysCount`: приёмка этапа. */
     | "acceptance"
-    | "acceptanceKind"
-    | "businessAcceptance"
-  >;
+  > &
+    /**
+     * Legacy number+list bindings (pre-daysCount). Reader still accepts them
+     * until the migration rewrites records and settings.
+     */
+    Partial<
+      Fields<
+        | "deferralKind"
+        | "businessDays"
+        | "acceptanceKind"
+        | "businessAcceptance"
+      >
+    >;
   contract: Fields<
     "deal" | "net" | "gross" | "vat" | "legal" | "counterparty"
   > &

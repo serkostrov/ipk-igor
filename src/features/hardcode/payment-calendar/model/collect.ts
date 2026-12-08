@@ -4,6 +4,7 @@ import {
   getEntityRelationTargetId,
   getEntityTimelineSetup,
   getRecordFieldIds,
+  type Entity,
   type EntityField,
   type EntityRecord,
   type EntityValueContext,
@@ -22,7 +23,13 @@ import {
 import { roundMoney } from "../../deal-card/model/calculations";
 import { type PaymentCalendarSources } from "../match";
 import { resolveAmountWithoutVat } from "./amounts";
-import type { CalendarReceipt, CalendarStage, RecordRef } from "./types";
+import { readDaysCountPeriod } from "./days-period";
+import type {
+  CalendarReceipt,
+  CalendarStage,
+  DaysKind,
+  RecordRef,
+} from "./types";
 
 const NOT_FOUND = "Запись не найдена";
 
@@ -71,9 +78,45 @@ function fieldByNames(
   if (!entity) return null;
   const wanted = new Set(names.map((name) => name.trim().toLowerCase()));
   return (
-    entity.fields.find((field) => wanted.has(field.name.trim().toLowerCase())) ??
-    null
+    entity.fields.find((field) =>
+      wanted.has(field.name.trim().toLowerCase()),
+    ) ?? null
   );
+}
+
+type DaysPeriod = { days: number; kind: DaysKind };
+
+/** Prefer `daysCount`; fall back to legacy number + list kind. */
+function readPeriod(
+  ctx: EntityValueContext,
+  entity: Entity,
+  record: EntityRecord | undefined,
+  daysField: EntityField | null,
+  kindField: EntityField | null,
+  businessOptionId: string | undefined,
+): DaysPeriod | null {
+  if (!record || !daysField) return null;
+  if (daysField.type === "daysCount") {
+    return readDaysCountPeriod(record.values[daysField.id]);
+  }
+  const raw = (record.values[daysField.id] ?? "").trim();
+  if (!raw) return null;
+  const amount = days(readNumber(ctx, entity, record, daysField));
+  let kind: DaysKind = "calendar";
+  if (kindField) {
+    const selected = readConfiguredIds(ctx, entity, record, kindField);
+    if (businessOptionId && selected.includes(businessOptionId)) {
+      kind = "business";
+    } else {
+      const businessOption = kindField.listOptions?.find((option) =>
+        /рабоч/i.test(option.name),
+      );
+      if (businessOption && selected.includes(businessOption.id)) {
+        kind = "business";
+      }
+    }
+  }
+  return { days: amount, kind };
 }
 
 function readStages(
@@ -101,11 +144,20 @@ function readStages(
     advanceDate: configuredField(details, payment.advanceDate),
     acceptance:
       configuredField(details, payment.acceptance) ??
-      fieldByNames(details, ["Приемка этапа, дней", "Срок приёмки, дней"]),
+      fieldByNames(details, [
+        "Приемка этапа",
+        "Приемка этапа, дней",
+        "Срок приёмки, дней",
+      ]),
     acceptanceKind:
       configuredField(details, payment.acceptanceKind) ??
       fieldByNames(details, ["Тип приемки, дни", "Тип приёмки, дни"]),
-    deferral: configuredField(details, payment.deferral),
+    deferral:
+      configuredField(details, payment.deferral) ??
+      fieldByNames(details, [
+        "Отсрочка по договору",
+        "Отсрочка по договору, дней",
+      ]),
     deferralKind: configuredField(details, payment.deferralKind),
   };
 
@@ -244,6 +296,31 @@ function readStages(
     const detailNumber = (target: EntityField | null) =>
       detail ? readNumber(ctx, details, detail, target) : null;
     const advance = detailNumber(detailFields.advanceNet);
+    const acceptance =
+      readPeriod(
+        ctx,
+        details,
+        detail,
+        detailFields.acceptance,
+        detailFields.acceptanceKind,
+        payment.businessAcceptance,
+      ) ??
+      readPeriod(
+        ctx,
+        entity,
+        record,
+        fields.acceptance,
+        fields.acceptanceKind,
+        stage.businessAcceptance,
+      );
+    const deferral = readPeriod(
+      ctx,
+      details,
+      detail,
+      detailFields.deferral,
+      detailFields.deferralKind,
+      payment.businessDays,
+    );
 
     return {
       id: record.id,
@@ -269,52 +346,10 @@ function readStages(
       advanceDate: detail
         ? readRaw(detail, detailFields.advanceDate) || null
         : null,
-      acceptanceDays: days(
-        detailNumber(detailFields.acceptance) ?? number(fields.acceptance),
-      ),
-      acceptanceKind: (() => {
-        if (detail && detailFields.acceptanceKind) {
-          const selected = readConfiguredIds(
-            ctx,
-            details,
-            detail,
-            detailFields.acceptanceKind,
-          );
-          if (
-            payment.businessAcceptance &&
-            selected.includes(payment.businessAcceptance)
-          ) {
-            return "business";
-          }
-          const businessOption = detailFields.acceptanceKind.listOptions?.find(
-            (option) => /рабоч/i.test(option.name),
-          );
-          if (businessOption && selected.includes(businessOption.id)) {
-            return "business";
-          }
-          return "calendar";
-        }
-        return stage.businessAcceptance &&
-          readConfiguredIds(
-            ctx,
-            entity,
-            record,
-            fields.acceptanceKind,
-          ).includes(stage.businessAcceptance)
-          ? "business"
-          : "calendar";
-      })(),
-      deferralDays: days(detailNumber(detailFields.deferral)),
-      deferralKind:
-        detail &&
-        readConfiguredIds(
-          ctx,
-          details,
-          detail,
-          detailFields.deferralKind,
-        ).includes(payment.businessDays)
-          ? "business"
-          : "calendar",
+      acceptanceDays: acceptance?.days ?? 0,
+      acceptanceKind: acceptance?.kind ?? "calendar",
+      deferralDays: deferral?.days ?? 0,
+      deferralKind: deferral?.kind ?? "calendar",
     };
   });
 }

@@ -319,6 +319,7 @@ function hasRecentLocalStructureWrites() {
 function sameRecordContent(a: EntityRecord, b: EntityRecord) {
   if (a.authUserId !== b.authUserId) return false;
   if (a.createdBy !== b.createdBy) return false;
+  if (a.schemaVersion !== b.schemaVersion) return false;
   const keys = Object.keys(a.values);
   if (keys.length !== Object.keys(b.values).length) return false;
   return keys.every((key) => a.values[key] === b.values[key]);
@@ -332,12 +333,22 @@ function applyRemoteRecordUpsert(entityId: string, record: EntityRecord) {
   const entity = config.entities.find((item) => item.id === entityId);
   if (!entity) return;
   const existing = entity.records.find((item) => item.id === record.id);
-  if (existing && sameRecordContent(existing, record)) return;
+  // Realtime payloads sometimes omit / default schema_version to 1 — keep the
+  // higher local pin so the record page does not flicker onto an old snapshot.
+  const nextRecord =
+    existing &&
+    existing.schemaVersion > record.schemaVersion &&
+    record.schemaVersion <= 1
+      ? { ...record, schemaVersion: existing.schemaVersion }
+      : record;
+  if (existing && sameRecordContent(existing, nextRecord)) return;
   mapEntityLocal(entityId, (current) => ({
     ...current,
     records: existing
-      ? current.records.map((item) => (item.id === record.id ? record : item))
-      : [...current.records, record],
+      ? current.records.map((item) =>
+          item.id === record.id ? nextRecord : item,
+        )
+      : [...current.records, nextRecord],
   }));
 }
 
@@ -1379,12 +1390,15 @@ export function addEntityField(
     rollup: data?.rollup,
     lookup: data?.lookup,
     relatedTimeHours: data?.relatedTimeHours,
+    daysCount: data?.daysCount,
     allowManualInput: data?.allowManualInput,
     dependencies: data?.dependencies,
     relationGroups: data?.relationGroups,
     defaultValue: data?.defaultValue,
     relationFilter: data?.relationFilter,
     deadline: data?.deadline,
+    datetimeRestrictions: data?.datetimeRestrictions,
+    numberRestrictions: data?.numberRestrictions,
     numberDisplay: data?.numberDisplay,
     numberSignColor: data?.numberSignColor,
     sumFieldIds: type === "numberSum" ? (data?.sumFieldIds ?? []) : [],

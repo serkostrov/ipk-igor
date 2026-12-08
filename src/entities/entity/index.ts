@@ -1,6 +1,9 @@
 export type {
   Entity,
   EntityConfig,
+  EntityDaysCountConfig,
+  EntityDaysCountDayKind,
+  EntityDaysCountValue,
   EntityField,
   EntityFieldFileValue,
   EntityFieldGroup,
@@ -8,6 +11,10 @@ export type {
   EntityFieldType,
   EntityListDependencyParentValue,
   EntityDeadlineConfig,
+  EntityDatetimeRestrictionRule,
+  EntityDatetimeRestrictionsConfig,
+  EntityNumberRestrictionRule,
+  EntityNumberRestrictionsConfig,
   EntityDependenciesConfig,
   EntityRelationGroupsConfig,
   EntityRelationGroupsLayout,
@@ -103,6 +110,14 @@ export {
   resolveEntityFieldLabel,
   getEntityFieldNumericValue,
   getEntityFieldTypeLabel,
+  ENTITY_DAYS_COUNT_KIND_OPTIONS,
+  createDefaultDaysCountConfig,
+  formatEntityDaysCountDisplay,
+  getDaysCountDayKindLabel,
+  isEntityDaysCountFilled,
+  normalizeDaysCountConfig,
+  parseEntityDaysCount,
+  serializeEntityDaysCount,
   isEntityDatetimeWithTime,
   getEntityHeaderField,
   getEntityKanbanCardFieldCandidates,
@@ -253,6 +268,7 @@ export {
   getFormulaResult,
   getRecordFieldFormulaValue,
   getRecordFieldIds,
+  getRecordFieldIsoDate,
   getRecordFieldNumber,
   getRecordFieldSortValue,
   getEntityParentLinkField,
@@ -389,6 +405,17 @@ export {
   type EntityDeadlineState,
   type EntityDeadlineStatus,
 } from "./model/deadline";
+export {
+  createEmptyDatetimeRestrictions,
+  getDatetimeRestrictionMinDate,
+  getEntityDatetimeRestrictionFields,
+} from "./model/datetime-restrictions";
+export {
+  clampNumberInputToRestrictionMax,
+  createEmptyNumberRestrictions,
+  getEntityNumberRestrictionFields,
+  getNumberRestrictionMaxValue,
+} from "./model/number-restrictions";
 export type { EntityStatus } from "./store/entity-store";
 export { defaultEntityConfig } from "./model/defaults";
 export {
@@ -534,6 +561,7 @@ export {
   ListValueDisplay,
   OverflowCommaLabels,
 } from "./ui/ListSelect";
+export { DaysCountControl } from "./ui/DaysCountControl";
 export { RelationSelect } from "./ui/RelationSelect";
 export { RelationGroupsFieldControl } from "./ui/RelationGroupsFieldControl";
 export {

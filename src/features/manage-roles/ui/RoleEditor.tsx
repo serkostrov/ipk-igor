@@ -85,6 +85,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   roles: "Роли",
   timesheet: "Табель",
   finance: "ДДС",
+  calendar: "Календарь",
 };
 
 /** Select value of a role without a DDS level (an empty value is not allowed). */

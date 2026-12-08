@@ -45,8 +45,9 @@ function PaymentBindingsForm({
       .size === 3;
   const valid =
     distinctOrders &&
-    fields.every(({ value, options }) =>
-      options.some((option) => option.value === value),
+    fields.every(
+      ({ value, options }) =>
+        Boolean(value) && options.some((option) => option.value === value),
     );
 
   async function save() {

@@ -5,12 +5,19 @@ import {
   isEntityUnitFieldType,
   normalizeEntityNumberDecimals,
 } from "../model/field";
+import {
+  createDefaultDaysCountConfig,
+  normalizeDaysCountConfig,
+  parseEntityDaysCount,
+} from "../model/field";
 import { normalizeEntityRelationGroupsConfig } from "../model/relation-groups";
 import type {
   Entity,
   EntityBrowseView,
   EntityConfig,
   EntityDeadlineConfig,
+  EntityDatetimeRestrictionsConfig,
+  EntityNumberRestrictionsConfig,
   EntityDependenciesConfig,
   EntityField,
   EntityFieldDefaultValue,
@@ -323,6 +330,9 @@ function normalizeDefaultValue(
         return undefined;
       }
     }
+    if (type === "daysCount" && !parseEntityDaysCount(value.value)) {
+      return undefined;
+    }
     return { kind: "value", value: value.value };
   }
   return undefined;
@@ -354,6 +364,42 @@ function normalizeDeadline(value: unknown): EntityDeadlineConfig | undefined {
     doneBooleanFieldId: normalizeId(value.doneBooleanFieldId),
     preliminaryFieldId: normalizeId(value.preliminaryFieldId),
   };
+}
+
+function normalizeDatetimeRestrictions(
+  value: unknown,
+): EntityDatetimeRestrictionsConfig | undefined {
+  if (!isRecord(value)) return undefined;
+  const rawRules = Array.isArray(value.rules) ? value.rules : [];
+  const rules = rawRules.flatMap((rule) => {
+    if (!isRecord(rule)) return [];
+    if (rule.kind !== "notBeforeField") return [];
+    return [
+      { kind: "notBeforeField" as const, fieldId: normalizeId(rule.fieldId) },
+    ];
+  });
+  if (rules.length === 0) {
+    return { rules: [{ kind: "notBeforeField", fieldId: null }] };
+  }
+  return { rules };
+}
+
+function normalizeNumberRestrictions(
+  value: unknown,
+): EntityNumberRestrictionsConfig | undefined {
+  if (!isRecord(value)) return undefined;
+  const rawRules = Array.isArray(value.rules) ? value.rules : [];
+  const rules = rawRules.flatMap((rule) => {
+    if (!isRecord(rule)) return [];
+    if (rule.kind !== "notAboveField") return [];
+    return [
+      { kind: "notAboveField" as const, fieldId: normalizeId(rule.fieldId) },
+    ];
+  });
+  if (rules.length === 0) {
+    return { rules: [{ kind: "notAboveField", fieldId: null }] };
+  }
+  return { rules };
 }
 
 export function normalizeEntityTimeline(
@@ -590,6 +636,11 @@ export function normalizeEntityField(field: EntityField): EntityField {
       type === "relatedTimeHours"
         ? normalizeRelatedTimeHoursConfig(field.relatedTimeHours)
         : undefined,
+    daysCount:
+      type === "daysCount"
+        ? (normalizeDaysCountConfig(field.daysCount) ??
+          createDefaultDaysCountConfig())
+        : undefined,
     allowManualInput:
       isEntityComputedFieldType(type) && field.allowManualInput === true
         ? true
@@ -612,6 +663,14 @@ export function normalizeEntityField(field: EntityField): EntityField {
         : undefined,
     deadline:
       type === "datetime" ? normalizeDeadline(field.deadline) : undefined,
+    datetimeRestrictions:
+      type === "datetime"
+        ? normalizeDatetimeRestrictions(field.datetimeRestrictions)
+        : undefined,
+    numberRestrictions:
+      type === "number"
+        ? normalizeNumberRestrictions(field.numberRestrictions)
+        : undefined,
     numberDisplay:
       isNumberLikeType(type) && field.numberDisplay === "progress"
         ? "progress"
@@ -661,12 +720,15 @@ export function normalizeEntityField(field: EntityField): EntityField {
     formula: undefined,
     rollup: undefined,
     lookup: undefined,
+    daysCount: undefined,
     allowManualInput: undefined,
     dependencies: undefined,
     relationGroups: undefined,
     defaultValue: undefined,
     relationFilter: undefined,
     deadline: undefined,
+    datetimeRestrictions: undefined,
+    numberRestrictions: undefined,
     numberDisplay: undefined,
     numberSignColor: undefined,
     datetimeWithTime: false,
@@ -808,6 +870,7 @@ function parseField(value: unknown): EntityField | null {
     rollup: normalizeRollupConfig(value.rollup),
     lookup: normalizeLookupConfig(value.lookup),
     relatedTimeHours: normalizeRelatedTimeHoursConfig(value.relatedTimeHours),
+    daysCount: normalizeDaysCountConfig(value.daysCount),
     allowManualInput: value.allowManualInput === true ? true : undefined,
     dependencies: normalizeDependenciesConfig(value.dependencies),
     relationGroups: normalizeRelationGroupsConfig(value.relationGroups),
@@ -817,6 +880,10 @@ function parseField(value: unknown): EntityField | null {
     ),
     relationFilter: normalizeRelationFilter(value.relationFilter),
     deadline: normalizeDeadline(value.deadline),
+    datetimeRestrictions: normalizeDatetimeRestrictions(
+      value.datetimeRestrictions,
+    ),
+    numberRestrictions: normalizeNumberRestrictions(value.numberRestrictions),
     numberDisplay: value.numberDisplay === "progress" ? "progress" : undefined,
     numberSignColor: normalizeNumberSignColor(value.numberSignColor),
     datetimeWithTime:

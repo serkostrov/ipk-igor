@@ -1,5 +1,9 @@
 import type { EntityCondition } from "./condition";
-import type { EntityFieldType, EntityNumberDecimals } from "./field";
+import type {
+  EntityDaysCountConfig,
+  EntityFieldType,
+  EntityNumberDecimals,
+} from "./field";
 import {
   formatEntityFieldScalarValue,
   getEntityFieldDisplayName,
@@ -11,20 +15,30 @@ import {
   parseEntityRelationIds,
   serializeEntityRelationIds,
 } from "./field";
-export type { EntityFieldType, EntityNumberDecimals } from "./field";
+export type {
+  EntityDaysCountConfig,
+  EntityDaysCountDayKind,
+  EntityDaysCountValue,
+  EntityFieldType,
+  EntityNumberDecimals,
+} from "./field";
 export type { EntityFieldFileValue } from "./field";
 export {
+  ENTITY_DAYS_COUNT_KIND_OPTIONS,
   ENTITY_FIELD_TYPE_OPTIONS,
+  createDefaultDaysCountConfig,
   entityFieldInputType,
   ENTITY_LIST_OTHER_OPTION_ID,
   entityListValueIncludesId,
   entityRelationIncludesId,
+  formatEntityDaysCountDisplay,
   formatEntityDecimalTotal,
   formatEntityFieldFilesSummary,
   formatEntityNumberDisplay,
   formatEntityNumberSumDisplay,
   formatEntityFieldScalarValue,
   formatEntityScalarFieldValue,
+  getDaysCountDayKindLabel,
   getEntityContactHref,
   getEntityFieldDisplayName,
   resolveEntityFieldLabel,
@@ -34,8 +48,12 @@ export {
   getEntityAggregateValueFields,
   getEntitySummableFields,
   getEntityUrlHref,
+  isEntityDaysCountFilled,
   isEntityDatetimeWithTime,
   isEntityFieldType,
+  normalizeDaysCountConfig,
+  parseEntityDaysCount,
+  serializeEntityDaysCount,
   isEntityListOtherValue,
   isEntitySummableFieldType,
   isValidEntityEmail,
@@ -348,6 +366,38 @@ export type EntityDeadlineConfig = {
   preliminaryFieldId: string | null;
 };
 
+/** One input limit for a date field. Extensible list of rule kinds. */
+export type EntityDatetimeRestrictionRule = {
+  /** Value must not be earlier than another date-valued field on this entity. */
+  kind: "notBeforeField";
+  /**
+   * Field with date value kind on the same entity
+   * (datetime, date formula, lookup→date, period…).
+   */
+  fieldId: string | null;
+};
+
+/** «Ограничения» of a date field. */
+export type EntityDatetimeRestrictionsConfig = {
+  rules: EntityDatetimeRestrictionRule[];
+};
+
+/** One input limit for a number field. Extensible list of rule kinds. */
+export type EntityNumberRestrictionRule = {
+  /** Value must not exceed another number-valued field on this entity. */
+  kind: "notAboveField";
+  /**
+   * Field with number value kind on the same entity
+   * (number, formula, lookup→number, rollup, sum…).
+   */
+  fieldId: string | null;
+};
+
+/** «Ограничения» of a number field. */
+export type EntityNumberRestrictionsConfig = {
+  rules: EntityNumberRestrictionRule[];
+};
+
 export type EntityField = {
   id: string;
   name: string;
@@ -461,6 +511,8 @@ export type EntityField = {
   rollup?: EntityRollupConfig;
   lookup?: EntityLookupConfig;
   relatedTimeHours?: EntityRelatedTimeHoursConfig;
+  /** `daysCount` fields: ask for day kind vs fixed default. */
+  daysCount?: EntityDaysCountConfig;
   dependencies?: EntityDependenciesConfig;
   relationGroups?: EntityRelationGroupsConfig;
   /**
@@ -475,6 +527,10 @@ export type EntityField = {
   relationFilter?: EntityRelationFilter;
   /** `datetime` fields: overdue / due-soon highlighting. */
   deadline?: EntityDeadlineConfig;
+  /** `datetime` fields: input limits (e.g. not earlier than another date). */
+  datetimeRestrictions?: EntityDatetimeRestrictionsConfig;
+  /** `number` fields: input limits (e.g. not above another number). */
+  numberRestrictions?: EntityNumberRestrictionsConfig;
   /** Number-like fields: show 0–100 values as a progress bar. */
   numberDisplay?: "progress";
   /** Number-like fields: color by sign (e.g. deviation above 0 — red). */

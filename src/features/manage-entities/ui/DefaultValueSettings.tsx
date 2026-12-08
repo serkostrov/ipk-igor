@@ -1,6 +1,7 @@
 import { Input } from "@/shared/ui/input";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
 import {
+  DaysCountControl,
   normalizeEntityDecimalInput,
   parseEntityListValueIds,
   parseEntityPeriod,
@@ -8,6 +9,7 @@ import {
   RelationSelect,
   ListSelect,
   serializeEntityPeriod,
+  type EntityDaysCountConfig,
   type EntityFieldDefaultValue,
   type EntityFieldType,
   type EntityListOption,
@@ -33,6 +35,8 @@ type DefaultValueSettingsProps = {
   listUseColors?: boolean;
   /** Fraction digits when `type === "number"`. */
   decimals?: EntityNumberDecimals;
+  /** `daysCount` field settings (ask kind / default kind). */
+  daysCountConfig?: EntityDaysCountConfig | null;
   /** Relation target options (records of the linked entity). */
   relationOptions?: RelationRecordOption[];
   relationMultiple?: boolean;
@@ -72,6 +76,7 @@ export function DefaultValueSettings({
   listAllowOther = false,
   listUseColors = false,
   decimals = 2,
+  daysCountConfig = null,
   relationOptions = [],
   relationMultiple = false,
   relationToUsers = false,
@@ -129,6 +134,26 @@ export function DefaultValueSettings({
           aria-label={TITLE}
           className={SETTINGS_SELECT_CLASS}
           onChange={(next) => onChange(toConstant(serializeEntityPeriod(next)))}
+        />
+      </div>
+    );
+  }
+
+  if (type === "daysCount") {
+    return (
+      <div className="flex flex-col gap-1.5">
+        <SettingLabel
+          htmlFor="entity-field-default"
+          title={TITLE}
+          description={description}
+        />
+        <DaysCountControl
+          id="entity-field-default"
+          value={constantOf(value)}
+          config={daysCountConfig}
+          aria-label={TITLE}
+          inputClassName="h-8 shadow-none"
+          onChange={(next) => onChange(toConstant(next))}
         />
       </div>
     );
