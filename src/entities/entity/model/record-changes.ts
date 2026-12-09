@@ -39,6 +39,7 @@ export type EntityRecordChangeItem =
       removed: number;
       completed: number;
       reopened: number;
+      renamed: number;
     };
 
 function countDiff(before: string[], after: string[]) {
@@ -57,13 +58,17 @@ function countChecklistToggleDiff(
   const beforeById = new Map(before.map((item) => [item.id, item]));
   let completed = 0;
   let reopened = 0;
+  let renamed = 0;
   for (const item of after) {
     const prev = beforeById.get(item.id);
-    if (!prev || prev.isDone === item.isDone) continue;
-    if (item.isDone) completed += 1;
-    else reopened += 1;
+    if (!prev) continue;
+    if (prev.isDone !== item.isDone) {
+      if (item.isDone) completed += 1;
+      else reopened += 1;
+    }
+    if (prev.title !== item.title) renamed += 1;
   }
-  return { completed, reopened };
+  return { completed, reopened, renamed };
 }
 
 /** Readable changes in field order; tab payloads become add/remove counts. */

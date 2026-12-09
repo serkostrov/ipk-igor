@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ListTodo, Trash2 } from "lucide-react";
+import { Check, ListTodo, Pencil, Trash2, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { cn } from "@/shared/lib/cn";
@@ -25,7 +25,7 @@ type RecordChecklistEditorProps = {
   limit?: number;
   /** Compact chrome for embedding in task dialogs. */
   compact?: boolean;
-  /** When true, hide add/toggle/delete controls. */
+  /** When true, hide add/toggle/edit/delete controls. */
   readOnly?: boolean;
   className?: string;
 };
@@ -50,12 +50,27 @@ export function RecordChecklistEditor({
   const progress = getEntityTabChecklistProgress(items);
 
   const [title, setTitle] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
   const [pendingItemId, setPendingItemId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Drop edit mode if the item disappeared (deleted / filtered out).
+  const editingExists =
+    editingId != null && items.some((item) => item.id === editingId);
+  if (editingId != null && !editingExists) {
+    setEditingId(null);
+    setEditDraft("");
+  }
+  const activeEditingId = editingExists ? editingId : null;
+
   const canAdd =
-    !readOnly && !busy && title.trim().length > 0 && pendingItemId == null;
+    !readOnly &&
+    !busy &&
+    title.trim().length > 0 &&
+    pendingItemId == null &&
+    activeEditingId == null;
 
   async function persist(next: EntityTabChecklistItem[]) {
     setBusy(true);
@@ -75,9 +90,53 @@ export function RecordChecklistEditor({
     }
   }
 
+  function beginEdit(item: EntityTabChecklistItem) {
+    if (readOnly || busy || pendingItemId) return;
+    if (editingId === item.id) return;
+    setEditingId(item.id);
+    setEditDraft(item.title);
+    setError(null);
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setEditDraft("");
+  }
+
+  async function commitEdit(item: EntityTabChecklistItem) {
+    if (activeEditingId !== item.id) return;
+    const nextTitle = editDraft.trim().slice(0, ENTITY_TAB_CHECKLIST_TITLE_MAX);
+    if (!nextTitle) {
+      cancelEdit();
+      return;
+    }
+    if (nextTitle === item.title) {
+      cancelEdit();
+      return;
+    }
+    setPendingItemId(item.id);
+    const now = new Date().toISOString();
+    const next = items.map((entry) =>
+      entry.id === item.id
+        ? {
+            ...entry,
+            title: nextTitle,
+            updatedAt: now,
+            doneById: currentUserRecordId,
+          }
+        : entry,
+    );
+    try {
+      await persist(next);
+      cancelEdit();
+    } finally {
+      setPendingItemId(null);
+    }
+  }
+
   async function handleAdd() {
     const nextTitle = title.trim().slice(0, ENTITY_TAB_CHECKLIST_TITLE_MAX);
-    if (!nextTitle || readOnly || busy) return;
+    if (!nextTitle || readOnly || busy || activeEditingId) return;
     const maxOrder = items.reduce(
       (max, item) => Math.max(max, item.sortOrder),
       -1,
@@ -99,7 +158,7 @@ export function RecordChecklistEditor({
   }
 
   async function handleToggle(item: EntityTabChecklistItem) {
-    if (readOnly || pendingItemId) return;
+    if (readOnly || pendingItemId || activeEditingId) return;
     setPendingItemId(item.id);
     const now = new Date().toISOString();
     const next = items.map((entry) =>
@@ -121,6 +180,7 @@ export function RecordChecklistEditor({
 
   async function handleDelete(item: EntityTabChecklistItem) {
     if (readOnly || pendingItemId) return;
+    if (editingId === item.id) cancelEdit();
     setPendingItemId(item.id);
     try {
       await persist(items.filter((entry) => entry.id !== item.id));
@@ -150,7 +210,7 @@ export function RecordChecklistEditor({
             maxLength={ENTITY_TAB_CHECKLIST_TITLE_MAX}
             placeholder="Новый пункт чек-листа"
             aria-label="Новый пункт чек-листа"
-            disabled={busy}
+            disabled={busy || activeEditingId != null}
             onChange={(event) => setTitle(event.target.value)}
           />
           <Button type="submit" disabled={!canAdd}>
@@ -177,16 +237,25 @@ export function RecordChecklistEditor({
         <div className="divide-y rounded-md border border-border">
           {shown.map((item) => {
             const rowBusy = pendingItemId === item.id || busy;
+            const isEditing = activeEditingId === item.id;
+            const canCommitEdit =
+              editDraft.trim().length > 0 &&
+              editDraft.trim() !== item.title &&
+              !rowBusy;
+
             return (
               <div
                 key={item.id}
-                className="flex items-center gap-3 px-3 py-2.5"
+                className={cn(
+                  "group flex items-center gap-2 px-3 py-2",
+                  isEditing && "bg-muted/30",
+                )}
               >
                 <input
                   type="checkbox"
                   className="size-4 shrink-0 rounded border border-input accent-primary disabled:opacity-50"
                   checked={item.isDone}
-                  disabled={readOnly || rowBusy}
+                  disabled={readOnly || rowBusy || isEditing}
                   aria-label={
                     item.isDone
                       ? "Вернуть пункт в работу"
@@ -194,29 +263,109 @@ export function RecordChecklistEditor({
                   }
                   onChange={() => void handleToggle(item)}
                 />
-                <span
-                  className={cn(
-                    "min-w-0 flex-1 text-sm",
-                    item.isDone
-                      ? "text-muted-foreground line-through"
-                      : "text-foreground",
-                  )}
-                >
-                  {item.title}
-                </span>
-                {!readOnly ? (
-                  <Button
-                    type="button"
-                    size="icon"
-                    variant="ghost"
-                    className="size-8 shrink-0 text-muted-foreground hover:text-destructive"
-                    aria-label="Удалить пункт чек-листа"
-                    disabled={rowBusy}
-                    onClick={() => void handleDelete(item)}
-                  >
-                    <Trash2 className="size-4" />
-                  </Button>
-                ) : null}
+
+                {isEditing ? (
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                    <Input
+                      autoFocus
+                      value={editDraft}
+                      maxLength={ENTITY_TAB_CHECKLIST_TITLE_MAX}
+                      aria-label="Текст пункта чек-листа"
+                      disabled={rowBusy}
+                      className="h-8"
+                      onFocus={(event) => event.currentTarget.select()}
+                      onChange={(event) => setEditDraft(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Escape") {
+                          event.preventDefault();
+                          cancelEdit();
+                          return;
+                        }
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void commitEdit(item);
+                        }
+                      }}
+                      onBlur={() => {
+                        // Let click on save/cancel land first.
+                        window.setTimeout(() => {
+                          if (activeEditingId !== item.id) return;
+                          void commitEdit(item);
+                        }, 0);
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-8 shrink-0 text-primary"
+                      aria-label="Сохранить пункт"
+                      disabled={!canCommitEdit}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => void commitEdit(item)}
+                    >
+                      <Check className="size-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      className="size-8 shrink-0 text-muted-foreground"
+                      aria-label="Отменить редактирование"
+                      disabled={rowBusy}
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={cancelEdit}
+                    >
+                      <X className="size-4" />
+                    </Button>
+                  </div>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className={cn(
+                        "min-w-0 flex-1 rounded-sm px-1 py-0.5 text-left text-sm transition-colors",
+                        item.isDone
+                          ? "text-muted-foreground line-through"
+                          : "text-foreground",
+                        !readOnly &&
+                          "hover:bg-muted/50 focus-visible:bg-muted/50 focus-visible:outline-none",
+                        readOnly && "cursor-default",
+                      )}
+                      disabled={readOnly || rowBusy}
+                      title={readOnly ? item.title : "Нажмите, чтобы изменить"}
+                      onClick={() => beginEdit(item)}
+                    >
+                      <span className="block truncate">{item.title}</span>
+                    </button>
+                    {!readOnly ? (
+                      <div className="flex shrink-0 items-center opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-8 text-muted-foreground hover:text-foreground"
+                          aria-label="Изменить пункт чек-листа"
+                          disabled={rowBusy || activeEditingId != null}
+                          onClick={() => beginEdit(item)}
+                        >
+                          <Pencil className="size-3.5" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          className="size-8 text-muted-foreground hover:text-destructive"
+                          aria-label="Удалить пункт чек-листа"
+                          disabled={rowBusy || activeEditingId != null}
+                          onClick={() => void handleDelete(item)}
+                        >
+                          <Trash2 className="size-4" />
+                        </Button>
+                      </div>
+                    ) : null}
+                  </>
+                )}
               </div>
             );
           })}
