@@ -914,6 +914,7 @@ export const ENTITY_TAB_KINDS = [
   "entity",
   "records",
   "files",
+  "checklist",
   "history",
   "timeSessions",
   "mirror",
@@ -925,6 +926,7 @@ export const ENTITY_TAB_KIND_LABELS: Record<EntityTabKind, string> = {
   fields: "Поля",
   records: "Записи",
   files: "Файлы",
+  checklist: "Чек-лист",
   history: "История",
   timeSessions: "Учёт времени",
   entity: "Сущность",
@@ -938,7 +940,14 @@ export const ENTITY_TAB_KIND_GROUPS: Array<{
 }> = [
   {
     label: "На этой записи",
-    items: ["fields", "records", "files", "history", "timeSessions"],
+    items: [
+      "fields",
+      "records",
+      "files",
+      "checklist",
+      "history",
+      "timeSessions",
+    ],
   },
   {
     label: "Связанные данные",
@@ -1080,6 +1089,21 @@ export type EntityTabFileEntry = {
   priceHistoryId?: string | null;
 };
 
+/** Lightweight steps on a `kind: "checklist"` tab (stored on the parent record). */
+export type EntityTabChecklistItem = {
+  id: string;
+  title: string;
+  isDone: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string | null;
+  /** Users record of who last toggled/edited; null for legacy entries. */
+  doneById?: string | null;
+};
+
+/** Max title length for a checklist item (matches ipk-new). */
+export const ENTITY_TAB_CHECKLIST_TITLE_MAX = 500;
+
 export function getEntityTabRecordsValueKey(tabId: string) {
   return `__tab_records__:${tabId}`;
 }
@@ -1088,12 +1112,20 @@ export function getEntityTabFilesValueKey(tabId: string) {
   return `__tab_files__:${tabId}`;
 }
 
+export function getEntityTabChecklistValueKey(tabId: string) {
+  return `__tab_checklist__:${tabId}`;
+}
+
 export function isEntityRecordsTab(tab: Pick<EntityTab, "kind">) {
   return tab.kind === "records";
 }
 
 export function isEntityFilesTab(tab: Pick<EntityTab, "kind">) {
   return tab.kind === "files";
+}
+
+export function isEntityChecklistTab(tab: Pick<EntityTab, "kind">) {
+  return tab.kind === "checklist";
 }
 
 export function isEntityHistoryTab(tab: Pick<EntityTab, "kind">) {
@@ -1108,11 +1140,12 @@ export function isEntityMirrorTab(tab: Pick<EntityTab, "kind">) {
   return tab.kind === "mirror";
 }
 
-/** Tab with built-in content (notes, files, history, time) instead of fields. */
+/** Tab with built-in content (notes, files, checklist, history, time) instead of fields. */
 export function isEntityContentTab(tab: Pick<EntityTab, "kind">) {
   return (
     isEntityRecordsTab(tab) ||
     isEntityFilesTab(tab) ||
+    isEntityChecklistTab(tab) ||
     isEntityHistoryTab(tab) ||
     isEntityTimeSessionsTab(tab)
   );
@@ -1131,6 +1164,7 @@ export function isRoleConfigurableTab(
   if (
     isEntityFilesTab(tab) ||
     isEntityRecordsTab(tab) ||
+    isEntityChecklistTab(tab) ||
     isEntityHistoryTab(tab) ||
     isEntityTimeSessionsTab(tab) ||
     tab.kind === "entity" ||
@@ -1331,6 +1365,92 @@ export function serializeEntityTabFileEntries(
   entries: readonly EntityTabFileEntry[],
 ) {
   return JSON.stringify(entries);
+}
+
+function compareChecklistItems(
+  a: EntityTabChecklistItem,
+  b: EntityTabChecklistItem,
+) {
+  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+  return a.createdAt.localeCompare(b.createdAt);
+}
+
+export function parseEntityTabChecklistItems(
+  value: string | undefined,
+): EntityTabChecklistItem[] {
+  const raw = value?.trim() ?? "";
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const items: EntityTabChecklistItem[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      const id = typeof record.id === "string" ? record.id.trim() : "";
+      const title = typeof record.title === "string" ? record.title.trim() : "";
+      const createdAt =
+        typeof record.createdAt === "string" ? record.createdAt.trim() : "";
+      if (!id || !title || !createdAt) continue;
+      const sortOrder =
+        typeof record.sortOrder === "number" &&
+        Number.isFinite(record.sortOrder)
+          ? Math.max(0, Math.floor(record.sortOrder))
+          : 0;
+      const updatedAt =
+        typeof record.updatedAt === "string" && record.updatedAt.trim()
+          ? record.updatedAt.trim()
+          : null;
+      const doneById =
+        typeof record.doneById === "string" && record.doneById.trim()
+          ? record.doneById.trim()
+          : null;
+      const next: EntityTabChecklistItem = {
+        id,
+        title: title.slice(0, ENTITY_TAB_CHECKLIST_TITLE_MAX),
+        isDone: record.isDone === true,
+        sortOrder,
+        createdAt,
+        updatedAt,
+      };
+      if (doneById) next.doneById = doneById;
+      items.push(next);
+    }
+    return items.sort(compareChecklistItems);
+  } catch {
+    return [];
+  }
+}
+
+export function serializeEntityTabChecklistItems(
+  items: readonly EntityTabChecklistItem[],
+) {
+  return JSON.stringify(
+    [...items].sort(compareChecklistItems).map((item) => {
+      const next: Record<string, unknown> = {
+        id: item.id,
+        title: item.title,
+        isDone: item.isDone,
+        sortOrder: item.sortOrder,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      };
+      if (item.doneById) next.doneById = item.doneById;
+      return next;
+    }),
+  );
+}
+
+/** Done / total counts for tab labels and progress chips. */
+export function getEntityTabChecklistProgress(
+  items: readonly EntityTabChecklistItem[],
+) {
+  const total = items.length;
+  let done = 0;
+  for (const item of items) {
+    if (item.isDone) done += 1;
+  }
+  return { done, total };
 }
 
 /**

@@ -11,6 +11,7 @@ import {
   History,
   LayoutGrid,
   Link2,
+  ListTodo,
   StickyNote,
   Table2,
 } from "lucide-react";
@@ -36,6 +37,9 @@ import {
   isEntityFieldVisibleOnRecord,
   formatEntityComputedNumber,
   getSystemUserName,
+  getEntityTabChecklistProgress,
+  getEntityTabChecklistValueKey,
+  isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -44,8 +48,10 @@ import {
   isEntityRecordsTab,
   isEntityTabWithLinkedEntity,
   listRecordTimeEntries,
+  parseEntityTabChecklistItems,
   parseEntityTabFileEntries,
   PRIMARY_ENTITY_FIELD_GROUP,
+  RecordChecklistEditor,
   RecordNotesEditor,
   RecordValue,
   resolveEntityMirrorTab,
@@ -253,6 +259,8 @@ function TabKindIcon({ tab }: { tab: EntityTab }) {
   if (isProjectGanttHardcodeTab(tab))
     return <Table2 className="size-3.5" aria-hidden />;
   if (isEntityFilesTab(tab)) return <Folder className="size-3.5" aria-hidden />;
+  if (isEntityChecklistTab(tab))
+    return <ListTodo className="size-3.5" aria-hidden />;
   if (isEntityHistoryTab(tab))
     return <History className="size-3.5" aria-hidden />;
   if (isEntityTimeSessionsTab(tab))
@@ -287,6 +295,29 @@ function RecordsPreview({
       tab={tab}
       limit={PREVIEW_LIMIT}
       compact
+    />
+  );
+}
+
+function ChecklistPreview({
+  entity,
+  record,
+  tab,
+  readOnly = false,
+}: {
+  entity: Entity;
+  record: EntityRecord;
+  tab: EntityTab;
+  readOnly?: boolean;
+}) {
+  return (
+    <RecordChecklistEditor
+      entity={entity}
+      record={record}
+      tab={tab}
+      limit={PREVIEW_LIMIT}
+      compact
+      readOnly={readOnly}
     />
   );
 }
@@ -1165,6 +1196,10 @@ function TabPreviewBody({
   if (isEntityRecordsTab(tab)) {
     return <RecordsPreview entity={entity} record={record} tab={tab} />;
   }
+  if (isEntityChecklistTab(tab)) {
+    // Task viewTabs grant edit (same as notes): assignee can check items.
+    return <ChecklistPreview entity={entity} record={record} tab={tab} />;
+  }
   if (isEntityFilesTab(tab)) {
     return (
       <FilesPreview
@@ -1303,16 +1338,34 @@ export function TaskViewTabsPreview({
               {fillBadge}
             </TabsTrigger>
           ) : null}
-          {viewTabs.map((item) => (
-            <TabsTrigger key={item.id} value={item.id} className={triggerClass}>
-              <span className="shrink-0 opacity-70">
-                <TabKindIcon tab={item} />
-              </span>
-              <span className="max-w-[10rem] truncate">
-                {item.name.trim() || "Вкладка"}
-              </span>
-            </TabsTrigger>
-          ))}
+          {viewTabs.map((item) => {
+            const checklistProgress = isEntityChecklistTab(item)
+              ? getEntityTabChecklistProgress(
+                  parseEntityTabChecklistItems(
+                    record.values[getEntityTabChecklistValueKey(item.id)],
+                  ),
+                )
+              : null;
+            return (
+              <TabsTrigger
+                key={item.id}
+                value={item.id}
+                className={triggerClass}
+              >
+                <span className="shrink-0 opacity-70">
+                  <TabKindIcon tab={item} />
+                </span>
+                <span className="max-w-[10rem] truncate">
+                  {item.name.trim() || "Вкладка"}
+                </span>
+                {checklistProgress && checklistProgress.total > 0 ? (
+                  <span className="text-[11px] font-normal text-muted-foreground">
+                    {checklistProgress.done}/{checklistProgress.total}
+                  </span>
+                ) : null}
+              </TabsTrigger>
+            );
+          })}
         </TabsList>
       </div>
 

@@ -67,6 +67,7 @@ import {
   updateEntityFieldGroup,
   isEntityNameField,
   isEntityOverviewTab,
+  isEntityChecklistTab,
   isEntityRecordsTab,
   isEntityTabWithLinkedEntity,
   isSystemEntityField,
@@ -4938,6 +4939,15 @@ export function EntityFieldsEditor({
                 <p className="max-w-sm text-sm text-muted-foreground">
                   На странице карточки здесь будет лента текстовых заметок — без
                   отдельных полей.
+                </p>
+              </div>
+            ) : activeTab && isEntityChecklistTab(activeTab) ? (
+              <div className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/15 px-6 py-12 text-center">
+                <p className="text-sm font-medium text-foreground">Чек-лист</p>
+                <p className="max-w-sm text-sm text-muted-foreground">
+                  На странице карточки здесь будет список пунктов с отметкой
+                  выполнения — без отдельных полей. Можно показать во вкладках
+                  задачи автоматизации.
                 </p>
               </div>
             ) : activeTab && isEntityFilesTab(activeTab) ? (
