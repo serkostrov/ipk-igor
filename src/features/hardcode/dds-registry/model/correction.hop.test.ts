@@ -14,11 +14,7 @@ import {
   ddsReplacedLabel,
   ddsRowEdit,
 } from "./correction";
-import {
-  NO_DDS_REGISTRY_COLUMNS,
-  type DdsRegistryColumns,
-  type DdsRegistryRow,
-} from "./types";
+import { NO_DDS_REGISTRY_COLUMNS, type DdsRegistryRow } from "./types";
 
 function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
@@ -38,7 +34,7 @@ const BASE: DdsRegistryRow = {
   safeId: null,
   safeName: null,
   counterpartyName: null,
-  purpose: null,
+  name: null,
   articleId: "record-article-x",
   articleName: "Прочее",
   articleParentId: null,
@@ -168,17 +164,14 @@ async function main() {
   );
 
   // --- «как было / как стало»
-  const columns: DdsRegistryColumns = {
-    ...NO_DDS_REGISTRY_COLUMNS,
-    purpose: true,
-  };
-  const source = row({ purpose: "  " });
+  const columns = NO_DDS_REGISTRY_COLUMNS;
+  const source = row({ name: "  " });
   const correction = row({
     id: "record-b",
     entryDate: "2026-12-03",
     amountWithVat: 12000,
     walletName: "Сбербанк",
-    purpose: "Авансовый отчёт",
+    name: "Авансовый отчёт",
     isCorrection: true,
     correctionOf: "record-a",
     level: 2,
@@ -188,7 +181,7 @@ async function main() {
     .filter((line) => line.changed)
     .map((line) => line.label);
   assert(
-    changed.join(", ") === "Дата, Сумма с НДС, Кошелёк, Назначение",
+    changed.join(", ") === "Дата, Сумма с НДС, Кошелёк, Название",
     `changed: ${changed.join(", ")}`,
   );
   const article = lines.find((line) => line.label === "Статья");
@@ -208,8 +201,10 @@ async function main() {
   const amount = lines.find((line) => line.label === "Сумма с НДС");
   assert(amount?.before != null && amount.after != null, "money is formatted");
   assert(amount.before !== amount.after, "10 000 against 12 000");
-  const purpose = lines.find((line) => line.label === "Назначение");
-  assert(purpose?.before === null, "a blank text reads as empty");
+  const name = lines.find((line) => line.label === "Название");
+  assert(name?.before === null, "a blank text reads as empty");
+  // The title is listed whatever the mapping: no slot stands behind it.
+  assert(name?.after === "Авансовый отчёт", "the title of the record");
   // The unmapped slots are not listed at all.
   assert(
     !lines.some((line) => line.label === "Контрагент"),

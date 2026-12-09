@@ -16,6 +16,7 @@ import {
 } from "../../finance-dashboards/model/dds-settings";
 import {
   ddsAmountField,
+  ddsNameFieldId,
   ddsOperationFields,
   splitKopecksEvenly,
   toKopecks,
@@ -50,7 +51,6 @@ const F = {
   vat: "f-vat",
   gross: "f-gross",
   verified: "f-verified",
-  purpose: "f-purpose",
   safe: "f-safe",
 } as const;
 const OPS = "entity-dds-ops";
@@ -193,7 +193,6 @@ function operationsEntity(): Entity {
       manualFormula(F.vat, `{{${F.novat}}} / 100 * {{${F.rate}}}`),
       manualFormula(F.gross, `{{${F.novat}}} + {{${F.vat}}}`),
       field({ id: F.verified, name: "Проверено", type: "boolean" }),
-      field({ id: F.purpose, name: "Назначение платежа", type: "text" }),
       field({ id: F.safe, name: "Сейф", type: "relation" }),
     ],
   } as Entity;
@@ -212,7 +211,6 @@ function operationsConfig(withRate: boolean): DdsOperationsConfig {
     legalEntity: makeDdsRef([F.legal]),
     amountWithVat: makeDdsRef([F.gross]),
     amountWithoutVat: makeDdsRef([F.novat]),
-    purpose: makeDdsRef([F.purpose]),
     safe: makeDdsRef([F.safe]),
     vatRate: withRate ? makeDdsRef([F.rate]) : null,
   };
@@ -269,7 +267,6 @@ async function main() {
     toSafeId: "",
     articleId: ART,
     name: "Перевод: А → Б",
-    purpose: "на расчёты",
   };
 
   // --- a new transfer with the VAT rate slot mapped: no VAT on either leg
@@ -307,7 +304,6 @@ async function main() {
     assert(money(values, F.novat) === 500000, `${leg}: net is 5 000,00`);
     assert(money(values, F.vat) === 0, `${leg}: VAT is 0`);
     assert(values[F.name] === draft.name, `${leg}: title`);
-    assert(values[F.purpose] === draft.purpose, `${leg}: purpose`);
   }
   assert(
     legs.expense[F.safe] === undefined && legs.income[F.safe] === undefined,
@@ -426,7 +422,6 @@ async function main() {
       [F.novat]: "5000",
       [F.vat]: "0",
       [F.verified]: "true",
-      [F.purpose]: "",
     }),
     income: operation("record-inc", {
       [F.name]: "Прежнее название",
@@ -544,7 +539,14 @@ async function main() {
     [F.vat]: "2200",
     [F.verified]: "true",
   });
-  const parts = initialSplitDraft({ source, parts: [], fields: withRate });
+  const nameFieldId = ddsNameFieldId(entity);
+  assert(nameFieldId === F.name, "the title field is the record's own");
+  const parts = initialSplitDraft({
+    source,
+    parts: [],
+    fields: withRate,
+    nameFieldId,
+  });
   assert(parts.length === 2, "a split starts with two parts");
   assert(
     parts[0].amount === "6100,00" && parts[1].amount === "6100,00",
@@ -567,6 +569,7 @@ async function main() {
   parts[1].amount = "7320";
   parts[1].articleId = "record-article-b";
   parts[1].movement = "out";
+  parts[1].name = "Вторая часть";
   assert(splitDraftIssue(parts, "12200") === null, "the re-cut parts add up");
   assert(splitDraftSum(parts) === 1220000, "the sum is in kopecks");
 
@@ -576,6 +579,7 @@ async function main() {
     fields: withRate,
     source: source.values,
     drafts: parts,
+    nameFieldId,
   });
   assert(partValues.length === 2, "one value set per part");
   assert(
@@ -600,7 +604,14 @@ async function main() {
     partValues[1][F.date] === "2026-11-21",
     "parts keep the source's date",
   );
-  assert(partValues[1][F.name] === "Исходная", "parts keep the source's title");
+  assert(
+    partValues[0][F.name] === "Исходная",
+    "a part without a title of its own keeps the source's",
+  );
+  assert(
+    partValues[1][F.name] === "Вторая часть",
+    "a part takes the title it is given",
+  );
   assert(
     partValues[1][F.verified] === "true",
     "parts inherit the rest of the source",
@@ -614,11 +625,13 @@ async function main() {
       operation("record-p2", partValues[1]),
     ],
     fields: withRate,
+    nameFieldId,
   });
   assert(
     reopened.length === 2 && reopened[0].amount === "4880",
     "stored parts reopen as they are",
   );
+  assert(reopened[1].name === "Вторая часть", "…with their titles");
 
   // --- split checks
   assert(

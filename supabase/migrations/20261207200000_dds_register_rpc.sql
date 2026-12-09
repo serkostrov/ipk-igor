@@ -1358,6 +1358,10 @@ create trigger dds_operation_links_guard
 -- Core
 -- ============================================================================
 
+-- Superseded by 20261209150000_dds_register_operation_name.sql: the row's
+-- `name` instead of `purpose`, the search over the name. Running this file
+-- again after it puts the older version back — run 20261209150000 after it.
+--
 -- Every operation the viewer may see, scoped + filtered, with display values
 -- resolved. Typed columns beside `row_obj` let totals and balances aggregate
 -- over this same set, so page, export and balances cannot diverge.
@@ -2176,6 +2180,9 @@ begin
 end;
 $$;
 
+-- Superseded by 20261209150000_dds_register_operation_name.sql (no `purpose`
+-- and no `parentArticle`).
+--
 -- Which optional register columns have a mapped slot behind them, and which
 -- linked-operation features the settings make possible.
 drop function if exists public.dds_registry_columns();
@@ -4660,6 +4667,9 @@ begin
 end;
 $$;
 
+-- Superseded by 20261209150000_dds_register_operation_name.sql (no
+-- `operations.purpose` slot).
+--
 -- The settings validator of 20261129140000, with one more mapped entity (the
 -- safes) and with the slots the register, the balances and the report read:
 -- every field of their paths must exist, an option they name must be one of

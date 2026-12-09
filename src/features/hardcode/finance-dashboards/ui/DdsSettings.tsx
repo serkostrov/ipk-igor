@@ -450,14 +450,6 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
           onChange={(r) => patchOps({ counterparty: r })}
         />
         <FieldRow
-          label="Назначение (реестр)"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.purpose ?? null}
-          types={TEXT_TYPES}
-          onChange={(r) => patchOps({ purpose: r })}
-        />
-        <FieldRow
           label="Проверено (реестр)"
           entities={entities}
           baseEntityId={ops.entityId}

@@ -35,11 +35,11 @@ export type DdsRowAction = {
 };
 
 const CELL_CLASS = "px-2 py-1.5 text-xs";
-/** Text columns give way to the amounts; the full text stays in the tooltip. */
-const TEXT_CELL_CLASS = cn(CELL_CLASS, "max-w-[200px] truncate");
-/** A small state mark inside a cell («архив», «исправлена», «· часть N»). */
+/** Text cells end with an ellipsis; the full text stays in the tooltip. */
+const TEXT_CELL_CLASS = cn(CELL_CLASS, "truncate");
+/** A state mark under the date of a cell («архив», «исправлена», «· часть N»). */
 export const BADGE_CLASS =
-  "ml-1 rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground";
+  "rounded bg-muted px-1 py-0.5 text-[10px] font-medium text-muted-foreground";
 
 function moneyCell(value: number | null): string {
   return value == null ? "—" : formatMoney(value);
@@ -97,29 +97,44 @@ export function RegistryRowCells({
       ? `${row.transferFromWalletName} → ${row.transferToWalletName}`
       : null;
   const safe = lineSafeLabel(transfer, line.legs, row.safeName);
+  // A part of a wallet follows it: «Кошелёк · депозит».
+  const walletPartLabel =
+    transfer || !columns.walletPart || row.walletPart === "main"
+      ? null
+      : WALLET_PART_LABELS[row.walletPart];
+  const walletTitle =
+    transfer && route
+      ? route
+      : [row.walletName, walletPartLabel].filter(Boolean).join(" · ") ||
+        undefined;
   return (
     <>
       <TableCell className={cn(CELL_CLASS, "whitespace-nowrap")}>
-        {leading}
-        {entryDateLabel(row.entryDate)}
-        {note}
-        {row.isArchived ? <span className={BADGE_CLASS}>архив</span> : null}
-        {row.isReplaced ? (
-          <span
-            className={BADGE_CLASS}
-            title="Для вашего уровня заменена другой записью"
-          >
-            {ddsReplacedLabel(row)}
+        <span className="flex items-center gap-1">
+          {leading}
+          {/* The marks fold under the date: they never widen the column. */}
+          <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
+            {entryDateLabel(row.entryDate)}
+            {note}
+            {row.isArchived ? <span className={BADGE_CLASS}>архив</span> : null}
+            {row.isReplaced ? (
+              <span
+                className={BADGE_CLASS}
+                title="Для вашего уровня заменена другой записью"
+              >
+                {ddsReplacedLabel(row)}
+              </span>
+            ) : null}
+            {row.isCorrection ? (
+              <span
+                className={BADGE_CLASS}
+                title="Исправление: действует взамен исходной записи"
+              >
+                испр.
+              </span>
+            ) : null}
           </span>
-        ) : null}
-        {row.isCorrection ? (
-          <span
-            className={BADGE_CLASS}
-            title="Исправление: действует взамен исходной записи"
-          >
-            испр.
-          </span>
-        ) : null}
+        </span>
       </TableCell>
       <TableCell
         className={cn(
@@ -137,32 +152,31 @@ export function RegistryRowCells({
         {moneyCell(row.amountWithoutVat)}
       </TableCell>
       <TableCell
-        className={cn(TEXT_CELL_CLASS, "max-w-[160px]")}
+        className={TEXT_CELL_CLASS}
         title={row.legalEntityName ?? undefined}
       >
         {row.legalEntityName ?? "—"}
       </TableCell>
-      <TableCell className={cn(CELL_CLASS, "max-w-[200px]")}>
+      <TableCell className={TEXT_CELL_CLASS} title={walletTitle}>
         {transfer && route ? (
-          <span className="block" title="Перевод между кошельками">
-            {route}
-          </span>
+          // A line each: on one, a long route loses the wallet it goes to.
+          <>
+            <span className="block truncate">{row.transferFromWalletName}</span>
+            <span className="block truncate">→ {row.transferToWalletName}</span>
+          </>
         ) : (
           <>
             {row.walletName ?? "—"}
-            {columns.walletPart && row.walletPart !== "main" ? (
+            {walletPartLabel ? (
               <span className="ml-1 text-[10px] text-muted-foreground">
-                · {WALLET_PART_LABELS[row.walletPart]}
+                · {walletPartLabel}
               </span>
             ) : null}
           </>
         )}
       </TableCell>
       {columns.safe ? (
-        <TableCell
-          className={cn(TEXT_CELL_CLASS, "max-w-[160px]")}
-          title={safe ?? undefined}
-        >
+        <TableCell className={TEXT_CELL_CLASS} title={safe ?? undefined}>
           {safe ?? "—"}
         </TableCell>
       ) : null}
@@ -174,11 +188,9 @@ export function RegistryRowCells({
           {row.counterpartyName ?? "—"}
         </TableCell>
       ) : null}
-      {columns.purpose ? (
-        <TableCell className={TEXT_CELL_CLASS} title={row.purpose ?? undefined}>
-          {row.purpose ?? "—"}
-        </TableCell>
-      ) : null}
+      <TableCell className={TEXT_CELL_CLASS} title={row.name ?? undefined}>
+        {row.name ?? "—"}
+      </TableCell>
       <TableCell
         className={TEXT_CELL_CLASS}
         title={row.articleName ?? undefined}
@@ -195,13 +207,11 @@ export function RegistryRowCells({
           </span>
         ) : null}
       </TableCell>
-      {columns.parentArticle ? (
-        <TableCell className={TEXT_CELL_CLASS}>
-          {row.articleParentName ?? "—"}
-        </TableCell>
-      ) : null}
       {columns.project ? (
-        <TableCell className={TEXT_CELL_CLASS}>
+        <TableCell
+          className={TEXT_CELL_CLASS}
+          title={row.projectName ?? undefined}
+        >
           {row.projectName ?? "—"}
         </TableCell>
       ) : null}
