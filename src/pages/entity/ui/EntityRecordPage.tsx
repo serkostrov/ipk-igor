@@ -69,6 +69,7 @@ import {
   isEntityFieldVisibleOnRecord,
   isEntityTabVisibleOnRecord,
   resolveHiddenTabFieldGroups,
+  isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -136,6 +137,7 @@ import { useRecordListChange } from "./use-record-list-change";
 import { useRecordTimers } from "./use-record-timers";
 import { RecordTimer } from "./RecordTimer";
 import { CreateRecordChatButton } from "@/features/messenger-crm-chat";
+import { RecordChecklistTabPanel } from "./RecordChecklistTabPanel";
 import { RecordFilesTabPanel } from "./RecordFilesTabPanel";
 import { RecordHistoryTabPanel } from "./RecordHistoryTabPanel";
 import { RecordMirrorTabPanel } from "./RecordMirrorTabPanel";
@@ -1827,6 +1829,19 @@ function EntityRecordContent({
                       entity={entity}
                       record={record}
                       tab={tab}
+                    />
+                  </TabsContent>
+                );
+              }
+
+              if (isEntityChecklistTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <RecordChecklistTabPanel
+                      entity={entity}
+                      record={record}
+                      tab={tab}
+                      readOnly={!canTab(role, entity.id, tab.id, "edit")}
                     />
                   </TabsContent>
                 );

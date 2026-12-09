@@ -10,6 +10,7 @@ import {
   getEntityFieldTabId,
   groupEntityFields,
   isEntityFieldVisibleOnRecord,
+  isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -26,6 +27,7 @@ import {
   type EntityRecord,
   type EntityTab,
 } from "@/entities/entity";
+import { RecordChecklistTabPanel } from "./RecordChecklistTabPanel";
 import { RecordEntityTabPanel } from "./RecordEntityTabPanel";
 import { RecordFilesTabPanel } from "./RecordFilesTabPanel";
 import { RecordHistoryTabPanel } from "./RecordHistoryTabPanel";
@@ -210,6 +212,15 @@ export function RecordMirrorTabPanel({
     if (isEntityRecordsTab(sourceTab)) {
       return (
         <RecordNotesTabPanel
+          entity={sourceEntity}
+          record={sourceRecord}
+          tab={sourceTab}
+        />
+      );
+    }
+    if (isEntityChecklistTab(sourceTab)) {
+      return (
+        <RecordChecklistTabPanel
           entity={sourceEntity}
           record={sourceRecord}
           tab={sourceTab}

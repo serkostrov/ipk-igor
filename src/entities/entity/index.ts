@@ -50,6 +50,7 @@ export type {
   EntityTimelineConfig,
   EntityTimeTracking,
   EntityLabels,
+  EntityTabChecklistItem,
   EntityTabFileEntry,
   EntityTabKind,
   EntityMirrorTabResolution,
@@ -160,6 +161,8 @@ export {
   isEntityFieldType,
   isEntityKanbanGroupField,
   isEntitySummableFieldType,
+  getEntityTabChecklistProgress,
+  getEntityTabChecklistValueKey,
   getEntityTabFilesValueKey,
   getEntityTabRecordsValueKey,
   isEntityFieldVisibleOnCreate,
@@ -171,6 +174,7 @@ export {
   getEntityFieldsHostTabIds,
   getEntityHomeFieldsTabId,
   getEntityTabKindLabel,
+  isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -200,11 +204,14 @@ export {
   isSystemEntity,
   isSystemEntityField,
   parseEntityFieldFileEntries,
+  parseEntityTabChecklistItems,
   parseEntityTabFileEntries,
   parseEntityTabRecordEntries,
   serializeEntityFieldFileEntries,
+  serializeEntityTabChecklistItems,
   serializeEntityTabFileEntries,
   serializeEntityTabRecordEntries,
+  ENTITY_TAB_CHECKLIST_TITLE_MAX,
   serializeEntityKanbanColumnValue,
   isValidEntityEmail,
   normalizeEntityDecimalInput,
@@ -637,6 +644,7 @@ export { RecordChangeList } from "./ui/RecordChangeList";
 export { SchemaChangeList } from "./ui/SchemaChangeList";
 export { RecordMentionText } from "./ui/RecordMentionText";
 export { RecordMentionTextarea } from "./ui/RecordMentionTextarea";
+export { RecordChecklistEditor } from "./ui/RecordChecklistEditor";
 export { RecordNotesEditor } from "./ui/RecordNotesEditor";
 export { EntityFileViewer } from "./ui/EntityFileViewer";
 export { EntityFileIcon } from "./ui/EntityFileIcon";
