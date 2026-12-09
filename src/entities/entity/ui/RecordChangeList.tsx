@@ -112,6 +112,9 @@ function describeTabChange(
       item.removed > 0
         ? `удалено ${item.removed} ${pluralRu(item.removed, "пункт", "пункта", "пунктов")}`
         : null,
+      item.renamed > 0
+        ? `изменено ${item.renamed} ${pluralRu(item.renamed, "пункт", "пункта", "пунктов")}`
+        : null,
       item.completed > 0
         ? `отмечено ${item.completed} ${pluralRu(item.completed, "пункт", "пункта", "пунктов")}`
         : null,
