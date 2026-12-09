@@ -97,6 +97,7 @@ export type SettingsTabId =
   | "roles"
   | "timesheet"
   | "finance"
+  | "payment-calendar"
   | "calendar";
 
 export type RolePermissions = {
@@ -182,6 +183,7 @@ export const SETTINGS_TAB_IDS: SettingsTabId[] = [
   "roles",
   "timesheet",
   "finance",
+  "payment-calendar",
   "calendar",
 ];
 

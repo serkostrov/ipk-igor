@@ -1,6 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
+  getEntityRelationTargetId,
   useEntityConfig,
   type Entity,
   type EntityTab,
@@ -12,16 +13,17 @@ import {
   collectStageReceiptIds,
   stageReceiptCreatePreset,
 } from "../../payment-calendar/model/stage-receipts";
-import { findRelationTo } from "../match";
 import {
   configuredField,
+  getContractPaymentSettingsVersion,
   loadContractPaymentSettings,
+  subscribeContractPaymentSettings,
 } from "../model/contract-payment-settings";
 import { STAGE_PAYMENTS_HARDCODE_TAB_ID } from "../model/stage-payments-tab";
 
 /**
- * Relation on ДДС that stores this stage — settings binding first, then
- * name/target match (same idea as the deal → ДДС tab).
+ * Relation on ДДС that stores this stage — configured binding first, then
+ * a unique relation whose target entity ID matches `stageEntity.id` (no title lookup).
  */
 export function resolveStageDdsLinkField(
   dds: Entity,
@@ -30,7 +32,12 @@ export function resolveStageDdsLinkField(
 ) {
   const configured = configuredField(dds, stageFieldId);
   if (configured) return configured;
-  return findRelationTo(dds, stageEntity, ["Этап по договору", "Этап"]);
+  const byTarget = dds.fields.filter(
+    (field) =>
+      (field.type === "relation" || field.type === "belonging") &&
+      getEntityRelationTargetId(field) === stageEntity.id,
+  );
+  return byTarget.length === 1 ? byTarget[0]! : null;
 }
 
 function createStageDdsTab(
@@ -64,7 +71,14 @@ export function useStagePaymentsDds(
   stageRecordId: string,
 ) {
   const { entities } = useEntityConfig();
-  const settings = useAsyncValue(loadContractPaymentSettings, []);
+  const settingsVersion = useSyncExternalStore(
+    subscribeContractPaymentSettings,
+    getContractPaymentSettingsVersion,
+    getContractPaymentSettingsVersion,
+  );
+  const settings = useAsyncValue(loadContractPaymentSettings, [
+    settingsVersion,
+  ]);
   const {
     calendar,
     ready: calendarReady,

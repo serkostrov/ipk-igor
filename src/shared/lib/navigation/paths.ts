@@ -23,6 +23,7 @@ export const SETTINGS_PATH_TABS = [
   "roles",
   "timesheet",
   "finance",
+  "payment-calendar",
   "calendar",
   "codex",
 ] as const;

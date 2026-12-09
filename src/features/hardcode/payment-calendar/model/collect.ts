@@ -4,7 +4,6 @@ import {
   getEntityRelationTargetId,
   getEntityTimelineSetup,
   getRecordFieldIds,
-  isEntityDaysCountField,
   isEntityDaysCountStoredValue,
   type Entity,
   type EntityField,
@@ -73,45 +72,11 @@ function days(value: number | null): number {
   return Math.max(0, Math.round(value ?? 0));
 }
 
-function normalizeFieldName(name: string) {
-  return name.trim().toLowerCase().replaceAll("ё", "е");
-}
-
-function fieldByNames(
-  entity: { fields: EntityField[] } | null | undefined,
-  names: readonly string[],
-) {
-  if (!entity) return null;
-  const wanted = new Set(names.map(normalizeFieldName));
-  return (
-    entity.fields.find((field) => wanted.has(normalizeFieldName(field.name))) ??
-    null
-  );
-}
-
-/** Fuzzy fallback when bindings / exact titles drifted after daysCount migration. */
-function fieldByDayRole(
-  entity: { fields: EntityField[] } | null | undefined,
-  role: "acceptance" | "deferral",
-) {
-  if (!entity) return null;
-  return (
-    entity.fields.find((field) => {
-      if (!isEntityDaysCountField(field) && field.type !== "number")
-        return false;
-      const name = normalizeFieldName(field.name);
-      return role === "acceptance"
-        ? name.includes("приемк")
-        : name.includes("отсрочк");
-    }) ?? null
-  );
-}
-
 type DaysPeriod = { days: number; kind: DaysKind };
 
 /**
- * Prefer `daysCount` `{days, kind}`; fall back to legacy number + list kind.
- * Name-matched number fields and already-stored JSON also take the new path.
+ * Prefer `daysCount` `{days, kind}`; fall back to legacy number + configured
+ * list option ID (strictly by ID, no Russian title matching).
  */
 function readPeriod(
   ctx: EntityValueContext,
@@ -123,29 +88,17 @@ function readPeriod(
 ): DaysPeriod | null {
   if (!record || !daysField) return null;
   const raw = record.values[daysField.id];
-  // New shape: declared daysCount, stored JSON, or healed name without a kind list.
-  if (
-    daysField.type === "daysCount" ||
-    isEntityDaysCountStoredValue(raw) ||
-    (isEntityDaysCountField(daysField) && !kindField)
-  ) {
+  if (daysField.type === "daysCount" || isEntityDaysCountStoredValue(raw)) {
     return readDaysCountPeriod(raw);
   }
   const trimmed = (raw ?? "").trim();
   if (!trimmed) return null;
   const amount = days(readNumber(ctx, entity, record, daysField));
   let kind: DaysKind = "calendar";
-  if (kindField) {
+  if (kindField && businessOptionId) {
     const selected = readConfiguredIds(ctx, entity, record, kindField);
-    if (businessOptionId && selected.includes(businessOptionId)) {
+    if (selected.includes(businessOptionId)) {
       kind = "business";
-    } else {
-      const businessOption = kindField.listOptions?.find((option) =>
-        /рабоч/i.test(option.name),
-      );
-      if (businessOption && selected.includes(businessOption.id)) {
-        kind = "business";
-      }
     }
   }
   return { days: amount, kind };
@@ -174,27 +127,9 @@ function readStages(
     advanceNet: configuredField(details, payment.advanceNet),
     advanceGross: configuredField(details, payment.advanceGross),
     advanceDate: configuredField(details, payment.advanceDate),
-    acceptance:
-      configuredField(details, payment.acceptance) ??
-      fieldByNames(details, [
-        "Приемка этапа",
-        "Приёмка этапа",
-        "Приемка этапа, дней",
-        "Приёмка этапа, дней",
-        "Срок приемки, дней",
-        "Срок приёмки, дней",
-      ]) ??
-      fieldByDayRole(details, "acceptance"),
-    acceptanceKind:
-      configuredField(details, payment.acceptanceKind) ??
-      fieldByNames(details, ["Тип приемки, дни", "Тип приёмки, дни"]),
-    deferral:
-      configuredField(details, payment.deferral) ??
-      fieldByNames(details, [
-        "Отсрочка по договору",
-        "Отсрочка по договору, дней",
-      ]) ??
-      fieldByDayRole(details, "deferral"),
+    acceptance: configuredField(details, payment.acceptance),
+    acceptanceKind: configuredField(details, payment.acceptanceKind),
+    deferral: configuredField(details, payment.deferral),
     deferralKind: configuredField(details, payment.deferralKind),
   };
 

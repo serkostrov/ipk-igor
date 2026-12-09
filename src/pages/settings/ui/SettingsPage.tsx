@@ -2,6 +2,7 @@ import { useEffect, useMemo, type ReactNode } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { MenuSettings } from "@/features/customize-menu";
 import { EntitySettings } from "@/features/manage-entities";
+import { PaymentCalendarSettings } from "@/features/hardcode/payment-calendar";
 import { StagePaymentSettingsButton } from "@/features/hardcode/payment-calendar/ui/StagePaymentSettingsButton";
 import { AutomationSettings } from "@/features/manage-automations";
 import { NotificationSettings } from "@/features/manage-notifications";
@@ -68,6 +69,11 @@ function SettingsTabsList({ tabs }: { tabs: SettingsTab[] }) {
         {tabs.includes("finance") ? (
           <TabsTrigger value="finance">ДДС</TabsTrigger>
         ) : null}
+        {tabs.includes("payment-calendar") ? (
+          <TabsTrigger value="payment-calendar">
+            Платёжный календарь
+          </TabsTrigger>
+        ) : null}
         {tabs.includes("calendar") ? (
           <TabsTrigger value="calendar">Календарь</TabsTrigger>
         ) : null}
@@ -111,6 +117,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canRoles = useCanSettingsTab("roles");
   const canTimesheet = useCanSettingsTab("timesheet");
   const canFinance = useCanSettingsTab("finance");
+  const canPaymentCalendar = useCanSettingsTab("payment-calendar");
   const canCalendar = useCanSettingsTab("calendar");
   const roleId = useCurrentRole()?.id;
   const userId = useSessionUser()?.id;
@@ -155,6 +162,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "roles") return canRoles;
       if (tab === "timesheet") return canTimesheet;
       if (tab === "finance") return canFinance;
+      if (tab === "payment-calendar") return canPaymentCalendar;
       if (tab === "calendar") return canCalendar;
       return false;
     });
@@ -168,6 +176,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canRoles,
     canTimesheet,
     canFinance,
+    canPaymentCalendar,
     canCalendar,
     canCodex,
   ]);
@@ -396,6 +405,19 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
           >
             <SettingsTabPanel>
               <DdsSettings leading={<SettingsTabsList tabs={tabs} />} />
+            </SettingsTabPanel>
+          </TabsContent>
+        ) : null}
+
+        {canPaymentCalendar ? (
+          <TabsContent
+            value="payment-calendar"
+            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
+          >
+            <SettingsTabPanel>
+              <PaymentCalendarSettings
+                leading={<SettingsTabsList tabs={tabs} />}
+              />
             </SettingsTabPanel>
           </TabsContent>
         ) : null}
