@@ -31,7 +31,7 @@ export type PaymentSettingsIssue = {
 };
 
 type ExpectedFieldKind =
-  "number" | "daysCount" | "datetime" | "list" | "relation";
+  "number" | "rate" | "daysCount" | "datetime" | "list" | "relation";
 
 function findEntity(entities: readonly Entity[], id: string): Entity | null {
   return id ? (entities.find((item) => item.id === id) ?? null) : null;
@@ -49,6 +49,12 @@ function fieldMatchesKind(
         getEntityFieldValueKind(owner, field, entities) === "number" ||
         field.type === "text"
       );
+    case "rate":
+      return (
+        getEntityFieldValueKind(owner, field, entities) === "number" ||
+        field.type === "text" ||
+        field.type === "list"
+      );
     case "daysCount":
       return field.type === "daysCount" || field.type === "number";
     case "datetime":
@@ -62,6 +68,7 @@ function fieldMatchesKind(
 
 const EXPECTED_KIND_LABEL: Record<ExpectedFieldKind, string> = {
   number: "число или формула",
+  rate: "число, формула или список",
   daysCount: "количество дней (daysCount)",
   datetime: "дата",
   list: "список",
@@ -190,7 +197,7 @@ export function validatePaymentCalendarSettings(
     "list",
   );
   checkField(stage, "Этап → Сумма без НДС", settings.stage.net, "number");
-  checkField(stage, "Этап → Ставка НДС", settings.stage.rate, "number", {
+  checkField(stage, "Этап → Ставка НДС", settings.stage.rate, "rate", {
     required: false,
   });
   checkField(stage, "Этап → Сумма НДС", settings.stage.vat, "number", {
@@ -388,7 +395,7 @@ export function validatePaymentCalendarSettings(
     required: false,
   });
   checkField(dds, "ДДС → НДС", settings.dds.vat, "number", { required: false });
-  checkField(dds, "ДДС → Ставка НДС", settings.dds.rate, "number", {
+  checkField(dds, "ДДС → Ставка НДС", settings.dds.rate, "rate", {
     required: false,
   });
   checkField(dds, "ДДС → Сделка", settings.dds.deal, "relation", {
@@ -506,7 +513,7 @@ export function validatePaymentCalendarSettings(
       });
     }
     if (
-      !ddsRefPath(ddsSettings.operations.status).length ||
+      ddsRefPath(ddsSettings.operations.status).length > 0 &&
       ddsSettings.operations.doneStatusOptions.length === 0
     ) {
       issues.push({
@@ -514,7 +521,7 @@ export function validatePaymentCalendarSettings(
         ref: "",
         kind: "dds",
         message:
-          "во вкладке «ДДС» не настроены поле статуса или проведённые статусы — серверная выборка будет считать проведёнными все операции",
+          "во вкладке «ДДС» выбрано поле статуса, но не отмечены проведённые статусы («Статусы = Выполнено»)",
       });
     }
   }

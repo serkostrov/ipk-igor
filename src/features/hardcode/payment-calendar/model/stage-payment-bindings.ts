@@ -13,7 +13,14 @@ type Slot = {
     section: K;
     key: keyof ContractPaymentSettings[K];
     title: string;
-    kind: "number" | "daysCount" | "datetime" | "list" | "relation" | "option";
+    kind:
+      | "number"
+      | "rate"
+      | "daysCount"
+      | "datetime"
+      | "list"
+      | "relation"
+      | "option";
   };
 }[Section];
 
@@ -38,7 +45,7 @@ export const stagePaymentBindings = [
     title: "Сумма этапа без НДС",
     kind: "number",
   },
-  { section: "stage", key: "rate", title: "Ставка НДС этапа", kind: "number" },
+  { section: "stage", key: "rate", title: "Ставка НДС этапа", kind: "rate" },
   { section: "stage", key: "vat", title: "НДС этапа", kind: "number" },
   {
     section: "stage",
@@ -120,6 +127,12 @@ export function paymentBindingOptions(
         return (
           getEntityFieldValueKind(owner, field, entities) === "number" ||
           field.type === "text"
+        );
+      if (slot.kind === "rate")
+        return (
+          getEntityFieldValueKind(owner, field, entities) === "number" ||
+          field.type === "text" ||
+          (field.type === "list" && !field.listMultiple)
         );
       if (slot.kind === "daysCount") {
         // During migration: accept legacy number until fields become daysCount.

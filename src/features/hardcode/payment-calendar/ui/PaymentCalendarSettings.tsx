@@ -57,6 +57,7 @@ const NUMBER_TYPES: EntityFieldType[] = [
   "rollup",
   "text",
 ];
+const RATE_TYPES: EntityFieldType[] = [...NUMBER_TYPES, "list"];
 
 const SERVER_ISSUE_LABELS: Record<
   PaymentCalendarSettingsServerIssue["kind"],
@@ -402,7 +403,7 @@ export function PaymentCalendarSettings({ leading }: { leading?: ReactNode }) {
           entity={stageEntity}
           entities={entities}
           value={draft.stage.rate}
-          types={NUMBER_TYPES}
+          types={RATE_TYPES}
           onChange={(id) => patchStage({ rate: id })}
         />
         <FieldRow
@@ -678,7 +679,7 @@ export function PaymentCalendarSettings({ leading }: { leading?: ReactNode }) {
           entity={ddsEntity}
           entities={entities}
           value={draft.dds.rate}
-          types={NUMBER_TYPES}
+          types={RATE_TYPES}
           onChange={(id) => patchDds({ rate: id })}
         />
         <FieldRow

@@ -1,10 +1,13 @@
 import {
+  getEntityListOptions,
   getEntityRecordTitle,
   getEntityLinkedRecords,
   getEntityRelationTargetId,
   getEntityTimelineSetup,
   getRecordFieldIds,
   isEntityDaysCountStoredValue,
+  parseEntityDecimal,
+  resolveEntityListFieldOptions,
   type Entity,
   type EntityField,
   type EntityRecord,
@@ -70,6 +73,34 @@ function readRef(
 
 function days(value: number | null): number {
   return Math.max(0, Math.round(value ?? 0));
+}
+
+function parseVatRateLabel(text: string): number | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (/без\s*ндс/i.test(trimmed)) return 0;
+  const value = parseEntityDecimal(trimmed.replace(/%/g, ""));
+  return Number.isFinite(value) ? value : null;
+}
+
+/** Reads VAT rate from either a numeric/formula field or a list field (`"22"`, `"без НДС"`, legacy numeric strings). */
+function readVatRate(
+  ctx: EntityValueContext,
+  entity: Entity,
+  record: EntityRecord,
+  field: EntityField | null,
+): number | null {
+  if (!field) return null;
+  if (field.type !== "list") {
+    return readNumber(ctx, entity, record, field);
+  }
+  const raw = (record.values[field.id] ?? "").trim();
+  if (!raw) return null;
+  const option = getEntityListOptions(
+    resolveEntityListFieldOptions(field, ctx.entities),
+    raw,
+  )[0];
+  return parseVatRateLabel(option ? option.name : raw);
 }
 
 type DaysPeriod = { days: number; kind: DaysKind };
@@ -256,7 +287,7 @@ function readStages(
         : defaultArticleId);
     const number = (target: EntityField | null) =>
       readNumber(ctx, entity, record, target);
-    const rate = number(fields.rate);
+    const rate = readVatRate(ctx, entity, record, fields.rate);
     const withoutVat = number(fields.net);
     const withVat = number(fields.gross);
     const vat = number(fields.vat);
@@ -383,7 +414,7 @@ export function createDdsOperationReader(
               sum,
               number(withoutVat),
               number(vat),
-              number(rate),
+              readVatRate(ctx, entity, record, rate),
             ),
       dealId: firstRelationId(record, links.deal),
       contractId: firstRelationId(record, links.contract),
