@@ -45,7 +45,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui/select";
-import { Textarea } from "@/shared/ui/textarea";
 import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import type { DdsOperationsConfig } from "../../finance-dashboards/model/dds-settings";
 import { formatMoney } from "../../finance-dashboards/lib/format";
@@ -57,6 +56,7 @@ import {
 } from "../api/registry-api";
 import {
   ddsAmountField,
+  ddsNameFieldId,
   ddsOperationFields,
   formatKopecks,
   splitKopecksEvenly,
@@ -194,12 +194,14 @@ function SplitFormBody({
     },
     [viewer],
   );
+  const nameFieldId = ddsNameFieldId(entity);
   const [rows, setRows] = useState<PartRow[]>(() =>
     toRows(
       initialSplitDraft({
         source: record.source,
         parts: record.parts,
         fields,
+        nameFieldId,
       }),
     ),
   );
@@ -295,6 +297,7 @@ function SplitFormBody({
       fields,
       source: record.source.values,
       drafts,
+      nameFieldId,
     });
     setSaving(true);
     setError(null);
@@ -403,6 +406,17 @@ function SplitFormBody({
                 </Button>
               </div>
               <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+                {nameFieldId ? (
+                  <DialogField label="Название">
+                    <Input
+                      value={row.draft.name}
+                      aria-label={`Название части ${index + 1}`}
+                      onChange={(event) =>
+                        updatePart(row.key, { name: event.target.value })
+                      }
+                    />
+                  </DialogField>
+                ) : null}
                 <DialogField label="Сумма">
                   <Input
                     inputMode="decimal"
@@ -497,18 +511,6 @@ function SplitFormBody({
                       ))}
                     </SelectContent>
                   </Select>
-                </DialogField>
-              ) : null}
-              {fields.purpose ? (
-                <DialogField label="Назначение платежа">
-                  <Textarea
-                    value={row.draft.purpose}
-                    rows={2}
-                    aria-label={`Назначение части ${index + 1}`}
-                    onChange={(event) =>
-                      updatePart(row.key, { purpose: event.target.value })
-                    }
-                  />
                 </DialogField>
               ) : null}
             </li>

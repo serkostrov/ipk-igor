@@ -330,7 +330,10 @@ export function DdsWalletSummaryTable({
     });
   }
 
-  const headClass = cn("whitespace-nowrap", compact && "h-8");
+  // A compact table shares its row with the filters: the two long headers
+  // fold onto a second line for the amounts to fit.
+  const headClass = compact ? "h-8" : "whitespace-nowrap";
+  const longHeadClass = cn(headClass, compact && "whitespace-normal");
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
@@ -348,7 +351,7 @@ export function DdsWalletSummaryTable({
                 <TableHead className={headClass}>Юридическое лицо</TableHead>
               ) : null}
               <TableHead className={headClass}>Кошелёк</TableHead>
-              <TableHead className={cn(headClass, "text-right")}>
+              <TableHead className={cn(longHeadClass, "text-right")}>
                 Остаток на начало периода
               </TableHead>
               <TableHead className={cn(headClass, "text-right")}>
@@ -357,7 +360,7 @@ export function DdsWalletSummaryTable({
               <TableHead className={cn(headClass, "text-right")}>
                 Сумма расхода
               </TableHead>
-              <TableHead className={cn(headClass, "text-right")}>
+              <TableHead className={cn(longHeadClass, "text-right")}>
                 Остаток на конец периода
               </TableHead>
             </TableRow>

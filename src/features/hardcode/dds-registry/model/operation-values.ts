@@ -13,6 +13,7 @@ import {
   computeAllowManualFormulaSoftFill,
   getEntityPreviewValueContext,
   isEntityFieldManualInputEnabled,
+  isEntityNameField,
   parseEntityDecimal,
   type Entity,
   type EntityValueContext,
@@ -35,7 +36,6 @@ export type DdsOperationFields = {
   vatRate: string | null;
   counterparty: string | null;
   project: string | null;
-  purpose: string | null;
   rbpMonths: string | null;
   archived: string | null;
   safe: string | null;
@@ -61,7 +61,6 @@ export function ddsOperationFields(
     vatRate: ownFieldId(operations.vatRate),
     counterparty: ownFieldId(operations.counterparty),
     project: ownFieldId(operations.project),
-    purpose: ownFieldId(operations.purpose),
     rbpMonths: ownFieldId(operations.rbpMonths),
     archived: ownFieldId(operations.archived),
     safe: ownFieldId(operations.safe),
@@ -71,6 +70,11 @@ export function ddsOperationFields(
 /** The amount the dialogs edit: with VAT when mapped, else without. */
 export function ddsAmountField(fields: DdsOperationFields): string | null {
   return fields.amountWithVat ?? fields.amountWithoutVat;
+}
+
+/** The title field of an operation — the platform's own field, no slot. */
+export function ddsNameFieldId(entity: Entity): string | null {
+  return entity.fields.find((field) => isEntityNameField(field))?.id ?? null;
 }
 
 /** Kopecks of a typed / stored decimal (comma or dot); 0 when empty. */

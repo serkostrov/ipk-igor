@@ -29,7 +29,8 @@ export type DdsSplitPartDraft = {
   movement: string;
   counterpartyId: string;
   projectId: string;
-  purpose: string;
+  /** The part's title; it starts as the title of its source. */
+  name: string;
   rbpMonths: string;
 };
 
@@ -45,6 +46,7 @@ export function splitPartDraftFromValues(input: {
   values: Record<string, string>;
   fields: DdsOperationFields;
   amountFieldId: string | null;
+  nameFieldId: string | null;
 }): DdsSplitPartDraft {
   const { values, fields } = input;
   return {
@@ -55,7 +57,7 @@ export function splitPartDraftFromValues(input: {
       ? firstId(values[fields.counterparty])
       : "",
     projectId: fields.project ? firstId(values[fields.project]) : "",
-    purpose: fields.purpose ? (values[fields.purpose] ?? "") : "",
+    name: input.nameFieldId ? (values[input.nameFieldId] ?? "") : "",
     rbpMonths: fields.rbpMonths ? (values[fields.rbpMonths] ?? "") : "",
   };
 }
@@ -68,6 +70,7 @@ export function initialSplitDraft(input: {
   source: DdsOperationValues;
   parts: DdsOperationValues[];
   fields: DdsOperationFields;
+  nameFieldId: string | null;
 }): DdsSplitPartDraft[] {
   const amountFieldId = ddsAmountField(input.fields);
   if (input.parts.length > 0) {
@@ -76,6 +79,7 @@ export function initialSplitDraft(input: {
         values: part.values,
         fields: input.fields,
         amountFieldId,
+        nameFieldId: input.nameFieldId,
       }),
     );
   }
@@ -87,6 +91,7 @@ export function initialSplitDraft(input: {
       values: input.source.values,
       fields: input.fields,
       amountFieldId,
+      nameFieldId: input.nameFieldId,
     }),
     amount: (amount / 100).toFixed(2).replace(".", ","),
   }));
@@ -123,12 +128,18 @@ export function buildSplitPartValues(input: {
   draft: DdsSplitPartDraft;
   /** Draft id of the part — formula caches key on it. */
   recordId: string;
+  nameFieldId: string | null;
 }): Record<string, string> {
   const { entity, ctx, fields, draft } = input;
   let values = input.source;
 
   // The amount comes last so the sibling manual formulas follow it.
   const edits: Array<[fieldId: string, value: string]> = [];
+  // A part is titled as its source until it is given a title of its own.
+  const name = draft.name.trim();
+  if (input.nameFieldId && name) {
+    edits.push([input.nameFieldId, name]);
+  }
   if (fields.article) edits.push([fields.article, draft.articleId]);
   if (fields.movement) edits.push([fields.movement, draft.movement]);
   if (fields.counterparty) {
@@ -145,7 +156,6 @@ export function buildSplitPartValues(input: {
       draft.projectId ? serializeEntityRelationIds([draft.projectId]) : "",
     ]);
   }
-  if (fields.purpose) edits.push([fields.purpose, draft.purpose]);
   if (fields.rbpMonths) edits.push([fields.rbpMonths, draft.rbpMonths]);
   const amountField = ddsAmountField(fields);
   if (amountField) edits.push([amountField, draft.amount]);

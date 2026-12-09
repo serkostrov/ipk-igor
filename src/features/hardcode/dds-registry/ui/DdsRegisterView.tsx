@@ -1,10 +1,11 @@
 /**
  * Table view of the DDS operations entity page. The page keeps its generic
  * chrome (header, create / edit dialogs, entity access); this view adds the
- * register itself: filter bar, wallet balances, turnover totals, the
- * server-paged table (`DdsRegisterTable`), transfers and splits between
- * operations, and the XLSX export. Every figure comes from the `dds_registry_*`
- * RPCs — the view never reads client-loaded records.
+ * register itself: the wallet balances and the filters above the journal,
+ * the search with the turnover totals, the server-paged table
+ * (`DdsRegisterTable`), transfers and splits between operations, and the
+ * XLSX export. Every figure comes from the `dds_registry_*` RPCs — the view
+ * never reads client-loaded records.
  */
 
 import { useEffect, useMemo, useState } from "react";
@@ -96,6 +97,8 @@ import { TransferDialog } from "./TransferDialog";
 /** The «Все» choice of the filter selects. */
 const ALL = DDS_FILTER_ALL;
 const PAGE_SIZES = [25, 50, 100, 200] as const;
+/** A filter fills its cell of the filters panel. */
+const FILTER_CLASS = "w-full";
 /** Search is answered by the server — wait for a pause in typing first. */
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -620,127 +623,6 @@ export function DdsRegisterView({
           <Loader label="Загрузка реестра…" />
         </div>
       ) : (
-        <div className="flex flex-wrap items-center gap-2">
-          <ClearableFilter
-            label="Период"
-            active={periodValue != null}
-            onClear={() => patchCriteria({ dateFrom: null, dateTo: null })}
-          >
-            <DateRangePicker
-              value={periodValue}
-              onChange={(next) =>
-                patchCriteria({
-                  dateFrom: next?.start || null,
-                  dateTo: next?.end || null,
-                })
-              }
-              placeholder="Период"
-              aria-label="Период журнала"
-              className={cn(
-                "h-8 w-[220px]",
-                periodValue && filterClearPadClass,
-              )}
-            />
-          </ClearableFilter>
-          <DdsFilterSelect
-            label="Движение"
-            value={criteria.movement ?? ALL}
-            options={MOVEMENT_OPTIONS}
-            onChange={onSelect("movement")}
-          />
-          {catalogs.wallets.length > 0 ? (
-            <DdsFilterSelect
-              label="Кошелёк"
-              value={criteria.walletId ?? ALL}
-              options={catalogs.wallets}
-              onChange={onSelect("walletId")}
-            />
-          ) : null}
-          {columns.safe && safesForFilter.length > 0 ? (
-            <DdsFilterSelect
-              label="Сейф"
-              value={criteria.safeId ?? ALL}
-              options={safesForFilter}
-              onChange={onSelect("safeId")}
-            />
-          ) : null}
-          <DdsFilterSelect
-            label="Статья"
-            value={criteria.articleId ?? ALL}
-            options={catalogs.articles}
-            onChange={onSelect("articleId")}
-          />
-          {catalogs.legalEntities.length > 1 ? (
-            <DdsFilterSelect
-              label="Юрлицо"
-              value={criteria.legalId ?? ALL}
-              options={catalogs.legalEntities}
-              onChange={onSelect("legalId")}
-            />
-          ) : null}
-          {columns.project && catalogs.projects.length > 0 ? (
-            <DdsFilterSelect
-              label="Проект"
-              value={criteria.projectId ?? ALL}
-              options={catalogs.projects}
-              onChange={onSelect("projectId")}
-            />
-          ) : null}
-          {catalogs.statuses.length > 0 ? (
-            <DdsFilterSelect
-              label="Статус"
-              value={criteria.statusId ?? ALL}
-              options={catalogs.statuses}
-              onChange={onSelect("statusId")}
-            />
-          ) : null}
-          <ClearableFilter
-            label="Поиск"
-            active={searchDraft.length > 0}
-            onClear={() => setSearchDraft("")}
-            className="min-w-[220px] flex-1"
-          >
-            <Search
-              className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
-              aria-hidden
-            />
-            <Input
-              value={searchDraft}
-              placeholder="Поиск: статья, контрагент, кошелёк, сумма…"
-              aria-label="Поиск по операциям"
-              onChange={(event) => setSearchDraft(event.target.value)}
-              className={cn(
-                filterControlClass,
-                "pl-8 shadow-xs",
-                searchDraft && filterClearPadClass,
-              )}
-            />
-          </ClearableFilter>
-          {columns.transfers && canCreate ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setTransferTarget({ linkId: null })}
-            >
-              <ArrowLeftRight data-icon="inline-start" aria-hidden />
-              Перевод
-            </Button>
-          ) : null}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => void runExport()}
-            disabled={exporting}
-          >
-            <Download data-icon="inline-start" aria-hidden />
-            {exporting ? "Выгрузка…" : "Экспорт"}
-          </Button>
-        </div>
-      )}
-
-      {!firstLoad ? (
         <>
           {!registry.hasOperations ? (
             <div className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">
@@ -749,25 +631,143 @@ export function DdsRegisterView({
             </div>
           ) : null}
 
-          {balances.wallets.length > 0 ? (
-            <section aria-label="Остатки по кошелькам" className="shrink-0">
-              <DdsWalletSummaryTable
-                compact
-                rows={balanceTable.rows}
-                partRows={balanceTable.partRows}
-                safeRows={balanceTable.safeRows}
-                legalGroups={balanceTable.legalGroups}
-                enablePartBreakdown={columns.walletPart}
-              />
+          {/* The block above the journal, as the page laid it out before the
+              register: the balances on the left, the filters on the right. */}
+          <div className="grid shrink-0 gap-3 2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div className="min-w-0">
+              {balances.wallets.length > 0 ? (
+                <section aria-label="Остатки по кошелькам">
+                  <DdsWalletSummaryTable
+                    compact
+                    rows={balanceTable.rows}
+                    partRows={balanceTable.partRows}
+                    safeRows={balanceTable.safeRows}
+                    legalGroups={balanceTable.legalGroups}
+                    enablePartBreakdown={columns.walletPart}
+                  />
+                </section>
+              ) : showEmptyNote && balances.hasWallets ? (
+                <p className="text-sm text-muted-foreground">
+                  Кошельки не найдены: у роли нет доступа к сущности «Кошельки»,
+                  либо их отсекают фильтры.
+                </p>
+              ) : null}
+            </div>
+            <section
+              aria-label="Фильтры"
+              className="min-w-0 rounded-xl border border-border bg-card p-3 shadow-xs"
+            >
+              <h2 className="mb-2 text-sm font-medium tracking-tight text-foreground">
+                Фильтры
+              </h2>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-2">
+                <ClearableFilter
+                  label="Период"
+                  active={periodValue != null}
+                  onClear={() =>
+                    patchCriteria({ dateFrom: null, dateTo: null })
+                  }
+                >
+                  <DateRangePicker
+                    value={periodValue}
+                    onChange={(next) =>
+                      patchCriteria({
+                        dateFrom: next?.start || null,
+                        dateTo: next?.end || null,
+                      })
+                    }
+                    placeholder="Период"
+                    aria-label="Период журнала"
+                    className={cn("h-8", periodValue && filterClearPadClass)}
+                  />
+                </ClearableFilter>
+                <DdsFilterSelect
+                  className={FILTER_CLASS}
+                  label="Движение"
+                  value={criteria.movement ?? ALL}
+                  options={MOVEMENT_OPTIONS}
+                  onChange={onSelect("movement")}
+                />
+                {catalogs.wallets.length > 0 ? (
+                  <DdsFilterSelect
+                    className={FILTER_CLASS}
+                    label="Кошелёк"
+                    value={criteria.walletId ?? ALL}
+                    options={catalogs.wallets}
+                    onChange={onSelect("walletId")}
+                  />
+                ) : null}
+                {columns.safe && safesForFilter.length > 0 ? (
+                  <DdsFilterSelect
+                    className={FILTER_CLASS}
+                    label="Сейф"
+                    value={criteria.safeId ?? ALL}
+                    options={safesForFilter}
+                    onChange={onSelect("safeId")}
+                  />
+                ) : null}
+                <DdsFilterSelect
+                  className={FILTER_CLASS}
+                  label="Статья"
+                  value={criteria.articleId ?? ALL}
+                  options={catalogs.articles}
+                  onChange={onSelect("articleId")}
+                />
+                {catalogs.legalEntities.length > 1 ? (
+                  <DdsFilterSelect
+                    className={FILTER_CLASS}
+                    label="Юрлицо"
+                    value={criteria.legalId ?? ALL}
+                    options={catalogs.legalEntities}
+                    onChange={onSelect("legalId")}
+                  />
+                ) : null}
+                {columns.project && catalogs.projects.length > 0 ? (
+                  <DdsFilterSelect
+                    className={FILTER_CLASS}
+                    label="Проект"
+                    value={criteria.projectId ?? ALL}
+                    options={catalogs.projects}
+                    onChange={onSelect("projectId")}
+                  />
+                ) : null}
+                {catalogs.statuses.length > 0 ? (
+                  <DdsFilterSelect
+                    className={FILTER_CLASS}
+                    label="Статус"
+                    value={criteria.statusId ?? ALL}
+                    options={catalogs.statuses}
+                    onChange={onSelect("statusId")}
+                  />
+                ) : null}
+              </div>
             </section>
-          ) : showEmptyNote && balances.hasWallets ? (
-            <p className="text-sm text-muted-foreground">
-              Кошельки не найдены: у роли нет доступа к сущности «Кошельки»,
-              либо их отсекают фильтры.
-            </p>
-          ) : null}
+          </div>
 
-          <div className="flex shrink-0 flex-wrap items-center gap-x-6 gap-y-2">
+          {/* The search and what follows it work on the list below alone. */}
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <ClearableFilter
+              label="Поиск"
+              active={searchDraft.length > 0}
+              onClear={() => setSearchDraft("")}
+              className="min-w-[14rem] flex-1"
+            >
+              <Search
+                className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+                aria-hidden
+              />
+              <Input
+                value={searchDraft}
+                placeholder="Поиск: название, статья, контрагент, кошелёк, сумма…"
+                aria-label="Поиск по операциям"
+                onChange={(event) => setSearchDraft(event.target.value)}
+                className={cn(
+                  filterControlClass,
+                  "pl-8 shadow-xs",
+                  searchDraft && filterClearPadClass,
+                )}
+              />
+            </ClearableFilter>
             <TotalsStrip totals={registry.totals} />
             <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
               {columns.archive ? (
@@ -787,22 +787,44 @@ export function DdsRegisterView({
                 }
               />
             </div>
+            <div className="ml-auto flex items-center gap-2">
+              {columns.transfers && canCreate ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setTransferTarget({ linkId: null })}
+                >
+                  <ArrowLeftRight data-icon="inline-start" aria-hidden />
+                  Перевод
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void runExport()}
+                disabled={exporting}
+              >
+                <Download data-icon="inline-start" aria-hidden />
+                {exporting ? "Выгрузка…" : "Экспорт"}
+              </Button>
+            </div>
           </div>
         </>
-      ) : null}
+      )}
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-        <div className="min-h-0 flex-1 overflow-auto">
-          <DdsRegisterTable
-            entity={entity}
-            lines={lines}
-            columns={columns}
-            loading={registry.loading}
-            expanded={expanded}
-            onToggle={toggleLine}
-            rowActions={rowActions}
-          />
-        </div>
+      {/* One scroll for both directions, with the column headers kept on top. */}
+      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs [scrollbar-gutter:stable]">
+        <DdsRegisterTable
+          entity={entity}
+          lines={lines}
+          columns={columns}
+          loading={registry.loading}
+          expanded={expanded}
+          onToggle={toggleLine}
+          rowActions={rowActions}
+        />
       </div>
 
       <ConfirmDialog

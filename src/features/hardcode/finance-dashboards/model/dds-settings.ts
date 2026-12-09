@@ -64,8 +64,6 @@ export type DdsOperationsConfig = {
   rbpMonths: DdsFieldRef;
   /** Register-only slot (optional): counterparty (relation → display name). */
   counterparty?: DdsFieldRef;
-  /** Register-only slot: «Назначение платежа» free text. */
-  purpose?: DdsFieldRef;
   /** Register-only slot: the «Проверено» boolean. */
   verified?: DdsFieldRef;
   /** Register-only slot: the «Архив» boolean of an archived operation. */
@@ -315,7 +313,6 @@ export function blankDdsOperations(): DdsOperationsConfig {
     doneStatusOptions: [],
     rbpMonths: null,
     counterparty: null,
-    purpose: null,
     verified: null,
     archived: null,
     vatRate: null,
@@ -462,7 +459,6 @@ export function findStaleDdsFieldRefs(
   check("operations.status", ops.entityId, ops.status);
   check("operations.rbpMonths", ops.entityId, ops.rbpMonths);
   check("operations.counterparty", ops.entityId, ops.counterparty ?? null);
-  check("operations.purpose", ops.entityId, ops.purpose ?? null);
   check("operations.verified", ops.entityId, ops.verified ?? null);
   check("operations.archived", ops.entityId, ops.archived ?? null);
   checkFlag("operations.verified", ops.verified ?? null);

@@ -24,11 +24,14 @@ export function DdsFilterSelect({
   value,
   options,
   onChange,
+  className = "w-[180px]",
 }: {
   label: string;
   value: string;
   options: readonly DdsFilterOption[];
   onChange: (value: string) => void;
+  /** Width of the control in its layout; a filter bar takes a fixed one. */
+  className?: string;
 }) {
   const selected = useMemo(() => {
     if (value === DDS_FILTER_ALL) return "все";
@@ -40,7 +43,7 @@ export function DdsFilterSelect({
       label={label}
       active={value !== DDS_FILTER_ALL}
       onClear={() => onChange(DDS_FILTER_ALL)}
-      className="w-[180px]"
+      className={className}
     >
       <Select
         value={value}

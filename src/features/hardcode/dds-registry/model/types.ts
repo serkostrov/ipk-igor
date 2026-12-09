@@ -27,8 +27,8 @@ export type DdsRegistryRow = {
   safeId: string | null;
   safeName: string | null;
   counterpartyName: string | null;
-  /** «Назначение» free text. */
-  purpose: string | null;
+  /** The record's title — its «Название» field. */
+  name: string | null;
   articleId: string | null;
   articleName: string | null;
   articleParentId: string | null;
@@ -173,7 +173,7 @@ export type DdsRegistryFilter = {
   movement: Exclude<DdsMovement, null> | null;
   statusId: string | null;
   safeId: string | null;
-  /** Free-text over article / counterparty / wallet / safe / purpose / amount. */
+  /** Free-text over name / article / counterparty / wallet / safe / amount. */
   search: string | null;
   /** Row list only: also show archived operations (totals never count them). */
   includeArchived: boolean;
@@ -195,10 +195,7 @@ export type DdsRegistryTotals = {
 /** Optional columns that have a mapped settings slot behind them. */
 export type DdsRegistryColumns = {
   counterparty: boolean;
-  purpose: boolean;
   project: boolean;
-  /** Parent article («подстатья») column. */
-  parentArticle: boolean;
   activity: boolean;
   rbpMonths: boolean;
   verified: boolean;
@@ -218,9 +215,7 @@ export type DdsRegistryColumns = {
 
 export const NO_DDS_REGISTRY_COLUMNS: DdsRegistryColumns = {
   counterparty: false,
-  purpose: false,
   project: false,
-  parentArticle: false,
   activity: false,
   rbpMonths: false,
   verified: false,

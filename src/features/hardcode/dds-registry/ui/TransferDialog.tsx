@@ -15,7 +15,6 @@ import {
   appendEntityRecord,
   getCurrentUserRecordId,
   getEntityValueContext,
-  isEntityNameField,
   RelationSelect,
   useEntityConfig,
   type Entity,
@@ -44,7 +43,7 @@ import {
   fetchDdsWalletOptions,
   saveDdsTransfer,
 } from "../api/registry-api";
-import { ddsOperationFields } from "../model/operation-values";
+import { ddsNameFieldId, ddsOperationFields } from "../model/operation-values";
 import {
   buildTransferLegs,
   transferDefaultName,
@@ -84,7 +83,6 @@ function newTransferDraft(
     toSafeId: "",
     articleId: articles[0]?.id ?? "",
     name: "",
-    purpose: "",
   };
 }
 
@@ -158,13 +156,13 @@ function TransferFormBody({
     () => getEntityValueContext(entities, getCurrentUserRecordId()),
     [entities],
   );
-  const nameField = entity.fields.find((field) => isEntityNameField(field));
+  const nameFieldId = ddsNameFieldId(entity);
   const [draft, setDraft] = useState<DdsTransferDraft>(() =>
     stored
       ? transferDraftFromStored({
           record: stored,
           fields,
-          nameFieldId: nameField?.id ?? null,
+          nameFieldId,
         })
       : newTransferDraft(firstWallets, transferArticles),
   );
@@ -374,7 +372,7 @@ function TransferFormBody({
           </DialogField>
         ) : null}
 
-        {nameField ? (
+        {nameFieldId ? (
           <DialogField label="Название" htmlFor="dds-transfer-name">
             <Input
               id="dds-transfer-name"
@@ -384,19 +382,6 @@ function TransferFormBody({
                 setNameTyped(event.target.value.trim().length > 0);
                 patch({ name: event.target.value });
               }}
-            />
-          </DialogField>
-        ) : null}
-
-        {fields.purpose ? (
-          <DialogField
-            label="Назначение платежа"
-            htmlFor="dds-transfer-purpose"
-          >
-            <Input
-              id="dds-transfer-purpose"
-              value={draft.purpose}
-              onChange={(event) => patch({ purpose: event.target.value })}
             />
           </DialogField>
         ) : null}

@@ -147,7 +147,7 @@ export function ddsCorrectionChanges(
   if (columns.counterparty) {
     lines.push(["Контрагент", (row) => text(row.counterpartyName)]);
   }
-  if (columns.purpose) lines.push(["Назначение", (row) => text(row.purpose)]);
+  lines.push(["Название", (row) => text(row.name)]);
   lines.push(["Статья", article]);
   if (columns.project) lines.push(["Проект", (row) => text(row.projectName)]);
   if (columns.rbpMonths) {

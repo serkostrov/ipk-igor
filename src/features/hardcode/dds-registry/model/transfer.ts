@@ -4,7 +4,6 @@
  */
 
 import {
-  isEntityNameField,
   serializeEntityRelationIds,
   withEntityDatePart,
   type Entity,
@@ -15,6 +14,7 @@ import type { DdsPickerWalletOption, DdsTransferRecord } from "./types";
 import {
   datePartOf,
   ddsAmountField,
+  ddsNameFieldId,
   editOperationField,
   prepareNewOperationValues,
   toKopecks,
@@ -40,8 +40,6 @@ export type DdsTransferDraft = {
   articleId: string;
   /** Title of both operations. */
   name: string;
-  /** «Назначение платежа» of both operations. */
-  purpose: string;
 };
 
 /** Default title of a transfer («Перевод: ВТБ → СБП»). */
@@ -76,7 +74,6 @@ export function transferDraftFromStored(input: {
     toSafeId: input.fields.safe ? (income.values[input.fields.safe] ?? "") : "",
     articleId: input.fields.article ? (values[input.fields.article] ?? "") : "",
     name: input.nameFieldId ? (values[input.nameFieldId] ?? "") : "",
-    purpose: input.fields.purpose ? (values[input.fields.purpose] ?? "") : "",
   };
 }
 
@@ -173,12 +170,9 @@ function legValues(
   }
   // A transfer between own wallets carries no VAT.
   if (!input.stored && fields.vatRate) edits.push([fields.vatRate, "0"]);
-  if (fields.purpose && draft.purpose.trim()) {
-    edits.push([fields.purpose, draft.purpose.trim()]);
-  }
-  const nameField = entity.fields.find((field) => isEntityNameField(field));
-  if (nameField && draft.name.trim()) {
-    edits.push([nameField.id, draft.name.trim()]);
+  const nameFieldId = ddsNameFieldId(entity);
+  if (nameFieldId && draft.name.trim()) {
+    edits.push([nameFieldId, draft.name.trim()]);
   }
   const amountField = ddsAmountField(fields);
   if (amountField && draft.amount.trim()) {

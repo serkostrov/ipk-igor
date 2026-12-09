@@ -3,6 +3,10 @@
  * records — a transfer, a split, a chain of versions — opens into its
  * details: the records of its group as a tree, with what each version
  * changed, read from the server when the line opens.
+ *
+ * The table is laid out fixed, by `ddsRegisterLayout`: a column is as wide
+ * as the column meta says, whatever the rows hold, so a filter, a page or an
+ * opened detail never moves it.
  */
 
 import { Fragment, type ReactNode } from "react";
@@ -24,6 +28,7 @@ import { pluralRu } from "@/shared/lib/plural";
 import { formatMoney } from "../../finance-dashboards/lib/format";
 import { fetchDdsRegistryGroup } from "../api/registry-api";
 import { ddsCorrectionChanges } from "../model/correction";
+import { DATE_LEAD, ddsRegisterLayout } from "../model/columns";
 import {
   buildDdsGroupTree,
   ddsChangeSummary,
@@ -32,20 +37,23 @@ import {
   type DdsRegistryLine,
 } from "../model/group";
 import type { DdsRegistryColumns, DdsRegistryRow } from "../model/types";
-import { ddsVisibleColumnCount } from "../model/columns";
 import {
   BADGE_CLASS,
   RegistryRowCells,
   type DdsRowAction,
 } from "./RegistryRowCells";
 
-const HEAD_CLASS = "h-8 px-2 text-xs";
+const HEAD_CLASS = "h-8 border-b border-border bg-card px-2 text-xs";
 /** The records inside the opened details of a line. */
 const DETAIL_ROW_CLASS = "bg-muted/50";
 const DETAIL_CELL_CLASS = "px-2 py-1.5 text-xs";
-/** The expander before a date, and the indent of a record in the details. */
-const LEAD_WIDTH = 20;
-const DEPTH_STEP = 16;
+/** The cell padding the lead of a date starts from. */
+const CELL_PAD = 8;
+
+/** What stands before the date of a record `depth` levels into the details. */
+function leadWidth(depth: number): number {
+  return DATE_LEAD.expander + depth * DATE_LEAD.indentStep;
+}
 
 export function DdsRegisterTable({
   entity,
@@ -67,48 +75,39 @@ export function DdsRegisterTable({
   onToggle: (key: string) => void;
   rowActions: (row: DdsRegistryRow) => readonly DdsRowAction[];
 }) {
-  const span = ddsVisibleColumnCount(columns) + 1;
-  const right = cn(HEAD_CLASS, "text-right");
+  const layout = ddsRegisterLayout(columns);
+  const span = layout.columns.length;
   return (
-    <Table>
-      <TableHeader>
-        <TableRow>
-          <TableHead className={HEAD_CLASS}>Дата</TableHead>
-          <TableHead className={right}>Сумма с НДС</TableHead>
-          <TableHead className={right}>НДС</TableHead>
-          <TableHead className={right}>Без НДС</TableHead>
-          <TableHead className={HEAD_CLASS}>Юрлицо</TableHead>
-          <TableHead className={HEAD_CLASS}>Кошелёк</TableHead>
-          {columns.safe ? (
-            <TableHead className={HEAD_CLASS}>Сейф</TableHead>
-          ) : null}
-          {columns.counterparty ? (
-            <TableHead className={HEAD_CLASS}>Контрагент</TableHead>
-          ) : null}
-          {columns.purpose ? (
-            <TableHead className={HEAD_CLASS}>Назначение</TableHead>
-          ) : null}
-          <TableHead className={HEAD_CLASS}>Статья</TableHead>
-          {columns.parentArticle ? (
-            <TableHead className={HEAD_CLASS}>Подстатья</TableHead>
-          ) : null}
-          {columns.project ? (
-            <TableHead className={HEAD_CLASS}>Проект</TableHead>
-          ) : null}
-          {columns.rbpMonths ? (
-            <TableHead className={right}>РБП (мес.)</TableHead>
-          ) : null}
-          <TableHead className={HEAD_CLASS}>Тип</TableHead>
-          {columns.activity ? (
-            <TableHead className={HEAD_CLASS}>Вид д-ти</TableHead>
-          ) : null}
-          {columns.verified ? (
-            <TableHead className={HEAD_CLASS}>Проверено</TableHead>
-          ) : null}
-          {columns.status ? (
-            <TableHead className={HEAD_CLASS}>Статус</TableHead>
-          ) : null}
-          <TableHead className={cn(HEAD_CLASS, "w-10")} />
+    <Table
+      className="table-fixed"
+      containerClassName="overflow-visible"
+      style={{ minWidth: layout.minWidth }}
+    >
+      <colgroup>
+        {layout.columns.map((column) => (
+          <col
+            key={column.key}
+            style={column.width ? { width: column.width } : undefined}
+          />
+        ))}
+      </colgroup>
+      <TableHeader className="sticky top-0 z-10">
+        <TableRow className="border-0 hover:bg-transparent">
+          {layout.columns.map((column) => (
+            <TableHead
+              key={column.key}
+              className={cn(
+                HEAD_CLASS,
+                column.align === "right" && "text-right",
+              )}
+            >
+              {column.key === "actions" ? (
+                <span className="sr-only">{column.header}</span>
+              ) : (
+                column.header
+              )}
+            </TableHead>
+          ))}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -148,6 +147,7 @@ export function DdsRegisterTable({
                     entity={entity}
                     line={line}
                     columns={columns}
+                    span={span}
                     rowActions={rowActions}
                   />
                 ) : null}
@@ -160,7 +160,10 @@ export function DdsRegisterTable({
   );
 }
 
-/** The chevron of a line; a line without details keeps its place. */
+/**
+ * The chevron of a line; a line without details keeps its place, so every
+ * date starts at the same point.
+ */
 function LineExpander({
   expandable,
   open,
@@ -171,14 +174,14 @@ function LineExpander({
   onToggle: () => void;
 }) {
   if (!expandable) {
-    return <span className="inline-block size-5" aria-hidden />;
+    return <span className="size-5 shrink-0" aria-hidden />;
   }
   return (
     <Button
       type="button"
       variant="ghost"
       size="icon-xs"
-      className="-ml-1 mr-0.5 size-5 text-muted-foreground"
+      className="size-5 shrink-0 text-muted-foreground"
       aria-expanded={open}
       aria-label={open ? "Свернуть детали" : "Развернуть детали"}
       onClick={onToggle}
@@ -202,11 +205,14 @@ function LineDetails({
   entity,
   line,
   columns,
+  span,
   rowActions,
 }: {
   entity: Entity;
   line: DdsRegistryLine;
   columns: DdsRegistryColumns;
+  /** How many columns the table shows: a note runs through all of them. */
+  span: number;
   rowActions: (row: DdsRegistryRow) => readonly DdsRowAction[];
 }) {
   const query = useAsyncValue(async () => {
@@ -217,7 +223,6 @@ function LineDetails({
       line.row.id,
     );
   }, [entity, line.row.id]);
-  const span = ddsVisibleColumnCount(columns) + 1;
   if (query.status === "loading") {
     return (
       <TableRow className={DETAIL_ROW_CLASS}>
@@ -258,8 +263,8 @@ function LineDetails({
           columns={columns}
           leading={
             <span
-              className="inline-block"
-              style={{ width: LEAD_WIDTH + node.depth * DEPTH_STEP }}
+              className="shrink-0"
+              style={{ width: leadWidth(node.depth) }}
               aria-hidden
             />
           }
@@ -342,7 +347,7 @@ function NoteRow({
       <TableCell
         colSpan={span}
         className={cn(DETAIL_CELL_CLASS, "text-muted-foreground")}
-        style={{ paddingLeft: LEAD_WIDTH + depth * DEPTH_STEP + 8 }}
+        style={{ paddingLeft: CELL_PAD + leadWidth(depth) + DATE_LEAD.gap }}
       >
         {children}
       </TableCell>

@@ -71,19 +71,8 @@ const COLUMNS: ExportColumn[] = [
     width: 22,
     cell: (row) => safeText(row.counterpartyName),
   },
-  {
-    header: "Назначение",
-    when: "purpose",
-    width: 40,
-    cell: (row) => safeText(row.purpose),
-  },
+  { header: "Название", width: 40, cell: (row) => safeText(row.name) },
   { header: "Статья", width: 22, cell: (row) => safeText(row.articleName) },
-  {
-    header: "Подстатья",
-    when: "parentArticle",
-    width: 22,
-    cell: (row) => safeText(row.articleParentName),
-  },
   {
     header: "Проект",
     when: "project",
