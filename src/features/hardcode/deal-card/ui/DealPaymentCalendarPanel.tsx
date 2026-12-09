@@ -27,7 +27,9 @@ export function DealPaymentCalendarPanel({
   onCreateReceipt?: (draft: ReceiptDraft) => void;
 }) {
   const role = useCurrentRole();
-  const { sources, ready, calendar, today } = usePaymentCalendar();
+  const { sources, ready, calendar, today } = usePaymentCalendar(
+    scope === "stage" ? { stageId: record.id } : { dealId: record.id },
+  );
 
   const rows = useMemo(
     () =>

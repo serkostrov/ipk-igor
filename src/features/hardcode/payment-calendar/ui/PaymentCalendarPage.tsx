@@ -123,6 +123,7 @@ export function PaymentCalendarPage({
   onCreateReceipt?: (draft: ReceiptDraft) => void;
 }) {
   const role = useCurrentRole();
+  const [view, setView] = useState<CalendarView>("table");
   const {
     sources,
     ready,
@@ -132,9 +133,10 @@ export function PaymentCalendarPage({
     configIssues,
     effectiveDdsIds,
     hasStatusField,
-  } = usePaymentCalendar();
-  const { records: ddsRecords } = useEntityRecordScope(sources?.dds ?? null);
-  const [view, setView] = useState<CalendarView>("table");
+  } = usePaymentCalendar({ includeEffectiveIds: true });
+  const { records: ddsRecords } = useEntityRecordScope(
+    view === "graph" ? (sources?.dds ?? null) : null,
+  );
   const [tableMode, setTableMode] = useState<TableMode>("plan");
   const [amountMode, setAmountMode] = useState<PaymentAmountMode>("net");
   const [showDeviations, setShowDeviations] = useState(false);

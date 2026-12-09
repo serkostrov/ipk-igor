@@ -70,7 +70,9 @@ export function PaymentPlanLinkSection({
   onChange: (items: PlanLinkItem[]) => void;
 }) {
   const ctx = useEntityValueContext();
-  const { ready, calendar, sources, today } = usePaymentCalendar();
+  const { ready, calendar, sources, today } = usePaymentCalendar({
+    openForDdsId: recordId,
+  });
   const allocations = usePaymentAllocations(recordId);
   const automaticValues = useRef<Record<string, string>>(initialPreset ?? {});
   const [search, setSearch] = useState("");
