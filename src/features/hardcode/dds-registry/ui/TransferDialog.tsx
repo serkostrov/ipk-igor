@@ -35,6 +35,7 @@ import {
 import { Input } from "@/shared/ui/input";
 import { Loader } from "@/shared/ui/loader";
 import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
+import { notifyPaymentCalendarDdsChanged } from "../../payment-calendar";
 import type { DdsOperationsConfig } from "../../finance-dashboards/model/dds-settings";
 import {
   fetchDdsArticleOptions,
@@ -255,6 +256,7 @@ function TransferFormBody({
       for (const record of result.records) {
         appendEntityRecord(entity.id, record);
       }
+      notifyPaymentCalendarDdsChanged();
       toast.success(linkId ? "Перевод изменён" : "Перевод создан");
       onSaved?.();
       onOpenChange(false);

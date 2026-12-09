@@ -133,6 +133,8 @@ export function PaymentGraph({
   entity,
   sources,
   records,
+  effectiveDdsIds = null,
+  hasStatusField = false,
   rows,
   receiptsById,
   today,
@@ -149,6 +151,10 @@ export function PaymentGraph({
   sources: PaymentCalendarSources;
   /** ДДС operations visible to the user. */
   records: readonly EntityRecord[];
+  /** Effective visible non-archived DDS record IDs from `dds_registry_rows`. */
+  effectiveDdsIds?: ReadonlySet<string> | null;
+  /** True when `dds_settings.operations.status` defines conducted fact on the server. */
+  hasStatusField?: boolean;
   rows: readonly PaymentRow[];
   receiptsById: ReadonlyMap<string, CalendarReceipt>;
   today: string;
@@ -188,9 +194,17 @@ export function PaymentGraph({
     [entity, entities],
   );
 
+  const effectiveRecords = useMemo(
+    () =>
+      effectiveDdsIds
+        ? records.filter((record) => effectiveDdsIds.has(record.id))
+        : records,
+    [effectiveDdsIds, records],
+  );
+
   const filteredRecords = useMemo(
     () =>
-      records.filter(
+      effectiveRecords.filter(
         (record) =>
           recordMatchesSearch(valueContext, entity, record, search) &&
           recordMatchesFilters(
@@ -201,7 +215,7 @@ export function PaymentGraph({
             filters,
           ),
       ),
-    [entity, filterFields, filters, records, search, valueContext],
+    [effectiveRecords, entity, filterFields, filters, search, valueContext],
   );
 
   const planRecordOf = useMemo(
@@ -255,13 +269,13 @@ export function PaymentGraph({
     () =>
       filteredRecords.filter((record) => {
         const receipt = receiptsById.get(record.id);
-        if (receipt && receipt.date > today) return false;
+        if (!hasStatusField && receipt && receipt.date > today) return false;
         const date = setup
           ? getEntityTimelineDates(setup, record)?.start
           : null;
         return matchesGraphPeriod(date ?? null, period);
       }),
-    [filteredRecords, period, receiptsById, setup, today],
+    [filteredRecords, hasStatusField, period, receiptsById, setup, today],
   );
   const factIds = useMemo(
     () => new Set(factRecords.map((record) => record.id)),

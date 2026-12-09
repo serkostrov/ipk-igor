@@ -70,6 +70,7 @@ import {
 } from "@/entities/access";
 import {
   isDdsOperationsEntity,
+  notifyPaymentCalendarDdsChanged,
   PaymentPlanLinkSection,
   savePaymentPlanLinks,
   validatePaymentPlanLinks,
@@ -832,6 +833,9 @@ function EntityRecordForm({
                     { cause: error },
                   );
                 }
+              }
+              if (isDdsOperation) {
+                notifyPaymentCalendarDdsChanged();
               }
               onCancel();
             } catch (error: unknown) {

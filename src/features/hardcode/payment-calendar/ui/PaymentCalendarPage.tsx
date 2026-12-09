@@ -123,8 +123,16 @@ export function PaymentCalendarPage({
   onCreateReceipt?: (draft: ReceiptDraft) => void;
 }) {
   const role = useCurrentRole();
-  const { sources, ready, calendar, today, loadingSettings, configIssues } =
-    usePaymentCalendar();
+  const {
+    sources,
+    ready,
+    calendar,
+    today,
+    loadingSettings,
+    configIssues,
+    effectiveDdsIds,
+    hasStatusField,
+  } = usePaymentCalendar();
   const { records: ddsRecords } = useEntityRecordScope(sources?.dds ?? null);
   const [view, setView] = useState<CalendarView>("table");
   const [tableMode, setTableMode] = useState<TableMode>("plan");
@@ -340,6 +348,8 @@ export function PaymentCalendarPage({
                   entity={sources.dds}
                   sources={sources}
                   records={ddsRecords}
+                  effectiveDdsIds={effectiveDdsIds}
+                  hasStatusField={hasStatusField}
                   rows={calendar!.rows}
                   receiptsById={tableProps.receiptsById}
                   today={today}

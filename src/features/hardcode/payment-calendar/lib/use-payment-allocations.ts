@@ -22,7 +22,7 @@ function getVersion() {
 }
 
 /** Re-read allocations in every mounted calendar view. */
-function bumpAllocations() {
+export function bumpPaymentAllocations() {
   version += 1;
   for (const listener of listeners) listener();
 }
@@ -51,5 +51,5 @@ export async function savePaymentAllocations(
   items: readonly PaymentAllocationInput[],
 ): Promise<void> {
   await replacePaymentAllocations(ddsRecordId, operationAmount, items);
-  bumpAllocations();
+  bumpPaymentAllocations();
 }

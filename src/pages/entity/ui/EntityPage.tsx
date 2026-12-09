@@ -68,6 +68,7 @@ import {
   isDeptCalculationsEntity,
   isTkpDepartmentHeadRole,
   isTkpDeptCalculationsBrowseOnlyRole,
+  notifyPaymentCalendarDdsChanged,
   saveDdsCorrection,
   useDdsHiddenRecordIds,
   useDdsRegisterBinding,
@@ -841,6 +842,7 @@ export function EntityPage({
             for (const record of result.records) {
               appendEntityRecord(currentEntity.id, record);
             }
+            notifyPaymentCalendarDdsChanged();
           }}
         />
       ) : null}
