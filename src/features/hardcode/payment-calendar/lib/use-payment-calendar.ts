@@ -27,13 +27,17 @@ import {
   resolvePaymentCalendarSources,
   type PaymentCalendarSources,
 } from "../match";
-import { collectPaymentCalendarData } from "../model/collect";
+import {
+  collectPaymentCalendarData,
+  collectPaymentCalendarStages,
+} from "../model/collect";
 import { buildPaymentCalendar } from "../model/schedule";
 import type { PaymentCalendar } from "../model/types";
 import {
   useManualReceiptIds,
   usePaymentAllocations,
 } from "./use-payment-allocations";
+import { usePaymentCalendarFact } from "./use-payment-calendar-fact";
 
 export type PaymentCalendarState = {
   sources: PaymentCalendarSources | null;
@@ -42,6 +46,10 @@ export type PaymentCalendarState = {
   today: string;
   loadingSettings: boolean;
   configIssues: PaymentSettingsIssue[];
+  /** Effective visible DDS record IDs from `dds_registry_rows`, or null on fallback. */
+  effectiveDdsIds: ReadonlySet<string> | null;
+  /** True when `dds_settings.operations.status` defines conducted fact on the server. */
+  hasStatusField: boolean;
 };
 
 /** Loads the entities the calendar reads and derives plan vs. fact rows. */
@@ -92,11 +100,19 @@ export function usePaymentCalendar(): PaymentCalendarState {
       : null;
   const allocations = usePaymentAllocations();
   const manual = useManualReceiptIds();
+  const serverFact = usePaymentCalendarFact(
+    sources?.dds ?? null,
+    Boolean(sources?.dds),
+  );
   const manualReceiptIds = manual.status === "ready" ? manual.value : null;
   const allocationList =
     allocations.status === "ready" ? allocations.value : null;
+  const factReady = !sources?.dds || serverFact.status === "ready";
+  const resolvedServerFact =
+    serverFact.status === "ready" ? serverFact.value : null;
   const ready =
     recordsReady &&
+    factReady &&
     allocationList != null &&
     scoped != null &&
     manualReceiptIds != null;
@@ -116,7 +132,12 @@ export function usePaymentCalendar(): PaymentCalendarState {
     if (!sources || !ready || !scoped) {
       return { sources, ready, calendar: null, today };
     }
-    const { stages, receipts } = collectPaymentCalendarData(scoped, sources);
+    const { stages, receipts } = resolvedServerFact
+      ? {
+          stages: collectPaymentCalendarStages(scoped, sources),
+          receipts: resolvedServerFact.receipts,
+        }
+      : collectPaymentCalendarData(scoped, sources);
     return {
       sources,
       ready,
@@ -126,6 +147,9 @@ export function usePaymentCalendar(): PaymentCalendarState {
         allocations: allocationList,
         manualReceiptIds,
         today,
+        requireDateUpToToday: resolvedServerFact
+          ? !resolvedServerFact.hasStatusField
+          : true,
       }),
       today,
     };
@@ -139,14 +163,18 @@ export function usePaymentCalendar(): PaymentCalendarState {
     today,
     primeVersion,
     workCalendar,
+    resolvedServerFact,
   ]);
   if (visibleIds.status === "error") throw visibleIds.error;
   if (settings.status === "error") throw settings.error;
   if (allocations.status === "error") throw allocations.error;
   if (manual.status === "error") throw manual.error;
+  if (serverFact.status === "error") throw serverFact.error;
   return {
     ...calendar,
     loadingSettings: settings.status === "loading",
     configIssues,
+    effectiveDdsIds: resolvedServerFact?.effectiveIds ?? null,
+    hasStatusField: resolvedServerFact?.hasStatusField ?? false,
   };
 }

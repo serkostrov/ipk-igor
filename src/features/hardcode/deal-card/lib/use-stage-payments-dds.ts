@@ -84,6 +84,7 @@ export function useStagePaymentsDds(
     ready: calendarReady,
     sources,
     today,
+    effectiveDdsIds,
   } = usePaymentCalendar();
   const allocations = usePaymentAllocations();
 
@@ -112,11 +113,13 @@ export function useStagePaymentsDds(
     }
     if (allocations.status === "ready") {
       for (const item of allocations.value) {
-        if (item.stageId === stageRecordId) ids.add(item.ddsRecordId);
+        if (item.stageId !== stageRecordId) continue;
+        if (effectiveDdsIds && !effectiveDdsIds.has(item.ddsRecordId)) continue;
+        ids.add(item.ddsRecordId);
       }
     }
     return [...ids];
-  }, [allocations, calendar, stageRecordId]);
+  }, [allocations, calendar, effectiveDdsIds, stageRecordId]);
 
   const createPreset = useMemo(() => {
     if (!dds || !sources || !calendar) {

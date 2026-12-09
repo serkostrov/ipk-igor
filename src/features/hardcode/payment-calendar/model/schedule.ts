@@ -79,6 +79,11 @@ export function buildPaymentCalendar(input: {
   allocations?: readonly PaymentAllocation[];
   manualReceiptIds?: ReadonlySet<string>;
   today: string;
+  /**
+   * When false, the server already filtered receipts by conducted status (`is_done`),
+   * so date <= today is not re-enforced. Defaults to true for legacy / unset status.
+   */
+  requireDateUpToToday?: boolean;
 }): PaymentCalendar {
   const parts = input.stages.flatMap(buildStageParts).sort(compareDue);
   const partByKey = new Map(parts.map((part) => [part.key, part]));
@@ -118,8 +123,10 @@ export function buildPaymentCalendar(input: {
   };
 
   const receiptById = new Map(input.receipts.map((item) => [item.id, item]));
+  const requireDateUpToToday = input.requireDateUpToToday ?? true;
   const isActual = (receipt: CalendarReceipt) =>
-    receipt.date <= input.today && receipt.amount > 0;
+    receipt.amount > 0 &&
+    (!requireDateUpToToday || receipt.date <= input.today);
   const manualRest = new Map<string, number>();
   for (const allocation of input.allocations ?? []) {
     const receipt = receiptById.get(allocation.ddsRecordId);

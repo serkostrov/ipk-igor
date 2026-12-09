@@ -59,6 +59,7 @@ import {
 import { DDS_FILTER_ALL, DdsFilterSelect } from "../../dds/ui/DdsFilterSelect";
 import { DdsWalletSummaryTable } from "../../dds/wallet-summary/ui";
 import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
+import { notifyPaymentCalendarDdsChanged } from "../../payment-calendar";
 import { formatMoney } from "../../finance-dashboards/lib/format";
 import {
   deleteDdsArchive,
@@ -340,6 +341,7 @@ export function DdsRegisterView({
       for (const record of records) {
         appendEntityRecord(entity.id, record);
       }
+      notifyPaymentCalendarDdsChanged();
       toast.success(
         archived
           ? row.transferId
@@ -367,6 +369,7 @@ export function DdsRegisterView({
         row.id,
       );
       removeEntityRecordsLocal(deleted.map((record) => record.id));
+      notifyPaymentCalendarDdsChanged();
       toast.success(row.transferId ? "Перевод удалён" : "Операция удалена");
     } catch (error) {
       notifyError("Не удалось удалить операцию", error);
@@ -381,6 +384,7 @@ export function DdsRegisterView({
         sourceId,
       );
       removeEntityRecordsLocal(deleted.map((record) => record.id));
+      notifyPaymentCalendarDdsChanged();
       toast.success("Разбивка отменена — операция вернулась в реестр");
     } catch (error) {
       notifyError("Не удалось отменить разбивку", error);
@@ -395,6 +399,7 @@ export function DdsRegisterView({
         recordId,
       );
       removeEntityRecordsLocal(deleted.map((record) => record.id));
+      notifyPaymentCalendarDdsChanged();
       toast.success("Исправление отменено");
     } catch (error) {
       notifyError("Не удалось отменить исправление", error);

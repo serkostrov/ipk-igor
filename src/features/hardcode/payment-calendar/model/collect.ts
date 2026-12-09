@@ -429,6 +429,14 @@ function readReceipts(
   return receipts;
 }
 
+/** Stages only (used when DDS fact receipts come from `payment_calendar_dds_fact`). */
+export function collectPaymentCalendarStages(
+  ctx: EntityValueContext,
+  sources: PaymentCalendarSources,
+): CalendarStage[] {
+  return readStages(ctx, sources);
+}
+
 /** Everything the calendar needs, read synchronously from the value context. */
 export function collectPaymentCalendarData(
   ctx: EntityValueContext,

@@ -27,6 +27,7 @@ import {
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { getErrorMessage } from "@/shared/lib/error-message";
 import { formatDateDisplay } from "@/shared/lib/format-date";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import {
   Dialog,
@@ -48,6 +49,10 @@ import {
 import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import type { DdsOperationsConfig } from "../../finance-dashboards/model/dds-settings";
 import { formatMoney } from "../../finance-dashboards/lib/format";
+import {
+  fetchPaymentAllocations,
+  notifyPaymentCalendarDdsChanged,
+} from "../../payment-calendar";
 import {
   fetchDdsArticleOptions,
   fetchDdsRelationOptions,
@@ -251,6 +256,14 @@ function SplitFormBody({
   const drafts = rows.map((row) => row.draft);
   const filledKopecks = splitDraftSum(drafts);
   const remainderKopecks = sourceKopecks - filledKopecks;
+  const sourceAllocations = useAsyncValue(
+    () => fetchPaymentAllocations(record.source.id).catch(() => []),
+    [record.source.id],
+  );
+  const sourceAllocatedTotal =
+    sourceAllocations.status === "ready"
+      ? sourceAllocations.value.reduce((sum, item) => sum + item.amount, 0)
+      : 0;
 
   const updatePart = (key: string, patch: Partial<DdsSplitPartDraft>) =>
     setRows((prev) =>
@@ -312,6 +325,7 @@ function SplitFormBody({
       for (const part of result.records) {
         appendEntityRecord(entity.id, part);
       }
+      notifyPaymentCalendarDdsChanged();
       toast.success(
         record.parts.length > 0 ? "Разбивка изменена" : "Сумма разбита",
       );
@@ -377,6 +391,17 @@ function SplitFormBody({
           Некоторые из этих частей сами разбиты — при сохранении их собственные
           части будут удалены.
         </p>
+      ) : null}
+
+      {sourceAllocatedTotal > 0 ? (
+        <Alert
+          variant="warning"
+          title="У исходной операции есть привязки к плану оплат"
+        >
+          Сумма привязок: {formatMoney(sourceAllocatedTotal)}. При разбивке
+          привязки остаются на исходнике и не копируются автоматически — после
+          сохранения укажите привязки к этапам на созданных частях.
+        </Alert>
       ) : null}
 
       <ul className="grid max-h-[52vh] gap-3 overflow-y-auto pr-1">
