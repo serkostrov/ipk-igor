@@ -7,7 +7,15 @@ import {
   getWorkCalendarConfig,
   subscribeWorkCalendarConfig,
 } from "@/entities/work-calendar";
-import { loadContractPaymentSettings } from "../../deal-card/model/contract-payment-settings";
+import {
+  getContractPaymentSettingsVersion,
+  loadContractPaymentSettings,
+  subscribeContractPaymentSettings,
+} from "../../deal-card/model/contract-payment-settings";
+import {
+  validatePaymentCalendarSettings,
+  type PaymentSettingsIssue,
+} from "../model/payment-settings-validation";
 import {
   getRecordPrimeVersion,
   useEntityConfig,
@@ -33,13 +41,28 @@ export type PaymentCalendarState = {
   calendar: PaymentCalendar | null;
   today: string;
   loadingSettings: boolean;
+  configIssues: PaymentSettingsIssue[];
 };
 
 /** Loads the entities the calendar reads and derives plan vs. fact rows. */
 export function usePaymentCalendar(): PaymentCalendarState {
   const { entities } = useEntityConfig();
   const ctx = useEntityValueContext();
-  const settings = useAsyncValue(loadContractPaymentSettings, []);
+  const settingsVersion = useSyncExternalStore(
+    subscribeContractPaymentSettings,
+    getContractPaymentSettingsVersion,
+    getContractPaymentSettingsVersion,
+  );
+  const settings = useAsyncValue(loadContractPaymentSettings, [
+    settingsVersion,
+  ]);
+  const configIssues = useMemo(
+    () =>
+      settings.status === "ready" && settings.value
+        ? validatePaymentCalendarSettings(settings.value, entities)
+        : [],
+    [entities, settings],
+  );
   const sources = useMemo(
     () =>
       resolvePaymentCalendarSources(
@@ -121,5 +144,9 @@ export function usePaymentCalendar(): PaymentCalendarState {
   if (settings.status === "error") throw settings.error;
   if (allocations.status === "error") throw allocations.error;
   if (manual.status === "error") throw manual.error;
-  return { ...calendar, loadingSettings: settings.status === "loading" };
+  return {
+    ...calendar,
+    loadingSettings: settings.status === "loading",
+    configIssues,
+  };
 }

@@ -7,6 +7,7 @@ import { useMemo, useState } from "react";
 import { ChartGantt, Table2 } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
+import { Alert } from "@/shared/ui/alert";
 import { Loader } from "@/shared/ui/loader";
 import { TablePagination } from "@/shared/ui/table-pagination";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
@@ -122,7 +123,7 @@ export function PaymentCalendarPage({
   onCreateReceipt?: (draft: ReceiptDraft) => void;
 }) {
   const role = useCurrentRole();
-  const { sources, ready, calendar, today, loadingSettings } =
+  const { sources, ready, calendar, today, loadingSettings, configIssues } =
     usePaymentCalendar();
   const { records: ddsRecords } = useEntityRecordScope(sources?.dds ?? null);
   const [view, setView] = useState<CalendarView>("table");
@@ -303,255 +304,292 @@ export function PaymentCalendarPage({
           <Loader block label="Загрузка…" />
         ) : missing.length > 0 ? (
           <DealEmptyState>
-            Для календаря не хватает сущностей: {missing.join(", ")}.
+            Для календаря не хватает сущностей: {missing.join(", ")}. Настройте
+            привязки в разделе «Настройки → Платёжный календарь».
           </DealEmptyState>
         ) : !tableProps ? (
           <Loader block label="Загрузка…" />
-        ) : isGraph ? (
-          sources?.dds ? (
-            <PaymentGraph
-              entity={sources.dds}
-              sources={sources}
-              records={ddsRecords}
-              rows={calendar!.rows}
-              receiptsById={tableProps.receiptsById}
-              today={today}
-              onReceive={receive}
-              scale={scale}
-              amountMode={amountMode}
-              onAmountModeChange={setAmountMode}
-              showDeviations={showDeviations}
-              onShowDeviationsChange={setShowDeviations}
-              onOpenRecord={onOpenRecord}
-            />
-          ) : null
         ) : (
-          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
-            <div className="flex h-full min-w-0 flex-col gap-3">
-              <div
-                role="group"
-                aria-label="Блоки платежного календаря"
-                className="flex shrink-0 items-center gap-1 overflow-x-auto"
-              >
-                <CalendarSectionToggle
-                  section={filtersSection}
-                  title="Фильтры"
-                />
-                {isPlanMode ? (
-                  <CalendarSectionToggle
-                    section={planSection}
-                    title="Плановые поступления"
-                  />
-                ) : null}
-                {hasPeriodSummary ? (
-                  <CalendarSectionToggle
-                    section={summarySection}
-                    title="Итоги за период"
-                  />
-                ) : null}
-              </div>
-              <CalendarSectionContent section={filtersSection}>
-                <PaymentFilterBar
-                  filters={filters}
-                  legalOptions={legalOptions}
-                  counterpartyOptions={counterpartyOptions}
-                  contractOptions={contractOptions}
-                  stageOptions={stageOptions}
-                  showReferenceFilters={!isReceiptMode}
-                  statusCounts={isPlanMode ? statusCounts : undefined}
-                  onChange={patchFilters}
-                  onReset={() =>
-                    patchFilters(
-                      isReceiptMode
-                        ? { search: "", dateFrom: "", dateTo: "" }
-                        : isUnallocatedMode
-                          ? { ...EMPTY_PAYMENT_FILTERS, status: filters.status }
-                          : EMPTY_PAYMENT_FILTERS,
-                    )
-                  }
-                />
-              </CalendarSectionContent>
-              {isPlanMode && (
-                <CalendarSectionContent section={planSection}>
-                  <PaymentPlanTree
-                    rows={filteredRows}
-                    amountMode={amountMode}
-                    showDeviations={showDeviations}
-                    stageEntityId={tableProps.stageEntityId}
-                    onOpenRecord={onOpenRecord}
-                  />
-                </CalendarSectionContent>
-              )}
-              {hasPeriodSummary && (
-                <CalendarSectionContent section={summarySection}>
-                  <dl
-                    aria-label="Итоги за период"
-                    className="flex flex-wrap gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2"
-                  >
-                    {(periodSummary
-                      ? ([
-                          [
-                            "План за период",
-                            formatPaymentAmount(
-                              periodSummary.planned,
-                              amountMode,
-                            ),
-                          ],
-                          ...(showDeviations
-                            ? ([
-                                [
-                                  "Отклонение",
-                                  <PaymentDeviationValue
-                                    value={getPaymentAmountDeviation(
-                                      periodSummary.planned,
-                                      periodSummary.received,
-                                      amountMode,
-                                    )}
-                                  />,
-                                ],
-                              ] as const)
-                            : []),
-                          [
-                            "Факт за период",
-                            formatPaymentAmount(
-                              periodSummary.received,
-                              amountMode,
-                            ),
-                          ],
-                          [
-                            "Ожидается",
-                            formatPaymentAmount(
-                              periodSummary.expected,
-                              amountMode,
-                            ),
-                          ],
-                          [
-                            "Просрочено",
-                            formatPaymentAmount(
-                              periodSummary.overdue,
-                              amountMode,
-                            ),
-                          ],
-                          [
-                            "Оплачено частично",
-                            formatPaymentAmount(
-                              periodSummary.partial,
-                              amountMode,
-                            ),
-                          ],
-                          ["Неоплаченных платежей", periodSummary.unpaidCount],
-                        ] as const)
-                      : ([
-                          [
-                            "Нераспределено за период",
-                            formatPaymentAmount(unallocatedTotal, amountMode),
-                          ],
-                        ] as const)
-                    ).map(([label, value]) => (
-                      <div key={label} className="min-w-0">
-                        <dt className="text-xs text-muted-foreground">
-                          {label}
-                        </dt>
-                        <dd className="text-sm font-medium tabular-nums">
-                          {value}
-                        </dd>
-                      </div>
+          <>
+            {configIssues.length > 0 ? (
+              <div className="shrink-0">
+                <Alert
+                  variant="warning"
+                  title={`Некорректные привязки настроек (${configIssues.length})`}
+                >
+                  <p className="mb-1">
+                    Проверьте раздел «Настройки → Платёжный календарь», чтобы
+                    расчёты были корректными:
+                  </p>
+                  <ul className="list-disc pl-5">
+                    {configIssues.slice(0, 5).map((issue) => (
+                      <li key={`${issue.kind}:${issue.path}:${issue.ref}`}>
+                        {issue.path}: {issue.message}
+                      </li>
                     ))}
-                  </dl>
-                </CalendarSectionContent>
-              )}
-
-              <div className="flex min-h-[min(24rem,60dvh)] flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
-                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
-                  <Tabs
-                    className="min-w-0"
-                    value={tableMode}
-                    onValueChange={(next) => {
-                      const mode = TABLE_MODES.find(
-                        ({ value }) => value === next,
-                      );
-                      if (!mode) return;
-                      setTableMode(mode.value);
-                      setPage(1);
-                    }}
-                  >
-                    <TabsList
-                      aria-label="Режим таблицы"
-                      className="!h-auto min-h-8 max-w-full flex-wrap justify-start gap-0.5 p-0.5"
-                    >
-                      {TABLE_MODES.map(({ value, label }) => (
-                        <TabsTrigger
-                          key={value}
-                          value={value}
-                          className="h-7 flex-none px-2.5 text-xs"
-                        >
-                          {label}
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                  </Tabs>
-                  <PaymentDisplayControls
-                    className="ml-auto"
-                    amountMode={amountMode}
-                    onAmountModeChange={setAmountMode}
-                    showDeviations={showDeviations}
-                    onShowDeviationsChange={
-                      isPlanMode ? setShowDeviations : undefined
-                    }
-                  />
-                </div>
-                <div className="min-h-0 min-w-0 flex-1 overflow-auto">
-                  {total === 0 ? (
-                    <div className="p-4">
-                      <DealEmptyState>
-                        {isReceiptMode
-                          ? "Поступления не найдены."
-                          : isUnallocatedMode
-                            ? "Нет нераспределённых поступлений."
-                            : "Нет плановых платежей по выбранным фильтрам."}
-                      </DealEmptyState>
-                    </div>
-                  ) : isReceiptMode ? (
-                    <ReceiptTable
-                      amountMode={amountMode}
-                      ddsEntityId={tableProps.ddsEntityId}
-                      stageEntityId={tableProps.stageEntityId}
-                      onOpenRecord={onOpenRecord}
-                      rows={filteredReceipts.slice(pageStart, pageEnd)}
-                      totals={receiptTotals}
-                    />
-                  ) : isUnallocatedMode ? (
-                    <UnallocatedTable
-                      amountMode={amountMode}
-                      items={filteredUnallocated.slice(pageStart, pageEnd)}
-                      ddsEntityId={tableProps.ddsEntityId}
-                      onOpenRecord={onOpenRecord}
-                    />
-                  ) : (
-                    <PaymentTable
-                      {...tableProps}
-                      amountMode={amountMode}
-                      showDeviations={showDeviations}
-                      rows={filteredRows.slice(pageStart, pageEnd)}
-                      totals={totals}
-                    />
-                  )}
-                </div>
-                <TablePagination
-                  page={currentPage}
-                  pageSize={pageSize}
-                  pageSizes={ENTITY_TABLE_PAGE_SIZES}
-                  total={total}
-                  onPageChange={setPage}
-                  onPageSizeChange={(size) => {
-                    if (!isEntityTablePageSize(size)) return;
-                    setPageSize(size);
-                    setPage(1);
-                  }}
-                />
+                    {configIssues.length > 5 ? (
+                      <li>и ещё {configIssues.length - 5}…</li>
+                    ) : null}
+                  </ul>
+                </Alert>
               </div>
-            </div>
-          </div>
+            ) : null}
+            {isGraph ? (
+              sources?.dds ? (
+                <PaymentGraph
+                  entity={sources.dds}
+                  sources={sources}
+                  records={ddsRecords}
+                  rows={calendar!.rows}
+                  receiptsById={tableProps.receiptsById}
+                  today={today}
+                  onReceive={receive}
+                  scale={scale}
+                  amountMode={amountMode}
+                  onAmountModeChange={setAmountMode}
+                  showDeviations={showDeviations}
+                  onShowDeviationsChange={setShowDeviations}
+                  onOpenRecord={onOpenRecord}
+                />
+              ) : null
+            ) : (
+              <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">
+                <div className="flex h-full min-w-0 flex-col gap-3">
+                  <div
+                    role="group"
+                    aria-label="Блоки платежного календаря"
+                    className="flex shrink-0 items-center gap-1 overflow-x-auto"
+                  >
+                    <CalendarSectionToggle
+                      section={filtersSection}
+                      title="Фильтры"
+                    />
+                    {isPlanMode ? (
+                      <CalendarSectionToggle
+                        section={planSection}
+                        title="Плановые поступления"
+                      />
+                    ) : null}
+                    {hasPeriodSummary ? (
+                      <CalendarSectionToggle
+                        section={summarySection}
+                        title="Итоги за период"
+                      />
+                    ) : null}
+                  </div>
+                  <CalendarSectionContent section={filtersSection}>
+                    <PaymentFilterBar
+                      filters={filters}
+                      legalOptions={legalOptions}
+                      counterpartyOptions={counterpartyOptions}
+                      contractOptions={contractOptions}
+                      stageOptions={stageOptions}
+                      showReferenceFilters={!isReceiptMode}
+                      statusCounts={isPlanMode ? statusCounts : undefined}
+                      onChange={patchFilters}
+                      onReset={() =>
+                        patchFilters(
+                          isReceiptMode
+                            ? { search: "", dateFrom: "", dateTo: "" }
+                            : isUnallocatedMode
+                              ? {
+                                  ...EMPTY_PAYMENT_FILTERS,
+                                  status: filters.status,
+                                }
+                              : EMPTY_PAYMENT_FILTERS,
+                        )
+                      }
+                    />
+                  </CalendarSectionContent>
+                  {isPlanMode && (
+                    <CalendarSectionContent section={planSection}>
+                      <PaymentPlanTree
+                        rows={filteredRows}
+                        amountMode={amountMode}
+                        showDeviations={showDeviations}
+                        stageEntityId={tableProps.stageEntityId}
+                        onOpenRecord={onOpenRecord}
+                      />
+                    </CalendarSectionContent>
+                  )}
+                  {hasPeriodSummary && (
+                    <CalendarSectionContent section={summarySection}>
+                      <dl
+                        aria-label="Итоги за период"
+                        className="flex flex-wrap gap-x-5 gap-y-2 rounded-lg border border-border bg-card px-3 py-2"
+                      >
+                        {(periodSummary
+                          ? ([
+                              [
+                                "План за период",
+                                formatPaymentAmount(
+                                  periodSummary.planned,
+                                  amountMode,
+                                ),
+                              ],
+                              ...(showDeviations
+                                ? ([
+                                    [
+                                      "Отклонение",
+                                      <PaymentDeviationValue
+                                        value={getPaymentAmountDeviation(
+                                          periodSummary.planned,
+                                          periodSummary.received,
+                                          amountMode,
+                                        )}
+                                      />,
+                                    ],
+                                  ] as const)
+                                : []),
+                              [
+                                "Факт за период",
+                                formatPaymentAmount(
+                                  periodSummary.received,
+                                  amountMode,
+                                ),
+                              ],
+                              [
+                                "Ожидается",
+                                formatPaymentAmount(
+                                  periodSummary.expected,
+                                  amountMode,
+                                ),
+                              ],
+                              [
+                                "Просрочено",
+                                formatPaymentAmount(
+                                  periodSummary.overdue,
+                                  amountMode,
+                                ),
+                              ],
+                              [
+                                "Оплачено частично",
+                                formatPaymentAmount(
+                                  periodSummary.partial,
+                                  amountMode,
+                                ),
+                              ],
+                              [
+                                "Неоплаченных платежей",
+                                periodSummary.unpaidCount,
+                              ],
+                            ] as const)
+                          : ([
+                              [
+                                "Нераспределено за период",
+                                formatPaymentAmount(
+                                  unallocatedTotal,
+                                  amountMode,
+                                ),
+                              ],
+                            ] as const)
+                        ).map(([label, value]) => (
+                          <div key={label} className="min-w-0">
+                            <dt className="text-xs text-muted-foreground">
+                              {label}
+                            </dt>
+                            <dd className="text-sm font-medium tabular-nums">
+                              {value}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    </CalendarSectionContent>
+                  )}
+
+                  <div className="flex min-h-[min(24rem,60dvh)] flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+                      <Tabs
+                        className="min-w-0"
+                        value={tableMode}
+                        onValueChange={(next) => {
+                          const mode = TABLE_MODES.find(
+                            ({ value }) => value === next,
+                          );
+                          if (!mode) return;
+                          setTableMode(mode.value);
+                          setPage(1);
+                        }}
+                      >
+                        <TabsList
+                          aria-label="Режим таблицы"
+                          className="!h-auto min-h-8 max-w-full flex-wrap justify-start gap-0.5 p-0.5"
+                        >
+                          {TABLE_MODES.map(({ value, label }) => (
+                            <TabsTrigger
+                              key={value}
+                              value={value}
+                              className="h-7 flex-none px-2.5 text-xs"
+                            >
+                              {label}
+                            </TabsTrigger>
+                          ))}
+                        </TabsList>
+                      </Tabs>
+                      <PaymentDisplayControls
+                        className="ml-auto"
+                        amountMode={amountMode}
+                        onAmountModeChange={setAmountMode}
+                        showDeviations={showDeviations}
+                        onShowDeviationsChange={
+                          isPlanMode ? setShowDeviations : undefined
+                        }
+                      />
+                    </div>
+                    <div className="min-h-0 min-w-0 flex-1 overflow-auto">
+                      {total === 0 ? (
+                        <div className="p-4">
+                          <DealEmptyState>
+                            {isReceiptMode
+                              ? "Поступления не найдены."
+                              : isUnallocatedMode
+                                ? "Нет нераспределённых поступлений."
+                                : "Нет плановых платежей по выбранным фильтрам."}
+                          </DealEmptyState>
+                        </div>
+                      ) : isReceiptMode ? (
+                        <ReceiptTable
+                          amountMode={amountMode}
+                          ddsEntityId={tableProps.ddsEntityId}
+                          stageEntityId={tableProps.stageEntityId}
+                          onOpenRecord={onOpenRecord}
+                          rows={filteredReceipts.slice(pageStart, pageEnd)}
+                          totals={receiptTotals}
+                        />
+                      ) : isUnallocatedMode ? (
+                        <UnallocatedTable
+                          amountMode={amountMode}
+                          items={filteredUnallocated.slice(pageStart, pageEnd)}
+                          ddsEntityId={tableProps.ddsEntityId}
+                          onOpenRecord={onOpenRecord}
+                        />
+                      ) : (
+                        <PaymentTable
+                          {...tableProps}
+                          amountMode={amountMode}
+                          showDeviations={showDeviations}
+                          rows={filteredRows.slice(pageStart, pageEnd)}
+                          totals={totals}
+                        />
+                      )}
+                    </div>
+                    <TablePagination
+                      page={currentPage}
+                      pageSize={pageSize}
+                      pageSizes={ENTITY_TABLE_PAGE_SIZES}
+                      total={total}
+                      onPageChange={setPage}
+                      onPageSizeChange={(size) => {
+                        if (!isEntityTablePageSize(size)) return;
+                        setPageSize(size);
+                        setPage(1);
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </>
         )}
       </Tabs>
     </div>

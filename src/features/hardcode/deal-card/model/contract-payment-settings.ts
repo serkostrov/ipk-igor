@@ -74,6 +74,229 @@ export type ContractPaymentSettings = {
 
 const documentKey = "contract_payment_settings";
 let settingsRequest: Promise<ContractPaymentSettings | null> | null = null;
+let settingsVersion = 0;
+const settingsListeners = new Set<() => void>();
+
+function notifySettingsListeners() {
+  settingsVersion += 1;
+  for (const listener of settingsListeners) listener();
+}
+
+export function subscribeContractPaymentSettings(listener: () => void) {
+  settingsListeners.add(listener);
+  return () => {
+    settingsListeners.delete(listener);
+  };
+}
+
+export function getContractPaymentSettingsVersion() {
+  return settingsVersion;
+}
+
+export function blankContractPaymentSettings(): ContractPaymentSettings {
+  return {
+    dealEntityId: "",
+    contractEntityId: "",
+    stageEntityId: "",
+    detailsEntityId: "",
+    ddsEntityId: "",
+    articleEntityId: "",
+    legalEntityId: "",
+    counterpartyEntityId: "",
+    stage: {
+      contract: "",
+      start: "",
+      end: "",
+      order: "",
+      gross: "",
+      net: "",
+      vat: "",
+      rate: "",
+    },
+    order: {
+      advance: "",
+      mixed: "",
+      postpay: "",
+    },
+    details: {
+      stage: "",
+      advanceNet: "",
+      advanceGross: "",
+      advanceDate: "",
+      deferral: "",
+      acceptance: "",
+    },
+    contract: {
+      deal: "",
+      net: "",
+      gross: "",
+      vat: "",
+      legal: "",
+      counterparty: "",
+    },
+    deal: {
+      legal: "",
+      counterparty: "",
+    },
+    dds: {
+      date: "",
+      gross: "",
+      net: "",
+      vat: "",
+      rate: "",
+      deal: "",
+      legal: "",
+      counterparty: "",
+      article: "",
+      direction: "",
+      income: "",
+      expense: "",
+      articleDirection: "",
+    },
+    planArticles: [],
+  };
+}
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function asOptionalString(value: unknown): string | undefined {
+  const normalized = asString(value);
+  return normalized || undefined;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+export function normalizeContractPaymentSettings(
+  raw: unknown,
+): ContractPaymentSettings {
+  const root = asRecord(raw);
+  const stage = asRecord(root.stage);
+  const order = asRecord(root.order);
+  const details = asRecord(root.details);
+  const contract = asRecord(root.contract);
+  const deal = asRecord(root.deal);
+  const dds = asRecord(root.dds);
+  const planArticles = Array.isArray(root.planArticles)
+    ? [
+        ...new Set(
+          root.planArticles.map(asString).filter((item) => item.length > 0),
+        ),
+      ]
+    : [];
+
+  return {
+    dealEntityId: asString(root.dealEntityId),
+    contractEntityId: asString(root.contractEntityId),
+    stageEntityId: asString(root.stageEntityId),
+    detailsEntityId: asString(root.detailsEntityId),
+    ddsEntityId: asString(root.ddsEntityId),
+    articleEntityId: asString(root.articleEntityId),
+    legalEntityId: asString(root.legalEntityId),
+    counterpartyEntityId: asString(root.counterpartyEntityId),
+    stage: {
+      contract: asString(stage.contract),
+      start: asString(stage.start),
+      end: asString(stage.end),
+      order: asString(stage.order),
+      gross: asString(stage.gross),
+      net: asString(stage.net),
+      vat: asString(stage.vat),
+      rate: asString(stage.rate),
+      ...(asOptionalString(stage.acceptance)
+        ? { acceptance: asOptionalString(stage.acceptance) }
+        : {}),
+      ...(asOptionalString(stage.acceptanceKind)
+        ? { acceptanceKind: asOptionalString(stage.acceptanceKind) }
+        : {}),
+      ...(asOptionalString(stage.businessAcceptance)
+        ? { businessAcceptance: asOptionalString(stage.businessAcceptance) }
+        : {}),
+      ...(asOptionalString(stage.planArticle)
+        ? { planArticle: asOptionalString(stage.planArticle) }
+        : {}),
+      ...(asOptionalString(stage.activity)
+        ? { activity: asOptionalString(stage.activity) }
+        : {}),
+    },
+    order: {
+      advance: asString(order.advance),
+      mixed: asString(order.mixed),
+      postpay: asString(order.postpay),
+    },
+    details: {
+      stage: asString(details.stage),
+      advanceNet: asString(details.advanceNet),
+      advanceGross: asString(details.advanceGross),
+      advanceDate: asString(details.advanceDate),
+      deferral: asString(details.deferral),
+      acceptance: asString(details.acceptance),
+      ...(asOptionalString(details.deferralKind)
+        ? { deferralKind: asOptionalString(details.deferralKind) }
+        : {}),
+      ...(asOptionalString(details.businessDays)
+        ? { businessDays: asOptionalString(details.businessDays) }
+        : {}),
+      ...(asOptionalString(details.acceptanceKind)
+        ? { acceptanceKind: asOptionalString(details.acceptanceKind) }
+        : {}),
+      ...(asOptionalString(details.businessAcceptance)
+        ? { businessAcceptance: asOptionalString(details.businessAcceptance) }
+        : {}),
+    },
+    contract: {
+      deal: asString(contract.deal),
+      net: asString(contract.net),
+      gross: asString(contract.gross),
+      vat: asString(contract.vat),
+      legal: asString(contract.legal),
+      counterparty: asString(contract.counterparty),
+      ...(asOptionalString(contract.planArticle)
+        ? { planArticle: asOptionalString(contract.planArticle) }
+        : {}),
+      ...(asOptionalString(contract.activity)
+        ? { activity: asOptionalString(contract.activity) }
+        : {}),
+    },
+    deal: {
+      legal: asString(deal.legal),
+      counterparty: asString(deal.counterparty),
+      ...(asOptionalString(deal.planArticle)
+        ? { planArticle: asOptionalString(deal.planArticle) }
+        : {}),
+      ...(asOptionalString(deal.activity)
+        ? { activity: asOptionalString(deal.activity) }
+        : {}),
+    },
+    dds: {
+      date: asString(dds.date),
+      gross: asString(dds.gross),
+      net: asString(dds.net),
+      vat: asString(dds.vat),
+      rate: asString(dds.rate),
+      deal: asString(dds.deal),
+      legal: asString(dds.legal),
+      counterparty: asString(dds.counterparty),
+      article: asString(dds.article),
+      direction: asString(dds.direction),
+      income: asString(dds.income),
+      expense: asString(dds.expense),
+      articleDirection: asString(dds.articleDirection),
+      ...(asOptionalString(dds.stage)
+        ? { stage: asOptionalString(dds.stage) }
+        : {}),
+      ...(asOptionalString(dds.contract)
+        ? { contract: asOptionalString(dds.contract) }
+        : {}),
+    },
+    planArticles,
+  };
+}
 
 async function fetchContractPaymentSettings(): Promise<ContractPaymentSettings | null> {
   if (!supabase) return null;
@@ -83,44 +306,73 @@ async function fetchContractPaymentSettings(): Promise<ContractPaymentSettings |
     .eq("key", documentKey)
     .maybeSingle();
   if (error) throw error;
-  return (data?.value ?? null) as ContractPaymentSettings | null;
+  if (!data?.value) return null;
+  return normalizeContractPaymentSettings(data.value);
 }
 
-export async function fetchPaymentSettingsForEdit() {
+export async function fetchPaymentSettingsForEdit(): Promise<{
+  settings: ContractPaymentSettings | null;
+  updatedAt: string | null;
+}> {
   if (!supabase) throw new Error("Нет подключения к Supabase");
   const { data, error } = await supabase
     .from("app_documents")
     .select("value, updated_at")
     .eq("key", documentKey)
-    .single();
+    .maybeSingle();
   if (error) throw error;
+  if (!data) return { settings: null, updatedAt: null };
   return {
-    settings: data.value as ContractPaymentSettings,
-    updatedAt: String(data.updated_at),
+    settings: data.value ? normalizeContractPaymentSettings(data.value) : null,
+    updatedAt: data.updated_at ? String(data.updated_at) : null,
   };
 }
 
 export async function savePaymentSettings(
   settings: ContractPaymentSettings,
-  updatedAt: string,
-) {
+  updatedAt: string | null,
+): Promise<string> {
   if (!supabase) throw new Error("Нет подключения к Supabase");
+  const normalized = normalizeContractPaymentSettings(settings);
+  const nextUpdatedAt = new Date().toISOString();
+
+  if (updatedAt) {
+    const { data, error } = await supabase
+      .from("app_documents")
+      .update({ value: normalized, updated_at: nextUpdatedAt })
+      .eq("key", documentKey)
+      .eq("updated_at", updatedAt)
+      .select("updated_at")
+      .maybeSingle();
+    if (error) throw error;
+    if (!data)
+      throw new Error(
+        "Откройте настройки заново. Документ изменился или у вас нет прав на запись.",
+      );
+    settingsRequest = Promise.resolve(normalized);
+    notifySettingsListeners();
+    return String(data.updated_at);
+  }
+
   const { data, error } = await supabase
     .from("app_documents")
-    .update({ value: settings, updated_at: new Date().toISOString() })
-    .eq("key", documentKey)
-    .eq("updated_at", updatedAt)
-    .select("key")
-    .maybeSingle();
-  if (error) throw error;
-  if (!data)
-    throw new Error(
-      "Откройте настройки заново. Документ изменился или у вас нет прав на запись.",
-    );
-  settingsRequest = Promise.resolve(settings);
+    .insert({ key: documentKey, value: normalized, updated_at: nextUpdatedAt })
+    .select("updated_at")
+    .single();
+  if (error) {
+    if (error.code === "23505") {
+      throw new Error(
+        "Настройки уже были созданы другим пользователем. Откройте страницу заново.",
+      );
+    }
+    throw error;
+  }
+  settingsRequest = Promise.resolve(normalized);
+  notifySettingsListeners();
+  return String(data.updated_at);
 }
 
-/** Field bindings of the payment chain, loaded once per session. */
+/** Field bindings of the payment chain, loaded once per session (refreshes on save). */
 export function loadContractPaymentSettings(): Promise<ContractPaymentSettings | null> {
   settingsRequest ??= fetchContractPaymentSettings().catch((error) => {
     settingsRequest = null;
