@@ -66,7 +66,7 @@ export function DdsTimelineRow({
           "sticky left-0 z-10 flex h-full shrink-0 items-center gap-1.5 border-r border-border pr-2 text-left shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]",
           ROW_LABEL_CLASS,
           "bg-card text-foreground",
-          expandable && "hover:bg-muted/40",
+          expandable && "hover:bg-muted",
           strong && "font-medium",
         )}
         style={{

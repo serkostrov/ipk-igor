@@ -751,7 +751,7 @@ export function PaymentGraph({
                     row.empty
                       ? "bg-muted text-muted-foreground"
                       : "bg-card text-foreground",
-                    row.onLabelClick && "hover:bg-muted/40",
+                    row.onLabelClick && "hover:bg-muted",
                   )}
                   style={{
                     width: LIST_WIDTH,
