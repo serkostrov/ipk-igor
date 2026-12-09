@@ -122,6 +122,11 @@ export function validatePaymentCalendarSettings(
     settings.counterpartyEntityId,
     false,
   );
+  const request = checkEntity(
+    "Заявка на оплату",
+    settings.requestEntityId ?? "",
+    false,
+  );
 
   const checkField = (
     owner: Entity | null,
@@ -482,6 +487,93 @@ export function validatePaymentCalendarSettings(
         kind: "duplicate",
         message: "«Поступление» и «Выбытие» должны быть разными вариантами",
       });
+    }
+  }
+
+  // Optional payment requests (planned outflows)
+  if (request && settings.request) {
+    const req = settings.request;
+    checkField(request, "Заявка → Плановая дата", req.date, "datetime");
+    const reqStageField = checkField(
+      request,
+      "Заявка → Стадия",
+      req.stage,
+      "list",
+      { required: false },
+    );
+    checkField(request, "Заявка → Статья затрат", req.article, "relation", {
+      targetEntityId: article?.id,
+    });
+    checkField(request, "Заявка → Сумма без НДС", req.net, "number", {
+      required: false,
+    });
+    checkField(request, "Заявка → Сумма с НДС", req.gross, "number", {
+      required: false,
+    });
+    if (!req.net && !req.gross) {
+      issues.push({
+        path: "Заявка → Сумма",
+        ref: "",
+        kind: "missing",
+        message: "выберите поле «Сумма с НДС» или «Сумма без НДС»",
+      });
+    }
+    checkField(request, "Заявка → НДС", req.vat, "number", { required: false });
+    checkField(request, "Заявка → Ставка НДС", req.rate, "rate", {
+      required: false,
+    });
+    checkField(request, "Заявка → Юрлицо", req.legal, "relation", {
+      required: false,
+      targetEntityId: legal?.id,
+    });
+    checkField(request, "Заявка → Контрагент", req.counterparty, "relation", {
+      required: false,
+      targetEntityId: counterparty?.id,
+    });
+    checkField(request, "Заявка → Договор", req.contract, "relation", {
+      required: false,
+      targetEntityId: contract?.id,
+    });
+    checkField(request, "Заявка → Сделка", req.deal, "relation", {
+      required: false,
+      targetEntityId: deal?.id,
+    });
+    checkField(
+      request,
+      "Заявка → Этап по договору",
+      req.contractStage,
+      "relation",
+      {
+        required: false,
+        targetEntityId: stage?.id,
+      },
+    );
+    if (reqStageField) {
+      const stageOptions = resolveEntityListFieldOptions(
+        reqStageField,
+        entities,
+      );
+      const stageOptionIds = new Set(stageOptions.map((item) => item.id));
+      for (const optionId of req.planStages) {
+        if (!stageOptionIds.has(optionId)) {
+          issues.push({
+            path: "Заявка → Стадии в плане",
+            ref: optionId,
+            kind: "option",
+            message: `вариант ${optionId} отсутствует в списке «${reqStageField.name}»`,
+          });
+        }
+      }
+      for (const optionId of req.paidStages) {
+        if (!stageOptionIds.has(optionId)) {
+          issues.push({
+            path: "Заявка → Стадии «Оплачено»",
+            ref: optionId,
+            kind: "option",
+            message: `вариант ${optionId} отсутствует в списке «${reqStageField.name}»`,
+          });
+        }
+      }
     }
   }
 

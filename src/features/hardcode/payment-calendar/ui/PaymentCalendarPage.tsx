@@ -2,7 +2,7 @@ import { canEntity, useCurrentRole } from "@/entities/access";
 import { PAYMENT_CALENDAR_LABEL } from "@/entities/menu";
 import { paymentReceiptPreset } from "../model/plan-records";
 import type { PlanLinkItem } from "../model/plan-links";
-import type { PaymentRow } from "../model/types";
+import type { PaymentDirection, PaymentRow } from "../model/types";
 import { useMemo, useState } from "react";
 import { ChartGantt, Table2 } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
@@ -113,6 +113,7 @@ export type ReceiptDraft = {
   entity: Entity;
   values: Record<string, string>;
   links: PlanLinkItem[];
+  direction?: PaymentDirection;
 };
 
 export function PaymentCalendarPage({
@@ -220,8 +221,9 @@ export function PaymentCalendarPage({
         rows
           .filter(
             (row) =>
-              !filters.contractId ||
-              row.stage.contract?.id === filters.contractId,
+              row.kind !== "request" &&
+              (!filters.contractId ||
+                row.stage.contract?.id === filters.contractId),
           )
           .map(({ stage }) => ({
             id: stage.id,
@@ -256,13 +258,17 @@ export function PaymentCalendarPage({
           onCreateReceipt({
             entity,
             values: paymentReceiptPreset(entity, sources, row, today),
-            links: [
-              {
-                stageId: row.stage.id,
-                partKind: row.kind,
-                amountText: String(row.remaining),
-              },
-            ],
+            direction: row.direction,
+            links:
+              row.kind === "request"
+                ? []
+                : [
+                    {
+                      stageId: row.stage.id,
+                      partKind: row.kind,
+                      amountText: String(row.remaining),
+                    },
+                  ],
           });
         }
       : undefined;
@@ -304,7 +310,8 @@ export function PaymentCalendarPage({
           </div>
           <div className="flex items-center justify-between gap-4">
             <p className="min-w-0 flex-1 text-sm leading-5 text-muted-foreground">
-              План по этапам договоров и фактические поступления из ДДС
+              План по этапам договоров, заявкам на оплату и фактические операции
+              из ДДС
             </p>
             {isGraph ? <ScaleTabs value={scale} onChange={setScale} /> : null}
           </div>
@@ -379,7 +386,7 @@ export function PaymentCalendarPage({
                     {isPlanMode ? (
                       <CalendarSectionToggle
                         section={planSection}
-                        title="Плановые поступления"
+                        title="Дерево плана"
                       />
                     ) : null}
                     {hasPeriodSummary ? (

@@ -58,13 +58,16 @@ export function DealPaymentCalendarPanel({
           onCreateReceipt({
             entity: dds,
             values: paymentReceiptPreset(dds, sources, row, today),
-            links: [
-              {
-                stageId: row.stage.id,
-                partKind: row.kind,
-                amountText: String(row.remaining),
-              },
-            ],
+            links:
+              row.kind === "request"
+                ? []
+                : [
+                    {
+                      stageId: row.stage.id,
+                      partKind: row.kind,
+                      amountText: String(row.remaining),
+                    },
+                  ],
           });
         }
       : undefined;

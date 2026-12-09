@@ -1,4 +1,8 @@
-export type PaymentKind = "advance" | "postpay";
+export type StagePaymentKind = "advance" | "postpay";
+
+export type PaymentKind = StagePaymentKind | "request";
+
+export type PaymentDirection = "income" | "expense";
 
 export type PaymentStatus =
   "planned" | "partial" | "paid" | "overdue" | "overpaid";
@@ -53,6 +57,23 @@ export type CalendarReceipt = PaymentAmount & {
   counterpartyId: string | null;
 };
 
+/** Утверждённая заявка на оплату с согласованной плановой датой. */
+export type CalendarRequest = PaymentAmount & {
+  id: string;
+  name: string;
+  dueDate: string;
+  direction: PaymentDirection;
+  articleId: string | null;
+  activityId: string | null;
+  contract: RecordRef | null;
+  dealId: string | null;
+  linkedStageId: string | null;
+  legal: RecordRef | null;
+  counterparty: RecordRef | null;
+  paid: boolean;
+  entityId: string;
+};
+
 export type PlannedPart = PaymentAmount & {
   key: string;
   stage: CalendarStage;
@@ -71,11 +92,16 @@ export type PaymentAllocation = {
   id: string;
   ddsRecordId: string;
   stageId: string;
-  partKind: PaymentKind;
+  partKind: StagePaymentKind;
   amount: number;
 };
 
 export type PaymentRow = PlannedPart & {
+  /** Направление плановой операции (по умолчанию «Поступление» для этапов). */
+  direction?: PaymentDirection;
+  /** Сущность и ID исходной записи для открытия по клику (для заявок — сущность заявок). */
+  sourceEntityId?: string | null;
+  sourceRecordId?: string | null;
   paid: number;
   paidWithoutVat: number | null;
   remaining: number;

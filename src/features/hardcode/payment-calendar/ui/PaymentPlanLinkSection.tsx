@@ -109,6 +109,7 @@ export function PaymentPlanLinkSection({
     const needle = search.trim().toLocaleLowerCase("ru");
     return (calendar?.rows ?? [])
       .filter((row) => {
+        if (row.kind === "request") return false;
         if (chosen.has(rowKey(row))) return false;
         if (availableAmount(row, recordId) <= 0) return false;
         return (
@@ -156,7 +157,7 @@ export function PaymentPlanLinkSection({
 
   function add(key: string) {
     const row = rowByKey.get(key);
-    if (!row) return;
+    if (!row || row.kind === "request") return;
     const available = availableAmount(row, recordId);
     const suggested =
       left == null ? available : Math.min(available, Math.max(left, 0));

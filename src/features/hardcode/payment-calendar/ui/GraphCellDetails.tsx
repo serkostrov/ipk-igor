@@ -38,32 +38,40 @@ export function GraphCellDetails({
 }) {
   const rows = useMemo(
     (): TimelineCellRow[] =>
-      selection.rows.map((row) => ({
-        record: planRecordOf(row),
-        title: [row.stage.contract?.name, row.stage.name, KIND_LABELS[row.kind]]
-          .filter(Boolean)
-          .join(" · "),
-        period: [
-          dateOrDash(row.dueDate),
-          STATUS_VIEW[row.status].label,
-          "Остаток " + formatPaymentAmount(getRemainingAmount(row), amountMode),
-        ].join(" · "),
-        amount: formatPaymentAmount(row, amountMode),
-        onOpen:
-          stageEntityId && onOpenRecord
-            ? () => onOpenRecord(stageEntityId, row.stage.id)
-            : null,
-        action:
-          onReceive && row.remaining > 0
-            ? {
-                label: "Перевести в факт",
-                run: () => {
-                  onClose();
-                  onReceive(row);
-                },
-              }
-            : undefined,
-      })),
+      selection.rows.map((row) => {
+        const targetEntityId = row.sourceEntityId ?? stageEntityId;
+        const targetRecordId = row.sourceRecordId ?? row.stage.id;
+        return {
+          record: planRecordOf(row),
+          title: (row.kind === "request"
+            ? [row.stage.name, KIND_LABELS[row.kind]]
+            : [row.stage.contract?.name, row.stage.name, KIND_LABELS[row.kind]]
+          )
+            .filter(Boolean)
+            .join(" · "),
+          period: [
+            dateOrDash(row.dueDate),
+            STATUS_VIEW[row.status].label,
+            "Остаток " +
+              formatPaymentAmount(getRemainingAmount(row), amountMode),
+          ].join(" · "),
+          amount: formatPaymentAmount(row, amountMode),
+          onOpen:
+            targetEntityId && onOpenRecord
+              ? () => onOpenRecord(targetEntityId, targetRecordId)
+              : null,
+          action:
+            onReceive && row.remaining > 0
+              ? {
+                  label: "Перевести в факт",
+                  run: () => {
+                    onClose();
+                    onReceive(row);
+                  },
+                }
+              : undefined,
+        };
+      }),
     [
       selection.rows,
       amountMode,

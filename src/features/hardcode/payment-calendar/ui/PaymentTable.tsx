@@ -149,8 +149,8 @@ export function PaymentTable({
               </TableCell>
               <TableCell className={cn(tableCellClass, "truncate")}>
                 <DealRecordLink
-                  entityId={stageEntityId}
-                  recordId={stage.id}
+                  entityId={row.sourceEntityId ?? stageEntityId}
+                  recordId={row.sourceRecordId ?? stage.id}
                   title={stage.name}
                   onOpenRelation={onOpenRecord}
                 />

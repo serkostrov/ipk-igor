@@ -30,6 +30,7 @@ import {
 } from "../match";
 import {
   collectPaymentCalendarData,
+  collectPaymentCalendarRequests,
   collectPaymentCalendarStages,
 } from "../model/collect";
 import {
@@ -137,6 +138,7 @@ export function usePaymentCalendar(
     void sources?.contract;
     void sources?.deal;
     void sources?.dds;
+    void sources?.request;
     if (!canQueryServer) return null;
     return fetchPaymentCalendarSlice(
       { userId: getCurrentUserRecordId() },
@@ -153,6 +155,7 @@ export function usePaymentCalendar(
     sources?.contract,
     sources?.deal,
     sources?.dds,
+    sources?.request,
     dealId,
     stageId,
     openForDdsId,
@@ -214,15 +217,25 @@ export function usePaymentCalendar(
 
   const fallbackCalendar = useMemo(() => {
     if (!sources || !fallbackReady || !scoped) return null;
-    const { stages, receipts } = resolvedServerFact
+    const includeRequests = !dealId && !stageId && !openForDdsId;
+    const { stages, receipts, requests } = resolvedServerFact
       ? {
           stages: collectPaymentCalendarStages(scoped, sources),
           receipts: resolvedServerFact.receipts,
+          requests: includeRequests
+            ? collectPaymentCalendarRequests(scoped, sources)
+            : [],
         }
-      : collectPaymentCalendarData(scoped, sources);
+      : {
+          ...collectPaymentCalendarData(scoped, sources),
+          requests: includeRequests
+            ? collectPaymentCalendarRequests(scoped, sources)
+            : [],
+        };
     return buildPaymentCalendar({
       stages,
       receipts,
+      requests,
       allocations: allocationList,
       manualReceiptIds,
       today: clientToday,
