@@ -27,9 +27,11 @@ import {
 } from "@/shared/ui/select";
 import {
   blankContractPaymentSettings,
+  blankPaymentRequestSettings,
   fetchPaymentSettingsForEdit,
   savePaymentSettings,
   type ContractPaymentSettings,
+  type PaymentRequestSettings,
 } from "../../deal-card/model/contract-payment-settings";
 import { fetchDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import {
@@ -244,6 +246,9 @@ export function PaymentCalendarSettings({ leading }: { leading?: ReactNode }) {
   const detailsEntity = byId(draft.detailsEntityId);
   const ddsEntity = byId(draft.ddsEntityId);
   const articleEntity = byId(draft.articleEntityId);
+  const requestEntity = byId(draft.requestEntityId ?? "");
+  const requestConfig: PaymentRequestSettings =
+    draft.request ?? blankPaymentRequestSettings();
 
   const patchStage = (patch: Partial<ContractPaymentSettings["stage"]>) =>
     setDraft({ ...draft, stage: { ...draft.stage, ...patch } });
@@ -257,6 +262,18 @@ export function PaymentCalendarSettings({ leading }: { leading?: ReactNode }) {
     setDraft({ ...draft, deal: { ...draft.deal, ...patch } });
   const patchDds = (patch: Partial<ContractPaymentSettings["dds"]>) =>
     setDraft({ ...draft, dds: { ...draft.dds, ...patch } });
+  const patchRequest = (patch: Partial<PaymentRequestSettings>) =>
+    setDraft({
+      ...draft,
+      request: { ...requestConfig, ...patch },
+    });
+
+  const requestStageField = requestEntity?.fields.find(
+    (field) => field.id === requestConfig.stage,
+  );
+  const requestStageOptions = requestStageField
+    ? resolveEntityListFieldOptions(requestStageField, entities)
+    : [];
 
   const orderField = stageEntity?.fields.find(
     (field) => field.id === draft.stage.order,
@@ -800,6 +817,181 @@ export function PaymentCalendarSettings({ leading }: { leading?: ReactNode }) {
               </div>
             )}
           </div>
+        ) : null}
+      </Section>
+
+      <Section
+        title="Заявки на оплату (плановые выбытия)"
+        description="Опционально. Утверждённые заявки с заполненной согласованной датой попадают в плановую секцию календаря по своей статье затрат."
+      >
+        <Row label="Сущность заявок на оплату">
+          <EntitySelect
+            entities={entities}
+            value={draft.requestEntityId ?? ""}
+            onChange={(id) =>
+              setDraft({
+                ...draft,
+                requestEntityId: id || undefined,
+                request: id ? requestConfig : undefined,
+              })
+            }
+          />
+        </Row>
+        <FieldRow
+          label="Согласованная плановая дата"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.date}
+          types={DATE_TYPES}
+          onChange={(id) => patchRequest({ date: id })}
+        />
+        <FieldRow
+          label="Статья затрат"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.article}
+          types={RELATION_TYPES}
+          targetEntityId={draft.articleEntityId}
+          onChange={(id) => patchRequest({ article: id })}
+        />
+        <FieldRow
+          label="Стадия заявки"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.stage}
+          types={LIST_TYPES}
+          onChange={(id) =>
+            patchRequest({ stage: id, planStages: [], paidStages: [] })
+          }
+        />
+        <FieldRow
+          label="Сумма без НДС"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.net}
+          types={NUMBER_TYPES}
+          onChange={(id) => patchRequest({ net: id })}
+        />
+        <FieldRow
+          label="Сумма с НДС"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.gross}
+          types={NUMBER_TYPES}
+          onChange={(id) => patchRequest({ gross: id })}
+        />
+        <FieldRow
+          label="НДС"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.vat}
+          types={NUMBER_TYPES}
+          onChange={(id) => patchRequest({ vat: id })}
+        />
+        <FieldRow
+          label="Ставка НДС"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.rate}
+          types={RATE_TYPES}
+          onChange={(id) => patchRequest({ rate: id })}
+        />
+        <FieldRow
+          label="Юрлицо"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.legal}
+          types={RELATION_TYPES}
+          targetEntityId={draft.legalEntityId}
+          onChange={(id) => patchRequest({ legal: id })}
+        />
+        <FieldRow
+          label="Контрагент"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.counterparty}
+          types={RELATION_TYPES}
+          targetEntityId={draft.counterpartyEntityId}
+          onChange={(id) => patchRequest({ counterparty: id })}
+        />
+        <FieldRow
+          label="Договор (опционально)"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.contract}
+          types={RELATION_TYPES}
+          targetEntityId={draft.contractEntityId}
+          onChange={(id) => patchRequest({ contract: id })}
+        />
+        <FieldRow
+          label="Сделка (опционально)"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.deal}
+          types={RELATION_TYPES}
+          targetEntityId={draft.dealEntityId}
+          onChange={(id) => patchRequest({ deal: id })}
+        />
+        <FieldRow
+          label="Этап по договору (опционально)"
+          entity={requestEntity}
+          entities={entities}
+          value={requestConfig.contractStage}
+          types={RELATION_TYPES}
+          targetEntityId={draft.stageEntityId}
+          onChange={(id) => patchRequest({ contractStage: id })}
+        />
+        {requestStageOptions.length > 0 ? (
+          <>
+            <div className="grid gap-1.5 sm:col-span-2 xl:col-span-3">
+              <span className="text-[11px] text-muted-foreground">
+                Стадии, попадающие в план (если не выбраны — попадут все заявки
+                с заполненной согласованной датой)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {requestStageOptions.map((option) => (
+                  <Chip
+                    key={option.id}
+                    active={requestConfig.planStages.includes(option.id)}
+                    onClick={() =>
+                      patchRequest({
+                        planStages: toggleIn(
+                          requestConfig.planStages,
+                          option.id,
+                        ),
+                      })
+                    }
+                  >
+                    {option.name}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+            <div className="grid gap-1.5 sm:col-span-2 xl:col-span-3">
+              <span className="text-[11px] text-muted-foreground">
+                Стадии = Оплачено (остаются в графике и таблице со статусом
+                «Оплачен»)
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {requestStageOptions.map((option) => (
+                  <Chip
+                    key={option.id}
+                    active={requestConfig.paidStages.includes(option.id)}
+                    onClick={() =>
+                      patchRequest({
+                        paidStages: toggleIn(
+                          requestConfig.paidStages,
+                          option.id,
+                        ),
+                      })
+                    }
+                  >
+                    {option.name}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          </>
         ) : null}
       </Section>
     </div>

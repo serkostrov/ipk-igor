@@ -19,8 +19,12 @@ export function PaymentCalendarPage({
           open
           entity={draft.entity}
           presetValues={draft.values}
-          presetPlanLinks={draft.links}
-          titleOverride="Оформить поступление"
+          presetPlanLinks={draft.links.length > 0 ? draft.links : undefined}
+          titleOverride={
+            draft.direction === "expense"
+              ? "Оформить выбытие"
+              : "Оформить поступление"
+          }
           onOpenRelation={onOpenRecord}
           onOpenChange={(open) => {
             if (!open) setDraft(null);

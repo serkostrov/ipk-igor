@@ -1,10 +1,10 @@
 import { roundMoney } from "../../deal-card/model/calculations";
-import type { PaymentKind } from "./types";
+import type { StagePaymentKind } from "./types";
 
 /** One planned payment picked in the ДДС form; the amount is the raw input text. */
 export type PlanLinkItem = {
   stageId: string;
-  partKind: PaymentKind;
+  partKind: StagePaymentKind;
   amountText: string;
 };
 

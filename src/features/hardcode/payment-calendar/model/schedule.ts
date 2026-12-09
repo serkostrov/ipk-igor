@@ -8,6 +8,7 @@ import {
 import { buildStageParts } from "./plan";
 import type {
   CalendarReceipt,
+  CalendarRequest,
   CalendarStage,
   PaymentAllocation,
   PaymentCalendar,
@@ -76,6 +77,7 @@ function resolveStatus(
 export function buildPaymentCalendar(input: {
   stages: readonly CalendarStage[];
   receipts: readonly CalendarReceipt[];
+  requests?: readonly CalendarRequest[];
   allocations?: readonly PaymentAllocation[];
   manualReceiptIds?: ReadonlySet<string>;
   today: string;
@@ -189,13 +191,14 @@ export function buildPaymentCalendar(input: {
     }
   }
 
-  const rows = parts.map((part): PaymentRow => {
+  const stageRows = parts.map((part): PaymentRow => {
     const receipts = shares.get(part.key) ?? [];
     const received = receipts.reduce(addPaymentAmounts, ZERO_PAYMENT_AMOUNT);
     const paid = roundMoney(received.amount);
     const status = resolveStatus(part, paid, input.today);
     return {
       ...part,
+      direction: "income",
       paid,
       paidWithoutVat: received.amountWithoutVat,
       remaining: roundMoney(Math.max(0, part.amount - paid)),
@@ -207,6 +210,64 @@ export function buildPaymentCalendar(input: {
       receipts,
     };
   });
+
+  const requestRows = (input.requests ?? []).map((req): PaymentRow => {
+    const paid = req.paid ? req.amount : 0;
+    const paidWithoutVat = req.paid
+      ? req.amountWithoutVat
+      : req.amountWithoutVat != null
+        ? 0
+        : null;
+    const status: PaymentStatus = req.paid
+      ? "paid"
+      : req.dueDate < input.today
+        ? "overdue"
+        : "planned";
+    return {
+      key: `request:${req.id}`,
+      kind: "request",
+      direction: req.direction,
+      sourceEntityId: req.entityId,
+      sourceRecordId: req.id,
+      dueDate: req.dueDate,
+      amount: req.amount,
+      amountWithoutVat: req.amountWithoutVat,
+      paid,
+      paidWithoutVat,
+      remaining: req.paid ? 0 : req.amount,
+      overdueDays:
+        status === "overdue" ? daysBetween(req.dueDate, input.today) : 0,
+      status,
+      receipts: [],
+      stage: {
+        id: req.linkedStageId ?? "",
+        name: req.name,
+        articleId: req.articleId,
+        activityId: req.activityId,
+        contract: req.contract,
+        dealId: req.dealId,
+        legal: req.legal,
+        counterparty: req.counterparty,
+        startDate: null,
+        endDate: null,
+        condition: "postpay",
+        cost: req.amount,
+        costWithoutVat: req.amountWithoutVat,
+        advanceAmount: null,
+        advanceAmountWithoutVat: null,
+        advancePercent: null,
+        advanceDate: null,
+        acceptanceDays: 0,
+        acceptanceKind: "calendar",
+        deferralDays: 0,
+        deferralKind: "calendar",
+      },
+    };
+  });
+
+  const rows = [...stageRows, ...requestRows].sort(
+    (a, b) => compareDue(a, b) || a.key.localeCompare(b.key),
+  );
 
   return {
     rows,

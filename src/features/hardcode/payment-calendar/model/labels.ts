@@ -3,6 +3,7 @@ import type { PaymentKind, PaymentStatus } from "./types";
 export const KIND_LABELS: Record<PaymentKind, string> = {
   advance: "Аванс",
   postpay: "Постоплата",
+  request: "Заявка на оплату",
 };
 
 export type StatusTone = "success" | "warning" | "danger" | "neutral";

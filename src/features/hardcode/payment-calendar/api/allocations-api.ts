@@ -1,17 +1,17 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
-import type { PaymentAllocation, PaymentKind } from "../model/types";
+import type { PaymentAllocation, StagePaymentKind } from "../model/types";
 
 type AllocationRow = {
   id: string;
   dds_record_id: string;
   stage_id: string;
-  part_kind: PaymentKind;
+  part_kind: StagePaymentKind;
   amount: number | string;
 };
 
 export type PaymentAllocationInput = {
   stageId: string;
-  partKind: PaymentKind;
+  partKind: StagePaymentKind;
   amount: number;
 };
 

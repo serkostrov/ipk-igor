@@ -11,14 +11,21 @@ import type { PaymentRow } from "./types";
 function planValues(sources: PaymentCalendarSources, row: PaymentRow) {
   const { dds } = sources.settings;
   const { stage } = row;
-  const values: Record<string, string> = { [dds.direction]: dds.income };
+  const values: Record<string, string> = {
+    [dds.direction]: row.direction === "expense" ? dds.expense : dds.income,
+  };
   if (stage.articleId) values[dds.article] = stage.articleId;
   if (stage.dealId) values[dds.deal] = stage.dealId;
   if (stage.legal) values[dds.legal] = stage.legal.id;
   if (stage.counterparty) values[dds.counterparty] = stage.counterparty.id;
   if (dds.contract && stage.contract) values[dds.contract] = stage.contract.id;
-  if (dds.stage) values[dds.stage] = stage.id;
+  if (dds.stage && stage.id) values[dds.stage] = stage.id;
   return values;
+}
+
+function planRecordTitle(row: PaymentRow): string {
+  if (row.kind === "request") return row.stage.name;
+  return [row.stage.contract?.name, row.stage.name].filter(Boolean).join(" · ");
 }
 
 /**
@@ -37,16 +44,13 @@ export function createPlanRecordFactory(
     setup?.labelField ?? configuredField(entity, sources.settings.dds.gross);
   const nameField = entity.fields.find((field) => isEntityNameField(field));
   return (row) => {
-    const { stage } = row;
     const values = planValues(sources, row);
     const date = row.dueDate ? `${row.dueDate}T00:00` : "";
     if (startField) values[startField.id] = date;
     if (endField) values[endField.id] = date;
     if (amountField) values[amountField.id] = String(row.amount);
     if (nameField) {
-      values[nameField.id] = [stage.contract?.name, stage.name]
-        .filter(Boolean)
-        .join(" · ");
+      values[nameField.id] = planRecordTitle(row);
     }
     return {
       id: `plan:${row.key}`,
@@ -68,10 +72,7 @@ export function paymentReceiptPreset(
   const amount = configuredField(entity, sources.settings.dds.gross);
   const dateField = configuredField(entity, sources.settings.dds.date);
   const name = entity.fields.find(isEntityNameField);
-  if (name)
-    values[name.id] = [row.stage.contract?.name, row.stage.name]
-      .filter(Boolean)
-      .join(" · ");
+  if (name) values[name.id] = planRecordTitle(row);
   if (amount) values[amount.id] = String(row.remaining);
   if (dateField) values[dateField.id] = date + "T00:00";
   return values;

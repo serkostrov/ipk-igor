@@ -30,6 +30,7 @@ import { resolveAmountWithoutVat } from "./amounts";
 import { readDaysCountPeriod } from "./days-period";
 import type {
   CalendarReceipt,
+  CalendarRequest,
   CalendarStage,
   DaysKind,
   RecordRef,
@@ -460,6 +461,104 @@ function readReceipts(
   return receipts;
 }
 
+/** Утверждённые заявки на оплату с заполненной согласованной плановой датой. */
+export function collectPaymentCalendarRequests(
+  ctx: EntityValueContext,
+  sources: PaymentCalendarSources,
+): CalendarRequest[] {
+  const { request: entity, article, settings } = sources;
+  const config = settings.request;
+  if (!entity || !config || !config.date) return [];
+
+  const dateField = configuredField(entity, config.date);
+  if (!dateField) return [];
+  const stageField = configuredField(entity, config.stage);
+  const articleField = configuredField(entity, config.article);
+  const netField = configuredField(entity, config.net);
+  const grossField = configuredField(entity, config.gross);
+  const vatField = configuredField(entity, config.vat);
+  const rateField = configuredField(entity, config.rate);
+  const legalField = configuredField(entity, config.legal);
+  const counterpartyField = configuredField(entity, config.counterparty);
+  const contractField = configuredField(entity, config.contract);
+  const dealField = configuredField(entity, config.deal);
+  const contractStageField = configuredField(entity, config.contractStage);
+
+  const setup = sources.dds ? getEntityTimelineSetup(sources.dds) : null;
+  const articleMovement = configuredField(
+    article,
+    settings.dds.articleDirection,
+  );
+  const articleActivity = configuredField(
+    article,
+    setup?.clusterFieldId ?? undefined,
+  );
+
+  const planSet = new Set(config.planStages);
+  const paidSet = new Set(config.paidStages);
+  const allowedStages = new Set([...planSet, ...paidSet]);
+
+  const result: CalendarRequest[] = [];
+  for (const record of ctx.getRecords(entity.id)) {
+    const dueDate = extractIsoDate(readRaw(record, dateField));
+    if (!dueDate) continue;
+
+    const stageOpt = stageField
+      ? readConfiguredIds(ctx, entity, record, stageField)[0]
+      : undefined;
+    if (allowedStages.size > 0 && (!stageOpt || !allowedStages.has(stageOpt))) {
+      continue;
+    }
+
+    const num = (field: EntityField | null) =>
+      readNumber(ctx, entity, record, field);
+    const rate = readVatRate(ctx, entity, record, rateField);
+    const net = num(netField);
+    const gross = num(grossField);
+    const vat = num(vatField);
+    const amount =
+      gross ??
+      (net != null
+        ? roundMoney(net + (vat ?? (net * (rate ?? 0)) / 100))
+        : null);
+    if (amount == null || amount <= 0) continue;
+
+    const articleId = firstRelationId(record, articleField);
+    const articleRecord =
+      article && articleId ? ctx.getRecord(article.id, articleId) : null;
+    const isIncomeArticle =
+      article &&
+      articleRecord &&
+      readConfiguredIds(ctx, article, articleRecord, articleMovement).includes(
+        settings.dds.income,
+      );
+    const activityId =
+      article && articleRecord && articleActivity
+        ? (getRecordFieldIds(ctx, article, articleRecord, articleActivity)[0] ??
+          null)
+        : null;
+
+    result.push({
+      id: record.id,
+      name: getEntityRecordTitle(ctx, entity, record),
+      dueDate,
+      direction: isIncomeArticle ? "income" : "expense",
+      articleId,
+      activityId,
+      contract: readRef(ctx, record, contractField),
+      dealId: firstRelationId(record, dealField),
+      linkedStageId: firstRelationId(record, contractStageField),
+      legal: readRef(ctx, record, legalField),
+      counterparty: readRef(ctx, record, counterpartyField),
+      amount: roundMoney(amount),
+      amountWithoutVat: resolveAmountWithoutVat(amount, net, vat, rate),
+      paid: Boolean(stageOpt && paidSet.has(stageOpt)),
+      entityId: entity.id,
+    });
+  }
+  return result;
+}
+
 /** Stages only (used when DDS fact receipts come from `payment_calendar_dds_fact`). */
 export function collectPaymentCalendarStages(
   ctx: EntityValueContext,
@@ -472,9 +571,14 @@ export function collectPaymentCalendarStages(
 export function collectPaymentCalendarData(
   ctx: EntityValueContext,
   sources: PaymentCalendarSources,
-): { stages: CalendarStage[]; receipts: CalendarReceipt[] } {
+): {
+  stages: CalendarStage[];
+  receipts: CalendarReceipt[];
+  requests: CalendarRequest[];
+} {
   return {
     stages: readStages(ctx, sources),
     receipts: readReceipts(ctx, sources),
+    requests: collectPaymentCalendarRequests(ctx, sources),
   };
 }

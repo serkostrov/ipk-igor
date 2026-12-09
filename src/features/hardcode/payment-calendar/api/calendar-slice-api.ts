@@ -57,6 +57,9 @@ function normalizeReceipt(raw: CalendarReceipt): CalendarReceipt {
 function normalizeRow(raw: PaymentRow): PaymentRow {
   return {
     ...raw,
+    direction: raw.direction === "expense" ? "expense" : "income",
+    sourceEntityId: raw.sourceEntityId ?? null,
+    sourceRecordId: raw.sourceRecordId ?? null,
     amount: asNumber(raw.amount),
     amountWithoutVat: asNullableNumber(raw.amountWithoutVat),
     paid: asNumber(raw.paid),

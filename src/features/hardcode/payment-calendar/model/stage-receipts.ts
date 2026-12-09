@@ -24,7 +24,9 @@ function pickStageCreateRow(
   calendar: PaymentCalendar,
   stageId: string,
 ): PaymentRow | null {
-  const rows = calendar.rows.filter((row) => row.stage.id === stageId);
+  const rows = calendar.rows.filter(
+    (row) => row.kind !== "request" && row.stage.id === stageId,
+  );
   return rows.find((row) => row.remaining > 0) ?? rows[0] ?? null;
 }
 
@@ -43,7 +45,7 @@ export function stageReceiptCreatePreset(
   planLinks: PlanLinkItem[];
 } {
   const row = pickStageCreateRow(calendar, stageId);
-  if (!row) return { values: {}, planLinks: [] };
+  if (!row || row.kind === "request") return { values: {}, planLinks: [] };
   const amount = row.remaining > 0 ? row.remaining : row.amount;
   return {
     values: paymentReceiptPreset(entity, sources, row, today),

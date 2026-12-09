@@ -10,12 +10,17 @@ const STATUS_SEVERITY: Record<PaymentStatus, number> = {
   paid: 0,
 };
 
-export function summarizePlanCell(rows: readonly PaymentRow[]) {
+export function summarizePlanCell(rows: readonly PaymentRow[], signed = false) {
   if (rows.length === 0) return null;
   let total = ZERO_PAYMENT_AMOUNT;
   let status: PaymentStatus = "paid";
   for (const row of rows) {
-    total = addPaymentAmounts(total, row);
+    const sign = signed && row.direction === "expense" ? -1 : 1;
+    total = addPaymentAmounts(total, {
+      amount: sign * row.amount,
+      amountWithoutVat:
+        row.amountWithoutVat != null ? sign * row.amountWithoutVat : null,
+    });
     if (STATUS_SEVERITY[row.status] > STATUS_SEVERITY[status]) {
       status = row.status;
     }

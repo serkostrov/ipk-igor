@@ -413,10 +413,16 @@ export function PaymentGraph({
     const operations = facts.map(({ record }) => factOperations.get(record.id));
     const fact = summarizeFactCell(operations);
     const planAmount = plan ? getPaymentAmountValue(plan, amountMode) : 0;
+    const signedPlan = showDeviations
+      ? summarizePlanCell(planRows, true)
+      : null;
+    const signedPlanAmount = signedPlan
+      ? getPaymentAmountValue(signedPlan, amountMode)
+      : 0;
     const factAmount = getPaymentAmountValue(fact, amountMode);
     const deviation = showDeviations
       ? paymentDeviation(
-          planAmount,
+          signedPlanAmount,
           getPaymentAmountValue(
             summarizeFactCell(operations, true),
             amountMode,
@@ -476,9 +482,18 @@ export function PaymentGraph({
     const plan = plansById.get(record.id);
     if (!plan && !factIds.has(record.id)) return;
     const label = plan
-      ? [plan.stage.contract?.name, plan.stage.name].filter(Boolean).join(" · ")
+      ? plan.kind === "request"
+        ? plan.stage.name
+        : [plan.stage.contract?.name, plan.stage.name]
+            .filter(Boolean)
+            .join(" · ")
       : recordTitle(record);
-    const recordEntityId = plan ? sources.stage?.id : entity.id;
+    const recordEntityId = plan
+      ? (plan.sourceEntityId ?? sources.stage?.id)
+      : entity.id;
+    const openRecordId = plan
+      ? (plan.sourceRecordId ?? plan.stage.id)
+      : record.id;
     displayRows.push({
       key: record.id,
       label,
@@ -486,7 +501,7 @@ export function PaymentGraph({
       expandable: false,
       collapsed: false,
       onLabelClick: recordEntityId
-        ? () => onOpenRecord?.(recordEntityId, plan?.stage.id ?? record.id)
+        ? () => onOpenRecord?.(recordEntityId, openRecordId)
         : undefined,
       renderCell: (column) => renderPaymentCell([item], column, label),
     });
