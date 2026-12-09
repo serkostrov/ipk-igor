@@ -1,5 +1,6 @@
 -- Support list-typed VAT rate fields (e.g. «Ставка НДС, %» with options «без НДС», «0», «5», «7», «10», «22»)
--- in addition to numeric/formula VAT rate fields across all payment calendar RPCs.
+-- in addition to numeric/formula VAT rate fields across all payment calendar RPCs,
+-- and fix dds_record_visible / dds_user_relation_fields call in payment_calendar_slice.
 --
 -- Pure schema/logic migration: NO stand-specific entity/field/option UUIDs.
 
@@ -36,7 +37,7 @@ begin
     return 0;
   end if;
 
-  -- Resolve list option ID (including shared `listSourceFieldId` options).
+  -- Resolve list option ID (including shared listSourceFieldId options).
   if nullif(btrim(coalesce(p_field_id, '')), '') is null then
     return null;
   end if;
@@ -94,6 +95,7 @@ $$;
 
 revoke all on function public.payment_calendar_parse_rate(text, text, text) from public, anon, authenticated;
 grant execute on function public.payment_calendar_parse_rate(text, text, text) to service_role;
+
 create or replace function public.replace_payment_allocations(
   p_dds_record_id text,
   p_operation_amount numeric,
@@ -140,11 +142,11 @@ declare
   v_service boolean := coalesce(auth.role() = 'service_role', false);
 begin
   if v_dds_entity_id is null or v_stage_entity_id is null then
-    raise exception 'РќР°СЃС‚СЂРѕР№РєРё РїР»Р°С‚С‘Р¶РЅРѕРіРѕ РєР°Р»РµРЅРґР°СЂСЏ РЅРµ Р·Р°РїРѕР»РЅРµРЅС‹';
+    raise exception 'Настройки платёжного календаря не заполнены';
   end if;
 
   if not v_service and not public.payment_allocation_record_access(p_dds_record_id, 'update') then
-    raise exception 'РќРµРґРѕСЃС‚Р°С‚РѕС‡РЅРѕ РїСЂР°РІ РґР»СЏ СЂР°СЃРїСЂРµРґРµР»РµРЅРёСЏ РїРѕСЃС‚СѓРїР»РµРЅРёСЏ' using errcode = '42501';
+    raise exception 'Недостаточно прав для распределения поступления' using errcode = '42501';
   end if;
 
   select * into v_receipt
@@ -153,11 +155,11 @@ begin
   for update;
 
   if not found or v_receipt.entity_id <> v_dds_entity_id then
-    raise exception 'РћРїРµСЂР°С†РёСЏ Р”Р”РЎ РЅРµ РЅР°Р№РґРµРЅР°';
+    raise exception 'Операция ДДС не найдена';
   end if;
 
   if jsonb_typeof(p_allocations) is distinct from 'array' then
-    raise exception 'РћР¶РёРґР°РµС‚СЃСЏ СЃРїРёСЃРѕРє СЂР°СЃРїСЂРµРґРµР»РµРЅРёР№';
+    raise exception 'Ожидается список распределений';
   end if;
 
   select count(*), count(distinct (i."stageId", i."partKind")),
@@ -168,7 +170,7 @@ begin
   from jsonb_to_recordset(p_allocations) as i("stageId" text, "partKind" text, amount numeric);
 
   if v_invalid > 0 or v_count <> v_distinct then
-    raise exception 'РџСЂРѕРІРµСЂСЊС‚Рµ СЃСѓРјРјС‹ Рё РїРѕРІС‚РѕСЂСЏСЋС‰РёРµСЃСЏ РїР»Р°РЅРѕРІС‹Рµ РїР»Р°С‚РµР¶Рё';
+    raise exception 'Проверьте суммы и повторяющиеся плановые платежи';
   end if;
 
   if exists (
@@ -187,7 +189,7 @@ begin
     where pa.dds_record_id = p_dds_record_id
       and not public.payment_allocation_record_access(pa.stage_id, 'read')
   )) then
-    raise exception 'РќРµС‚ РґРѕСЃС‚СѓРїР° Рє РѕРґРЅРѕРјСѓ РёР· СЌС‚Р°РїРѕРІ СЂР°СЃРїСЂРµРґРµР»РµРЅРёСЏ' using errcode = '42501';
+    raise exception 'Нет доступа к одному из этапов распределения' using errcode = '42501';
   end if;
 
   if v_count > 0 then
@@ -219,10 +221,10 @@ begin
     end if;
 
     if v_op_amount is null or v_op_amount <= 0 then
-      raise exception 'Р”Р»СЏ СЂР°СЃРїСЂРµРґРµР»РµРЅРёСЏ Сѓ РѕРїРµСЂР°С†РёРё Р”Р”РЎ РЅСѓР¶РЅР° РїРѕР»РѕР¶РёС‚РµР»СЊРЅР°СЏ СЃСѓРјРјР°';
+      raise exception 'Для распределения у операции ДДС нужна положительная сумма';
     end if;
     if v_total > round(v_op_amount, 2) then
-      raise exception 'РЎСѓРјРјР° СЂР°СЃРїСЂРµРґРµР»РµРЅРёСЏ Р±РѕР»СЊС€Рµ СЃСѓРјРјС‹ РѕРїРµСЂР°С†РёРё Р”Р”РЎ';
+      raise exception 'Сумма распределения больше суммы операции ДДС';
     end if;
   end if;
 
@@ -278,7 +280,7 @@ declare
   v_receipts jsonb;
 begin
   if auth.uid() is null and coalesce(auth.role(), '') <> 'service_role' then
-    raise exception 'РўСЂРµР±СѓРµС‚СЃСЏ Р°РІС‚РѕСЂРёР·Р°С†РёСЏ' using errcode = '42501';
+    raise exception 'Требуется авторизация' using errcode = '42501';
   end if;
 
   if to_regprocedure('public.dds_registry_rows(jsonb,jsonb)') is null
@@ -385,7 +387,7 @@ begin
         then public.pts_first_id(er.field_values ->> v_counterparty_field) end as counterparty_id
     from rows r
     join public.entity_records er on er.id = r.op_id
-    where r.movement = 'РџРѕСЃС‚СѓРїР»РµРЅРёРµ'
+    where r.movement = 'Поступление'
       and coalesce(r.is_done, false) = true
       and not coalesce(r.is_transfer, false)
       and nullif(btrim(r.row_obj ->> 'transferId'), '') is null
@@ -716,7 +718,7 @@ declare
   v_share jsonb;
 begin
   if auth.uid() is null and coalesce(auth.role(), '') <> 'service_role' then
-    raise exception 'РўСЂРµР±СѓРµС‚СЃСЏ Р°РІС‚РѕСЂРёР·Р°С†РёСЏ' using errcode = '42501';
+    raise exception 'Требуется авторизация' using errcode = '42501';
   end if;
 
   if v_deal_entity is null or v_contract_entity is null
@@ -1109,12 +1111,12 @@ begin
           'dealId', sp.deal_id,
           'legal', case when sp.legal_id is not null then jsonb_build_object(
             'id', sp.legal_id,
-            'name', coalesce(sp.legal_name, 'Р—Р°РїРёСЃСЊ РЅРµ РЅР°Р№РґРµРЅР°'),
+            'name', coalesce(sp.legal_name, 'Запись не найдена'),
             'entityId', case when sp.leg_found_id is not null then v_legal_entity else null end
           ) else null end,
           'counterparty', case when sp.cpty_id is not null then jsonb_build_object(
             'id', sp.cpty_id,
-            'name', coalesce(sp.cpty_name, 'Р—Р°РїРёСЃСЊ РЅРµ РЅР°Р№РґРµРЅР°'),
+            'name', coalesce(sp.cpty_name, 'Запись не найдена'),
             'entityId', case when sp.cpty_found_id is not null then v_cpty_entity else null end
           ) else null end,
           'startDate', sp.start_raw,
@@ -1504,6 +1506,7 @@ begin
   );
 end;
 $$;
+
 -- Preserve strict RPC permissions (no anon access).
 revoke all on function public.payment_calendar_dds_record_summary(jsonb) from public, anon, authenticated;
 grant execute on function public.payment_calendar_dds_record_summary(jsonb) to service_role;
