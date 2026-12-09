@@ -93,7 +93,10 @@ export { DdsRegisterView } from "./dds-registry/ui/DdsRegisterView";
 export { useDdsRegisterBinding } from "./dds-registry/lib/use-dds-register";
 export { useDdsHiddenRecordIds } from "./dds-registry/lib/use-dds-hidden-record-ids";
 export { saveDdsCorrection } from "./dds-registry/api/registry-api";
-export { notifyPaymentCalendarDdsChanged } from "./payment-calendar";
+export {
+  notifyPaymentCalendarDdsChanged,
+  useDetailsPostpayDate,
+} from "./payment-calendar";
 export { DdsReportView } from "./dds-report/ui/DdsReportView";
 
 export {

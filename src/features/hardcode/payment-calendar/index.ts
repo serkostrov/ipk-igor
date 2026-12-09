@@ -6,6 +6,7 @@ export { PaymentCalendarSettings } from "./ui/PaymentCalendarSettings";
 export { PaymentPlanLinkSection } from "./ui/PaymentPlanLinkSection";
 export { fetchPaymentAllocations } from "./api/allocations-api";
 export { notifyPaymentCalendarDdsChanged } from "./lib/use-payment-calendar-fact";
+export { useDetailsPostpayDate } from "./lib/use-details-postpay-date";
 export {
   savePaymentPlanLinks,
   validatePaymentPlanLinks,

@@ -133,6 +133,7 @@ import {
   type DeptCalcTabEditGrant,
   type PlanLinkItem,
   TkpReviewHardcodeSlot,
+  useDetailsPostpayDate,
 } from "@/features/hardcode";
 import { cn } from "@/shared/lib/cn";
 import {
@@ -1579,6 +1580,8 @@ function RecordCardFieldValue({
 function RecordCard({
   entity,
   record,
+  parentEntity,
+  parentRecord,
   parentLinkFieldId,
   single = false,
   onOpen,
@@ -1588,6 +1591,8 @@ function RecordCard({
 }: {
   entity: Entity;
   record: EntityRecord;
+  parentEntity?: Entity | null;
+  parentRecord?: EntityRecord | null;
   parentLinkFieldId: string | null;
   /** Full layout from field settings; never collapses. */
   single?: boolean;
@@ -1598,6 +1603,12 @@ function RecordCard({
 }) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
+  const postpayDate = useDetailsPostpayDate({
+    entity,
+    record,
+    parentEntity,
+    parentRecord,
+  });
   const fields = getRecordCardFields(entity, parentLinkFieldId).filter(
     (field) =>
       isEntityFieldVisibleByConditions(valueContext, entity, record, field),
@@ -1770,6 +1781,33 @@ function RecordCard({
                       />
                     </div>
                   ))}
+                  {postpayDate && group.name === postpayDate.groupName ? (
+                    <div
+                      className="min-w-0"
+                      style={{
+                        gridColumn: `span ${fieldColSpanOf(postpayDate.colSpan)}`,
+                      }}
+                    >
+                      <p className="truncate text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                        {postpayDate.label}
+                      </p>
+                      <p
+                        className={cn(
+                          "mt-1 truncate text-sm font-medium tabular-nums",
+                          postpayDate.isoDate
+                            ? "text-foreground"
+                            : "text-muted-foreground/70",
+                        )}
+                        title={
+                          postpayDate.isoDate
+                            ? `${postpayDate.value} (окончание этапа + приёмка + отсрочка)`
+                            : "Укажите дату окончания этапа"
+                        }
+                      >
+                        {postpayDate.value}
+                      </p>
+                    </div>
+                  ) : null}
                 </div>
               </div>
             );
@@ -2479,6 +2517,8 @@ export function RecordEntityTabPanel({
               key={record.id}
               entity={linkedEntity}
               record={record}
+              parentEntity={hostEntity}
+              parentRecord={parentRecord}
               parentLinkFieldId={parentLinkFieldId}
               single={singleRecord}
               onOpen={
