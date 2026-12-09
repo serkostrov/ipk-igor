@@ -21,6 +21,14 @@ function getVersion() {
   return factVersion;
 }
 
+export function subscribePaymentCalendarDdsChanged(listener: () => void) {
+  return subscribe(listener);
+}
+
+export function getPaymentCalendarDdsVersion() {
+  return getVersion();
+}
+
 /**
  * Refreshes both server-side DDS fact rows and manual allocations across all
  * mounted calendar, deal-card and stage-payments views (e.g. after a split,

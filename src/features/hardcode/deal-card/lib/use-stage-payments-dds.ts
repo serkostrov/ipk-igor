@@ -85,8 +85,13 @@ export function useStagePaymentsDds(
     sources,
     today,
     effectiveDdsIds,
-  } = usePaymentCalendar();
-  const allocations = usePaymentAllocations();
+  } = usePaymentCalendar({
+    stageId: stageRecordId,
+    includeEffectiveIds: true,
+  });
+  const allocations = usePaymentAllocations(undefined, {
+    stageId: stageRecordId,
+  });
 
   const dds = useMemo(() => {
     if (settings.status !== "ready" || !settings.value) return null;
