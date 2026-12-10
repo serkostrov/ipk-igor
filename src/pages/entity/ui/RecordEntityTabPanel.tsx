@@ -48,7 +48,6 @@ import { TreeBranchGuides } from "@/shared/ui/tree-branch-guides";
 import {
   createEntityRecordsWithUserSpawn,
   updateEntityRecord,
-  buildEntityTableDisplayColumns,
   encodeEntityTableParentValue,
   entityRelationIncludesId,
   entityTableDisplayColumnIncludeInTotal,
@@ -141,6 +140,13 @@ import {
   getEntityTableHeaderMinWidth,
 } from "../lib/table-column-width";
 import { resolveEntityTableColumnLayout } from "../lib/resolve-table-column-layout";
+import {
+  EntityTableColumnPrefsMenu,
+  filterVisibleEntityTableColumns,
+  getDefaultHiddenEntityTableColumnIds,
+  getLinkedEntityTableColumnOptions,
+  useEntityTableColumnPrefs,
+} from "@/features/entity-table-column-prefs";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 
@@ -197,41 +203,6 @@ function getRecordCardFields(entity: Entity, parentLinkFieldId: string | null) {
       !isEntityParentLinkField(field, parentLinkFieldId) &&
       isEntityFieldVisibleOnRecord(field),
   );
-}
-
-function getLinkedTableColumns(
-  entity: Entity,
-  parentLinkFieldId: string | null,
-  /** When grouping by a field, hide those columns (value is already the group). */
-  hierarchyFieldIds: ReadonlySet<string> | string | null = null,
-  role: Role | null = null,
-): EntityTableDisplayColumn[] {
-  const hideIds =
-    hierarchyFieldIds == null
-      ? null
-      : typeof hierarchyFieldIds === "string"
-        ? new Set([hierarchyFieldIds])
-        : hierarchyFieldIds;
-  const tableFields = getEntityTableFields(entity.fields, {
-    preferArrayOrder: isEntityInternal(entity),
-  }).filter(
-    (field) =>
-      !isEntityParentLinkField(field, parentLinkFieldId) &&
-      !hideIds?.has(field.id) &&
-      canField(role, entity.id, field.id, "view"),
-  );
-  if (tableFields.length > 0) {
-    return buildEntityTableDisplayColumns(tableFields);
-  }
-  const nameField = entity.fields.find((field) => isEntityNameField(field));
-  const fallback = getRecordCardFields(entity, parentLinkFieldId)
-    .filter(
-      (field) =>
-        !hideIds?.has(field.id) && canField(role, entity.id, field.id, "view"),
-    )
-    .slice(0, 4);
-  const fields = nameField ? [nameField, ...fallback] : fallback;
-  return buildEntityTableDisplayColumns(fields);
 }
 
 /**
@@ -478,6 +449,7 @@ function RecordsTable({
   records,
   parentLinkFieldId,
   flat = false,
+  hiddenColumnIds,
   onEdit,
   onDelete,
   canMutateRecord,
@@ -491,6 +463,8 @@ function RecordsTable({
   parentLinkFieldId: string | null;
   /** Ignore entity table hierarchy — flat rows for this tab only. */
   flat?: boolean;
+  /** Personal column visibility prefs (same store as the entity browse table). */
+  hiddenColumnIds?: ReadonlySet<string>;
   onEdit?: (record: EntityRecord) => void;
   onDelete?: (record: EntityRecord) => void;
   /** Per-record edit/delete (e.g. «Задачи»: only постановщик). */
@@ -654,18 +628,28 @@ function RecordsTable({
       ? nestedChildCountByParentIdValue.value
       : null;
 
-  const columns = getLinkedTableColumns(
-    entity,
-    parentLinkFieldId,
-    parentField
+  const columns = useMemo(() => {
+    const hideFieldIds = parentField
       ? new Set(
           [parentField.id, subgroupField?.id].filter((id): id is string =>
             Boolean(id),
           ),
         )
-      : null,
+      : null;
+    const allColumns = getLinkedEntityTableColumnOptions(entity, role, {
+      parentLinkFieldId,
+      hideFieldIds,
+    });
+    if (!hiddenColumnIds || hiddenColumnIds.size === 0) return allColumns;
+    return filterVisibleEntityTableColumns(allColumns, hiddenColumnIds);
+  }, [
+    entity,
+    hiddenColumnIds,
+    parentField,
+    parentLinkFieldId,
     role,
-  );
+    subgroupField,
+  ]);
   const columnMinWidths = columns.map((column, index) => {
     const primary = column.fields[0];
     const listLabels =
@@ -2252,6 +2236,49 @@ export function RecordEntityTabPanel({
       tableSubgroupField,
     );
 
+  /** Match RecordsTable: hide hierarchy columns only while the tab groups by them. */
+  const linkedTableHideFieldIds = useMemo(() => {
+    if (tableFlat || nestedTarget || !tableParentField) return null;
+    return new Set(
+      [tableParentField.id, tableSubgroupField?.id].filter((id): id is string =>
+        Boolean(id),
+      ),
+    );
+  }, [nestedTarget, tableFlat, tableParentField, tableSubgroupField]);
+
+  const tableColumnOptions = useMemo(
+    () =>
+      getLinkedEntityTableColumnOptions(linkedEntity, role, {
+        parentLinkFieldId,
+        hideFieldIds: linkedTableHideFieldIds,
+      }),
+    [linkedEntity, linkedTableHideFieldIds, parentLinkFieldId, role],
+  );
+  const defaultHiddenColumnIds = useMemo(
+    () => getDefaultHiddenEntityTableColumnIds(tableColumnOptions),
+    [tableColumnOptions],
+  );
+  const columnPrefs = useEntityTableColumnPrefs(
+    linkedEntity.id,
+    defaultHiddenColumnIds,
+  );
+  const showColumnVisibility =
+    recordsDisplay === "table" &&
+    !singleRecord &&
+    !isDeptCalculationsEntity(linkedEntity) &&
+    tableColumnOptions.length > 0;
+  const columnsAction = showColumnVisibility ? (
+    <EntityTableColumnPrefsMenu
+      columns={tableColumnOptions}
+      hiddenColumnIds={columnPrefs.hiddenColumnIds}
+      onSetHidden={columnPrefs.setColumnHidden}
+      onReset={columnPrefs.resetHiddenColumns}
+      loading={columnPrefs.loading}
+      visibilityDisabled={!columnPrefs.canPersist}
+      showResize={false}
+    />
+  ) : null;
+
   const presetValues =
     dialogRecord === "new"
       ? {
@@ -2402,7 +2429,8 @@ export function RecordEntityTabPanel({
           <h2 className="text-base font-semibold tracking-tight text-foreground">
             {tab.name}
           </h2>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2">
+            {columnsAction}
             <span className="text-sm text-muted-foreground">
               {records.length} записей
             </span>
@@ -2469,6 +2497,7 @@ export function RecordEntityTabPanel({
             records={records}
             parentLinkFieldId={parentLinkFieldId}
             flat={tableFlat}
+            hiddenColumnIds={columnPrefs.hiddenColumnIds}
             canMutateRecord={canMutateLinkedRecord}
             onEdit={
               canEditLinked
