@@ -47,6 +47,10 @@ export async function fetchDdsReportCatalogs(
       parentId: article.parentId ?? null,
       activityId: article.activityId ?? null,
       movements: article.movements ?? [],
+      sort:
+        typeof article.sort === "number" && Number.isFinite(article.sort)
+          ? article.sort
+          : null,
       isTransfer: article.isTransfer === true,
     })),
   };

@@ -94,13 +94,7 @@ export function DdsRegisterTable({
       <TableHeader className="sticky top-0 z-10">
         <TableRow className="border-0 hover:bg-transparent">
           {layout.columns.map((column) => (
-            <TableHead
-              key={column.key}
-              className={cn(
-                HEAD_CLASS,
-                column.align === "right" && "text-right",
-              )}
-            >
+            <TableHead key={column.key} className={HEAD_CLASS}>
               {column.key === "actions" ? (
                 <span className="sr-only">{column.header}</span>
               ) : (

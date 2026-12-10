@@ -112,6 +112,73 @@ const count = (columns: DdsReportColumn[], kind: DdsReportColumn["kind"]) =>
   assert(count(columns, "total") === 0, "no totals column for years");
 }
 
+// --- days: one column per day, a totals column after the last day of a month
+{
+  const periods = buildDdsReportPeriods("day", { before: 2, after: 3 }, null);
+  const columns = buildDdsReportColumns(periods, false);
+  assert(periods.length === 5, `5 days, got ${periods.length}`);
+  assert(
+    periods.every((period) => period.from === period.to),
+    "a period is one day",
+  );
+  assert(
+    periods.every(
+      (period, index) => index === 0 || periods[index - 1].to < period.from,
+    ),
+    "days go in order without gaps",
+  );
+  assert(
+    periods.every(
+      (period) =>
+        period.label === period.from.slice(8) + "." + period.from.slice(5, 7),
+    ),
+    "a day is named by its dd.mm",
+  );
+  assert(count(columns, "period") === 5, "a column per day");
+  for (const column of columns) {
+    if (column.kind !== "total") continue;
+    const last = periods[column.indexes[column.indexes.length - 1]];
+    const nextDay = new Date(`${last.to}T00:00:00Z`);
+    nextDay.setUTCDate(nextDay.getUTCDate() + 1);
+    assert(
+      `${nextDay.toISOString().slice(0, 10)}`.slice(0, 7) !==
+        last.to.slice(0, 7),
+      "the totals column follows the month's last day",
+    );
+    assert(column.label.startsWith("Итого "), "«Итого <месяц>»");
+  }
+}
+
+// --- a day filter: the days are clipped and summed up at the end
+{
+  const periods = buildDdsReportPeriods("day", ddsReportDefaultWindow("day"), {
+    from: "2026-12-01",
+    to: "2026-12-03",
+  });
+  const columns = buildDdsReportColumns(periods, true);
+  assert(
+    periods.length === 3 &&
+      periods[0].from === "2026-12-01" &&
+      periods[0].to === "2026-12-01" &&
+      periods[2].from === "2026-12-03" &&
+      periods[2].to === "2026-12-03",
+    `the clipped days: ${JSON.stringify(periods.map((period) => [period.from, period.to]))}`,
+  );
+  assert(
+    periods.every((period) => period.groupLabel == null),
+    "no totals of groups under a filter",
+  );
+  const total = columns[columns.length - 1];
+  assert(
+    columns.length === 4 &&
+      total.kind === "total" &&
+      total.trailing &&
+      total.label === "Итого за период" &&
+      total.indexes.join() === "0,1,2",
+    "one «Итого за период» over all the days",
+  );
+}
+
 // --- a date filter: the periods are clipped and summed up at the end
 {
   const periods = buildDdsReportPeriods(

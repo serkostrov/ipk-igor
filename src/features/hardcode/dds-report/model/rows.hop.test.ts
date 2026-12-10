@@ -88,6 +88,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: null,
       activityId: "act-op",
       movements: ["in"],
+      sort: null,
       isTransfer: false,
     },
     {
@@ -96,6 +97,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: ARTICLE.root,
       activityId: "act-op",
       movements: ["in"],
+      sort: null,
       isTransfer: false,
     },
     {
@@ -104,6 +106,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: ARTICLE.child,
       activityId: "act-op",
       movements: ["in"],
+      sort: null,
       isTransfer: false,
     },
     {
@@ -112,6 +115,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: null,
       activityId: "act-op",
       movements: ["out"],
+      sort: null,
       isTransfer: false,
     },
     {
@@ -120,6 +124,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: null,
       activityId: "act-tech",
       movements: ["in", "out"],
+      sort: null,
       isTransfer: true,
     },
   ],
@@ -392,5 +397,72 @@ assert(
 );
 const allOpen = visibleDdsReportRows(ALL_ROWS, () => false);
 assert(allOpen.length === ALL_ROWS.length, "nothing collapsed — every row");
+
+// --- the article rows follow «Сортировка»: smaller first, by name inside,
+// --- the articles without a value last
+{
+  const sortCatalogs: DdsReportCatalogs = {
+    ...CATALOGS,
+    activities: [{ id: "act-op", name: "Операционная", isTechnical: false }],
+    articles: [
+      {
+        id: "s-beta",
+        name: "Бета",
+        parentId: null,
+        activityId: "act-op",
+        movements: ["in"],
+        sort: 2,
+        isTransfer: false,
+      },
+      {
+        id: "s-alpha",
+        name: "Альфа",
+        parentId: null,
+        activityId: "act-op",
+        movements: ["in"],
+        sort: 1,
+        isTransfer: false,
+      },
+      {
+        id: "s-mu",
+        name: "Мю",
+        parentId: null,
+        activityId: "act-op",
+        movements: ["in"],
+        sort: 1,
+        isTransfer: false,
+      },
+      {
+        id: "s-zeta",
+        name: "Зета",
+        parentId: null,
+        activityId: "act-op",
+        movements: ["in"],
+        sort: null,
+        isTransfer: false,
+      },
+    ],
+  };
+  const sortRows = buildDdsReportRows({
+    report: { ...REPORT, articles: [] },
+    catalogs: sortCatalogs,
+    columns: COLUMNS,
+    scale: "month",
+    movementOptions: { income: "in", expense: "out" },
+  });
+  const order = ["s-alpha", "s-mu", "s-beta", "s-zeta"].map((id) =>
+    sortRows.findIndex((item) => item.key === `art:${id}:Поступление`),
+  );
+  assert(
+    order.every((index) => index >= 0),
+    `every sorted article row exists: ${JSON.stringify(order)}`,
+  );
+  assert(
+    order.every(
+      (index, position) => position === 0 || index > order[position - 1]!,
+    ),
+    `articles go by «Сортировка», name inside, no value last: ${JSON.stringify(order)}`,
+  );
+}
 
 console.log("rows.hop.test.ts: ok");

@@ -78,6 +78,8 @@ type ArticleNode = {
   activityId: string | null;
   /** Options of the article «Тип движения». */
   movements: string[];
+  /** The article's «Сортировка» value; null — the article names none. */
+  sort: number | null;
   children: ArticleNode[];
 };
 
@@ -234,7 +236,25 @@ function byName(left: { name: string }, right: { name: string }): number {
   return left.name.localeCompare(right.name, "ru");
 }
 
-/** The article catalog as a tree, siblings by name. */
+/**
+ * Siblings by the article's «Сортировка» value — smaller first; the articles
+ * without a value follow the sorted ones, by name inside both groups.
+ */
+function bySort(
+  left: { name: string; sort: number | null },
+  right: { name: string; sort: number | null },
+): number {
+  if (left.sort != null && right.sort != null) {
+    return left.sort !== right.sort
+      ? left.sort - right.sort
+      : byName(left, right);
+  }
+  if (left.sort != null) return -1;
+  if (right.sort != null) return 1;
+  return byName(left, right);
+}
+
+/** The article catalog as a tree, siblings by «Сортировка» then by name. */
 function buildArticleTree(
   articles: readonly DdsReportArticle[],
 ): ArticleNode[] {
@@ -246,6 +266,7 @@ function buildArticleTree(
       name: article.name,
       activityId: article.activityId,
       movements: article.movements,
+      sort: article.sort,
       children: [],
     });
     parentOf.set(article.id, article.parentId);
@@ -257,8 +278,8 @@ function buildArticleTree(
     if (parentNode) parentNode.children.push(node);
     else roots.push(node);
   }
-  roots.sort(byName);
-  for (const node of nodes.values()) node.children.sort(byName);
+  roots.sort(bySort);
+  for (const node of nodes.values()) node.children.sort(bySort);
   return roots;
 }
 
@@ -298,6 +319,7 @@ export function buildDdsReportRows(input: {
     name,
     activityId: null,
     movements: [],
+    sort: null,
     children: [],
   });
   if (report.vat.receiptArticleId === VAT_RECEIPT && own.has(VAT_RECEIPT)) {

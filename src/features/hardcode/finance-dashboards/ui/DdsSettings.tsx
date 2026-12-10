@@ -565,6 +565,14 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
             patchArticles({ activity: r, technicalActivityOptions: [] })
           }
         />
+        <FieldRow
+          label="Сортировка"
+          entities={entities}
+          baseEntityId={draft.articles.entityId}
+          value={draft.articles.sort ?? null}
+          types={NUMBER_TYPES}
+          onChange={(r) => patchArticles({ sort: r })}
+        />
         {draft.articles.activity && activityOptions.length > 0 ? (
           <div className="grid gap-1 sm:col-span-2 xl:col-span-3">
             <span className="text-[11px] text-muted-foreground">

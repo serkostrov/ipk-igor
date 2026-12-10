@@ -173,6 +173,10 @@ export type DdsRegistryFilter = {
   movement: Exclude<DdsMovement, null> | null;
   statusId: string | null;
   safeId: string | null;
+  counterpartyId: string | null;
+  /** The range of «Сумма с НДС» (decimal strings, as typed). */
+  amountWithVatFrom: string | null;
+  amountWithVatTo: string | null;
   /** Free-text over name / article / counterparty / wallet / safe / amount. */
   search: string | null;
   /** Row list only: also show archived operations (totals never count them). */
@@ -255,6 +259,7 @@ export type DdsRegistryCatalogs = {
   articles: DdsRegistryArticleOption[];
   legalEntities: DdsRegistryOption[];
   projects: DdsRegistryOption[];
+  counterparties: DdsRegistryOption[];
   safes: DdsRegistrySafeOption[];
   statuses: DdsRegistryOption[];
 };
@@ -274,6 +279,7 @@ export const EMPTY_DDS_REGISTRY_CATALOGS: DdsRegistryCatalogs = {
   articles: [],
   legalEntities: [],
   projects: [],
+  counterparties: [],
   safes: [],
   statuses: [],
 };
@@ -298,6 +304,9 @@ export function blankDdsRegistryFilter(): DdsRegistryFilter {
     movement: null,
     statusId: null,
     safeId: null,
+    counterpartyId: null,
+    amountWithVatFrom: null,
+    amountWithVatTo: null,
     search: null,
     includeArchived: false,
     includeReplacedSources: false,
