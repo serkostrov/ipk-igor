@@ -21,12 +21,103 @@ export function formatDateDisplay(value: string) {
 export function parseDateDisplay(value: string): string | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
-  const dotted = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(trimmed);
+  const dotted = /^(\d{1,2})\.(\d{1,2})\.(\d{4})$/.exec(trimmed);
   if (dotted) {
-    const [, day, month, year] = dotted;
-    return `${year}-${month}-${day}`;
+    const day = Number(dotted[1]);
+    const month = Number(dotted[2]);
+    const year = Number(dotted[3]);
+    if (!year || month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const date = new Date(year, month - 1, day);
+    if (
+      date.getFullYear() !== year ||
+      date.getMonth() !== month - 1 ||
+      date.getDate() !== day
+    ) {
+      return null;
+    }
+    const pad = (part: number) => String(part).padStart(2, "0");
+    return `${year}-${pad(month)}-${pad(day)}`;
   }
   return extractIsoDate(trimmed);
+}
+
+/**
+ * Soft mask for typing dates as `ДД.ММ.ГГГГ` (digits + dots / slashes).
+ * Keeps partial input while the user types.
+ *
+ * When separators are present, day / month / year stay independent so editing
+ * or deleting the month does not pull digits from the year (and vice versa).
+ */
+export function maskDateDisplayInput(raw: string): string {
+  const normalized = raw.replace(/\//g, ".");
+  if (normalized.includes(".")) {
+    const parts = normalized.split(".");
+    if (parts.length >= 3) {
+      const day = (parts[0] ?? "").replace(/\D/g, "").slice(0, 2);
+      const month = (parts[1] ?? "").replace(/\D/g, "").slice(0, 2);
+      const year = parts.slice(2).join("").replace(/\D/g, "").slice(0, 4);
+      // Keep three slots while editing (e.g. `01..2026`, `01.02.`).
+      return `${day}.${month}.${year}`;
+    }
+
+    // Two slots: first may still hold day+month while typing, second is the rest.
+    const head = (parts[0] ?? "").replace(/\D/g, "");
+    const tail = (parts[1] ?? "").replace(/\D/g, "");
+    if (head.length <= 2) {
+      const day = head;
+      if (tail.length <= 2) return `${day}.${tail}`;
+      return `${day}.${tail.slice(0, 2)}.${tail.slice(2, 6)}`;
+    }
+    const day = head.slice(0, 2);
+    const month = head.slice(2, 4);
+    const year = `${head.slice(4)}${tail}`.slice(0, 4);
+    if (year || tail.length > 0) return `${day}.${month}.${year}`;
+    return `${day}.${month}`;
+  }
+
+  const digits = normalized.replace(/\D/g, "").slice(0, 8);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}.${digits.slice(2)}`;
+  return `${digits.slice(0, 2)}.${digits.slice(2, 4)}.${digits.slice(4)}`;
+}
+
+/** Map caret after remasking so mid-field edits do not jump to the end. */
+export function caretAfterDateMask(
+  raw: string,
+  caret: number,
+  masked: string,
+): number {
+  const safeCaret = Math.max(0, Math.min(caret, raw.length));
+  const digitsBefore = raw.slice(0, safeCaret).replace(/\D/g, "").length;
+  if (digitsBefore === 0) {
+    // Caret before any digit — keep it near the start / leading separators.
+    let pos = 0;
+    while (pos < masked.length && masked[pos] === ".") pos += 1;
+    return Math.min(safeCaret, pos);
+  }
+
+  let seen = 0;
+  for (let i = 0; i < masked.length; i += 1) {
+    if (/\d/.test(masked[i] ?? "")) {
+      seen += 1;
+      if (seen === digitsBefore) return i + 1;
+    }
+  }
+  return masked.length;
+}
+
+/**
+ * Commit a typed date field: empty → `""`, valid → ISO `YYYY-MM-DD`,
+ * otherwise `null` (incomplete / invalid).
+ */
+export function commitDateDisplayInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  // Paste of ISO / display formats.
+  const iso = parseDateDisplay(trimmed);
+  if (iso) return iso;
+  const masked = maskDateDisplayInput(trimmed);
+  return parseDateDisplay(masked);
 }
 
 /**

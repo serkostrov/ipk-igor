@@ -28,6 +28,7 @@ import {
 } from "@/shared/ui/table";
 import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
+  applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
   getEntityBrowseFilterFields,
   isEntityFilterActive,
@@ -69,6 +70,8 @@ type EntityBoardViewProps = {
   onChromeCollapsedChange?: (collapsed: boolean) => void;
   columnResizeMode?: boolean;
   hiddenColumnIds?: ReadonlySet<string>;
+  /** Personal prefs: host field ids hidden from the filter bar. */
+  hiddenFilterFieldIds?: ReadonlySet<string>;
   onEditRecord?: (record: EntityRecord) => void;
   canMutateRecord?: (record: EntityRecord) => boolean;
   onOpenRecord?: (record: EntityRecord) => void;
@@ -310,6 +313,8 @@ function AggregatePanelView({
 function FiltersPanelView({
   entity,
   panel,
+  scopeRecords,
+  hiddenFilterFieldIds,
   search,
   onSearchChange,
   filters,
@@ -317,6 +322,8 @@ function FiltersPanelView({
 }: {
   entity: Entity;
   panel: EntityPageFiltersPanel;
+  scopeRecords: readonly EntityRecord[];
+  hiddenFilterFieldIds?: ReadonlySet<string>;
   search: string;
   onSearchChange: (value: string) => void;
   filters: EntityFiltersState;
@@ -324,7 +331,10 @@ function FiltersPanelView({
 }) {
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
-  const allFilterFields = getEntityBrowseFilterFields(entity, role);
+  const allFilterFields = applyHiddenBrowseFilterFields(
+    getEntityBrowseFilterFields(entity, role),
+    hiddenFilterFieldIds,
+  );
   const fields =
     panel.fieldIds == null
       ? allFilterFields
@@ -337,6 +347,7 @@ function FiltersPanelView({
       entity={entity}
       fields={fields}
       entities={entities}
+      scopeRecords={scopeRecords}
       search={search}
       onSearchChange={onSearchChange}
       filters={filters}
@@ -355,7 +366,7 @@ function applyDrillFilters(
   if (!row) return filters;
   const next = { ...filters };
   for (const group of row.groups) {
-    next[group.fieldId] = { kind: "list", optionId: group.valueId };
+    next[group.fieldId] = { kind: "list", optionIds: [group.valueId] };
   }
   return next;
 }
@@ -364,6 +375,7 @@ function BoardPanel({
   entity,
   panel,
   title,
+  scopeRecords,
   filteredRecords,
   aggregateRows,
   drillKey,
@@ -374,6 +386,7 @@ function BoardPanel({
   onFiltersChange,
   columnResizeMode = false,
   hiddenColumnIds,
+  hiddenFilterFieldIds,
   onEditRecord,
   canMutateRecord,
   onOpenRecord,
@@ -383,6 +396,7 @@ function BoardPanel({
   entity: Entity;
   panel: EntityPagePanel;
   title: string;
+  scopeRecords: readonly EntityRecord[];
   filteredRecords: EntityRecord[];
   aggregateRows: EntityAggregateRow[];
   drillKey: string | null;
@@ -393,6 +407,7 @@ function BoardPanel({
   onFiltersChange: (next: EntityFiltersState) => void;
   columnResizeMode?: boolean;
   hiddenColumnIds?: ReadonlySet<string>;
+  hiddenFilterFieldIds?: ReadonlySet<string>;
   onEditRecord?: (record: EntityRecord) => void;
   canMutateRecord?: (record: EntityRecord) => boolean;
   onOpenRecord?: (record: EntityRecord) => void;
@@ -446,6 +461,8 @@ function BoardPanel({
       <FiltersPanelView
         entity={entity}
         panel={panel}
+        scopeRecords={scopeRecords}
+        hiddenFilterFieldIds={hiddenFilterFieldIds}
         search={search}
         onSearchChange={onSearchChange}
         filters={filters}
@@ -463,6 +480,7 @@ export function EntityBoardView({
   onChromeCollapsedChange,
   columnResizeMode = false,
   hiddenColumnIds,
+  hiddenFilterFieldIds,
   onEditRecord,
   canMutateRecord,
   onOpenRecord,
@@ -482,8 +500,12 @@ export function EntityBoardView({
     [entity, role],
   );
   const filterFields = useMemo(
-    () => getEntityBrowseFilterFields(entity, role),
-    [entity, role],
+    () =>
+      applyHiddenBrowseFilterFields(
+        getEntityBrowseFilterFields(entity, role),
+        hiddenFilterFieldIds,
+      ),
+    [entity, hiddenFilterFieldIds, role],
   );
 
   const hasFiltersPanel = Boolean(
@@ -672,6 +694,7 @@ export function EntityBoardView({
               entity={entity}
               panel={panel}
               title={title}
+              scopeRecords={records}
               filteredRecords={registryRecords}
               aggregateRows={aggregateByPanelId.get(panelId) ?? []}
               drillKey={drillRow?.key ?? null}
@@ -682,6 +705,7 @@ export function EntityBoardView({
               onFiltersChange={handleFiltersChange}
               columnResizeMode={columnResizeMode}
               hiddenColumnIds={hiddenColumnIds}
+              hiddenFilterFieldIds={hiddenFilterFieldIds}
               onEditRecord={onEditRecord}
               canMutateRecord={canMutateRecord}
               onOpenRecord={onOpenRecord}
@@ -725,6 +749,7 @@ export function EntityBoardView({
                 entity={entity}
                 fields={filterFields}
                 entities={entities}
+                scopeRecords={records}
                 search={search}
                 onSearchChange={handleSearchChange}
                 filters={filters}

@@ -25,6 +25,17 @@ export type FeedPollOption = {
   sortOrder: number;
   voteCount: number;
   selected: boolean;
+  /** Auth user ids — filled only for poll managers (author / system admin). */
+  voterUserIds: string[];
+};
+
+export type FeedPollAudienceMode = "legal_entities" | "branches" | "employees";
+
+export type FeedPollAudienceTargetKind = "legal_entity" | "branch" | "employee";
+
+export type FeedPollAudienceTarget = {
+  kind: FeedPollAudienceTargetKind;
+  id: string;
 };
 
 export type FeedPoll = {
@@ -35,6 +46,13 @@ export type FeedPoll = {
   ended: boolean;
   hasVoted: boolean;
   showResults: boolean;
+  /** Author / system admin may see named voters (any time). */
+  canRevealVoters: boolean;
+  /** Viewer is in the poll audience (independent of post visibility). */
+  canVote: boolean;
+  audienceMode: FeedPollAudienceMode;
+  audienceTargets: FeedPollAudienceTarget[];
+  eligibleCount: number;
   totalVotes: number;
   myOptionIds: string[];
   options: FeedPollOption[];
@@ -55,6 +73,9 @@ export type FeedPost = {
   body: string;
   targetsAll: boolean;
   legalEntityIds: string[];
+  /** When true, post is not limited by employee city. */
+  targetsAllCities: boolean;
+  cityIds: string[];
   createdAt: string;
   updatedAt: string;
   editedAt: string | null;
@@ -77,6 +98,9 @@ export type FeedPollInput = {
   allowMultiple: boolean;
   endsAt: string | null;
   options: string[];
+  audienceMode: FeedPollAudienceMode;
+  audienceTargets: FeedPollAudienceTarget[];
+  eligibleUserIds: string[];
 };
 
 export type FeedPostInput = {
@@ -84,6 +108,8 @@ export type FeedPostInput = {
   body: string;
   targetsAll: boolean;
   legalEntityIds: string[];
+  targetsAllCities: boolean;
+  cityIds: string[];
   links: FeedLinkInput[];
   poll: FeedPollInput | null;
   /** When editing: keep existing poll if votes already cast. */
@@ -156,6 +182,29 @@ export function normalizeFeedLink(value: unknown): FeedLink | null {
   };
 }
 
+function normalizeAudienceMode(value: unknown): FeedPollAudienceMode {
+  const mode = asString(value).trim();
+  if (mode === "branches" || mode === "employees") return mode;
+  return "legal_entities";
+}
+
+function normalizeAudienceTargets(value: unknown): FeedPollAudienceTarget[] {
+  if (!Array.isArray(value)) return [];
+  const out: FeedPollAudienceTarget[] = [];
+  for (const item of value) {
+    const row = asRecord(item);
+    if (!row) continue;
+    const kind = asString(row.kind).trim();
+    const id = asString(row.id).trim();
+    if (!id) continue;
+    if (kind !== "legal_entity" && kind !== "branch" && kind !== "employee") {
+      continue;
+    }
+    out.push({ kind, id });
+  }
+  return out;
+}
+
 export function normalizeFeedPoll(value: unknown): FeedPoll | null {
   const row = asRecord(value);
   if (!row) return null;
@@ -176,16 +225,31 @@ export function normalizeFeedPoll(value: unknown): FeedPoll | null {
       sortOrder: asNumber(opt.sort_order),
       voteCount: asNumber(opt.vote_count),
       selected: asBool(opt.selected),
+      voterUserIds: asStringArray(opt.voter_user_ids),
     });
   }
+  const ended = asBool(row.ended);
+  const hasVoted = asBool(row.has_voted);
+  // Legacy payloads without can_vote: anyone who can see the post may vote.
+  const canVote =
+    typeof row.can_vote === "boolean" ? row.can_vote : !hasVoted && !ended;
+  const canRevealVoters =
+    typeof row.can_reveal_voters === "boolean"
+      ? row.can_reveal_voters
+      : options.some((option) => option.voterUserIds.length > 0);
   return {
     id,
     question,
     allowMultiple: asBool(row.allow_multiple),
     endsAt: asNullableString(row.ends_at),
-    ended: asBool(row.ended),
-    hasVoted: asBool(row.has_voted),
+    ended,
+    hasVoted,
     showResults: asBool(row.show_results),
+    canRevealVoters,
+    canVote,
+    audienceMode: normalizeAudienceMode(row.audience_mode),
+    audienceTargets: normalizeAudienceTargets(row.audience_targets),
+    eligibleCount: asNumber(row.eligible_count),
     totalVotes: asNumber(row.total_votes),
     myOptionIds: asStringArray(row.my_option_ids),
     options,
@@ -241,6 +305,12 @@ export function normalizeFeedPost(value: unknown): FeedPost | null {
     body: asString(row.body),
     targetsAll: asBool(row.targets_all),
     legalEntityIds: asStringArray(row.legal_entity_ids),
+    // Legacy payloads without city audience → visible to all cities.
+    targetsAllCities:
+      typeof row.targets_all_cities === "boolean"
+        ? row.targets_all_cities
+        : true,
+    cityIds: asStringArray(row.city_ids),
     createdAt,
     updatedAt: asString(row.updated_at, createdAt),
     editedAt: asNullableString(row.edited_at),

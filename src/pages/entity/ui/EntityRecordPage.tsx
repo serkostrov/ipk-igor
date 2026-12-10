@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
 import { useEnsureAutomationTimeHours } from "./use-automation-time-hours";
 import {
@@ -26,6 +27,8 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { cn } from "@/shared/lib/cn";
+import { isEmptyRichText } from "@/shared/lib/rich-text";
+import { RichTextContent } from "@/shared/ui/rich-text-content";
 import {
   canField,
   canTab,
@@ -43,6 +46,7 @@ import {
   getSelectableStageOptionIds,
   type AutomationTask,
 } from "@/entities/automation";
+import { RecordAutomationTasksPanel } from "@/features/automation-tasks";
 import {
   addEntityRecord,
   ENTITY_FIELD_GROUP_COLUMNS,
@@ -69,6 +73,8 @@ import {
   isEntityFieldVisibleOnRecord,
   isEntityTabVisibleOnRecord,
   resolveHiddenTabFieldGroups,
+  isEntityAutomationTasksTab,
+  isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -136,6 +142,7 @@ import { useRecordListChange } from "./use-record-list-change";
 import { useRecordTimers } from "./use-record-timers";
 import { RecordTimer } from "./RecordTimer";
 import { CreateRecordChatButton } from "@/features/messenger-crm-chat";
+import { RecordChecklistTabPanel } from "./RecordChecklistTabPanel";
 import { RecordFilesTabPanel } from "./RecordFilesTabPanel";
 import { RecordHistoryTabPanel } from "./RecordHistoryTabPanel";
 import { RecordMirrorTabPanel } from "./RecordMirrorTabPanel";
@@ -201,7 +208,8 @@ function RecordFieldCell({
   value: string;
   multiline?: boolean;
 }) {
-  const empty = !value.trim() || value === "—";
+  const empty =
+    value === "—" || (multiline ? isEmptyRichText(value) : !value.trim());
   return (
     <div
       className={cn(
@@ -214,18 +222,20 @@ function RecordFieldCell({
           {label}
         </p>
       ) : null}
-      <p
-        className={
-          empty
-            ? "w-full text-sm text-muted-foreground/70"
-            : multiline
-              ? "min-h-0 w-full flex-1 overflow-auto text-sm leading-snug whitespace-pre-wrap text-foreground"
-              : "w-full truncate text-sm font-medium text-foreground"
-        }
-        title={empty || multiline ? undefined : value}
-      >
-        {empty ? "—" : value}
-      </p>
+      {empty ? (
+        <p className="w-full text-sm text-muted-foreground/70">—</p>
+      ) : multiline ? (
+        <div className="min-h-0 w-full flex-1 overflow-auto text-foreground">
+          <RichTextContent value={value} />
+        </div>
+      ) : (
+        <p
+          className="w-full truncate text-sm font-medium text-foreground"
+          title={value}
+        >
+          {value}
+        </p>
+      )}
     </div>
   );
 }
@@ -375,6 +385,7 @@ function RecordToolbar({
   onBack,
   entityLabel,
   title,
+  titleOpenTarget,
   onTitleOpen,
   actions,
   extra,
@@ -389,6 +400,8 @@ function RecordToolbar({
   /** Current entity caption — shown inline as «Сущность: название». */
   entityLabel?: string;
   title?: string;
+  /** Related record opened from the title (real href for new tab). */
+  titleOpenTarget?: { entityId: string; recordId: string } | null;
   /** Open related parent / protocol from the title. */
   onTitleOpen?: () => void;
   /** Extra controls shown before the header field (e.g. timer). */
@@ -436,13 +449,14 @@ function RecordToolbar({
           <ArrowLeft />
         </Button>
         {entityLabel || title ? (
-          onTitleOpen && title ? (
-            <button
-              type="button"
-              className="group/title flex min-w-0 items-center gap-1.5 text-left"
-              onClick={onTitleOpen}
+          onTitleOpen && title && titleOpenTarget ? (
+            <RecordLink
+              entityId={titleOpenTarget.entityId}
+              recordId={titleOpenTarget.recordId}
+              onNavigate={onTitleOpen}
               title="Открыть связанную запись"
               aria-label={`Открыть связанную запись «${title}»`}
+              className="group/title flex min-w-0 items-center gap-1.5 text-left"
             >
               <h1 className="min-w-0 truncate text-2xl font-semibold tracking-tight transition-colors group-hover/title:text-primary group-hover/title:underline group-hover/title:underline-offset-4">
                 {entityLabel ? (
@@ -460,7 +474,7 @@ function RecordToolbar({
                 className="size-4 shrink-0 text-muted-foreground transition-colors group-hover/title:text-primary"
                 aria-hidden
               />
-            </button>
+            </RecordLink>
           ) : (
             heading
           )
@@ -804,8 +818,10 @@ function RecordHeaderField({
 
     if (canOpen && targetId && primaryRecordId) {
       return (
-        <button
-          type="button"
+        <RecordLink
+          entityId={targetId}
+          recordId={primaryRecordId}
+          onNavigate={() => onOpenRelation?.(targetId, primaryRecordId)}
           style={{ width: RELATION_HEADER_SLOT_WIDTH }}
           className={shellClass}
           title={fullTitle}
@@ -814,10 +830,9 @@ function RecordHeaderField({
               ? `Открыть «${primaryLabel}» (${label})`
               : `Открыть «${primaryLabel}»`
           }
-          onClick={() => onOpenRelation?.(targetId, primaryRecordId)}
         >
           {content}
-        </button>
+        </RecordLink>
       );
     }
 
@@ -942,15 +957,16 @@ function RecordFieldDisplay({
               {empty ? (
                 <p className="w-full text-sm text-muted-foreground/70">—</p>
               ) : relationIds.length === 1 ? (
-                <button
-                  type="button"
-                  className="w-full truncate text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
-                  onClick={() =>
+                <RecordLink
+                  entityId={bridgeTargetId}
+                  recordId={relationIds[0]!}
+                  onNavigate={() =>
                     onOpenRelation(bridgeTargetId, relationIds[0]!)
                   }
+                  className="w-full truncate text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
                 >
                   {display}
-                </button>
+                </RecordLink>
               ) : (
                 <div className="flex flex-wrap gap-x-2 gap-y-1">
                   {relationIds.map((recordId) => {
@@ -960,14 +976,17 @@ function RecordFieldDisplay({
                         recordId,
                       ) ?? display;
                     return (
-                      <button
+                      <RecordLink
                         key={recordId}
-                        type="button"
+                        entityId={bridgeTargetId}
+                        recordId={recordId}
+                        onNavigate={() =>
+                          onOpenRelation(bridgeTargetId, recordId)
+                        }
                         className="truncate text-sm font-medium text-primary underline-offset-2 hover:underline"
-                        onClick={() => onOpenRelation(bridgeTargetId, recordId)}
                       >
                         {itemLabel}
-                      </button>
+                      </RecordLink>
                     );
                   })}
                 </div>
@@ -1037,27 +1056,29 @@ function RecordFieldDisplay({
         {empty || !targetId ? (
           <p className="w-full text-sm text-muted-foreground/70">—</p>
         ) : relationIds.length === 1 ? (
-          <button
-            type="button"
+          <RecordLink
+            entityId={targetId}
+            recordId={relationIds[0]!}
+            onNavigate={() => onOpenRelation?.(targetId, relationIds[0]!)}
             className="w-full truncate text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
-            onClick={() => onOpenRelation?.(targetId, relationIds[0]!)}
           >
             {relationLabel}
-          </button>
+          </RecordLink>
         ) : (
           <div className="flex flex-wrap gap-x-2 gap-y-1">
             {relationIds.map((recordId) => {
               const itemLabel =
                 resolveRelationRecordLabel(target, recordId) ?? "Без названия";
               return (
-                <button
+                <RecordLink
                   key={recordId}
-                  type="button"
+                  entityId={targetId}
+                  recordId={recordId}
+                  onNavigate={() => onOpenRelation?.(targetId, recordId)}
                   className="truncate text-sm font-medium text-primary underline-offset-2 hover:underline"
-                  onClick={() => onOpenRelation?.(targetId, recordId)}
                 >
                   {itemLabel}
-                </button>
+                </RecordLink>
               );
             })}
           </div>
@@ -1129,7 +1150,9 @@ function RecordFieldDisplay({
     );
   }
 
-  const display = formatRecordFieldValue(ctx, entity, record, field);
+  const display = isMultiline
+    ? (value ?? "")
+    : formatRecordFieldValue(ctx, entity, record, field);
 
   return (
     <RecordFieldCell label={label} value={display} multiline={isMultiline} />
@@ -1344,7 +1367,7 @@ function EntityRecordContent({
   onOpenRelation,
 }: EntityRecordPageProps) {
   const location = useAppLocation();
-  const { go } = useAppNavigate();
+  const { replace } = useAppNavigate();
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
@@ -1518,7 +1541,8 @@ function EntityRecordContent({
     ENTITY_OVERVIEW_TAB_ID;
 
   function setActiveTabId(tabId: string) {
-    go(recordLocation(entity.id, record.id, tabId));
+    // In-page tabs must replace history so Back leaves the record immediately.
+    replace(recordLocation(entity.id, record.id, tabId));
   }
 
   const rawName = nameField ? (record.values[nameField.id] ?? "").trim() : "";
@@ -1579,6 +1603,7 @@ function EntityRecordContent({
         onBack={onBack}
         entityLabel={entityLabel}
         title={isUsersEntity ? undefined : title}
+        titleOpenTarget={titleOpenTarget}
         onTitleOpen={
           titleOpenTarget && onOpenRelation
             ? () =>
@@ -1774,6 +1799,17 @@ function EntityRecordContent({
                 );
               }
 
+              if (isEntityAutomationTasksTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <RecordAutomationTasksPanel
+                      entityId={entity.id}
+                      recordId={record.id}
+                    />
+                  </TabsContent>
+                );
+              }
+
               if (isEntityMirrorTab(tab)) {
                 return (
                   <TabsContent key={tab.id} value={tab.id} className="mt-0">
@@ -1827,6 +1863,19 @@ function EntityRecordContent({
                       entity={entity}
                       record={record}
                       tab={tab}
+                    />
+                  </TabsContent>
+                );
+              }
+
+              if (isEntityChecklistTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <RecordChecklistTabPanel
+                      entity={entity}
+                      record={record}
+                      tab={tab}
+                      readOnly={!canTab(role, entity.id, tab.id, "edit")}
                     />
                   </TabsContent>
                 );

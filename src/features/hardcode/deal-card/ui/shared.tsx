@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
+import { RecordLink } from "@/shared/ui/app-location-link";
 
 export function DealPanel({
   title,
@@ -50,18 +51,21 @@ export function DealRecordLink({
   title: string;
   onOpenRelation?: (entityId: string, recordId: string) => void;
 }) {
-  if (!entityId || !onOpenRelation) {
+  if (!entityId) {
     return <span className="text-foreground">{title}</span>;
   }
   return (
-    <button
-      type="button"
-      className="max-w-72 truncate text-left font-medium text-primary underline-offset-2 hover:underline"
+    <RecordLink
+      entityId={entityId}
+      recordId={recordId}
       title={title}
-      onClick={() => onOpenRelation(entityId, recordId)}
+      onNavigate={
+        onOpenRelation ? () => onOpenRelation(entityId, recordId) : undefined
+      }
+      className="max-w-72 truncate font-medium text-primary underline-offset-2 hover:underline"
     >
       {title}
-    </button>
+    </RecordLink>
   );
 }
 

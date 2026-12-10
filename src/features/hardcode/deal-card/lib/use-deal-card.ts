@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, scopeValueContext } from "@/entities/access";
 import {
@@ -15,7 +15,11 @@ import {
 } from "../match";
 import { buildDealCardView, type DealCardView } from "../model/deal-card-view";
 import { collectDealCardData, type DealCardData } from "../model/deal-data";
-import { loadContractPaymentSettings } from "../model/contract-payment-settings";
+import {
+  getContractPaymentSettingsVersion,
+  loadContractPaymentSettings,
+  subscribeContractPaymentSettings,
+} from "../model/contract-payment-settings";
 
 export type DealCardState =
   | { ready: false; sources: DealCardSources }
@@ -30,7 +34,14 @@ export type DealCardState =
 export function useDealCard(entity: Entity, record: EntityRecord) {
   const { entities } = useEntityConfig();
   const ctx = useEntityValueContext();
-  const settings = useAsyncValue(loadContractPaymentSettings, []);
+  const settingsVersion = useSyncExternalStore(
+    subscribeContractPaymentSettings,
+    getContractPaymentSettingsVersion,
+    getContractPaymentSettingsVersion,
+  );
+  const settings = useAsyncValue(loadContractPaymentSettings, [
+    settingsVersion,
+  ]);
   const sources = useMemo(
     () =>
       resolveDealCardSources(

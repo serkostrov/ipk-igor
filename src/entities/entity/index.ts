@@ -1,6 +1,9 @@
 export type {
   Entity,
   EntityConfig,
+  EntityDaysCountConfig,
+  EntityDaysCountDayKind,
+  EntityDaysCountValue,
   EntityField,
   EntityFieldFileValue,
   EntityFieldGroup,
@@ -8,6 +11,10 @@ export type {
   EntityFieldType,
   EntityListDependencyParentValue,
   EntityDeadlineConfig,
+  EntityDatetimeRestrictionRule,
+  EntityDatetimeRestrictionsConfig,
+  EntityNumberRestrictionRule,
+  EntityNumberRestrictionsConfig,
   EntityDependenciesConfig,
   EntityRelationGroupsConfig,
   EntityRelationGroupsLayout,
@@ -22,6 +29,9 @@ export type {
   EntityLookupConfig,
   EntityNumberDecimals,
   EntityNumberSignColor,
+  EntityFieldAutofillFrom,
+  EntityRelationAutofillConfig,
+  EntityRelationAutofillMapping,
   EntityRelationFilter,
   EntityRelatedTimeHoursConfig,
   EntityRollupAggregation,
@@ -43,6 +53,7 @@ export type {
   EntityTimelineConfig,
   EntityTimeTracking,
   EntityLabels,
+  EntityTabChecklistItem,
   EntityTabFileEntry,
   EntityTabKind,
   EntityMirrorTabResolution,
@@ -103,6 +114,18 @@ export {
   resolveEntityFieldLabel,
   getEntityFieldNumericValue,
   getEntityFieldTypeLabel,
+  ENTITY_DAYS_COUNT_KIND_OPTIONS,
+  asEntityDaysCountField,
+  createDefaultDaysCountConfig,
+  formatEntityDaysCountDisplay,
+  getDaysCountDayKindLabel,
+  isEntityDaysCountField,
+  isEntityDaysCountFilled,
+  isEntityDaysCountStoredValue,
+  normalizeDaysCountConfig,
+  parseEntityDaysCount,
+  serializeEntityDaysCount,
+  shouldRenderDaysCountControl,
   isEntityDatetimeWithTime,
   getEntityHeaderField,
   getEntityKanbanCardFieldCandidates,
@@ -141,6 +164,8 @@ export {
   isEntityFieldType,
   isEntityKanbanGroupField,
   isEntitySummableFieldType,
+  getEntityTabChecklistProgress,
+  getEntityTabChecklistValueKey,
   getEntityTabFilesValueKey,
   getEntityTabRecordsValueKey,
   isEntityFieldVisibleOnCreate,
@@ -152,6 +177,8 @@ export {
   getEntityFieldsHostTabIds,
   getEntityHomeFieldsTabId,
   getEntityTabKindLabel,
+  isEntityAutomationTasksTab,
+  isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -181,11 +208,14 @@ export {
   isSystemEntity,
   isSystemEntityField,
   parseEntityFieldFileEntries,
+  parseEntityTabChecklistItems,
   parseEntityTabFileEntries,
   parseEntityTabRecordEntries,
   serializeEntityFieldFileEntries,
+  serializeEntityTabChecklistItems,
   serializeEntityTabFileEntries,
   serializeEntityTabRecordEntries,
+  ENTITY_TAB_CHECKLIST_TITLE_MAX,
   serializeEntityKanbanColumnValue,
   isValidEntityEmail,
   normalizeEntityDecimalInput,
@@ -253,6 +283,7 @@ export {
   getFormulaResult,
   getRecordFieldFormulaValue,
   getRecordFieldIds,
+  getRecordFieldIsoDate,
   getRecordFieldNumber,
   getRecordFieldSortValue,
   getEntityParentLinkField,
@@ -389,6 +420,17 @@ export {
   type EntityDeadlineState,
   type EntityDeadlineStatus,
 } from "./model/deadline";
+export {
+  createEmptyDatetimeRestrictions,
+  getDatetimeRestrictionMinDate,
+  getEntityDatetimeRestrictionFields,
+} from "./model/datetime-restrictions";
+export {
+  clampNumberInputToRestrictionMax,
+  createEmptyNumberRestrictions,
+  getEntityNumberRestrictionFields,
+  getNumberRestrictionMaxValue,
+} from "./model/number-restrictions";
 export type { EntityStatus } from "./store/entity-store";
 export { defaultEntityConfig } from "./model/defaults";
 export {
@@ -420,6 +462,18 @@ export {
   getLegalEntityLinkFields,
   recordMatchesLegalEntityScope,
 } from "./model/legal-entities";
+export {
+  collectAuthUserIdsForBranches,
+  collectUserBranchIds,
+  findBranchesEntity,
+  getBranchLinkFields,
+} from "./model/branches";
+export {
+  collectUserCityIds,
+  findCitiesEntity,
+  findUserCityField,
+  getFeedCityOptions,
+} from "./model/cities";
 export {
   collectDepartmentScopeLinkIds,
   collectRecordDepartmentIds,
@@ -476,6 +530,7 @@ export {
   buildEntityNoteAttachmentStoragePath,
   copyEntityFileObject,
   deleteEntityFileObject,
+  downloadEntityFileBytes,
   getEntityFileDownloadUrl,
   uploadEntityFieldFile,
   uploadEntityFile,
@@ -534,6 +589,7 @@ export {
   ListValueDisplay,
   OverflowCommaLabels,
 } from "./ui/ListSelect";
+export { DaysCountControl } from "./ui/DaysCountControl";
 export { RelationSelect } from "./ui/RelationSelect";
 export { RelationGroupsFieldControl } from "./ui/RelationGroupsFieldControl";
 export {
@@ -594,6 +650,12 @@ export {
   type EntityAggregateRow,
   type EntityCashFlowPeriod,
 } from "./model/page-layout";
+export {
+  collectBrowseFilterPrerequisiteRecordIds,
+  collectDistinctBrowseFilterValueIds,
+  resolveBrowseFilterRelationTargetEntity,
+  retainBrowseFilterOptionIds,
+} from "./model/browse-filter-options";
 export { DeadlineChip } from "./ui/DeadlineChip";
 export { ProgressValue } from "./ui/ProgressValue";
 export { RecordValue } from "./ui/RecordValue";
@@ -604,6 +666,7 @@ export { RecordChangeList } from "./ui/RecordChangeList";
 export { SchemaChangeList } from "./ui/SchemaChangeList";
 export { RecordMentionText } from "./ui/RecordMentionText";
 export { RecordMentionTextarea } from "./ui/RecordMentionTextarea";
+export { RecordChecklistEditor } from "./ui/RecordChecklistEditor";
 export { RecordNotesEditor } from "./ui/RecordNotesEditor";
 export { EntityFileViewer } from "./ui/EntityFileViewer";
 export { EntityFileIcon } from "./ui/EntityFileIcon";
@@ -619,6 +682,7 @@ export {
 } from "./lib/upload-to-files-tab";
 export {
   downloadEntityFileFromUrl,
+  downloadEntityStoredFile,
   buildOfficeOnlineEmbedUrl,
   getEntityFilePreviewKind,
   isEntityFilePreviewable,
@@ -626,6 +690,10 @@ export {
   type EntityFilePreviewKind,
   type EntityFileViewerItem,
 } from "./lib/file-preview";
+export {
+  downloadEntityTabFile,
+  downloadEntityTabFolder,
+} from "./lib/download-tab-files";
 export {
   normalizeEntityFilesUploadTarget,
   resolveEntityCreateUpload,
@@ -650,6 +718,30 @@ export {
 } from "./lib/record-mentions";
 export { notifyRecordMentions } from "./lib/notify-record-mentions";
 export { softFillRelationsFromParentRecord } from "./lib/soft-fill-from-parent";
+export {
+  applyRelationAutofill,
+  canMapRelationAutofillFields,
+  canRelationAutofill,
+  collectRelationAutofillMappings,
+  getAutofillBridgeEntityIds,
+  getAutofillBridgeFields,
+  getAutofillBridgesToEntity,
+  getAutofillSourceFieldsForDestination,
+  resolveAutofillBridgeForEntity,
+  getRelationAutofillButtonLabel,
+  getRelationAutofillMappings,
+  getRelationAutofillSourceFields,
+  getRelationAutofillSourceRecordId,
+  getRelationAutofillTargetFields,
+  isRelationAutofillSourceField,
+  isRelationAutofillTargetField,
+  listRelationAutofillCandidates,
+  normalizeAutofillFromConfig,
+  normalizeRelationAutofillConfig,
+  relationAutofillFieldOptions,
+  resolveRelationAutofillSourceValue,
+  resolveRelationAutofillTargetField,
+} from "./lib/relation-autofill";
 export {
   collectEntityRecordCascadeDeletes,
   countCascadeDependents,

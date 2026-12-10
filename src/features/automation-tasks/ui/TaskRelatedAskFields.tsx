@@ -593,6 +593,18 @@ export function TaskRelatedAskFields({
                     }
                     values={relatedMerged}
                     onChange={(value) => onChange(row.valueKey, value)}
+                    onApplyValues={(next) => {
+                      for (const item of group.fields) {
+                        const nextValue = next[item.field.id];
+                        if (nextValue === undefined) continue;
+                        if (
+                          (relatedMerged[item.field.id] ?? "") === nextValue
+                        ) {
+                          continue;
+                        }
+                        onChange(item.valueKey, nextValue);
+                      }
+                    }}
                     listOptions={listOptions}
                     listDisabled={listDisabled || disabled === true}
                     listDisabledHint={

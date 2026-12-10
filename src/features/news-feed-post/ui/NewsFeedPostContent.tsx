@@ -1,15 +1,25 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ExternalLink, FileText } from "lucide-react";
-import { findLegalEntitiesEntity, useEntityConfig } from "@/entities/entity";
+import { toast } from "sonner";
 import {
+  ensureEntityRecords,
+  findLegalEntitiesEntity,
+  useEntityConfig,
+} from "@/entities/entity";
+import {
+  downloadFeedFileBlob,
   formatFeedFileSize,
   getFeedFileUrl,
   isFeedImageAttachment,
+  resolveCityLabel,
   resolveLegalEntityLabel,
   type FeedAttachment,
   type FeedPost,
   useNewsFeedIsAdminViewer,
 } from "@/entities/news-feed";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { downloadBlobAsFile } from "@/shared/lib/download-file";
+import { RichTextContent } from "@/shared/ui/rich-text-content";
 import { NewsFeedPollBlock } from "./NewsFeedPollBlock";
 
 function FeedAttachmentThumb({
@@ -20,12 +30,14 @@ function FeedAttachmentThumb({
   large?: boolean;
 }) {
   const [url, setUrl] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
   const isImage = isFeedImageAttachment(
     attachment.mimeType,
     attachment.extension,
   );
 
   useEffect(() => {
+    if (!isImage) return;
     let cancelled = false;
     void getFeedFileUrl(attachment.storagePath)
       .then((signed) => {
@@ -37,7 +49,7 @@ function FeedAttachmentThumb({
     return () => {
       cancelled = true;
     };
-  }, [attachment.storagePath]);
+  }, [attachment.storagePath, isImage]);
 
   if (isImage && url) {
     return (
@@ -60,14 +72,34 @@ function FeedAttachmentThumb({
     );
   }
 
+  if (isImage) {
+    return (
+      <div className="rounded-xl border border-border/80 bg-muted/20 px-3 py-8 text-center text-sm text-muted-foreground">
+        Загрузка…
+      </div>
+    );
+  }
+
   return (
-    <a
-      href={url ?? undefined}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="flex items-center gap-2 rounded-xl border border-border/80 bg-muted/10 px-3 py-2.5 text-sm transition-colors hover:bg-muted/30"
-      onClick={(event) => {
-        if (!url) event.preventDefault();
+    <button
+      type="button"
+      disabled={downloading}
+      className="flex w-full items-center gap-2 rounded-xl border border-border/80 bg-muted/10 px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted/30 disabled:opacity-60"
+      onClick={() => {
+        if (downloading) return;
+        setDownloading(true);
+        void downloadFeedFileBlob(attachment.storagePath)
+          .then((blob) => {
+            downloadBlobAsFile(blob, attachment.fileName || "file");
+          })
+          .catch((error: unknown) => {
+            toast.error(
+              error instanceof Error
+                ? error.message
+                : "Не удалось скачать файл",
+            );
+          })
+          .finally(() => setDownloading(false));
       }}
     >
       <FileText className="size-4 shrink-0 text-muted-foreground" />
@@ -75,7 +107,7 @@ function FeedAttachmentThumb({
       <span className="shrink-0 text-xs text-muted-foreground">
         {formatFeedFileSize(attachment.sizeBytes)}
       </span>
-    </a>
+    </button>
   );
 }
 
@@ -97,6 +129,15 @@ export function NewsFeedPostContent({
     () => findLegalEntitiesEntity(entities),
     [entities],
   );
+  const catalogsReady = useAsyncValue(async () => {
+    if (!isAdminViewer) return true;
+    const ids = [legalEntitiesEntity?.id].filter((id): id is string =>
+      Boolean(id),
+    );
+    await Promise.all(ids.map((id) => ensureEntityRecords(id)));
+    return true;
+  }, [isAdminViewer, legalEntitiesEntity?.id]);
+  void catalogsReady;
 
   const externalLinks = post.links.filter((link) => link.kind === "external");
   const formLinks = post.links.filter((link) => link.kind === "google_form");
@@ -124,9 +165,10 @@ export function NewsFeedPostContent({
           </TitleTag>
           {meta ? <div className="shrink-0 text-right">{meta}</div> : null}
         </div>
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90 md:text-[15px]">
-          {post.body}
-        </p>
+        <RichTextContent
+          value={post.body}
+          className="text-foreground/90 md:text-[15px]"
+        />
       </div>
 
       {isAdminViewer ? (
@@ -138,7 +180,7 @@ export function NewsFeedPostContent({
           ) : (
             post.legalEntityIds.map((id) => (
               <span
-                key={id}
+                key={`le-${id}`}
                 className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground"
               >
                 {resolveLegalEntityLabel(
@@ -146,6 +188,20 @@ export function NewsFeedPostContent({
                   id,
                   legalEntitiesEntity?.id ?? null,
                 )}
+              </span>
+            ))
+          )}
+          {post.targetsAllCities ? (
+            <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground">
+              Все города
+            </span>
+          ) : (
+            post.cityIds.map((id) => (
+              <span
+                key={`city-${id}`}
+                className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground"
+              >
+                {resolveCityLabel(entities, id)}
               </span>
             ))
           )}
@@ -218,7 +274,12 @@ export function NewsFeedPostContent({
       ) : null}
 
       {post.poll ? (
-        <NewsFeedPollBlock postId={post.id} poll={post.poll} />
+        <NewsFeedPollBlock
+          postId={post.id}
+          poll={post.poll}
+          showAudience={post.canManage || isAdminViewer}
+          canManage={post.canManage || isAdminViewer}
+        />
       ) : null}
     </div>
   );

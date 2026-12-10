@@ -4,7 +4,6 @@
  */
 import assert from "node:assert/strict";
 import {
-  allocateReceipts,
   calculateDealProfitability,
   classifyDealExpense,
   DEAL_CALCULATION_RULES_HARDCODE,
@@ -315,35 +314,6 @@ const cases: Array<[string, () => void]> = [
         parseDealOverrides('{"plan":{"revenue":"1","evil":5,"fix":2}}'),
         { plan: { fix: 2 }, fact: {} },
       );
-    },
-  ],
-  [
-    "receipts are spread over planned parts in order with sources",
-    () => {
-      assert.deepEqual(
-        allocateReceipts(
-          [100, 200, null],
-          [
-            { id: "a", amount: 150 },
-            { id: "b", amount: 100 },
-          ],
-        ),
-        {
-          allocations: [
-            [{ receiptId: "a", amount: 100 }],
-            [
-              { receiptId: "a", amount: 50 },
-              { receiptId: "b", amount: 100 },
-            ],
-            [],
-          ],
-          unallocated: 0,
-        },
-      );
-      assert.deepEqual(allocateReceipts([100], [{ id: "a", amount: 130 }]), {
-        allocations: [[{ receiptId: "a", amount: 100 }]],
-        unallocated: 30,
-      });
     },
   ],
 ];

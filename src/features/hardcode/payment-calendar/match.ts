@@ -16,6 +16,7 @@ export type PaymentCalendarSources = Pick<
   details: Entity | null;
   legal: Entity | null;
   counterparty: Entity | null;
+  request: Entity | null;
 };
 
 export function getCalendarArticleGroupField(
@@ -50,6 +51,7 @@ export function resolvePaymentCalendarSources(
     article: entity(settings.articleEntityId),
     legal: entity(settings.legalEntityId),
     counterparty: entity(settings.counterpartyEntityId),
+    request: entity(settings.requestEntityId ?? ""),
   };
 }
 
@@ -65,6 +67,7 @@ export function listPaymentCalendarSourceIds(
     sources.article,
     sources.legal,
     sources.counterparty,
+    sources.request,
   ]
     .filter((entity): entity is Entity => entity != null)
     .map((entity) => entity.id);

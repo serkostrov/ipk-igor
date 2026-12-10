@@ -5,12 +5,19 @@ import {
   isEntityUnitFieldType,
   normalizeEntityNumberDecimals,
 } from "../model/field";
+import {
+  createDefaultDaysCountConfig,
+  normalizeDaysCountConfig,
+  parseEntityDaysCount,
+} from "../model/field";
 import { normalizeEntityRelationGroupsConfig } from "../model/relation-groups";
 import type {
   Entity,
   EntityBrowseView,
   EntityConfig,
   EntityDeadlineConfig,
+  EntityDatetimeRestrictionsConfig,
+  EntityNumberRestrictionsConfig,
   EntityDependenciesConfig,
   EntityField,
   EntityFieldDefaultValue,
@@ -24,6 +31,8 @@ import type {
   EntityNumberSignColor,
   EntityRecord,
   EntityRelatedTimeHoursConfig,
+  EntityFieldAutofillFrom,
+  EntityRelationAutofillConfig,
   EntityRelationFilter,
   EntityRelationGroupsConfig,
   EntityRollupConfig,
@@ -323,6 +332,9 @@ function normalizeDefaultValue(
         return undefined;
       }
     }
+    if (type === "daysCount" && !parseEntityDaysCount(value.value)) {
+      return undefined;
+    }
     return { kind: "value", value: value.value };
   }
   return undefined;
@@ -347,6 +359,33 @@ function normalizeRelationFilter(
   return { matches, conditions };
 }
 
+function normalizeRelationAutofill(
+  value: unknown,
+): EntityRelationAutofillConfig | undefined {
+  if (!isRecord(value)) return undefined;
+  const raw = Array.isArray(value.mappings) ? value.mappings : [];
+  const mappings = raw.flatMap((item) => {
+    if (!isRecord(item)) return [];
+    const sourceFieldId = normalizeId(item.sourceFieldId);
+    const targetFieldId = normalizeId(item.targetFieldId);
+    return sourceFieldId && targetFieldId
+      ? [{ sourceFieldId, targetFieldId }]
+      : [];
+  });
+  if (mappings.length === 0) return undefined;
+  return { mappings };
+}
+
+function normalizeAutofillFrom(
+  value: unknown,
+): EntityFieldAutofillFrom | undefined {
+  if (!isRecord(value)) return undefined;
+  const relationFieldId = normalizeId(value.relationFieldId);
+  const sourceFieldId = normalizeId(value.sourceFieldId);
+  if (!relationFieldId || !sourceFieldId) return undefined;
+  return { relationFieldId, sourceFieldId };
+}
+
 function normalizeDeadline(value: unknown): EntityDeadlineConfig | undefined {
   if (!isRecord(value)) return undefined;
   return {
@@ -354,6 +393,42 @@ function normalizeDeadline(value: unknown): EntityDeadlineConfig | undefined {
     doneBooleanFieldId: normalizeId(value.doneBooleanFieldId),
     preliminaryFieldId: normalizeId(value.preliminaryFieldId),
   };
+}
+
+function normalizeDatetimeRestrictions(
+  value: unknown,
+): EntityDatetimeRestrictionsConfig | undefined {
+  if (!isRecord(value)) return undefined;
+  const rawRules = Array.isArray(value.rules) ? value.rules : [];
+  const rules = rawRules.flatMap((rule) => {
+    if (!isRecord(rule)) return [];
+    if (rule.kind !== "notBeforeField") return [];
+    return [
+      { kind: "notBeforeField" as const, fieldId: normalizeId(rule.fieldId) },
+    ];
+  });
+  if (rules.length === 0) {
+    return { rules: [{ kind: "notBeforeField", fieldId: null }] };
+  }
+  return { rules };
+}
+
+function normalizeNumberRestrictions(
+  value: unknown,
+): EntityNumberRestrictionsConfig | undefined {
+  if (!isRecord(value)) return undefined;
+  const rawRules = Array.isArray(value.rules) ? value.rules : [];
+  const rules = rawRules.flatMap((rule) => {
+    if (!isRecord(rule)) return [];
+    if (rule.kind !== "notAboveField") return [];
+    return [
+      { kind: "notAboveField" as const, fieldId: normalizeId(rule.fieldId) },
+    ];
+  });
+  if (rules.length === 0) {
+    return { rules: [{ kind: "notAboveField", fieldId: null }] };
+  }
+  return { rules };
 }
 
 export function normalizeEntityTimeline(
@@ -590,6 +665,11 @@ export function normalizeEntityField(field: EntityField): EntityField {
       type === "relatedTimeHours"
         ? normalizeRelatedTimeHoursConfig(field.relatedTimeHours)
         : undefined,
+    daysCount:
+      type === "daysCount"
+        ? (normalizeDaysCountConfig(field.daysCount) ??
+          createDefaultDaysCountConfig())
+        : undefined,
     allowManualInput:
       isEntityComputedFieldType(type) && field.allowManualInput === true
         ? true
@@ -610,8 +690,27 @@ export function normalizeEntityField(field: EntityField): EntityField {
       type === "relation"
         ? normalizeRelationFilter(field.relationFilter)
         : undefined,
+    relationAutofill:
+      type === "relation" || type === "belonging"
+        ? normalizeRelationAutofill(field.relationAutofill)
+        : undefined,
+    autofillFrom:
+      type === "file" ||
+      type === "dependencies" ||
+      type === "relationGroups" ||
+      (isEntityComputedFieldType(type) && field.allowManualInput !== true)
+        ? undefined
+        : normalizeAutofillFrom(field.autofillFrom),
     deadline:
       type === "datetime" ? normalizeDeadline(field.deadline) : undefined,
+    datetimeRestrictions:
+      type === "datetime"
+        ? normalizeDatetimeRestrictions(field.datetimeRestrictions)
+        : undefined,
+    numberRestrictions:
+      type === "number"
+        ? normalizeNumberRestrictions(field.numberRestrictions)
+        : undefined,
     numberDisplay:
       isNumberLikeType(type) && field.numberDisplay === "progress"
         ? "progress"
@@ -661,12 +760,17 @@ export function normalizeEntityField(field: EntityField): EntityField {
     formula: undefined,
     rollup: undefined,
     lookup: undefined,
+    daysCount: undefined,
     allowManualInput: undefined,
     dependencies: undefined,
     relationGroups: undefined,
     defaultValue: undefined,
     relationFilter: undefined,
+    relationAutofill: undefined,
+    autofillFrom: undefined,
     deadline: undefined,
+    datetimeRestrictions: undefined,
+    numberRestrictions: undefined,
     numberDisplay: undefined,
     numberSignColor: undefined,
     datetimeWithTime: false,
@@ -723,10 +827,28 @@ export function normalizeEntitySchemaVersion(value: unknown): number {
   return Math.floor(n);
 }
 
+/**
+ * Coerce a jsonb field value to the string the store keeps.
+ * Object-shaped values (daysCount / period / …) become JSON text — never
+ * `String(object)` → "[object Object]".
+ */
+export function coerceStoredFieldValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value == null) return "";
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "";
+    }
+  }
+  return String(value);
+}
+
 export function normalizeEntityRecord(record: EntityRecord): EntityRecord {
   const values: Record<string, string> = {};
   for (const [key, value] of Object.entries(record.values ?? {})) {
-    values[key] = typeof value === "string" ? value : String(value ?? "");
+    values[key] = coerceStoredFieldValue(value);
   }
   const authUserId =
     typeof record.authUserId === "string" && record.authUserId.trim().length > 0
@@ -808,6 +930,7 @@ function parseField(value: unknown): EntityField | null {
     rollup: normalizeRollupConfig(value.rollup),
     lookup: normalizeLookupConfig(value.lookup),
     relatedTimeHours: normalizeRelatedTimeHoursConfig(value.relatedTimeHours),
+    daysCount: normalizeDaysCountConfig(value.daysCount),
     allowManualInput: value.allowManualInput === true ? true : undefined,
     dependencies: normalizeDependenciesConfig(value.dependencies),
     relationGroups: normalizeRelationGroupsConfig(value.relationGroups),
@@ -816,7 +939,13 @@ function parseField(value: unknown): EntityField | null {
       parseEntityFieldType(value.type),
     ),
     relationFilter: normalizeRelationFilter(value.relationFilter),
+    relationAutofill: normalizeRelationAutofill(value.relationAutofill),
+    autofillFrom: normalizeAutofillFrom(value.autofillFrom),
     deadline: normalizeDeadline(value.deadline),
+    datetimeRestrictions: normalizeDatetimeRestrictions(
+      value.datetimeRestrictions,
+    ),
+    numberRestrictions: normalizeNumberRestrictions(value.numberRestrictions),
     numberDisplay: value.numberDisplay === "progress" ? "progress" : undefined,
     numberSignColor: normalizeNumberSignColor(value.numberSignColor),
     datetimeWithTime:

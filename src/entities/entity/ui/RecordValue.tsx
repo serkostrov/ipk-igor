@@ -1,4 +1,5 @@
 import { cn } from "@/shared/lib/cn";
+import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
 import { getEntityDeadlineState } from "../model/deadline";
 import {
   formatRecordFieldValue,
@@ -87,8 +88,22 @@ export function RecordValue({
     }
   }
 
-  const text = formatRecordFieldValue(ctx, entity, record, field);
-  const empty = text === "—";
+  const lookupTextarea =
+    field.type === "lookup"
+      ? resolveRecordFieldCells(ctx, entity, record, field).some(
+          (cell) => cell.field.type === "textarea",
+        )
+      : false;
+  const multiline = field.type === "textarea" || lookupTextarea;
+
+  const formatted = formatRecordFieldValue(ctx, entity, record, field);
+  const text =
+    field.type === "textarea"
+      ? isEmptyRichText(record.values[field.id] ?? "")
+        ? "—"
+        : richTextToPlainText(record.values[field.id] ?? "")
+      : formatted;
+  const empty = text === "—" || text.trim().length === 0;
 
   if (field.type === "datetime" && field.deadline) {
     const state = getEntityDeadlineState(
@@ -113,6 +128,22 @@ export function RecordValue({
         </span>
         <DeadlineChip state={state} />
       </span>
+    );
+  }
+
+  // Multi-line fields must wrap in task «Для просмотра» and record cards —
+  // never clamp to a single truncated line.
+  if (multiline) {
+    return (
+      <p
+        className={cn(
+          "whitespace-pre-wrap break-words text-sm leading-relaxed",
+          empty ? "text-muted-foreground/70" : "text-foreground",
+          className,
+        )}
+      >
+        {text}
+      </p>
     );
   }
 

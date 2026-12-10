@@ -13,7 +13,14 @@ type Slot = {
     section: K;
     key: keyof ContractPaymentSettings[K];
     title: string;
-    kind: "number" | "datetime" | "list" | "relation" | "option";
+    kind:
+      | "number"
+      | "rate"
+      | "daysCount"
+      | "datetime"
+      | "list"
+      | "relation"
+      | "option";
   };
 }[Section];
 
@@ -38,7 +45,7 @@ export const stagePaymentBindings = [
     title: "Сумма этапа без НДС",
     kind: "number",
   },
-  { section: "stage", key: "rate", title: "Ставка НДС этапа", kind: "number" },
+  { section: "stage", key: "rate", title: "Ставка НДС этапа", kind: "rate" },
   { section: "stage", key: "vat", title: "НДС этапа", kind: "number" },
   {
     section: "stage",
@@ -76,38 +83,14 @@ export const stagePaymentBindings = [
   {
     section: "details",
     key: "acceptance",
-    title: "Приёмка этапа, дней",
-    kind: "number",
-  },
-  {
-    section: "details",
-    key: "acceptanceKind",
-    title: "Тип приёмки, дни",
-    kind: "list",
-  },
-  {
-    section: "details",
-    key: "businessAcceptance",
-    title: "Рабочие дни приёмки",
-    kind: "option",
+    title: "Приёмка этапа",
+    kind: "daysCount",
   },
   {
     section: "details",
     key: "deferral",
-    title: "Срок отсрочки",
-    kind: "number",
-  },
-  {
-    section: "details",
-    key: "deferralKind",
-    title: "Тип дней отсрочки",
-    kind: "list",
-  },
-  {
-    section: "details",
-    key: "businessDays",
-    title: "Рабочие дни отсрочки",
-    kind: "option",
+    title: "Отсрочка по договору",
+    kind: "daysCount",
   },
 ] as const satisfies readonly Slot[];
 
@@ -127,13 +110,10 @@ export function paymentBindingOptions(
   const owner = entities.find((entity) => entity.id === ownerId);
   if (!owner) return [];
   if (slot.kind === "option") {
-    const sourceId =
-      slot.section === "order"
-        ? settings.stage.order
-        : slot.key === "businessAcceptance"
-          ? settings.details.acceptanceKind
-          : settings.details.deferralKind;
-    const source = owner.fields.find((field) => field.id === sourceId);
+    if (slot.section !== "order") return [];
+    const source = owner.fields.find(
+      (field) => field.id === settings.stage.order,
+    );
     return source
       ? resolveEntityListFieldOptions(source, entities).map(({ id, name }) => ({
           value: id,
@@ -148,6 +128,16 @@ export function paymentBindingOptions(
           getEntityFieldValueKind(owner, field, entities) === "number" ||
           field.type === "text"
         );
+      if (slot.kind === "rate")
+        return (
+          getEntityFieldValueKind(owner, field, entities) === "number" ||
+          field.type === "text" ||
+          (field.type === "list" && !field.listMultiple)
+        );
+      if (slot.kind === "daysCount") {
+        // During migration: accept legacy number until fields become daysCount.
+        return field.type === "daysCount" || field.type === "number";
+      }
       if (slot.kind === "relation")
         return (
           field.type === "relation" &&

@@ -303,6 +303,9 @@ export function TimelineGroupRecordsDialog({
               entity={entity}
               fields={filterFields}
               entities={entities}
+              scopeRecords={recordIds
+                .map((id) => recordsById.get(id))
+                .filter((record): record is EntityRecord => record != null)}
               search={search}
               onSearchChange={setSearch}
               filters={filters}

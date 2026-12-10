@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { Input } from "@/shared/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { getErrorMessage } from "@/shared/lib/error-message";
@@ -46,6 +47,8 @@ type RelationSelectProps = {
    * Does not change the selection.
    */
   onOpenOption?: (optionId: string) => void;
+  /** Target entity for `onOpenOption` links (enables middle-click / new tab). */
+  openEntityId?: string;
   /** Several records at once (ticked); a single one reads as a plain select. */
   multiple?: boolean;
   placeholder?: string;
@@ -60,12 +63,14 @@ function RelationChip({
   removable = false,
   onRemove,
   onOpen,
+  openEntityId,
   expand = false,
 }: {
   option: RelationRecordOption;
   removable?: boolean;
   onRemove?: (optionId: string) => void;
   onOpen?: (optionId: string) => void;
+  openEntityId?: string;
   /** Single select: use full trigger width instead of a fixed chip max. */
   expand?: boolean;
 }) {
@@ -76,7 +81,23 @@ function RelationChip({
         expand ? "min-w-0 max-w-full" : "max-w-[16rem] shrink-0",
       )}
     >
-      {onOpen ? (
+      {onOpen && openEntityId ? (
+        <RecordLink
+          entityId={openEntityId}
+          recordId={option.id}
+          title={`Открыть «${option.label}»`}
+          onNavigate={() => onOpen(option.id)}
+          onClick={(event) => {
+            event.stopPropagation();
+          }}
+          onPointerDown={(event) => {
+            event.stopPropagation();
+          }}
+          className="min-w-0 truncate underline-offset-2 hover:underline"
+        >
+          {option.label}
+        </RecordLink>
+      ) : onOpen ? (
         <button
           type="button"
           className="min-w-0 truncate underline-offset-2 hover:underline"
@@ -175,10 +196,12 @@ function RelationOverflowChips({
   options,
   onRemove,
   onOpen,
+  openEntityId,
 }: {
   options: RelationRecordOption[];
   onRemove: (optionId: string) => void;
   onOpen?: (optionId: string) => void;
+  openEntityId?: string;
 }) {
   const containerRef = useRef<HTMLSpanElement>(null);
   const measureRef = useRef<HTMLSpanElement>(null);
@@ -250,6 +273,7 @@ function RelationOverflowChips({
             removable
             onRemove={onRemove}
             onOpen={onOpen}
+            openEntityId={openEntityId}
           />
         ))}
         {hidden.length > 0 ? (
@@ -290,6 +314,7 @@ export function RelationSelect({
   value,
   onChange,
   onOpenOption,
+  openEntityId,
   multiple = false,
   placeholder = "Не выбран",
   disabled = false,
@@ -432,6 +457,7 @@ export function RelationSelect({
             options={selectedOptions}
             onRemove={remove}
             onOpen={onOpenOption}
+            openEntityId={openEntityId}
           />
         ) : !multiple && !onOpenOption ? (
           // A single choice reads as any select's: the title, nothing to uncheck.
@@ -449,6 +475,7 @@ export function RelationSelect({
               removable
               onRemove={remove}
               onOpen={onOpenOption}
+              openEntityId={openEntityId}
             />
           </span>
         )}

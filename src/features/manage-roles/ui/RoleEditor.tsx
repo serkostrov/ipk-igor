@@ -24,11 +24,14 @@ import {
   DATA_SCOPE_DESCRIPTIONS,
   AUTOMATION_TASKS_SCOPE_LABELS,
   DATA_SCOPE_LABELS,
+  DDS_LEVELS,
+  DDS_LEVEL_LABELS,
   SETTINGS_TAB_IDS,
   createEmptyEntityAccess,
   createFullEntityAccess,
   isDataScope,
   normalizeEntityAccess,
+  isDdsLevel,
   systemMenuItemAllowed,
   type DataScope,
   type EntityAccess,
@@ -67,6 +70,7 @@ import {
   flattenMenuGroupItems,
   getMenuEntityTree,
   getMenuIcon,
+  isEntityLinkedMenuItem,
   useMenuConfig,
   type MenuEntityTreeNode,
   type MenuEntry,
@@ -82,7 +86,19 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   roles: "Роли",
   timesheet: "Табель",
   finance: "ДДС",
+  "payment-calendar": "Платёжный календарь",
+  calendar: "Календарь",
 };
+
+/** Select value of a role without a DDS level (an empty value is not allowed). */
+const DDS_LEVEL_NONE = "none";
+const DDS_LEVEL_OPTIONS: Array<{ value: string; label: string }> = [
+  { value: DDS_LEVEL_NONE, label: "Без уровня — видит всё" },
+  ...DDS_LEVELS.map((level) => ({
+    value: String(level),
+    label: DDS_LEVEL_LABELS[level],
+  })),
+];
 
 /** Automations are configured in the Entities table, not here. */
 const SETTINGS_TABS_IN_UI = SETTINGS_TAB_IDS.filter(
@@ -473,6 +489,41 @@ function menuSelectionPatch(
       patch.settingsTabs = "*";
     }
   }
+
+  // Entity menu items share the entity id — keep entity.read aligned so
+  // checklist ticks and the access matrix do not drift apart.
+  const entityIds = itemIds.filter(isEntityLinkedMenuItem);
+  if (entityIds.length > 0 && role.permissions.entities !== "*") {
+    const list = role.permissions.entities.map((item) => ({ ...item }));
+    let changed = false;
+    for (const entityId of entityIds) {
+      const idx = list.findIndex((item) => item.entityId === entityId);
+      if (checked) {
+        if (idx < 0) {
+          list.push(
+            normalizeEntityAccess({
+              ...createEmptyEntityAccess(entityId),
+              read: true,
+            }),
+          );
+          changed = true;
+        } else if (!list[idx]!.read) {
+          list[idx] = normalizeEntityAccess({ ...list[idx]!, read: true });
+          changed = true;
+        }
+      } else if (idx >= 0 && list[idx]!.read) {
+        list[idx] = normalizeEntityAccess({
+          ...list[idx]!,
+          read: false,
+          create: false,
+          update: false,
+          delete: false,
+        });
+        changed = true;
+      }
+    }
+    if (changed) patch.entities = list;
+  }
   return patch;
 }
 
@@ -733,6 +784,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
   const legalEntityValue = serializeEntityRelationIds(
     role.permissions.legalEntityIds ?? [],
   );
+  const ddsLevelValue = String(role.permissions.ddsLevel ?? DDS_LEVEL_NONE);
 
   const updateEntityAccess = (
     entityId: string,
@@ -755,18 +807,31 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
       // Turning on CRUD with an empty field map used to blank create forms.
       return normalizeEntityAccess(next);
     };
+    // Keep the sidebar checklist in sync with entity read: entity pages use
+    // the entity id as the menu item id. Without this, admins could grant
+    // read while the «Разделы» tick stayed off (and vice versa).
+    const menuPatch: Partial<Role["permissions"]> = {};
+    if (
+      typeof patch.read === "boolean" &&
+      role.permissions.menuItemIds !== "*"
+    ) {
+      const nextMenu = new Set(role.permissions.menuItemIds);
+      if (patch.read) nextMenu.add(entityId);
+      else nextMenu.delete(entityId);
+      menuPatch.menuItemIds = [...nextMenu];
+    }
     if (entitiesAll) {
       const list = entities.map((entity) => {
         const base = createFullEntityAccess(entity.id);
         return entity.id === entityId ? merge(base) : base;
       });
-      patchPerms({ entities: list });
+      patchPerms({ entities: list, ...menuPatch });
       return;
     }
     const list = entityAccessList.map((item) =>
       item.entityId === entityId ? merge(item) : item,
     );
-    patchPerms({ entities: list });
+    patchPerms({ entities: list, ...menuPatch });
   };
 
   const setFieldAccess = (
@@ -931,6 +996,53 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
             компаниям.
           </p>
         )}
+      </section>
+
+      <section className="space-y-3">
+        <div>
+          <h3 className="text-sm font-semibold text-foreground">Уровень ДДС</h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            Роль видит операции журнала ДДС своего уровня и ниже. Разбивка и
+            исправление подменяют операцию только для уровней не ниже уровня
+            замены; править операцию на месте можно только своего уровня.
+          </p>
+        </div>
+        <div className="space-y-2 rounded-xl border border-border p-4">
+          <Label htmlFor="role-dds-level">Уровень роли</Label>
+          <Select
+            value={ddsLevelValue}
+            onValueChange={(value) => {
+              const level = value === DDS_LEVEL_NONE ? null : Number(value);
+              onChange(
+                patchPermissions(roleRef.current, {
+                  ddsLevel: isDdsLevel(level) ? level : null,
+                }),
+              );
+            }}
+          >
+            <SelectTrigger id="role-dds-level" className="w-full">
+              <SelectValue>
+                {
+                  DDS_LEVEL_OPTIONS.find(
+                    (option) => option.value === ddsLevelValue,
+                  )?.label
+                }
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {DDS_LEVEL_OPTIONS.map((option) => (
+                <SelectItem key={option.value} value={option.value}>
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-[11px] text-muted-foreground">
+            {ddsLevelValue === DDS_LEVEL_NONE
+              ? "Роль видит все версии операций, включая правки других уровней."
+              : "Свои операции роль правит на месте, операции нижнего уровня — исправлением; новые операции получают этот уровень."}
+          </p>
+        </div>
       </section>
 
       <section className="space-y-3">

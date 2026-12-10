@@ -1,0 +1,356 @@
+/**
+ * The register table. A transfer is one line of it. A line tied to other
+ * records — a transfer, a split, a chain of versions — opens into its
+ * details: the records of its group as a tree, with what each version
+ * changed, read from the server when the line opens.
+ *
+ * The table is laid out fixed, by `ddsRegisterLayout`: a column is as wide
+ * as the column meta says, whatever the rows hold, so a filter, a page or an
+ * opened detail never moves it.
+ */
+
+import { Fragment, type ReactNode } from "react";
+import { ChevronDown, ChevronRight } from "lucide-react";
+import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { Button } from "@/shared/ui/button";
+import { Loader } from "@/shared/ui/loader";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/shared/ui/table";
+import { cn } from "@/shared/lib/cn";
+import { pluralRu } from "@/shared/lib/plural";
+import { formatMoney } from "../../finance-dashboards/lib/format";
+import { fetchDdsRegistryGroup } from "../api/registry-api";
+import { ddsCorrectionChanges } from "../model/correction";
+import { DATE_LEAD, ddsRegisterLayout } from "../model/columns";
+import {
+  buildDdsGroupTree,
+  ddsChangeSummary,
+  ddsLineExpandable,
+  type DdsGroupNode,
+  type DdsRegistryLine,
+} from "../model/group";
+import type { DdsRegistryColumns, DdsRegistryRow } from "../model/types";
+import {
+  BADGE_CLASS,
+  RegistryRowCells,
+  type DdsRowAction,
+} from "./RegistryRowCells";
+
+const HEAD_CLASS = "h-8 border-b border-border bg-card px-2 text-xs";
+/** The records inside the opened details of a line. */
+const DETAIL_ROW_CLASS = "bg-muted/50";
+const DETAIL_CELL_CLASS = "px-2 py-1.5 text-xs";
+/** The cell padding the lead of a date starts from. */
+const CELL_PAD = 8;
+
+/** What stands before the date of a record `depth` levels into the details. */
+function leadWidth(depth: number): number {
+  return DATE_LEAD.expander + depth * DATE_LEAD.indentStep;
+}
+
+export function DdsRegisterTable({
+  entity,
+  lines,
+  columns,
+  /** The first page is still being read: no line has arrived yet. */
+  loading,
+  expanded,
+  onToggle,
+  /** The menu of a record — of a listed line and of one in the details alike. */
+  rowActions,
+}: {
+  entity: Entity;
+  lines: readonly DdsRegistryLine[];
+  columns: DdsRegistryColumns;
+  loading: boolean;
+  /** Keys of the open lines. */
+  expanded: ReadonlySet<string>;
+  onToggle: (key: string) => void;
+  rowActions: (row: DdsRegistryRow) => readonly DdsRowAction[];
+}) {
+  const layout = ddsRegisterLayout(columns);
+  const span = layout.columns.length;
+  return (
+    <Table
+      className="table-fixed"
+      containerClassName="overflow-visible"
+      style={{ minWidth: layout.minWidth }}
+    >
+      <colgroup>
+        {layout.columns.map((column) => (
+          <col
+            key={column.key}
+            style={column.width ? { width: column.width } : undefined}
+          />
+        ))}
+      </colgroup>
+      <TableHeader className="sticky top-0 z-10">
+        <TableRow className="border-0 hover:bg-transparent">
+          {layout.columns.map((column) => (
+            <TableHead
+              key={column.key}
+              className={cn(
+                HEAD_CLASS,
+                column.align === "right" && "text-right",
+              )}
+            >
+              {column.key === "actions" ? (
+                <span className="sr-only">{column.header}</span>
+              ) : (
+                column.header
+              )}
+            </TableHead>
+          ))}
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {lines.length === 0 ? (
+          <TableRow>
+            <TableCell
+              colSpan={span}
+              className="h-24 text-center text-sm text-muted-foreground"
+            >
+              {loading ? <Loader label="Загрузка реестра…" /> : "Нет операций"}
+            </TableCell>
+          </TableRow>
+        ) : (
+          lines.map((line) => {
+            const expandable = ddsLineExpandable(line);
+            const open = expandable && expanded.has(line.key);
+            return (
+              <Fragment key={line.key}>
+                <TableRow
+                  className={line.row.isArchived ? "opacity-60" : undefined}
+                >
+                  <RegistryRowCells
+                    line={line}
+                    columns={columns}
+                    leading={
+                      <LineExpander
+                        expandable={expandable}
+                        open={open}
+                        onToggle={() => onToggle(line.key)}
+                      />
+                    }
+                    actions={rowActions(line.row)}
+                  />
+                </TableRow>
+                {open ? (
+                  <LineDetails
+                    entity={entity}
+                    line={line}
+                    columns={columns}
+                    span={span}
+                    rowActions={rowActions}
+                  />
+                ) : null}
+              </Fragment>
+            );
+          })
+        )}
+      </TableBody>
+    </Table>
+  );
+}
+
+/**
+ * The chevron of a line; a line without details keeps its place, so every
+ * date starts at the same point.
+ */
+function LineExpander({
+  expandable,
+  open,
+  onToggle,
+}: {
+  expandable: boolean;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  if (!expandable) {
+    return <span className="size-5 shrink-0" aria-hidden />;
+  }
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-xs"
+      className="size-5 shrink-0 text-muted-foreground"
+      aria-expanded={open}
+      aria-label={open ? "Свернуть детали" : "Развернуть детали"}
+      onClick={onToggle}
+    >
+      {open ? (
+        <ChevronDown className="size-3.5" aria-hidden />
+      ) : (
+        <ChevronRight className="size-3.5" aria-hidden />
+      )}
+    </Button>
+  );
+}
+
+/**
+ * The details of an open line: every other record of its group as the
+ * viewer may see it, with what each version standing on a record changed.
+ * Read when the line opens; a record lists itself above, so inside come the
+ * others — the two operations of a transfer come both.
+ */
+function LineDetails({
+  entity,
+  line,
+  columns,
+  span,
+  rowActions,
+}: {
+  entity: Entity;
+  line: DdsRegistryLine;
+  columns: DdsRegistryColumns;
+  /** How many columns the table shows: a note runs through all of them. */
+  span: number;
+  rowActions: (row: DdsRegistryRow) => readonly DdsRowAction[];
+}) {
+  const query = useAsyncValue(async () => {
+    // `entity` is only the change signal: a store change re-reads the group.
+    void entity;
+    return fetchDdsRegistryGroup(
+      { userId: getCurrentUserRecordId() },
+      line.row.id,
+    );
+  }, [entity, line.row.id]);
+  if (query.status === "loading") {
+    return (
+      <TableRow className={DETAIL_ROW_CLASS}>
+        <TableCell colSpan={span} className={DETAIL_CELL_CLASS}>
+          <Loader label="Загрузка…" />
+        </TableCell>
+      </TableRow>
+    );
+  }
+  if (query.status === "error") throw query.error;
+
+  const group = query.value;
+  const rows = new Map(group.rows.map((row) => [row.id, row]));
+  const nodes = buildDdsGroupTree(group).filter(
+    (node) => line.legs !== null || node.row.id !== line.row.id,
+  );
+  if (nodes.length === 0) {
+    return (
+      <TableRow className={DETAIL_ROW_CLASS}>
+        <TableCell
+          colSpan={span}
+          className={cn(DETAIL_CELL_CLASS, "text-muted-foreground")}
+        >
+          Связанных записей больше нет.
+        </TableCell>
+      </TableRow>
+    );
+  }
+
+  return nodes.flatMap((node) => {
+    const shown: ReactNode[] = [
+      <TableRow
+        key={node.row.id}
+        className={cn(DETAIL_ROW_CLASS, node.row.isArchived && "opacity-60")}
+      >
+        <RegistryRowCells
+          line={{ key: node.row.id, row: node.row, legs: null }}
+          columns={columns}
+          leading={
+            <span
+              className="shrink-0"
+              style={{ width: leadWidth(node.depth) }}
+              aria-hidden
+            />
+          }
+          note={<NodeNote node={node} transfer={line.legs !== null} />}
+          actions={rowActions(node.row)}
+        />
+      </TableRow>,
+    ];
+    // What each version standing on the record changed, read against it.
+    for (const link of group.links) {
+      if (link.kind !== "correction" || link.sourceId !== node.row.id) continue;
+      const version = rows.get(link.targetId);
+      if (!version) continue;
+      shown.push(
+        <NoteRow
+          key={`${node.row.id}:${link.targetId}`}
+          depth={node.depth + 1}
+          span={span}
+        >
+          {ddsChangeSummary(ddsCorrectionChanges(node.row, version, columns)) ||
+            "Изменены поля вне колонок реестра"}
+        </NoteRow>,
+      );
+    }
+    // A split: the record became these parts.
+    const parts = group.links.filter(
+      (link) => link.kind === "split" && link.sourceId === node.row.id,
+    );
+    if (parts.length > 0) {
+      const amounts = parts.flatMap((link) => {
+        const amount = rows.get(link.targetId)?.amountWithVat;
+        return amount == null ? [] : [formatMoney(amount)];
+      });
+      shown.push(
+        <NoteRow
+          key={`${node.row.id}:split`}
+          depth={node.depth + 1}
+          span={span}
+        >
+          {`Разбита на ${parts.length} ${pluralRu(parts.length, "часть", "части", "частей")}: ${amounts.join(" + ")}`}
+        </NoteRow>,
+      );
+    }
+    return shown;
+  });
+}
+
+/** What a record of the details is in its group. */
+function NodeNote({
+  node,
+  transfer,
+}: {
+  node: DdsGroupNode;
+  transfer: boolean;
+}) {
+  const note = transfer
+    ? node.row.movement === "Выбытие"
+      ? "списание"
+      : "зачисление"
+    : node.link?.kind === "split"
+      ? `часть ${node.link.position ?? ""}`.trim()
+      : node.link?.kind === "correction"
+        ? `исправление · ур. ${node.row.level}`
+        : "исходник";
+  return <span className={BADGE_CLASS}>{note}</span>;
+}
+
+/** A line under a record of the details: what changed, or what it was split into. */
+function NoteRow({
+  depth,
+  span,
+  children,
+}: {
+  depth: number;
+  span: number;
+  children: ReactNode;
+}) {
+  return (
+    <TableRow className={DETAIL_ROW_CLASS}>
+      <TableCell
+        colSpan={span}
+        className={cn(DETAIL_CELL_CLASS, "text-muted-foreground")}
+        style={{ paddingLeft: CELL_PAD + leadWidth(depth) + DATE_LEAD.gap }}
+      >
+        {children}
+      </TableCell>
+    </TableRow>
+  );
+}

@@ -70,6 +70,7 @@ import {
 } from "@/entities/access";
 import {
   isDdsOperationsEntity,
+  notifyPaymentCalendarDdsChanged,
   PaymentPlanLinkSection,
   savePaymentPlanLinks,
   validatePaymentPlanLinks,
@@ -315,23 +316,26 @@ function EntityRecordForm({
         baseValues[field.id] = normalizeEntityFieldInputValue(field, preset);
       }
     }
-    const sanitized = sanitizeEntityRelationDependencies(
-      entity,
-      baseValues,
-      entities,
-    );
-    // «ГИП» manager/performer overlay is async — applied via effect below.
+    // Parent link first (Lead / host record), then sanitize. Skip lookup
+    // soft-fill when creating under a parent so «Наблюдатель» / «Принимающий»
+    // stay empty and clearable — not re-seeded from the lead's users.
     const withParent = softFillParent
       ? softFillRelationsFromParentRecord({
           childEntity: entity,
-          childValues: sanitized,
+          childValues: baseValues,
           parentEntity: softFillParent.entity,
           parentRecord: softFillParent.record,
           entities,
         })
-      : sanitized;
+      : baseValues;
+    const sanitized = sanitizeEntityRelationDependencies(
+      entity,
+      withParent,
+      entities,
+      softFillParent ? { syncLookups: false } : undefined,
+    );
     // Defaults often set start (today) + duration — fill «Срок (план)» immediately.
-    const scheduled = reconcileEntityScheduleValues(entity, withParent);
+    const scheduled = reconcileEntityScheduleValues(entity, sanitized);
     // Create + createUpload: seed Files-tab folders so upload resolves by name.
     if (!record) return seedCreateUploadValues(entity, scheduled);
     return scheduled;
@@ -580,6 +584,23 @@ function EntityRecordForm({
     }
   }
 
+  function applyValues(next: Record<string, string>) {
+    let computedNext = next;
+    if (softFillParent) {
+      computedNext = softFillRelationsFromParentRecord({
+        childEntity: entity,
+        childValues: next,
+        parentEntity: softFillParent.entity,
+        parentRecord: softFillParent.record,
+        entities,
+      });
+    }
+    setValues(computedNext);
+    if (softFillParent) {
+      overlayGipDepartmentUsers(computedNext, null);
+    }
+  }
+
   function renderField(field: EntityField) {
     const parentField = getEntityListParentField(entity, field);
     const parentValue = parentField ? values[parentField.id] : undefined;
@@ -608,6 +629,7 @@ function EntityRecordForm({
         value={displayValues[field.id] ?? ""}
         values={displayValues}
         onChange={(value) => setValue(field.id, value)}
+        onApplyValues={applyValues}
         listOptions={listOptions}
         listDisabled={listDisabled}
         listDisabledHint={listDisabledHint}
@@ -829,6 +851,9 @@ function EntityRecordForm({
                     { cause: error },
                   );
                 }
+              }
+              if (isDdsOperation) {
+                notifyPaymentCalendarDdsChanged();
               }
               onCancel();
             } catch (error: unknown) {

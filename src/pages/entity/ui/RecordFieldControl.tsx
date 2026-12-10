@@ -1,16 +1,26 @@
 import { DatePicker } from "@/shared/ui/date-picker";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
+import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Switch } from "@/shared/ui/switch";
-import { Textarea } from "@/shared/ui/textarea";
+import { RichTextEditor } from "@/shared/ui/rich-text-editor";
 import { TimePicker } from "@/shared/ui/time-picker";
-import { useMemo } from "react";
+import { Loader2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, useCurrentRole } from "@/entities/access";
 import {
+  applyRelationAutofill,
+  canRelationAutofill,
   createEntityDraftRecord,
+  asEntityDaysCountField,
+  DaysCountControl,
   getEntityRecordById,
+  getRelationAutofillButtonLabel,
+  getRelationAutofillSourceRecordId,
+  shouldRenderDaysCountControl,
   getRelationGroupsLevelEntityId,
   ListSelect,
   RelationGroupsFieldControl,
@@ -32,6 +42,9 @@ import {
   isValidEntityEmail,
   resolveTkpGipDepartmentRecordId,
   coerceEntityDatetimeStoredValue,
+  clampNumberInputToRestrictionMax,
+  getDatetimeRestrictionMinDate,
+  getNumberRestrictionMaxValue,
   useTkpGipExtrasResolver,
   useTkpGipLeadContext,
   entityNumberInputPlaceholder,
@@ -307,6 +320,7 @@ export function RecordFieldControl({
    */
   bypassCatalogAcl = false,
   onOpenRelation,
+  onApplyValues,
   maxDate,
 }: {
   /** Preview context: computed values follow the unsaved `values`. */
@@ -341,6 +355,11 @@ export function RecordFieldControl({
   creating?: boolean;
   /** Open a related / belonging record from the chip label. */
   onOpenRelation?: (entityId: string, recordId: string) => void;
+  /**
+   * Batch write after relation autofill (already run through
+   * `applyRelationAutofill` / `applyEntityFieldValue`).
+   */
+  onApplyValues?: (next: Record<string, string>) => void;
   /** Inclusive max `YYYY-MM-DD` for datetime date pickers. */
   maxDate?: string;
 }) {
@@ -352,6 +371,7 @@ export function RecordFieldControl({
   const target = targetId
     ? (entities.find((item) => item.id === targetId) ?? null)
     : null;
+  const [autofillBusy, setAutofillBusy] = useState(false);
   const relationUnavailable =
     (field.type === "relation" || field.type === "belonging") && !target;
   const nestedParentField =
@@ -612,11 +632,67 @@ export function RecordFieldControl({
     );
   }
 
+  if (shouldRenderDaysCountControl(field, value)) {
+    const daysField = asEntityDaysCountField(field);
+    return (
+      <div className="flex flex-col gap-2">
+        {labelNode}
+        {hint ? (
+          <span className="text-xs text-muted-foreground">{hint}</span>
+        ) : null}
+        <DaysCountControl
+          id={id}
+          value={value}
+          config={daysField.daysCount}
+          aria-label={label}
+          onChange={onChange}
+        />
+      </div>
+    );
+  }
+
   if (field.type === "relation" || field.type === "belonging") {
     const belongingTarget =
       field.type === "belonging"
         ? (entities.find((item) => item.id === entity.id) ?? entity)
         : target;
+    const stringValues = Object.fromEntries(
+      Object.entries(values).map(([key, entry]) => [key, entry ?? ""]),
+    );
+    const showAutofill =
+      onApplyValues != null &&
+      !relationParentEmpty &&
+      canRelationAutofill(entity, field, stringValues);
+
+    async function handleRelationAutofill() {
+      if (!onApplyValues || !belongingTarget || autofillBusy) return;
+      const relatedId = getRelationAutofillSourceRecordId(field, stringValues);
+      if (!relatedId) return;
+      setAutofillBusy(true);
+      try {
+        const relatedRecord = await getEntityRecordById(
+          belongingTarget,
+          relatedId,
+        );
+        if (!relatedRecord) {
+          toast.error("Не удалось загрузить связанную запись");
+          return;
+        }
+        const next = applyRelationAutofill({
+          entity,
+          field,
+          values: stringValues,
+          entities,
+          relatedRecord,
+        });
+        onApplyValues(next);
+      } catch {
+        toast.error("Не удалось автозаполнить из связи");
+      } finally {
+        setAutofillBusy(false);
+      }
+    }
+
     return (
       <div className="flex flex-col gap-2">
         {labelNode}
@@ -675,8 +751,28 @@ export function RecordFieldControl({
                 ? (optionId) => onOpenRelation(belongingTarget.id, optionId)
                 : undefined
             }
+            openEntityId={
+              onOpenRelation && belongingTarget ? belongingTarget.id : undefined
+            }
           />
         )}
+        {showAutofill ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 self-start px-2 text-xs text-muted-foreground hover:text-foreground"
+            disabled={autofillBusy || relationParentEmpty}
+            onClick={() => {
+              void handleRelationAutofill();
+            }}
+          >
+            {autofillBusy ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+            ) : null}
+            {getRelationAutofillButtonLabel(belongingTarget)}
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -736,12 +832,14 @@ export function RecordFieldControl({
     return (
       <div className="flex h-full min-h-0 flex-col gap-2">
         {labelNode}
-        <Textarea
+        <RichTextEditor
           id={id}
           value={value}
           placeholder={hint || undefined}
-          className="min-h-20 flex-1 resize-none"
-          onChange={(event) => onChange(event.target.value)}
+          className="min-h-0 flex-1"
+          editorClassName="min-h-20"
+          hint={null}
+          onChange={onChange}
         />
       </div>
     );
@@ -755,6 +853,15 @@ export function RecordFieldControl({
     const schedule = resolveEntityScheduleFields(entity);
     const isScheduleEnd = schedule?.endField.id === field.id;
     const scheduleCaption = isScheduleEnd ? "связан с длительностью" : null;
+    const draftForRestrictions = createEntityDraftRecord(
+      values ?? { [field.id]: value },
+      recordId,
+    );
+    const minDate = getDatetimeRestrictionMinDate(field, {
+      ctx,
+      entity,
+      record: draftForRestrictions,
+    });
 
     return (
       <div className="flex flex-col gap-2">
@@ -777,9 +884,11 @@ export function RecordFieldControl({
             <DatePicker
               id={`${id}-date`}
               value={date}
+              min={minDate ?? undefined}
               max={maxDate}
               aria-label={`${label}: дата`}
               onChange={(next) => {
+                if (minDate && next && next < minDate) return;
                 if (maxDate && next && next > maxDate) return;
                 onChange(joinDatetime(next, time));
               }}
@@ -795,9 +904,11 @@ export function RecordFieldControl({
           <DatePicker
             id={`${id}-date`}
             value={date}
+            min={minDate ?? undefined}
             max={maxDate}
             aria-label={label}
             onChange={(next) => {
+              if (minDate && next && next < minDate) return;
               if (maxDate && next && next > maxDate) return;
               onChange(next);
             }}
@@ -871,6 +982,16 @@ export function RecordFieldControl({
     const unit = field.unitSuffix?.trim() || null;
     // Keep placeholder/value clear of the unit suffix (e.g. «раб. дн.»).
     const unitPadCh = unit ? Math.max(5, unit.length + 2.5) : 0;
+    const decimals = getEntityFieldFractionDigits(field);
+    const draftForRestrictions = createEntityDraftRecord(
+      values ?? { [field.id]: value },
+      recordId,
+    );
+    const maxValue = getNumberRestrictionMaxValue(field, {
+      ctx,
+      entity,
+      record: draftForRestrictions,
+    });
     return (
       <div className="flex flex-col gap-2">
         {labelNode}
@@ -888,9 +1009,10 @@ export function RecordFieldControl({
             style={unit ? { paddingRight: `${unitPadCh}ch` } : undefined}
             onChange={(event) =>
               onChange(
-                normalizeEntityDecimalInput(
-                  event.target.value,
-                  getEntityFieldFractionDigits(field),
+                clampNumberInputToRestrictionMax(
+                  normalizeEntityDecimalInput(event.target.value, decimals),
+                  maxValue,
+                  decimals,
                 ),
               )
             }

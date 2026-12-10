@@ -1,6 +1,7 @@
 import { canEntity, useCurrentRole } from "@/entities/access";
 import { splitMessengerText } from "@/entities/messenger";
 import { cn } from "@/shared/lib/cn";
+import { AppLocationLink, RecordLink } from "@/shared/ui/app-location-link";
 
 export function MessengerMessageBody({
   text,
@@ -27,14 +28,28 @@ export function MessengerMessageBody({
           canEntity(role, location.entityId, "read")
         ) {
           return (
-            <button
+            <RecordLink
               key={index}
-              type="button"
+              entityId={location.entityId}
+              recordId={location.recordId}
+              onNavigate={() =>
+                onOpenRecord(location.entityId, location.recordId)
+              }
               className="text-primary underline-offset-2 hover:underline"
-              onClick={() => onOpenRecord(location.entityId, location.recordId)}
             >
               {part.value}
-            </button>
+            </RecordLink>
+          );
+        }
+        if (location) {
+          return (
+            <AppLocationLink
+              key={index}
+              location={location}
+              className="text-primary underline-offset-2 hover:underline"
+            >
+              {part.value}
+            </AppLocationLink>
           );
         }
         if (part.href.startsWith("http")) {

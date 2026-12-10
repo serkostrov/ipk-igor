@@ -389,6 +389,19 @@ export async function getMessengerFileUrl(
   return data.signedUrl;
 }
 
+/** Read messenger attachment bytes via Storage for Unicode-safe Save As. */
+export async function downloadMessengerFileBlob(
+  storagePath: string,
+): Promise<Blob> {
+  const client = requireClient();
+  const { data, error } = await client.storage
+    .from("messenger-files")
+    .download(storagePath);
+  if (error) throw error;
+  if (!data) throw new Error("Не удалось скачать файл");
+  return data;
+}
+
 export async function sendMessage(input: {
   chatId: string;
   body: string;

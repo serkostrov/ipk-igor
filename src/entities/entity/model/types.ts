@@ -1,5 +1,9 @@
 import type { EntityCondition } from "./condition";
-import type { EntityFieldType, EntityNumberDecimals } from "./field";
+import type {
+  EntityDaysCountConfig,
+  EntityFieldType,
+  EntityNumberDecimals,
+} from "./field";
 import {
   formatEntityFieldScalarValue,
   getEntityFieldDisplayName,
@@ -11,20 +15,31 @@ import {
   parseEntityRelationIds,
   serializeEntityRelationIds,
 } from "./field";
-export type { EntityFieldType, EntityNumberDecimals } from "./field";
+export type {
+  EntityDaysCountConfig,
+  EntityDaysCountDayKind,
+  EntityDaysCountValue,
+  EntityFieldType,
+  EntityNumberDecimals,
+} from "./field";
 export type { EntityFieldFileValue } from "./field";
 export {
+  ENTITY_DAYS_COUNT_KIND_OPTIONS,
   ENTITY_FIELD_TYPE_OPTIONS,
+  createDefaultDaysCountConfig,
   entityFieldInputType,
   ENTITY_LIST_OTHER_OPTION_ID,
   entityListValueIncludesId,
   entityRelationIncludesId,
+  asEntityDaysCountField,
+  formatEntityDaysCountDisplay,
   formatEntityDecimalTotal,
   formatEntityFieldFilesSummary,
   formatEntityNumberDisplay,
   formatEntityNumberSumDisplay,
   formatEntityFieldScalarValue,
   formatEntityScalarFieldValue,
+  getDaysCountDayKindLabel,
   getEntityContactHref,
   getEntityFieldDisplayName,
   resolveEntityFieldLabel,
@@ -34,8 +49,15 @@ export {
   getEntityAggregateValueFields,
   getEntitySummableFields,
   getEntityUrlHref,
+  isEntityDaysCountField,
+  isEntityDaysCountFilled,
+  isEntityDaysCountStoredValue,
   isEntityDatetimeWithTime,
+  shouldRenderDaysCountControl,
   isEntityFieldType,
+  normalizeDaysCountConfig,
+  parseEntityDaysCount,
+  serializeEntityDaysCount,
   isEntityListOtherValue,
   isEntitySummableFieldType,
   isValidEntityEmail,
@@ -338,6 +360,33 @@ export type EntityRelationFilter = {
   conditions: EntityCondition[];
 };
 
+/** One mapping for legacy «Автозаполнение» stored on a bridge relation. */
+export type EntityRelationAutofillMapping = {
+  /** Field on the related (target) entity. */
+  sourceFieldId: string;
+  /** Field on this entity to write into. */
+  targetFieldId: string;
+};
+
+/**
+ * Legacy: mappings on a relation / belonging bridge field.
+ * Prefer `autofillFrom` on the destination field.
+ */
+export type EntityRelationAutofillConfig = {
+  mappings: EntityRelationAutofillMapping[];
+};
+
+/**
+ * Destination field: where to take the value when the user clicks
+ * «Автозаполнить» on `relationFieldId`.
+ */
+export type EntityFieldAutofillFrom = {
+  /** Relation / belonging field on this entity (button lives there). */
+  relationFieldId: string;
+  /** Field on the related entity to copy from. */
+  sourceFieldId: string;
+};
+
 /** «Контроль срока» of a date field. */
 export type EntityDeadlineConfig = {
   /** List field whose final options mark the record done. */
@@ -346,6 +395,38 @@ export type EntityDeadlineConfig = {
   doneBooleanFieldId: string | null;
   /** Boolean field that marks the date as preliminary. */
   preliminaryFieldId: string | null;
+};
+
+/** One input limit for a date field. Extensible list of rule kinds. */
+export type EntityDatetimeRestrictionRule = {
+  /** Value must not be earlier than another date-valued field on this entity. */
+  kind: "notBeforeField";
+  /**
+   * Field with date value kind on the same entity
+   * (datetime, date formula, lookup→date, period…).
+   */
+  fieldId: string | null;
+};
+
+/** «Ограничения» of a date field. */
+export type EntityDatetimeRestrictionsConfig = {
+  rules: EntityDatetimeRestrictionRule[];
+};
+
+/** One input limit for a number field. Extensible list of rule kinds. */
+export type EntityNumberRestrictionRule = {
+  /** Value must not exceed another number-valued field on this entity. */
+  kind: "notAboveField";
+  /**
+   * Field with number value kind on the same entity
+   * (number, formula, lookup→number, rollup, sum…).
+   */
+  fieldId: string | null;
+};
+
+/** «Ограничения» of a number field. */
+export type EntityNumberRestrictionsConfig = {
+  rules: EntityNumberRestrictionRule[];
 };
 
 export type EntityField = {
@@ -461,6 +542,8 @@ export type EntityField = {
   rollup?: EntityRollupConfig;
   lookup?: EntityLookupConfig;
   relatedTimeHours?: EntityRelatedTimeHoursConfig;
+  /** `daysCount` fields: ask for day kind vs fixed default. */
+  daysCount?: EntityDaysCountConfig;
   dependencies?: EntityDependenciesConfig;
   relationGroups?: EntityRelationGroupsConfig;
   /**
@@ -473,8 +556,21 @@ export type EntityField = {
   defaultValue?: EntityFieldDefaultValue;
   /** `relation` fields: which target records can be chosen. */
   relationFilter?: EntityRelationFilter;
+  /**
+   * Legacy bridge-side autofill mappings. Prefer `autofillFrom` on destinations.
+   */
+  relationAutofill?: EntityRelationAutofillConfig;
+  /**
+   * This field is filled from a related record when the user clicks
+   * «Автозаполнить» on `autofillFrom.relationFieldId`.
+   */
+  autofillFrom?: EntityFieldAutofillFrom;
   /** `datetime` fields: overdue / due-soon highlighting. */
   deadline?: EntityDeadlineConfig;
+  /** `datetime` fields: input limits (e.g. not earlier than another date). */
+  datetimeRestrictions?: EntityDatetimeRestrictionsConfig;
+  /** `number` fields: input limits (e.g. not above another number). */
+  numberRestrictions?: EntityNumberRestrictionsConfig;
   /** Number-like fields: show 0–100 values as a progress bar. */
   numberDisplay?: "progress";
   /** Number-like fields: color by sign (e.g. deviation above 0 — red). */
@@ -854,8 +950,10 @@ export const ENTITY_TAB_KINDS = [
   "entity",
   "records",
   "files",
+  "checklist",
   "history",
   "timeSessions",
+  "automationTasks",
   "mirror",
 ] as const;
 export type EntityTabKind = (typeof ENTITY_TAB_KINDS)[number];
@@ -865,8 +963,10 @@ export const ENTITY_TAB_KIND_LABELS: Record<EntityTabKind, string> = {
   fields: "Поля",
   records: "Записи",
   files: "Файлы",
+  checklist: "Чек-лист",
   history: "История",
   timeSessions: "Учёт времени",
+  automationTasks: "Задания автоматизации",
   entity: "Сущность",
   mirror: "Из записи",
 };
@@ -878,7 +978,15 @@ export const ENTITY_TAB_KIND_GROUPS: Array<{
 }> = [
   {
     label: "На этой записи",
-    items: ["fields", "records", "files", "history", "timeSessions"],
+    items: [
+      "fields",
+      "records",
+      "files",
+      "checklist",
+      "history",
+      "timeSessions",
+      "automationTasks",
+    ],
   },
   {
     label: "Связанные данные",
@@ -985,6 +1093,14 @@ export type EntityTabRecordLink = {
   title: string | null;
 };
 
+/** A linked user inside a comment's text. */
+export type EntityTabRecordMention = {
+  userId: string;
+  /** Zero-based range in Unicode code points, with an exclusive end. */
+  start: number;
+  end: number;
+};
+
 /** Free-form entries on a `kind: "records"` tab (stored on the parent record). */
 export type EntityTabRecordEntry = {
   id: string;
@@ -995,6 +1111,7 @@ export type EntityTabRecordEntry = {
   editedAt: string | null;
   attachments: EntityTabRecordAttachment[];
   links: EntityTabRecordLink[];
+  mentions?: EntityTabRecordMention[];
 };
 
 /** Folder/file entries on a `kind: "files"` tab (metadata on the parent record). */
@@ -1020,12 +1137,31 @@ export type EntityTabFileEntry = {
   priceHistoryId?: string | null;
 };
 
+/** Lightweight steps on a `kind: "checklist"` tab (stored on the parent record). */
+export type EntityTabChecklistItem = {
+  id: string;
+  title: string;
+  isDone: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string | null;
+  /** Users record of who last toggled/edited; null for legacy entries. */
+  doneById?: string | null;
+};
+
+/** Max title length for a checklist item (matches ipk-new). */
+export const ENTITY_TAB_CHECKLIST_TITLE_MAX = 500;
+
 export function getEntityTabRecordsValueKey(tabId: string) {
   return `__tab_records__:${tabId}`;
 }
 
 export function getEntityTabFilesValueKey(tabId: string) {
   return `__tab_files__:${tabId}`;
+}
+
+export function getEntityTabChecklistValueKey(tabId: string) {
+  return `__tab_checklist__:${tabId}`;
 }
 
 export function isEntityRecordsTab(tab: Pick<EntityTab, "kind">) {
@@ -1036,6 +1172,10 @@ export function isEntityFilesTab(tab: Pick<EntityTab, "kind">) {
   return tab.kind === "files";
 }
 
+export function isEntityChecklistTab(tab: Pick<EntityTab, "kind">) {
+  return tab.kind === "checklist";
+}
+
 export function isEntityHistoryTab(tab: Pick<EntityTab, "kind">) {
   return tab.kind === "history";
 }
@@ -1044,17 +1184,23 @@ export function isEntityTimeSessionsTab(tab: Pick<EntityTab, "kind">) {
   return tab.kind === "timeSessions";
 }
 
+export function isEntityAutomationTasksTab(tab: Pick<EntityTab, "kind">) {
+  return tab.kind === "automationTasks";
+}
+
 export function isEntityMirrorTab(tab: Pick<EntityTab, "kind">) {
   return tab.kind === "mirror";
 }
 
-/** Tab with built-in content (notes, files, history, time) instead of fields. */
+/** Tab with built-in content (notes, files, checklist, history, time) instead of fields. */
 export function isEntityContentTab(tab: Pick<EntityTab, "kind">) {
   return (
     isEntityRecordsTab(tab) ||
     isEntityFilesTab(tab) ||
+    isEntityChecklistTab(tab) ||
     isEntityHistoryTab(tab) ||
-    isEntityTimeSessionsTab(tab)
+    isEntityTimeSessionsTab(tab) ||
+    isEntityAutomationTasksTab(tab)
   );
 }
 
@@ -1071,8 +1217,10 @@ export function isRoleConfigurableTab(
   if (
     isEntityFilesTab(tab) ||
     isEntityRecordsTab(tab) ||
+    isEntityChecklistTab(tab) ||
     isEntityHistoryTab(tab) ||
     isEntityTimeSessionsTab(tab) ||
+    isEntityAutomationTasksTab(tab) ||
     tab.kind === "entity" ||
     isEntityMirrorTab(tab)
   ) {
@@ -1137,11 +1285,12 @@ export function parseEntityTabRecordEntries(
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .map((item) => {
+      .map((item): EntityTabRecordEntry | null => {
         if (!item || typeof item !== "object") return null;
         const record = item as Record<string, unknown>;
         const id = typeof record.id === "string" ? record.id.trim() : "";
-        const text = typeof record.text === "string" ? record.text.trim() : "";
+        const rawText = typeof record.text === "string" ? record.text : "";
+        const text = rawText.trim();
         const createdAt =
           typeof record.createdAt === "string" ? record.createdAt.trim() : "";
         if (!id || !createdAt) return null;
@@ -1167,12 +1316,59 @@ export function parseEntityTabRecordEntries(
           typeof record.editedAt === "string" && record.editedAt.trim()
             ? record.editedAt.trim()
             : null;
-        return { id, text, createdAt, authorId, editedAt, attachments, links };
+        const mentions = Array.isArray(record.mentions)
+          ? parseEntityTabRecordMentions(record.mentions, rawText)
+          : undefined;
+        return {
+          id,
+          text,
+          createdAt,
+          authorId,
+          editedAt,
+          attachments,
+          links,
+          mentions,
+        };
       })
       .filter((item): item is EntityTabRecordEntry => item != null);
   } catch {
     return [];
   }
+}
+
+function parseEntityTabRecordMentions(
+  mentions: unknown[],
+  rawText: string,
+): EntityTabRecordMention[] {
+  const text = Array.from(rawText.trim());
+  const leading = Array.from(
+    rawText.slice(0, rawText.length - rawText.trimStart().length),
+  ).length;
+  const result: EntityTabRecordMention[] = [];
+  for (const value of mentions) {
+    if (!value || typeof value !== "object") continue;
+    const { userId, start, end } = value as Record<string, unknown>;
+    if (
+      typeof userId !== "string" ||
+      !userId.trim() ||
+      typeof start !== "number" ||
+      !Number.isInteger(start) ||
+      typeof end !== "number" ||
+      !Number.isInteger(end)
+    )
+      continue;
+    const first = start - leading;
+    const last = end - leading;
+    if (
+      first < (result.at(-1)?.end ?? 0) ||
+      last <= first + 1 ||
+      last > text.length ||
+      text[first] !== "@"
+    )
+      continue;
+    result.push({ userId, start: first, end: last });
+  }
+  return result;
 }
 
 export function serializeEntityTabRecordEntries(
@@ -1189,6 +1385,7 @@ export function serializeEntityTabRecordEntries(
       };
       if (entry.attachments.length > 0) next.attachments = entry.attachments;
       if (entry.links.length > 0) next.links = entry.links;
+      if (entry.mentions?.length) next.mentions = entry.mentions;
       return next;
     }),
   );
@@ -1271,6 +1468,92 @@ export function serializeEntityTabFileEntries(
   entries: readonly EntityTabFileEntry[],
 ) {
   return JSON.stringify(entries);
+}
+
+function compareChecklistItems(
+  a: EntityTabChecklistItem,
+  b: EntityTabChecklistItem,
+) {
+  if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+  return a.createdAt.localeCompare(b.createdAt);
+}
+
+export function parseEntityTabChecklistItems(
+  value: string | undefined,
+): EntityTabChecklistItem[] {
+  const raw = value?.trim() ?? "";
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    const items: EntityTabChecklistItem[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const record = item as Record<string, unknown>;
+      const id = typeof record.id === "string" ? record.id.trim() : "";
+      const title = typeof record.title === "string" ? record.title.trim() : "";
+      const createdAt =
+        typeof record.createdAt === "string" ? record.createdAt.trim() : "";
+      if (!id || !title || !createdAt) continue;
+      const sortOrder =
+        typeof record.sortOrder === "number" &&
+        Number.isFinite(record.sortOrder)
+          ? Math.max(0, Math.floor(record.sortOrder))
+          : 0;
+      const updatedAt =
+        typeof record.updatedAt === "string" && record.updatedAt.trim()
+          ? record.updatedAt.trim()
+          : null;
+      const doneById =
+        typeof record.doneById === "string" && record.doneById.trim()
+          ? record.doneById.trim()
+          : null;
+      const next: EntityTabChecklistItem = {
+        id,
+        title: title.slice(0, ENTITY_TAB_CHECKLIST_TITLE_MAX),
+        isDone: record.isDone === true,
+        sortOrder,
+        createdAt,
+        updatedAt,
+      };
+      if (doneById) next.doneById = doneById;
+      items.push(next);
+    }
+    return items.sort(compareChecklistItems);
+  } catch {
+    return [];
+  }
+}
+
+export function serializeEntityTabChecklistItems(
+  items: readonly EntityTabChecklistItem[],
+) {
+  return JSON.stringify(
+    [...items].sort(compareChecklistItems).map((item) => {
+      const next: Record<string, unknown> = {
+        id: item.id,
+        title: item.title,
+        isDone: item.isDone,
+        sortOrder: item.sortOrder,
+        createdAt: item.createdAt,
+        updatedAt: item.updatedAt,
+      };
+      if (item.doneById) next.doneById = item.doneById;
+      return next;
+    }),
+  );
+}
+
+/** Done / total counts for tab labels and progress chips. */
+export function getEntityTabChecklistProgress(
+  items: readonly EntityTabChecklistItem[],
+) {
+  const total = items.length;
+  let done = 0;
+  for (const item of items) {
+    if (item.isDone) done += 1;
+  }
+  return { done, total };
 }
 
 /**

@@ -149,8 +149,8 @@ export function PaymentTable({
               </TableCell>
               <TableCell className={cn(tableCellClass, "truncate")}>
                 <DealRecordLink
-                  entityId={stageEntityId}
-                  recordId={stage.id}
+                  entityId={row.sourceEntityId ?? stageEntityId}
+                  recordId={row.sourceRecordId ?? stage.id}
                   title={stage.name}
                   onOpenRelation={onOpenRecord}
                 />
@@ -171,12 +171,12 @@ export function PaymentTable({
                 {KIND_LABELS[row.kind]}
               </TableCell>
               <TableCell className={tableCellClass}>
-                {stage.acceptanceDays > 0
+                {row.kind === "postpay" && stage.acceptanceDays > 0
                   ? formatPeriod(stage.acceptanceDays, stage.acceptanceKind)
                   : "—"}
               </TableCell>
               <TableCell className={tableCellClass}>
-                {row.kind === "postpay"
+                {row.kind === "postpay" && stage.deferralDays > 0
                   ? formatPeriod(stage.deferralDays, stage.deferralKind)
                   : "—"}
               </TableCell>

@@ -40,9 +40,10 @@ import {
 } from "@/pages/entity/ui/EntityBrowseFilters";
 import { TimelineGroupRecordsDialog } from "@/pages/entity/ui/TimelineGroupRecordsDialog";
 import { moneyOrDash } from "../../deal-card/model/format";
+import { useDdsWalletTimelineBalances } from "../../dds-registry/lib/use-dds-balances";
+import { useDdsRegisterBound } from "../../dds-registry/lib/use-dds-register";
 import { DdsWalletTimelinePeriodBalances } from "../../dds/wallet-summary/timeline-period-balances";
 import { DdsWalletTimelineSection } from "../../dds/wallet-summary/timeline-section";
-import { resolveDdsWalletSummarySetup } from "../../dds/wallet-summary/model";
 import {
   getCalendarArticleGroupField,
   type PaymentCalendarSources,
@@ -83,16 +84,6 @@ const LABEL_STICKY_CLASS =
   "sticky left-0 z-10 flex h-full shrink-0 items-center gap-1.5 border-r border-border pr-2 text-left shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]";
 const EMPTY_GROUPS: TimelineGroup[] = [];
 const EMPTY_RECORD_IDS: readonly string[] = [];
-
-function filtersWithoutField(
-  filters: EntityFiltersState,
-  fieldId: string,
-): EntityFiltersState {
-  if (!(fieldId in filters)) return filters;
-  const next = { ...filters };
-  delete next[fieldId];
-  return next;
-}
 
 type DisplayRow = {
   key: string;
@@ -142,6 +133,8 @@ export function PaymentGraph({
   entity,
   sources,
   records,
+  effectiveDdsIds = null,
+  hasStatusField = false,
   rows,
   receiptsById,
   today,
@@ -158,6 +151,10 @@ export function PaymentGraph({
   sources: PaymentCalendarSources;
   /** ДДС operations visible to the user. */
   records: readonly EntityRecord[];
+  /** Effective visible non-archived DDS record IDs from `dds_registry_rows`. */
+  effectiveDdsIds?: ReadonlySet<string> | null;
+  /** True when `dds_settings.operations.status` defines conducted fact on the server. */
+  hasStatusField?: boolean;
   rows: readonly PaymentRow[];
   receiptsById: ReadonlyMap<string, CalendarReceipt>;
   today: string;
@@ -197,9 +194,17 @@ export function PaymentGraph({
     [entity, entities],
   );
 
+  const effectiveRecords = useMemo(
+    () =>
+      effectiveDdsIds
+        ? records.filter((record) => effectiveDdsIds.has(record.id))
+        : records,
+    [effectiveDdsIds, records],
+  );
+
   const filteredRecords = useMemo(
     () =>
-      records.filter(
+      effectiveRecords.filter(
         (record) =>
           recordMatchesSearch(valueContext, entity, record, search) &&
           recordMatchesFilters(
@@ -210,7 +215,7 @@ export function PaymentGraph({
             filters,
           ),
       ),
-    [entity, filterFields, filters, records, search, valueContext],
+    [effectiveRecords, entity, filterFields, filters, search, valueContext],
   );
 
   const planRecordOf = useMemo(
@@ -264,13 +269,13 @@ export function PaymentGraph({
     () =>
       filteredRecords.filter((record) => {
         const receipt = receiptsById.get(record.id);
-        if (receipt && receipt.date > today) return false;
+        if (!hasStatusField && receipt && receipt.date > today) return false;
         const date = setup
           ? getEntityTimelineDates(setup, record)?.start
           : null;
         return matchesGraphPeriod(date ?? null, period);
       }),
-    [filteredRecords, period, receiptsById, setup, today],
+    [filteredRecords, hasStatusField, period, receiptsById, setup, today],
   );
   const factIds = useMemo(
     () => new Set(factRecords.map((record) => record.id)),
@@ -298,36 +303,6 @@ export function PaymentGraph({
     [amountMode, factOperations],
   );
 
-  const walletSetup = useMemo(
-    () => resolveDdsWalletSummarySetup(entity, entities),
-    [entity, entities],
-  );
-  const walletHistoryRecords = useMemo(() => {
-    if (!walletSetup) return [];
-    const historyFilters = filtersWithoutField(
-      filters,
-      walletSetup.cashFlow.dateFieldId,
-    );
-    return records.filter(
-      (record) =>
-        recordMatchesSearch(valueContext, entity, record, search) &&
-        recordMatchesFilters(
-          valueContext,
-          entity,
-          record,
-          filterFields,
-          historyFilters,
-        ),
-    );
-  }, [
-    walletSetup,
-    entity,
-    filterFields,
-    filters,
-    records,
-    search,
-    valueContext,
-  ]);
   const groupsValue = useAsyncValue(
     () =>
       setup
@@ -359,6 +334,12 @@ export function PaymentGraph({
     }
     return buildGraphColumns(scale, dates, period, today);
   }, [scale, period, today, setup, factRecords, plansById]);
+
+  // Balance strips: the operations entity bound in the DDS settings has
+  // wallet balances, read from the server for every column at once.
+  const ddsBound = useDdsRegisterBound(entity.id);
+  const { balances: walletBalances, loading: walletBalancesLoading } =
+    useDdsWalletTimelineBalances({ entity, columns, enabled: ddsBound });
 
   const monthBands = useMemo(() => getGraphMonthBands(columns), [columns]);
   const showBand = monthBands.length > 0;
@@ -432,10 +413,16 @@ export function PaymentGraph({
     const operations = facts.map(({ record }) => factOperations.get(record.id));
     const fact = summarizeFactCell(operations);
     const planAmount = plan ? getPaymentAmountValue(plan, amountMode) : 0;
+    const signedPlan = showDeviations
+      ? summarizePlanCell(planRows, true)
+      : null;
+    const signedPlanAmount = signedPlan
+      ? getPaymentAmountValue(signedPlan, amountMode)
+      : 0;
     const factAmount = getPaymentAmountValue(fact, amountMode);
     const deviation = showDeviations
       ? paymentDeviation(
-          planAmount,
+          signedPlanAmount,
           getPaymentAmountValue(
             summarizeFactCell(operations, true),
             amountMode,
@@ -495,9 +482,18 @@ export function PaymentGraph({
     const plan = plansById.get(record.id);
     if (!plan && !factIds.has(record.id)) return;
     const label = plan
-      ? [plan.stage.contract?.name, plan.stage.name].filter(Boolean).join(" · ")
+      ? plan.kind === "request"
+        ? plan.stage.name
+        : [plan.stage.contract?.name, plan.stage.name]
+            .filter(Boolean)
+            .join(" · ")
       : recordTitle(record);
-    const recordEntityId = plan ? sources.stage?.id : entity.id;
+    const recordEntityId = plan
+      ? (plan.sourceEntityId ?? sources.stage?.id)
+      : entity.id;
+    const openRecordId = plan
+      ? (plan.sourceRecordId ?? plan.stage.id)
+      : record.id;
     displayRows.push({
       key: record.id,
       label,
@@ -505,7 +501,7 @@ export function PaymentGraph({
       expandable: false,
       collapsed: false,
       onLabelClick: recordEntityId
-        ? () => onOpenRecord?.(recordEntityId, plan?.stage.id ?? record.id)
+        ? () => onOpenRecord?.(recordEntityId, openRecordId)
         : undefined,
       renderCell: (column) => renderPaymentCell([item], column, label),
     });
@@ -581,6 +577,7 @@ export function PaymentGraph({
           entity={entity}
           fields={filterFields}
           entities={entities}
+          scopeRecords={effectiveRecords}
           search={search}
           onSearchChange={setSearch}
           filters={filters}
@@ -719,13 +716,13 @@ export function PaymentGraph({
           </div>
 
           <div className="relative">
-            {walletSetup && columns.length > 0 ? (
+            {ddsBound && columns.length > 0 ? (
               <DdsWalletTimelineSection
                 paymentColumnCount={showDeviations ? 3 : 2}
                 metric="opening"
                 title="Остаток на начало периода"
-                entity={entity}
-                historyRecords={walletHistoryRecords}
+                balances={walletBalances}
+                loading={walletBalancesLoading}
                 columns={columns}
                 listWidth={LIST_WIDTH}
                 chartWidth={chartWidth}
@@ -755,7 +752,7 @@ export function PaymentGraph({
                     row.empty
                       ? "bg-muted text-muted-foreground"
                       : "bg-card text-foreground",
-                    row.onLabelClick && "hover:bg-muted/40",
+                    row.onLabelClick && "hover:bg-muted",
                   )}
                   style={{
                     width: LIST_WIDTH,
@@ -805,11 +802,11 @@ export function PaymentGraph({
                 </div>
               </div>
             ))}
-            {walletSetup && columns.length > 0 ? (
+            {ddsBound && columns.length > 0 ? (
               <DdsWalletTimelinePeriodBalances
                 paymentColumnCount={showDeviations ? 3 : 2}
-                entity={entity}
-                historyRecords={walletHistoryRecords}
+                balances={walletBalances}
+                loading={walletBalancesLoading}
                 columns={columns}
                 listWidth={LIST_WIDTH}
                 chartWidth={chartWidth}
@@ -822,7 +819,7 @@ export function PaymentGraph({
                 }
               />
             ) : null}
-            {displayRows.length === 0 && !walletSetup ? (
+            {displayRows.length === 0 && !ddsBound ? (
               <div className="px-4 py-8 text-center text-sm text-muted-foreground">
                 Нет данных для графика.
               </div>

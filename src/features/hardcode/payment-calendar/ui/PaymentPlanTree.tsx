@@ -14,7 +14,10 @@ import {
   getPaymentAmountDeviation,
   type PaymentAmountMode,
 } from "../model/amounts";
-import { buildPaymentPlanTree, type PaymentPlanNode } from "../model/plan-tree";
+import {
+  buildPaymentPlanTrees,
+  type PaymentPlanNode,
+} from "../model/plan-tree";
 import type { PaymentRow } from "../model/types";
 import { PaymentDeviationValue } from "./PaymentDeviationValue";
 import { formatPaymentAmount } from "./format-payment-amount";
@@ -34,8 +37,8 @@ export function PaymentPlanTree({
   stageEntityId?: string;
   onOpenRecord?: OpenRecord;
 }) {
-  const root = useMemo(
-    () => buildPaymentPlanTree(rows, stageEntityId),
+  const roots = useMemo(
+    () => buildPaymentPlanTrees(rows, stageEntityId),
     [rows, stageEntityId],
   );
   const [expanded, setExpanded] = useState(() => new Set<string>());
@@ -121,7 +124,7 @@ export function PaymentPlanTree({
 
   return (
     <section
-      aria-label="Дерево плановых поступлений"
+      aria-label="Дерево плановых операций"
       className="shrink-0 overflow-hidden rounded-xl border border-border bg-card shadow-xs"
     >
       <div className="max-h-64 overflow-auto">
@@ -133,7 +136,7 @@ export function PaymentPlanTree({
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               <TableHead className={tableHeadClass}>
-                Плановые поступления
+                Плановые операции
               </TableHead>
               <TableHead className={`${tableHeadClass} w-44`}>План</TableHead>
               {showDeviations ? (
@@ -147,7 +150,7 @@ export function PaymentPlanTree({
               </TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>{visibleRows(root, 0)}</TableBody>
+          <TableBody>{roots.flatMap((root) => visibleRows(root, 0))}</TableBody>
         </Table>
       </div>
     </section>

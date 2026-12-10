@@ -29,6 +29,12 @@ function pollToJson(poll: FeedPostInput["poll"]) {
     allow_multiple: poll.allowMultiple,
     ends_at: poll.endsAt,
     options: poll.options.map((label) => ({ label })),
+    audience_mode: poll.audienceMode,
+    audience_targets: poll.audienceTargets.map((target) => ({
+      kind: target.kind,
+      id: target.id,
+    })),
+    eligible_user_ids: poll.eligibleUserIds,
   };
 }
 
@@ -89,6 +95,8 @@ export async function createFeedPost(input: FeedPostInput): Promise<FeedPost> {
     p_body: input.body,
     p_targets_all: input.targetsAll,
     p_legal_entity_ids: input.legalEntityIds,
+    p_targets_all_cities: input.targetsAllCities,
+    p_city_ids: input.cityIds,
     p_links: linksToJson(input.links),
     p_poll: pollToJson(input.poll),
   });
@@ -109,6 +117,8 @@ export async function updateFeedPost(
     p_body: input.body,
     p_targets_all: input.targetsAll,
     p_legal_entity_ids: input.legalEntityIds,
+    p_targets_all_cities: input.targetsAllCities,
+    p_city_ids: input.cityIds,
     p_links: linksToJson(input.links),
     p_poll: pollToJson(input.poll),
     p_keep_poll: input.keepPoll === true,
@@ -177,6 +187,17 @@ export async function getFeedFileUrl(storagePath: string): Promise<string> {
   return data.signedUrl;
 }
 
+/** Read feed attachment bytes via Storage (auth’d) for Unicode-safe Save As. */
+export async function downloadFeedFileBlob(storagePath: string): Promise<Blob> {
+  const client = requireClient();
+  const { data, error } = await client.storage
+    .from("feed-files")
+    .download(storagePath);
+  if (error) throw error;
+  if (!data) throw new Error("Не удалось скачать файл");
+  return data;
+}
+
 export async function addFeedComment(
   postId: string,
   body: string,
@@ -227,5 +248,20 @@ export async function voteFeedPoll(
   if (error) throw error;
   const poll = normalizeFeedPoll(data);
   if (!poll) throw new Error("Не удалось сохранить голос");
+  return poll;
+}
+
+export async function updateFeedPollEndsAt(
+  pollId: string,
+  endsAt: string | null,
+): Promise<FeedPoll> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("feed_update_poll_ends_at", {
+    p_poll_id: pollId,
+    p_ends_at: endsAt,
+  });
+  if (error) throw error;
+  const poll = normalizeFeedPoll(data);
+  if (!poll) throw new Error("Не удалось изменить срок опроса");
   return poll;
 }

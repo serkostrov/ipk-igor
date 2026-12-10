@@ -528,11 +528,15 @@ function EntityTabForm({
                         ? "Например, Комментарии"
                         : kind === "files"
                           ? "Например, Документы"
-                          : kind === "history"
-                            ? "Например, История"
-                            : kind === "timeSessions"
-                              ? "Например, Учёт времени"
-                              : "Например, Детали"
+                          : kind === "checklist"
+                            ? "Например, Чек-лист"
+                            : kind === "history"
+                              ? "Например, История"
+                              : kind === "timeSessions"
+                                ? "Например, Учёт времени"
+                                : kind === "automationTasks"
+                                  ? "Например, Задания"
+                                  : "Например, Детали"
               }
               autoFocus={!isExisting && !isMirrorTab}
               onKeyDown={(event) => {
@@ -566,6 +570,13 @@ function EntityTabForm({
                 после создания.
               </p>
             ) : null}
+            {!isEdit && kind === "checklist" ? (
+              <p className="text-xs text-muted-foreground">
+                На странице записи появится чек-лист: пункты можно отмечать,
+                добавлять и удалять. Его же можно показать в теле задачи
+                автоматизации через «Просмотреть вкладки».
+              </p>
+            ) : null}
             {!isEdit && kind === "history" ? (
               <p className="text-xs text-muted-foreground">
                 На странице записи появится лента изменений: кто, когда и что
@@ -576,6 +587,12 @@ function EntityTabForm({
               <p className="text-xs text-muted-foreground">
                 На странице записи появится список сессий таймера и ручных
                 записей времени. У сущности должен быть включён учёт времени.
+              </p>
+            ) : null}
+            {!isEdit && kind === "automationTasks" ? (
+              <p className="text-xs text-muted-foreground">
+                На странице записи появится список заданий автоматизации по этой
+                карточке: активные и архив, сроки и просрочки.
               </p>
             ) : null}
           </div>

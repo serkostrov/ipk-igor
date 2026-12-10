@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { Columns3, Play, Square } from "lucide-react";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { cn } from "@/shared/lib/cn";
 import {
   ENTITY_KANBAN_EMPTY_COLUMN_ID,
@@ -33,6 +34,7 @@ import {
 } from "@/entities/entity";
 import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
+  applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
   getEntityBrowseFilterFields,
   recordMatchesFilters,
@@ -115,6 +117,8 @@ type EntityKanbanViewProps = {
   records: EntityRecord[];
   /** Hidden option ids per list field — their columns are not shown. */
   hiddenOptionIds: Map<string, Set<string>> | null;
+  /** Personal prefs: host field ids hidden from the filter bar. */
+  hiddenFilterFieldIds?: ReadonlySet<string>;
   title: string;
   onOpenRecord?: (record: EntityRecord) => void;
 };
@@ -338,9 +342,21 @@ function KanbanCard({
       )}
     >
       <div className="flex items-start gap-2">
-        <p className="min-w-0 flex-1 text-sm font-semibold tracking-tight break-all text-foreground">
-          {title}
-        </p>
+        {onOpen ? (
+          <RecordLink
+            entityId={entity.id}
+            recordId={record.id}
+            onNavigate={onOpen}
+            onClick={(event) => event.stopPropagation()}
+            className="min-w-0 flex-1 text-sm font-semibold tracking-tight break-all text-foreground"
+          >
+            {title}
+          </RecordLink>
+        ) : (
+          <p className="min-w-0 flex-1 text-sm font-semibold tracking-tight break-all text-foreground">
+            {title}
+          </p>
+        )}
         {timers.enabled ? (
           <KanbanTimerButton record={record} timers={timers} />
         ) : null}
@@ -493,6 +509,7 @@ export function EntityKanbanView({
   entity,
   records,
   hiddenOptionIds,
+  hiddenFilterFieldIds,
   title,
   onOpenRecord,
 }: EntityKanbanViewProps) {
@@ -520,8 +537,12 @@ export function EntityKanbanView({
     [entity, role],
   );
   const filterFields = useMemo(
-    () => getEntityBrowseFilterFields(entity, role),
-    [entity, role],
+    () =>
+      applyHiddenBrowseFilterFields(
+        getEntityBrowseFilterFields(entity, role),
+        hiddenFilterFieldIds,
+      ),
+    [entity, hiddenFilterFieldIds, role],
   );
 
   const filteredRecords = useMemo(() => {
@@ -608,6 +629,7 @@ export function EntityKanbanView({
             entity={entity}
             fields={filterFields}
             entities={entities}
+            scopeRecords={records}
             search={search}
             onSearchChange={setSearch}
             filters={filters}

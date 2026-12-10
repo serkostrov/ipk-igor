@@ -2,12 +2,14 @@ import { useEffect, useMemo, type ReactNode } from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { MenuSettings } from "@/features/customize-menu";
 import { EntitySettings } from "@/features/manage-entities";
+import { PaymentCalendarSettings } from "@/features/hardcode/payment-calendar";
 import { StagePaymentSettingsButton } from "@/features/hardcode/payment-calendar/ui/StagePaymentSettingsButton";
 import { AutomationSettings } from "@/features/manage-automations";
 import { NotificationSettings } from "@/features/manage-notifications";
 import { RoleSettings } from "@/features/manage-roles";
 import { TimesheetSettings } from "@/features/hardcode/project-timesheet";
 import { DdsSettings } from "@/features/hardcode/finance-dashboards/ui/DdsSettings";
+import { WorkCalendarSettings } from "@/features/manage-work-calendar";
 import { CodexSettings, fetchCodexStatus } from "@/features/connect-codex";
 import {
   SETTINGS_TAB_IDS,
@@ -67,6 +69,14 @@ function SettingsTabsList({ tabs }: { tabs: SettingsTab[] }) {
         {tabs.includes("finance") ? (
           <TabsTrigger value="finance">ДДС</TabsTrigger>
         ) : null}
+        {tabs.includes("payment-calendar") ? (
+          <TabsTrigger value="payment-calendar">
+            Платёжный календарь
+          </TabsTrigger>
+        ) : null}
+        {tabs.includes("calendar") ? (
+          <TabsTrigger value="calendar">Календарь</TabsTrigger>
+        ) : null}
         {tabs.includes("codex") ? (
           <TabsTrigger value="codex">Codex</TabsTrigger>
         ) : null}
@@ -98,7 +108,7 @@ type SettingsPageProps = {
 
 export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const location = useAppLocation();
-  const { go, replace } = useAppNavigate();
+  const { replace } = useAppNavigate();
   const canAccess = useCanAccessSettings();
   const canMenu = useCanSettingsTab("menu");
   const canEntities = useCanSettingsTab("entities");
@@ -107,6 +117,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canRoles = useCanSettingsTab("roles");
   const canTimesheet = useCanSettingsTab("timesheet");
   const canFinance = useCanSettingsTab("finance");
+  const canPaymentCalendar = useCanSettingsTab("payment-calendar");
+  const canCalendar = useCanSettingsTab("calendar");
   const roleId = useCurrentRole()?.id;
   const userId = useSessionUser()?.id;
   const codexStatus = useAsyncValue(
@@ -150,6 +162,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "roles") return canRoles;
       if (tab === "timesheet") return canTimesheet;
       if (tab === "finance") return canFinance;
+      if (tab === "payment-calendar") return canPaymentCalendar;
+      if (tab === "calendar") return canCalendar;
       return false;
     });
     if (canCodex) allowedTabs.push("codex");
@@ -162,6 +176,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canRoles,
     canTimesheet,
     canFinance,
+    canPaymentCalendar,
+    canCalendar,
     canCodex,
   ]);
 
@@ -240,7 +256,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
 
   function selectTab(tab: SettingsTab) {
     setStoredTab(tab);
-    go(
+    // Settings tabs are in-page; replace so Back leaves Settings in one step.
+    replace(
       settingsLocation({
         tab: tab as SettingsPathTab,
         entityId:
@@ -304,15 +321,12 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
                   ) {
                     return;
                   }
-                  const next = settingsLocation({
-                    tab: "entities",
-                    entityId,
-                  });
-                  if (location.entityId) {
-                    go(next);
-                  } else {
-                    replace(next);
-                  }
+                  replace(
+                    settingsLocation({
+                      tab: "entities",
+                      entityId,
+                    }),
+                  );
                 }}
                 onSelectedEntityTabIdChange={(entityId, entityTabId) => {
                   setStoredEntityId(entityId);
@@ -323,7 +337,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
                   ) {
                     return;
                   }
-                  go(
+                  replace(
                     settingsLocation({
                       tab: "entities",
                       entityId,
@@ -392,6 +406,33 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
             </SettingsTabPanel>
           </TabsContent>
         ) : null}
+
+        {canPaymentCalendar ? (
+          <TabsContent
+            value="payment-calendar"
+            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
+          >
+            <SettingsTabPanel>
+              <PaymentCalendarSettings
+                leading={<SettingsTabsList tabs={tabs} />}
+              />
+            </SettingsTabPanel>
+          </TabsContent>
+        ) : null}
+
+        {canCalendar ? (
+          <TabsContent
+            value="calendar"
+            className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          >
+            <SettingsTabPanel>
+              <WorkCalendarSettings
+                leading={<SettingsTabsList tabs={tabs} />}
+              />
+            </SettingsTabPanel>
+          </TabsContent>
+        ) : null}
+
         {canCodex && currentCodexStatus ? (
           <TabsContent
             value="codex"

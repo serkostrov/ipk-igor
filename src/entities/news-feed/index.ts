@@ -5,6 +5,9 @@ export type {
   FeedLinkInput,
   FeedLinkKind,
   FeedPoll,
+  FeedPollAudienceMode,
+  FeedPollAudienceTarget,
+  FeedPollAudienceTargetKind,
   FeedPollInput,
   FeedPollOption,
   FeedPost,
@@ -27,10 +30,17 @@ export {
   isFeedImageAttachment,
 } from "./lib/file-policy";
 export {
+  expandFeedPollAudience,
+  type FeedPollAudiencePreview,
+} from "./lib/expand-poll-audience";
+export {
+  describeFeedPollAudience,
+  resolveBranchLabel,
+  resolveCityLabel,
   resolveFeedAuthorName,
   resolveLegalEntityLabel,
 } from "./lib/user-directory";
-export { getFeedFileUrl } from "./api/news-feed-api";
+export { downloadFeedFileBlob, getFeedFileUrl } from "./api/news-feed-api";
 export type { NewsFeedStatus } from "./store/news-feed-store";
 export {
   createNewsFeedComment,
@@ -48,6 +58,7 @@ export {
   publishNewsFeedPost,
   removeNewsFeedComment,
   saveNewsFeedComment,
+  saveNewsFeedPollEndsAt,
   saveNewsFeedPost,
   submitNewsFeedPollVote,
   subscribeNewsFeedStore,

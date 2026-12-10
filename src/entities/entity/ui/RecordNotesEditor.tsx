@@ -15,10 +15,15 @@ import { cn } from "@/shared/lib/cn";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { getPersonInitials } from "@/shared/lib/person";
 import {
+  isEmptyRichText,
+  serializeRichTextValue,
+} from "@/shared/lib/rich-text";
+import {
   deleteEntityFileObject,
   uploadEntityNoteAttachment,
 } from "../api/entity-files-api";
 import { notifyRecordMentions } from "../lib/notify-record-mentions";
+import { rebaseRecordMentions } from "../lib/record-mentions";
 import { getEntityUrlHref } from "../model/field";
 import { getSystemUserName } from "../model/system-entities";
 import {
@@ -32,6 +37,7 @@ import {
   type EntityTabRecordAttachment,
   type EntityTabRecordEntry,
   type EntityTabRecordLink,
+  type EntityTabRecordMention,
 } from "../model/types";
 import { useCurrentUserRecordId, useEntityConfig } from "../hooks/use-entity";
 import { updateEntityRecord } from "../store/entity-store";
@@ -60,11 +66,12 @@ type NoteDraftPayload = {
   text: string;
   attachments: EntityTabRecordAttachment[];
   links: EntityTabRecordLink[];
+  mentions?: EntityTabRecordMention[];
 };
 
 function noteHasContent(payload: NoteDraftPayload) {
   return (
-    payload.text.trim().length > 0 ||
+    !isEmptyRichText(payload.text) ||
     payload.attachments.length > 0 ||
     payload.links.length > 0
   );
@@ -382,6 +389,7 @@ function NoteItem({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(entry.text);
+  const [mentions, setMentions] = useState(entry.mentions ?? []);
   const [attachments, setAttachments] = useState(entry.attachments);
   const [links, setLinks] = useState(entry.links);
   const [pending, setPending] = useState<PendingFile[]>([]);
@@ -393,6 +401,7 @@ function NoteItem({
 
   function cancel() {
     setText(entry.text);
+    setMentions(entry.mentions ?? []);
     setAttachments(entry.attachments);
     setLinks(entry.links);
     setPending([]);
@@ -418,10 +427,12 @@ function NoteItem({
           storagePath,
         })),
       );
+      const serializedText = serializeRichTextValue(text);
       await onSave({
-        text: text.trim(),
+        text: serializedText,
         attachments: [...attachments, ...uploaded],
         links,
+        mentions: rebaseRecordMentions(text, serializedText, mentions),
       });
       setPending([]);
       setRemovedPaths([]);
@@ -469,6 +480,7 @@ function NoteItem({
                   aria-label="Изменить запись"
                   onClick={() => {
                     setText(entry.text);
+                    setMentions(entry.mentions ?? []);
                     setAttachments(entry.attachments);
                     setLinks(entry.links);
                     setPending([]);
@@ -497,9 +509,13 @@ function NoteItem({
                 value={text}
                 entities={entities}
                 autoFocus
-                className="min-h-20 resize-y bg-background"
+                editorClassName="min-h-20"
+                hint={null}
                 disabled={busy}
-                onChange={setText}
+                onChange={(next) => {
+                  setMentions(rebaseRecordMentions(text, next, mentions));
+                  setText(next);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") cancel();
                   if (
@@ -592,6 +608,7 @@ function NoteItem({
                 <RecordMentionText
                   text={entry.text}
                   entities={entities}
+                  mentions={entry.mentions}
                   className="text-sm leading-relaxed text-foreground"
                 />
               ) : null}
@@ -641,17 +658,31 @@ export function RecordNotesEditor({
   const shown = limit != null ? entries.slice(0, limit) : entries;
   const rest = limit != null ? Math.max(0, entries.length - shown.length) : 0;
   const [draft, setDraft] = useState("");
+  const [composerKey, setComposerKey] = useState(0);
   const [links, setLinks] = useState<EntityTabRecordLink[]>([]);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const canSave =
     !busy &&
-    (draft.trim().length > 0 || links.length > 0 || pending.length > 0);
+    (!isEmptyRichText(draft) || links.length > 0 || pending.length > 0);
+
+  function resetComposer() {
+    setDraft("");
+    setLinks([]);
+    setPending([]);
+    // Remount TipTap — controlled clear alone can leave lists/nodes on screen.
+    setComposerKey((key) => key + 1);
+  }
 
   async function persist(
     next: EntityTabRecordEntry[],
-    mention?: { text: string; previousText?: string },
+    mention?: {
+      text: string;
+      previousText?: string;
+      mentions?: EntityTabRecordMention[];
+      previousMentions?: EntityTabRecordMention[];
+    },
   ) {
     setBusy(true);
     setError(null);
@@ -660,13 +691,15 @@ export function RecordNotesEditor({
         ...record.values,
         [valueKey]: serializeEntityTabRecordEntries(next),
       });
-      if (mention?.text.trim()) {
+      if (mention && !isEmptyRichText(mention.text)) {
         await notifyRecordMentions({
           entities,
           entityId: entity.id,
           recordId: record.id,
           text: mention.text,
           previousText: mention.previousText,
+          mentions: mention.mentions,
+          previousMentions: mention.previousMentions,
           authorId: currentUserRecordId,
           entityName: entity.name,
         });
@@ -677,9 +710,13 @@ export function RecordNotesEditor({
   }
 
   async function handleSave() {
-    const text = draft.trim();
-    if (!text && links.length === 0 && pending.length === 0) return;
+    const text = serializeRichTextValue(draft);
+    const draftLinks = links;
+    const draftPending = pending;
+    if (!text && draftLinks.length === 0 && draftPending.length === 0) return;
     const noteId = crypto.randomUUID();
+    // Clear immediately so the field never keeps the sent text while saving.
+    resetComposer();
     setBusy(true);
     setError(null);
     try {
@@ -688,7 +725,7 @@ export function RecordNotesEditor({
         recordId: record.id,
         tabId: tab.id,
         noteId,
-        pending,
+        pending: draftPending,
       });
       const entry: EntityTabRecordEntry = {
         id: noteId,
@@ -697,7 +734,7 @@ export function RecordNotesEditor({
         authorId: currentUserRecordId,
         editedAt: null,
         attachments,
-        links,
+        links: draftLinks,
       };
       await updateEntityRecord(entity.id, record.id, {
         ...record.values,
@@ -713,10 +750,11 @@ export function RecordNotesEditor({
           entityName: entity.name,
         });
       }
-      setDraft("");
-      setLinks([]);
-      setPending([]);
     } catch (err: unknown) {
+      setDraft(text);
+      setLinks(draftLinks);
+      setPending(draftPending);
+      setComposerKey((key) => key + 1);
       setError(
         err instanceof Error ? err.message : "Не удалось сохранить запись",
       );
@@ -735,6 +773,7 @@ export function RecordNotesEditor({
               text: payload.text,
               attachments: payload.attachments,
               links: payload.links,
+              mentions: payload.mentions,
               editedAt: new Date().toISOString(),
             }
           : entry,
@@ -742,6 +781,8 @@ export function RecordNotesEditor({
       {
         text: payload.text,
         previousText: previous?.text ?? "",
+        mentions: payload.mentions,
+        previousMentions: previous?.mentions,
       },
     );
   }
@@ -789,10 +830,12 @@ export function RecordNotesEditor({
         )}
       >
         <RecordMentionTextarea
+          key={composerKey}
           value={draft}
           entities={entities}
           placeholder="Добавить запись… @имя · файлы · ссылки"
-          className={cn("resize-y", compact ? "min-h-20" : "min-h-24")}
+          editorClassName={compact ? "min-h-20" : "min-h-24"}
+          hint={null}
           disabled={busy}
           onChange={setDraft}
           onKeyDown={(event) => {
@@ -833,7 +876,7 @@ export function RecordNotesEditor({
               onAdd={(link) => setLinks((current) => [...current, link])}
             />
             <p className="truncate text-xs text-muted-foreground">
-              ⌘/Ctrl + Enter
+              Enter — новая строка · ⌘/Ctrl+Enter — сохранить
             </p>
           </div>
           <Button

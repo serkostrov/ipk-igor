@@ -156,18 +156,51 @@ export async function uploadEntityNoteAttachment(params: {
 
 export async function getEntityFileDownloadUrl(
   storagePath: string,
+  options?: {
+    /**
+     * Forces `Content-Disposition: attachment` via the signed URL query.
+     * Prefer `downloadEntityStoredFile` / blob download for Save As — non-ASCII
+     * names in `download=` become percent-encoded in the saved filename.
+     */
+    downloadAs?: string;
+  },
 ): Promise<string> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error("Хранилище файлов недоступно");
+  }
+
+  const downloadAs = options?.downloadAs?.trim();
+  const { data, error } = await supabase.storage
+    .from(ENTITY_FILES_BUCKET)
+    .createSignedUrl(
+      storagePath,
+      60 * 10,
+      downloadAs ? { download: downloadAs } : undefined,
+    );
+
+  if (error) throw error;
+  if (!data?.signedUrl) throw new Error("Не удалось получить ссылку на файл");
+  return data.signedUrl;
+}
+
+/**
+ * Read file bytes via the Storage API (auth’d). Prefer this over `fetch(signedUrl)`
+ * when the browser needs the body (zip / preview) — signed URLs often fail CORS.
+ */
+export async function downloadEntityFileBytes(
+  storagePath: string,
+): Promise<Uint8Array> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Хранилище файлов недоступно");
   }
 
   const { data, error } = await supabase.storage
     .from(ENTITY_FILES_BUCKET)
-    .createSignedUrl(storagePath, 60 * 10);
+    .download(storagePath);
 
   if (error) throw error;
-  if (!data?.signedUrl) throw new Error("Не удалось получить ссылку на файл");
-  return data.signedUrl;
+  if (!data) throw new Error("Не удалось скачать файл");
+  return new Uint8Array(await data.arrayBuffer());
 }
 
 /** Duplicate a storage object (e.g. when copying files between records). */

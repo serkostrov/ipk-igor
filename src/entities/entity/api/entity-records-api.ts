@@ -1,8 +1,11 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import { withTimeout } from "@/shared/lib/with-timeout";
 import type { EntityRecord } from "../model/types";
-import { normalizeEntityRecord } from "../lib/parse-entity-config";
-import { normalizeEntitySchemaVersion } from "../lib/parse-entity-config";
+import {
+  coerceStoredFieldValue,
+  normalizeEntityRecord,
+  normalizeEntitySchemaVersion,
+} from "../lib/parse-entity-config";
 import {
   entityRecordsSelect,
   entityRecordsSupportsCreatedBy,
@@ -29,8 +32,8 @@ function parseFieldValues(value: unknown): Record<string, string> {
 
   const values: Record<string, string> = {};
   for (const [key, item] of Object.entries(value)) {
-    if (typeof item === "string") values[key] = item;
-    else if (item != null) values[key] = String(item);
+    if (item == null) continue;
+    values[key] = coerceStoredFieldValue(item);
   }
   return values;
 }

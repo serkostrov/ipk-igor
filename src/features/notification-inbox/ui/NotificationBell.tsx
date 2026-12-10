@@ -7,10 +7,13 @@ import {
 } from "@/entities/notification";
 import { useVisibleNotifications } from "../lib/use-visible-notifications";
 import { useEntityConfig } from "@/entities/entity";
+import { NOTIFICATIONS_ITEM_ID } from "@/entities/menu";
+import { AppLocationLink, MenuLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { cn } from "@/shared/lib/cn";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
+import { notificationAppLocation } from "./notification-location";
 
 export function NotificationBell({
   onOpenAll,
@@ -70,18 +73,16 @@ export function NotificationBell({
       <PopoverContent align="end" side="top" className="w-80 gap-0 p-0">
         <div className="flex items-center justify-between border-b border-border px-3 py-2">
           <p className="text-sm font-semibold">Уведомления</p>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 text-xs"
-            onClick={() => {
+          <MenuLink
+            menuId={NOTIFICATIONS_ITEM_ID}
+            onNavigate={() => {
               setOpen(false);
               onOpenAll?.();
             }}
+            className="inline-flex h-7 items-center rounded-md px-2 text-xs font-medium hover:bg-muted"
           >
             Все
-          </Button>
+          </MenuLink>
         </div>
         <div className="max-h-80 overflow-auto p-1">
           {recent.length === 0 ? (
@@ -98,10 +99,10 @@ export function NotificationBell({
                 entities,
               });
               return (
-                <button
+                <AppLocationLink
                   key={item.id}
-                  type="button"
-                  onClick={() => handleOpen(item)}
+                  location={notificationAppLocation(item)}
+                  onNavigate={() => handleOpen(item)}
                   className={cn(
                     "flex w-full flex-col gap-0.5 rounded-md px-2.5 py-2 text-left hover:bg-muted/70",
                     item.readAt == null && "bg-accent/30",
@@ -120,7 +121,7 @@ export function NotificationBell({
                       {copy.message}
                     </span>
                   ) : null}
-                </button>
+                </AppLocationLink>
               );
             })
           )}

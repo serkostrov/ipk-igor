@@ -1,8 +1,11 @@
+import type { ReactNode } from "react";
 import { Square } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { AppLocationLink, RecordLink } from "@/shared/ui/app-location-link";
 import { useNow } from "@/shared/hooks/use-now";
 import { cn } from "@/shared/lib/cn";
 import { formatElapsed } from "@/shared/lib/datetime";
+import { taskLocation } from "@/shared/lib/navigation";
 import { notifyError } from "@/shared/lib/notify";
 import {
   stopAutomationTaskTimeSession,
@@ -21,7 +24,7 @@ type TimerCardItem = {
   kindLabel: string;
   title: string;
   startedAt: Date;
-  onOpen?: () => void;
+  openLink?: ReactNode;
   onStop: () => void | Promise<void>;
 };
 
@@ -41,10 +44,17 @@ function toEntityItem(
     kindLabel: `Таймер · ${entityLabel}`,
     title,
     startedAt: running.startedAt,
-    onOpen:
-      record && onOpenRecord
-        ? () => onOpenRecord(running.entity.id, record.id)
-        : undefined,
+    openLink:
+      record && onOpenRecord ? (
+        <RecordLink
+          entityId={running.entity.id}
+          recordId={record.id}
+          onNavigate={() => onOpenRecord(running.entity.id, record.id)}
+          className="flex w-full min-w-0 flex-col gap-0.5 text-left"
+        >
+          <TimerCardLabel kindLabel={`Таймер · ${entityLabel}`} title={title} />
+        </RecordLink>
+      ) : undefined,
     onStop: async () => {
       try {
         await stopRunningTimer();
@@ -59,12 +69,21 @@ function toAutomationItem(
   timer: RunningAutomationTaskTimer,
   onOpenTask?: (taskId: string) => void,
 ): TimerCardItem {
+  const title = timer.taskName.trim() || "Задание";
   return {
     key: `task:${timer.sessionId}`,
     kindLabel: "Таймер · Задание",
-    title: timer.taskName.trim() || "Задание",
+    title,
     startedAt: timer.startedAt,
-    onOpen: onOpenTask ? () => onOpenTask(timer.taskId) : undefined,
+    openLink: onOpenTask ? (
+      <AppLocationLink
+        location={taskLocation(timer.taskId)}
+        onNavigate={() => onOpenTask(timer.taskId)}
+        className="flex w-full min-w-0 flex-col gap-0.5 text-left"
+      >
+        <TimerCardLabel kindLabel="Таймер · Задание" title={title} />
+      </AppLocationLink>
+    ) : undefined,
     onStop: async () => {
       try {
         await stopAutomationTaskTimeSession(timer.sessionId);
@@ -73,6 +92,26 @@ function toAutomationItem(
       }
     },
   };
+}
+
+function TimerCardLabel({
+  kindLabel,
+  title,
+}: {
+  kindLabel: string;
+  title: string;
+}) {
+  return (
+    <>
+      <span className="flex items-center gap-1.5 text-[10px] font-medium tracking-wide text-sidebar-foreground/60 uppercase">
+        <span className="size-1.5 animate-pulse rounded-full bg-primary" />
+        <span className="truncate">{kindLabel}</span>
+      </span>
+      <span className="truncate text-xs font-medium text-sidebar-foreground">
+        {title}
+      </span>
+    </>
+  );
 }
 
 function TimerCard({
@@ -93,20 +132,13 @@ function TimerCard({
         compact ? "min-w-[9.5rem] flex-1" : "w-full",
       )}
     >
-      <button
-        type="button"
-        className="flex w-full min-w-0 flex-col gap-0.5 text-left disabled:cursor-default"
-        disabled={!item.onOpen}
-        onClick={item.onOpen}
-      >
-        <span className="flex items-center gap-1.5 text-[10px] font-medium tracking-wide text-sidebar-foreground/60 uppercase">
-          <span className="size-1.5 animate-pulse rounded-full bg-primary" />
-          <span className="truncate">{item.kindLabel}</span>
-        </span>
-        <span className="truncate text-xs font-medium text-sidebar-foreground">
-          {item.title}
-        </span>
-      </button>
+      {item.openLink ? (
+        item.openLink
+      ) : (
+        <div className="flex w-full min-w-0 flex-col gap-0.5 text-left">
+          <TimerCardLabel kindLabel={item.kindLabel} title={item.title} />
+        </div>
+      )}
       <div className="mt-2 flex items-center justify-between gap-2">
         <span className="text-sm font-semibold text-sidebar-foreground tabular-nums">
           {elapsed}

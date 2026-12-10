@@ -7,6 +7,8 @@ import {
   type Entity,
   type EntityBrowseView,
   type EntityDeadlineConfig,
+  type EntityDatetimeRestrictionsConfig,
+  type EntityNumberRestrictionsConfig,
   type EntityDependenciesConfig,
   type EntityField,
   type EntityFieldDefaultValue,
@@ -276,6 +278,42 @@ function remapDeadline(
   };
 }
 
+function remapDatetimeRestrictions(
+  config: EntityDatetimeRestrictionsConfig | undefined,
+  fieldIdMap: Map<string, string>,
+): EntityDatetimeRestrictionsConfig | undefined {
+  if (!config) return undefined;
+  return {
+    rules: config.rules.map((rule) => {
+      if (rule.kind !== "notBeforeField") return rule;
+      return {
+        kind: "notBeforeField" as const,
+        fieldId: rule.fieldId
+          ? (mapId(fieldIdMap, rule.fieldId) ?? rule.fieldId)
+          : null,
+      };
+    }),
+  };
+}
+
+function remapNumberRestrictions(
+  config: EntityNumberRestrictionsConfig | undefined,
+  fieldIdMap: Map<string, string>,
+): EntityNumberRestrictionsConfig | undefined {
+  if (!config) return undefined;
+  return {
+    rules: config.rules.map((rule) => {
+      if (rule.kind !== "notAboveField") return rule;
+      return {
+        kind: "notAboveField" as const,
+        fieldId: rule.fieldId
+          ? (mapId(fieldIdMap, rule.fieldId) ?? rule.fieldId)
+          : null,
+      };
+    }),
+  };
+}
+
 function remapField(
   field: EntityField,
   maps: {
@@ -335,6 +373,14 @@ function remapField(
       optionIdMap,
     ),
     deadline: remapDeadline(field.deadline, fieldIdMap),
+    datetimeRestrictions: remapDatetimeRestrictions(
+      field.datetimeRestrictions,
+      fieldIdMap,
+    ),
+    numberRestrictions: remapNumberRestrictions(
+      field.numberRestrictions,
+      fieldIdMap,
+    ),
   };
 }
 

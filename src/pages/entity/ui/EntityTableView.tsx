@@ -19,6 +19,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
 import { useEnsureAutomationTimeHours } from "./use-automation-time-hours";
 import { Switch } from "@/shared/ui/switch";
@@ -136,6 +137,7 @@ import { EntityTableColumnResizeHandle } from "./EntityTableColumnResizeHandle";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { useRecordListChange } from "./use-record-list-change";
 import {
+  applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
   getEntityBrowseFilterFields,
   isEntityFilterActive,
@@ -281,6 +283,8 @@ type EntityTableViewProps = {
   columnResizeMode?: boolean;
   /** Personal hide set (`EntityTableDisplayColumn.id`) from user prefs. */
   hiddenColumnIds?: ReadonlySet<string>;
+  /** Personal prefs: host field ids hidden from the filter bar. */
+  hiddenFilterFieldIds?: ReadonlySet<string>;
 };
 
 function SortIcon({
@@ -391,6 +395,7 @@ function EntityTableViewInner({
   hideFilters = false,
   columnResizeMode = false,
   hiddenColumnIds,
+  hiddenFilterFieldIds,
 }: EntityTableViewProps) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
@@ -535,8 +540,11 @@ function EntityTableViewInner({
     () => roleHiddenFieldIds(role, entity),
     [entity, role],
   );
-  const filterFields = getEntityBrowseFilterFields(entity, role).filter(
-    (field) => field.id !== parentField?.id && field.id !== subgroupField?.id,
+  const filterFields = applyHiddenBrowseFilterFields(
+    getEntityBrowseFilterFields(entity, role).filter(
+      (field) => field.id !== parentField?.id && field.id !== subgroupField?.id,
+    ),
+    hiddenFilterFieldIds,
   );
 
   const [selectionEntityId, setSelectionEntityId] = useState(entity.id);
@@ -1221,6 +1229,7 @@ function EntityTableViewInner({
             entity={entity}
             fields={filterFields}
             entities={entities}
+            scopeRecords={records}
             search={search}
             onSearchChange={setSearch}
             filters={filters}
@@ -1993,18 +2002,19 @@ function EntityTableViewInner({
                                           }
                                         >
                                           {canOpenRelation ? (
-                                            <button
-                                              type="button"
-                                              className="min-w-0 truncate text-left font-medium text-primary underline-offset-2 hover:underline"
-                                              onClick={() =>
+                                            <RecordLink
+                                              entityId={relationTargetId!}
+                                              recordId={primaryId}
+                                              onNavigate={() =>
                                                 onOpenRelation(
                                                   relationTargetId!,
                                                   primaryId,
                                                 )
                                               }
+                                              className="min-w-0 truncate font-medium text-primary underline-offset-2 hover:underline"
                                             >
                                               {primaryLabel}
-                                            </button>
+                                            </RecordLink>
                                           ) : (
                                             <span className="min-w-0 truncate">
                                               {primaryLabel}
@@ -2039,13 +2049,61 @@ function EntityTableViewInner({
                                       {cellTitle}
                                     </a>
                                   ) : isRecordValueDecorated(field) ? (
-                                    <RecordValue
-                                      ctx={valueContext}
-                                      entity={entity}
-                                      record={record}
-                                      field={field}
+                                    index === 0 && onOpenRecord ? (
+                                      <RecordLink
+                                        entityId={entity.id}
+                                        recordId={record.id}
+                                        onNavigate={() => onOpenRecord(record)}
+                                        onClick={(event) =>
+                                          event.stopPropagation()
+                                        }
+                                        className="block min-w-0"
+                                      >
+                                        <RecordValue
+                                          ctx={valueContext}
+                                          entity={entity}
+                                          record={record}
+                                          field={field}
+                                          className={cn(
+                                            "text-[13px]",
+                                            cellTitle !== "—"
+                                              ? resolveDdsAmountToneClass(
+                                                  schemaEntity,
+                                                  record,
+                                                  schemaField,
+                                                )
+                                              : null,
+                                          )}
+                                        />
+                                      </RecordLink>
+                                    ) : (
+                                      <RecordValue
+                                        ctx={valueContext}
+                                        entity={entity}
+                                        record={record}
+                                        field={field}
+                                        className={cn(
+                                          "text-[13px]",
+                                          cellTitle !== "—"
+                                            ? resolveDdsAmountToneClass(
+                                                schemaEntity,
+                                                record,
+                                                schemaField,
+                                              )
+                                            : null,
+                                        )}
+                                      />
+                                    )
+                                  ) : index === 0 && onOpenRecord ? (
+                                    <RecordLink
+                                      entityId={entity.id}
+                                      recordId={record.id}
+                                      onNavigate={() => onOpenRecord(record)}
+                                      onClick={(event) =>
+                                        event.stopPropagation()
+                                      }
                                       className={cn(
-                                        "text-[13px]",
+                                        "block truncate",
                                         cellTitle !== "—"
                                           ? resolveDdsAmountToneClass(
                                               schemaEntity,
@@ -2054,7 +2112,9 @@ function EntityTableViewInner({
                                             )
                                           : null,
                                       )}
-                                    />
+                                    >
+                                      {cellTitle}
+                                    </RecordLink>
                                   ) : (
                                     <span
                                       className={cn(

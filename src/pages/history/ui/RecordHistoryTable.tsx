@@ -12,6 +12,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/table";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import {
   HistoryColumn,
@@ -145,16 +146,19 @@ export function RecordHistoryTable({
                   </TableCell>
                   <TableCell className="px-3 py-2">
                     {exists && eventEntity ? (
-                      <button
-                        type="button"
-                        className="max-w-full truncate text-left font-medium text-primary underline-offset-2 hover:underline"
+                      <RecordLink
+                        entityId={eventEntity.id}
+                        recordId={event.recordId}
                         title={title}
-                        onClick={() =>
-                          onOpenRecord?.(eventEntity.id, event.recordId)
+                        onNavigate={
+                          onOpenRecord
+                            ? () => onOpenRecord(eventEntity.id, event.recordId)
+                            : undefined
                         }
+                        className="max-w-full truncate font-medium text-primary underline-offset-2 hover:underline"
                       >
                         {title}
-                      </button>
+                      </RecordLink>
                     ) : (
                       <span
                         className="block truncate text-muted-foreground"

@@ -8,6 +8,10 @@
  * Same-named relations on the parent (Исполнитель, Компания-заказчик, …) stay
  * empty — the entity field is a free picker from the linked list, not an
  * inherit-from-parent rule.
+ *
+ * Does not run lookup soft-fill / sanitize: linking a Lead must not seed
+ * «Наблюдатель» / «Принимающий» from lead users and must not re-fill them
+ * after the user clears the chip.
  */
 
 import {
@@ -17,17 +21,16 @@ import {
   type Entity,
   type EntityRecord,
 } from "../model/types";
-import { sanitizeEntityRelationDependencies } from "../model/field-value";
 
 export function softFillRelationsFromParentRecord(options: {
   childEntity: Entity;
   childValues: Record<string, string>;
   parentEntity: Entity;
   parentRecord: EntityRecord;
-  entities: readonly Entity[];
+  /** Kept for call-site compatibility; unused (no sanitize / lookup sync). */
+  entities?: readonly Entity[];
 }): Record<string, string> {
-  const { childEntity, childValues, parentEntity, parentRecord, entities } =
-    options;
+  const { childEntity, childValues, parentEntity, parentRecord } = options;
 
   const next = { ...childValues };
   let changed = false;
@@ -45,6 +48,5 @@ export function softFillRelationsFromParentRecord(options: {
     }
   }
 
-  if (!changed) return childValues;
-  return sanitizeEntityRelationDependencies(childEntity, next, entities);
+  return changed ? next : childValues;
 }

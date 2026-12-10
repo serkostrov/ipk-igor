@@ -30,7 +30,10 @@ import {
   isEntityComputedFieldType,
   isEntityRelationGroupsConfigReady,
   isEntityRelationLikeFieldType,
+  asEntityDaysCountField,
+  DaysCountControl,
   ListSelect,
+  shouldRenderDaysCountControl,
   normalizeEntityDecimalInput,
   RelationGroupsFieldControl,
   RelationSelect,
@@ -431,6 +434,15 @@ function isTypeCompatibleSource(
       item.type === "period" || item.type === "text" || item.type === "lookup"
     );
   }
+  if (target.type === "daysCount") {
+    return (
+      item.type === "daysCount" ||
+      item.type === "number" ||
+      item.type === "text" ||
+      item.type === "formula" ||
+      item.type === "lookup"
+    );
+  }
   if (target.type === "time") {
     return (
       item.type === "time" || item.type === "text" || item.type === "lookup"
@@ -447,6 +459,7 @@ function isTypeCompatibleSource(
   if (target.type === "number") {
     return (
       item.type === "number" ||
+      item.type === "daysCount" ||
       item.type === "text" ||
       item.type === "formula" ||
       item.type === "rollup" ||
@@ -474,6 +487,7 @@ function isTypeCompatibleSource(
       item.type === "email" ||
       item.type === "phone" ||
       item.type === "number" ||
+      item.type === "daysCount" ||
       item.type === "datetime" ||
       item.type === "time" ||
       item.type === "list" ||
@@ -1285,6 +1299,47 @@ function ActionValueEditorBody({
             aria-label="Период"
             placeholder="Начало — окончание"
             onChange={(next) => onChange(serializeEntityPeriod(next))}
+          />
+        ) : null}
+        {fromFieldPicker}
+        {fromEntityPicker}
+      </div>
+    );
+  }
+
+  if (shouldRenderDaysCountControl(field, value)) {
+    const daysField = asEntityDaysCountField(field);
+    return (
+      <div className={shellClass}>
+        <ModeSelect
+          className={modeClass}
+          mapping={mapping}
+          value={modeSelectValue}
+          options={[
+            { value: "empty", label: "Очистить" },
+            {
+              value: "custom",
+              label: customModeLabel("Указать дни", "Дни"),
+            },
+            ...sourceModeOptions,
+          ]}
+          onChange={(next) => {
+            if (next === "empty") applyMode("empty", "");
+            else if (next === "custom") {
+              applyMode("custom", mode === "custom" ? value : "");
+            } else {
+              handleSourceModePick(next);
+            }
+          }}
+        />
+        {mode === "custom" ? (
+          <DaysCountControl
+            value={value}
+            config={daysField.daysCount}
+            aria-label="Количество дней"
+            className={valueGrowClass}
+            inputClassName="h-8"
+            onChange={onChange}
           />
         ) : null}
         {fromFieldPicker}

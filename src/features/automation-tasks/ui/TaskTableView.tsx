@@ -17,7 +17,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AppLocationLink, RecordLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
+import { taskLocation } from "@/shared/lib/navigation";
 import { Input } from "@/shared/ui/input";
 import {
   Select,
@@ -73,6 +75,7 @@ import { useSessionUser } from "@/entities/session";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { cn } from "@/shared/lib/cn";
+import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
 import {
   resolveTaskAssigneeName,
   resolveTaskLeadManagerName,
@@ -866,7 +869,9 @@ export function TaskTableView({
                     const leadManager = info?.leadManager ?? null;
                     const entityLabel =
                       entity?.namePlural?.trim() || entity?.name || "—";
-                    const description = task.description.trim();
+                    const description = isEmptyRichText(task.description)
+                      ? ""
+                      : richTextToPlainText(task.description);
                     return (
                       <TableRow
                         key={task.id}
@@ -887,12 +892,15 @@ export function TaskTableView({
                               />
                             )}
                             <div className="min-w-0 flex-1">
-                              <p
-                                className="truncate font-medium tracking-tight text-foreground"
+                              <AppLocationLink
+                                location={taskLocation(task.id)}
+                                onNavigate={() => onOpenTask(task.id)}
+                                onClick={(event) => event.stopPropagation()}
+                                className="block truncate font-medium tracking-tight text-foreground"
                                 title={task.name}
                               >
                                 {task.name}
-                              </p>
+                              </AppLocationLink>
                               {description ? (
                                 <p
                                   className="mt-0.5 truncate text-[11px] leading-snug text-muted-foreground"
@@ -906,17 +914,18 @@ export function TaskTableView({
                         </TableCell>
                         <TableCell className="px-3 py-2.5">
                           {recordTitle && onOpenRecord ? (
-                            <button
-                              type="button"
-                              className="block max-w-full truncate text-left font-medium text-primary underline-offset-2 hover:underline"
+                            <RecordLink
+                              entityId={task.entityId}
+                              recordId={task.recordId}
                               title={recordTitle}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                onOpenRecord(task.entityId, task.recordId);
-                              }}
+                              onNavigate={() =>
+                                onOpenRecord(task.entityId, task.recordId)
+                              }
+                              onClick={(event) => event.stopPropagation()}
+                              className="block max-w-full truncate font-medium text-primary underline-offset-2 hover:underline"
                             >
                               {recordTitle}
-                            </button>
+                            </RecordLink>
                           ) : (
                             <span
                               className="block truncate text-muted-foreground"

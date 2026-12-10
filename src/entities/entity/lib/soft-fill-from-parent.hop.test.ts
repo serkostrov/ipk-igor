@@ -178,6 +178,71 @@ function main() {
     "company stays empty for free pick",
   );
 
+  // Lead → Task: parent Users must not land in watcher / accepter.
+  const leads = entity({
+    id: "entity-leads",
+    name: "Лиды",
+    fields: [
+      field({
+        id: "field-lead-manager",
+        name: "Ответственный",
+        type: "relation",
+        relationEntityId: users.id,
+      }),
+    ],
+  });
+  const leadTasks = entity({
+    id: "entity-lead-tasks",
+    name: "Задачи",
+    fields: [
+      field({
+        id: "field-task-lead",
+        name: "Лид",
+        type: "relation",
+        relationEntityId: leads.id,
+      }),
+      field({
+        id: "field-task-watcher",
+        name: "Наблюдатель",
+        type: "relation",
+        relationEntityId: users.id,
+        relationMultiple: true,
+      }),
+      field({
+        id: "field-task-accepter",
+        name: "Принимающий",
+        type: "relation",
+        relationEntityId: users.id,
+      }),
+    ],
+  });
+  const lead = record("lead-1", {
+    "field-lead-manager": serializeEntityRelationIds(["user-sysadmin"]),
+  });
+  const fromLead = softFillRelationsFromParentRecord({
+    childEntity: leadTasks,
+    childValues: {
+      "field-task-lead": "",
+      "field-task-watcher": "",
+      "field-task-accepter": "",
+    },
+    parentEntity: leads,
+    parentRecord: lead,
+    entities: [users, leads, leadTasks],
+  });
+  assert(
+    parseEntityRelationIds(fromLead["field-task-lead"]).join() === "lead-1",
+    "lead link is soft-filled",
+  );
+  assert(
+    parseEntityRelationIds(fromLead["field-task-watcher"]).length === 0,
+    "watcher stays empty when creating from lead",
+  );
+  assert(
+    parseEntityRelationIds(fromLead["field-task-accepter"]).length === 0,
+    "accepter stays empty when creating from lead",
+  );
+
   console.log("soft-fill-from-parent.hop.test.ts: ok");
 }
 

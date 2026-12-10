@@ -1,10 +1,10 @@
 export const PAYMENT_TABLE_COLUMNS = [
   { key: "dueDate", label: "План. дата", width: 112 },
   { key: "contract", label: "Договор", width: 224 },
-  { key: "stage", label: "Этап", width: 224 },
+  { key: "stage", label: "Этап / заявка", width: 224 },
   { key: "legal", label: "Юрлицо", width: 176 },
   { key: "counterparty", label: "Контрагент", width: 192 },
-  { key: "kind", label: "Тип", width: 112 },
+  { key: "kind", label: "Тип", width: 140 },
   { key: "acceptance", label: "Приёмка", width: 128 },
   { key: "deferral", label: "Отсрочка", width: 128 },
   { key: "plan", label: "План", width: 192 },
@@ -15,7 +15,7 @@ export const PAYMENT_TABLE_COLUMNS = [
   { key: "overdue", label: "Просрочка, дн.", width: 128 },
   { key: "status", label: "Статус", width: 160 },
   { key: "operations", label: "Операции ДДС", width: 224 },
-  { key: "receive", label: "Поступление", width: 140 },
+  { key: "receive", label: "Операция", width: 140 },
 ] as const;
 
 export const tableHeadClass =
