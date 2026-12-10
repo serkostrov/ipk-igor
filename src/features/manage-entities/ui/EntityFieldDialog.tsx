@@ -35,6 +35,7 @@ import {
   ConditionBuilder,
   DEFAULT_ENTITY_FIELD_GROUP,
   ENTITY_FIELD_TYPE_GROUPS,
+  createDefaultDaysCountConfig,
   getEntityFieldDisplayName,
   getEntityFieldTypeLabel,
   getEntityListSourceCandidates,
@@ -44,6 +45,7 @@ import {
   isEntityNameField,
   isEntityNumericFieldType,
   isEntityUnitFieldType,
+  isRelationAutofillTargetField,
   isSystemEntityField,
   normalizeEntitySumFieldIds,
   getEntityRelationTargetId,
@@ -85,12 +87,16 @@ import {
 } from "@/shared/ui/setting-controls";
 import { TemplateFieldInput } from "@/features/manage-automations/ui/TemplateFieldInput";
 import { DeadlineSettings } from "./DeadlineSettings";
+import { DatetimeRestrictionsSettings } from "./DatetimeRestrictionsSettings";
+import { NumberRestrictionsSettings } from "./NumberRestrictionsSettings";
 import {
   DefaultValueSettings,
   MANUAL_COMPUTED_DESCRIPTION,
 } from "./DefaultValueSettings";
+import { DaysCountSettings } from "./DaysCountSettings";
 import { FormulaSettings } from "./FormulaSettings";
 import { LookupSettings } from "./LookupSettings";
+import { FieldAutofillFromSettings } from "./FieldAutofillFromSettings";
 import { RelationFilterSettings } from "./RelationFilterSettings";
 import { RelationGroupsSettings } from "./RelationGroupsSettings";
 import {
@@ -146,7 +152,7 @@ export type EntityFieldFormData = {
    * Empty — titles are entered per record.
    */
   nameTemplate: string;
-  /** Formula, rollup, lookup, default value, relation filter, deadline… */
+  /** Formula, rollup, lookup, default value, relation filter, deadline, restrictions… */
   settings: EntityFieldTypeSettings;
 };
 
@@ -1716,6 +1722,73 @@ function EntityFieldForm({
             (type === "belonging" ? (entityId ?? "") : relationEntityId),
         ) ?? null)
       : null;
+  /** Draft of the field under edit — for autofill source compatibility. */
+  const autofillDestinationDraft = useMemo((): EntityField => {
+    const base: EntityField =
+      field ??
+      ({
+        id: "__draft__",
+        name: "Поле",
+        type: effectiveType,
+        hint: "",
+        group: "",
+        tabId: "overview",
+        required: false,
+        locked: false,
+        systemKey: null,
+        showInTable: false,
+        showInFilters: false,
+        showOnRecord: true,
+        showOnCreate: true,
+        visibilityConditions: [],
+        includeInTotal: false,
+        tableOrder: 0,
+        tableWidthPercent: null,
+        relationEntityId: null,
+        relationMultiple: false,
+        relationSpawnPerUser: false,
+        relationCascadeDelete: false,
+        unitSuffix: null,
+        decimals: 2,
+        sumFieldIds: [],
+        listOptions: [],
+        listSourceFieldId: null,
+        listFixed: false,
+        listMultiple: false,
+        listAllowOther: false,
+        listDependsOnFieldId: null,
+        listUseColors: true,
+        listShowEmptyValue: true,
+        datetimeWithTime: false,
+        booleanInline: false,
+        colSpan: 1,
+        rowSpan: 1,
+      } satisfies EntityField);
+    return {
+      ...base,
+      name: name.trim() || base.name,
+      type: effectiveType,
+      relationEntityId:
+        effectiveType === "belonging"
+          ? (entityId ?? null)
+          : effectiveType === "relation"
+            ? relationEntityId.trim() || null
+            : base.relationEntityId,
+      allowManualInput: typeSettings.allowManualInput ? true : undefined,
+    };
+  }, [
+    effectiveType,
+    entityId,
+    field,
+    name,
+    relationEntityId,
+    typeSettings.allowManualInput,
+  ]);
+  const showAutofillFrom =
+    !isNameField &&
+    !systemBindingLocked &&
+    currentEntity != null &&
+    isRelationAutofillTargetField(autofillDestinationDraft, null);
   const listDefaultOptions =
     field?.type === "list" &&
     listSourceFieldId === (field.listSourceFieldId ?? "")
@@ -1943,6 +2016,9 @@ function EntityFieldForm({
       return;
     }
     setType(resolved);
+    if (resolved === "daysCount" && typeSettings.daysCount == null) {
+      patchTypeSettings({ daysCount: createDefaultDaysCountConfig() });
+    }
     if (resolved !== "number") {
       setUseAsSum(false);
       setSumFieldIds([]);
@@ -2032,6 +2108,7 @@ function EntityFieldForm({
     patchTypeSettings({
       defaultValue: null,
       relationFilter: null,
+      relationAutofill: null,
     });
   }
 
@@ -2363,6 +2440,12 @@ function EntityFieldForm({
                     onChange={setDecimals}
                   />
                 ) : null}
+                {type === "daysCount" ? (
+                  <DaysCountSettings
+                    value={typeSettings.daysCount}
+                    onChange={(daysCount) => patchTypeSettings({ daysCount })}
+                  />
+                ) : null}
                 {type === "lookup" ? (
                   <LookupSettings
                     entity={currentEntity}
@@ -2516,6 +2599,17 @@ function EntityFieldForm({
                     onCheckedChange={setIncludeInTotal}
                   />
                 ) : null}
+                {effectiveType === "number" ? (
+                  <NumberRestrictionsSettings
+                    entity={currentEntity}
+                    entities={entities}
+                    fieldId={field?.id ?? null}
+                    value={typeSettings.numberRestrictions}
+                    onChange={(numberRestrictions) =>
+                      patchTypeSettings({ numberRestrictions })
+                    }
+                  />
+                ) : null}
                 {type === "formula" ? (
                   <SettingSwitch
                     id="entity-field-formula-show-on-create"
@@ -2578,6 +2672,12 @@ function EntityFieldForm({
                           )
                         : decimals
                     }
+                    daysCountConfig={
+                      defaultValueControlType === "daysCount"
+                        ? (lookupDefaultTarget?.field.daysCount ??
+                          typeSettings.daysCount)
+                        : null
+                    }
                     relationOptions={computedDefaultRelationOptions}
                     relationMultiple={
                       defaultValueControlType === "belonging"
@@ -2609,6 +2709,17 @@ function EntityFieldForm({
                     onChange={(deadline) => patchTypeSettings({ deadline })}
                   />
                 ) : null}
+                {isDatetimeType ? (
+                  <DatetimeRestrictionsSettings
+                    entity={currentEntity}
+                    entities={entities}
+                    fieldId={field?.id ?? null}
+                    value={typeSettings.datetimeRestrictions}
+                    onChange={(datetimeRestrictions) =>
+                      patchTypeSettings({ datetimeRestrictions })
+                    }
+                  />
+                ) : null}
                 {effectiveType === "boolean" ? (
                   <SettingSwitch
                     id="entity-field-boolean-inline"
@@ -2630,6 +2741,7 @@ function EntityFieldForm({
                     listAllowOther={field?.listAllowOther ?? false}
                     listUseColors={listPresentation?.listUseColors ?? false}
                     decimals={decimals}
+                    daysCountConfig={typeSettings.daysCount}
                     relationOptions={relationDefaultOptions}
                     relationMultiple={
                       effectiveType === "belonging" ? false : relationMultiple
@@ -2640,6 +2752,18 @@ function EntityFieldForm({
                     value={typeSettings.defaultValue}
                     onChange={(defaultValue) =>
                       patchTypeSettings({ defaultValue })
+                    }
+                  />
+                ) : null}
+                {showAutofillFrom && currentEntity ? (
+                  <FieldAutofillFromSettings
+                    entity={currentEntity}
+                    field={autofillDestinationDraft}
+                    fieldId={field?.id ?? null}
+                    entities={entities}
+                    value={typeSettings.autofillFrom}
+                    onChange={(autofillFrom) =>
+                      patchTypeSettings({ autofillFrom })
                     }
                   />
                 ) : null}

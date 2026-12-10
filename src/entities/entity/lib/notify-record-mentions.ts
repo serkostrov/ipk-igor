@@ -1,4 +1,5 @@
 import { createNotification } from "@/entities/notification";
+import { richTextToPlainText } from "@/shared/lib/rich-text";
 import type { Entity, EntityTabRecordMention } from "../model/types";
 import {
   extractNewMentionedUserIds,
@@ -27,9 +28,11 @@ export async function notifyRecordMentions(
   input: NotifyRecordMentionsInput,
 ): Promise<void> {
   const users = listMentionableUsers(input.entities);
+  const plainText = richTextToPlainText(input.text);
+  const previousPlain = richTextToPlainText(input.previousText ?? "");
   const newIds = extractNewMentionedUserIds(
-    input.previousText ?? "",
-    input.text,
+    previousPlain,
+    plainText,
     users,
     input.previousMentions,
     input.mentions,
@@ -37,7 +40,7 @@ export async function notifyRecordMentions(
   if (newIds.length === 0) return;
 
   const authorId = input.authorId?.trim() || null;
-  const preview = input.text.trim().slice(0, 160);
+  const preview = plainText.trim().slice(0, 160);
   const where = input.entityName?.trim()
     ? `в «${input.entityName.trim()}»`
     : "в записи";

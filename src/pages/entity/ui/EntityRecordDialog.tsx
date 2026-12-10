@@ -36,6 +36,7 @@ import {
   applyEntityScheduleFieldSync,
   clearSiblingAllowManualFormulaValues,
   computeAllowManualFormulaSoftFill,
+  getEntityRecordDialogTexts,
   reconcileEntityScheduleValues,
   resolveEntityScheduleFields,
   isEntityComputedAutoValueEmpty,
@@ -69,6 +70,7 @@ import {
 } from "@/entities/access";
 import {
   isDdsOperationsEntity,
+  notifyPaymentCalendarDdsChanged,
   PaymentPlanLinkSection,
   savePaymentPlanLinks,
   validatePaymentPlanLinks,
@@ -107,6 +109,11 @@ type EntityRecordDialogProps = {
   requireAccountPassword?: boolean;
   /** When editing a Users account — optional password reset field. */
   allowAccountPasswordReset?: boolean;
+  /**
+   * Off for a form whose save is not the record's own (a DDS correction): the
+   * plan links belong to the record on screen, not to what the save creates.
+   */
+  showPlanLinks?: boolean;
   onOpenRelation?: (entityId: string, recordId: string) => void;
   onSubmit?: (
     values: Record<string, string>,
@@ -234,6 +241,7 @@ function EntityRecordForm({
   submitLabel,
   requireAccountPassword = false,
   allowAccountPasswordReset = false,
+  showPlanLinks = true,
   onOpenRelation,
   onCancel,
   onSubmit,
@@ -250,6 +258,7 @@ function EntityRecordForm({
   submitLabel?: string;
   requireAccountPassword?: boolean;
   allowAccountPasswordReset?: boolean;
+  showPlanLinks?: boolean;
   onOpenRelation?: (entityId: string, recordId: string) => void;
   onCancel: () => void;
   onSubmit: (
@@ -307,23 +316,26 @@ function EntityRecordForm({
         baseValues[field.id] = normalizeEntityFieldInputValue(field, preset);
       }
     }
-    const sanitized = sanitizeEntityRelationDependencies(
-      entity,
-      baseValues,
-      entities,
-    );
-    // «ГИП» manager/performer overlay is async — applied via effect below.
+    // Parent link first (Lead / host record), then sanitize. Skip lookup
+    // soft-fill when creating under a parent so «Наблюдатель» / «Принимающий»
+    // stay empty and clearable — not re-seeded from the lead's users.
     const withParent = softFillParent
       ? softFillRelationsFromParentRecord({
           childEntity: entity,
-          childValues: sanitized,
+          childValues: baseValues,
           parentEntity: softFillParent.entity,
           parentRecord: softFillParent.record,
           entities,
         })
-      : sanitized;
+      : baseValues;
+    const sanitized = sanitizeEntityRelationDependencies(
+      entity,
+      withParent,
+      entities,
+      softFillParent ? { syncLookups: false } : undefined,
+    );
     // Defaults often set start (today) + duration — fill «Срок (план)» immediately.
-    const scheduled = reconcileEntityScheduleValues(entity, withParent);
+    const scheduled = reconcileEntityScheduleValues(entity, sanitized);
     // Create + createUpload: seed Files-tab folders so upload resolves by name.
     if (!record) return seedCreateUploadValues(entity, scheduled);
     return scheduled;
@@ -393,6 +405,7 @@ function EntityRecordForm({
     presetPlanLinks ?? null,
   );
   const isDdsOperation = isDdsOperationsEntity(entity);
+  const usesPlanLinks = isDdsOperation && showPlanLinks;
   const formulaSoftFill = useMemo(
     () =>
       computeAllowManualFormulaSoftFill({
@@ -523,6 +536,10 @@ function EntityRecordForm({
   }, [bodyFields, entity.fieldGroups, isSubEntity, isInternal, isEdit]);
   const entityLabel =
     entity.name.trim() || entity.namePlural.trim() || "Без названия";
+  const dialogTexts = getEntityRecordDialogTexts(
+    entity,
+    isEdit ? "edit" : "create",
+  );
 
   function setValue(fieldId: string, value: string) {
     const changedField = entity.fields.find((field) => field.id === fieldId);
@@ -567,6 +584,23 @@ function EntityRecordForm({
     }
   }
 
+  function applyValues(next: Record<string, string>) {
+    let computedNext = next;
+    if (softFillParent) {
+      computedNext = softFillRelationsFromParentRecord({
+        childEntity: entity,
+        childValues: next,
+        parentEntity: softFillParent.entity,
+        parentRecord: softFillParent.record,
+        entities,
+      });
+    }
+    setValues(computedNext);
+    if (softFillParent) {
+      overlayGipDepartmentUsers(computedNext, null);
+    }
+  }
+
   function renderField(field: EntityField) {
     const parentField = getEntityListParentField(entity, field);
     const parentValue = parentField ? values[parentField.id] : undefined;
@@ -595,6 +629,7 @@ function EntityRecordForm({
         value={displayValues[field.id] ?? ""}
         values={displayValues}
         onChange={(value) => setValue(field.id, value)}
+        onApplyValues={applyValues}
         listOptions={listOptions}
         listDisabled={listDisabled}
         listDisabledHint={listDisabledHint}
@@ -615,16 +650,12 @@ function EntityRecordForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>
-          {titleOverride ?? (isEdit ? "Редактировать запись" : "Новая запись")}
-        </DialogTitle>
+        <DialogTitle>{titleOverride ?? dialogTexts.title}</DialogTitle>
         {titleOverride ? null : (
           <DialogDescription>
-            {isEdit
-              ? `Измените поля сущности «${entityLabel}».`
-              : needsPassword
-                ? `Создайте аккаунт «${entityLabel}» — запись и вход в систему.`
-                : `Заполните поля сущности «${entityLabel}».`}
+            {needsPassword
+              ? `Создайте аккаунт «${entityLabel}» — запись и вход в систему.`
+              : dialogTexts.description}
           </DialogDescription>
         )}
       </DialogHeader>
@@ -702,7 +733,7 @@ function EntityRecordForm({
             );
           })}
 
-        {isDdsOperation ? (
+        {usesPlanLinks ? (
           <PaymentPlanLinkSection
             entity={entity}
             recordId={draftRecordId}
@@ -797,7 +828,7 @@ function EntityRecordForm({
             setPending(true);
             setSubmitError(null);
             try {
-              if (isDdsOperation && (planLinks || isEdit)) {
+              if (usesPlanLinks && (planLinks || isEdit)) {
                 const error = await validatePaymentPlanLinks(
                   planForm,
                   planLinks,
@@ -810,7 +841,7 @@ function EntityRecordForm({
               if (createdBeforeLinkRetry)
                 await updateEntityRecord(entity.id, draftRecordId, nextValues);
               else await onSubmit(nextValues, meta);
-              if (isDdsOperation && planLinks) {
+              if (usesPlanLinks && planLinks) {
                 try {
                   await savePaymentPlanLinks(planForm, planLinks);
                 } catch (error: unknown) {
@@ -820,6 +851,9 @@ function EntityRecordForm({
                     { cause: error },
                   );
                 }
+              }
+              if (isDdsOperation) {
+                notifyPaymentCalendarDdsChanged();
               }
               onCancel();
             } catch (error: unknown) {
@@ -853,6 +887,7 @@ export function EntityRecordDialog({
   submitLabel,
   requireAccountPassword = false,
   allowAccountPasswordReset = false,
+  showPlanLinks = true,
   onOpenRelation,
   onSubmit,
 }: EntityRecordDialogProps) {
@@ -879,6 +914,7 @@ export function EntityRecordDialog({
             submitLabel={submitLabel}
             requireAccountPassword={requireAccountPassword}
             allowAccountPasswordReset={allowAccountPasswordReset}
+            showPlanLinks={showPlanLinks}
             onOpenRelation={onOpenRelation}
             onCancel={() => onOpenChange(false)}
             onSubmit={async (values, meta) => {

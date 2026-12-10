@@ -1,7 +1,10 @@
 import { FunctionsHttpError } from "@supabase/supabase-js";
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import type { EntityRecord } from "../model/types";
-import { normalizeEntityRecord } from "../lib/parse-entity-config";
+import {
+  coerceStoredFieldValue,
+  normalizeEntityRecord,
+} from "../lib/parse-entity-config";
 import {
   SYSTEM_USERS_ENTITY_ID,
   SYSTEM_USERS_FIELD_EMAIL_ID,
@@ -30,8 +33,8 @@ function parseFieldValues(value: unknown): Record<string, string> {
   }
   const values: Record<string, string> = {};
   for (const [key, item] of Object.entries(value)) {
-    if (typeof item === "string") values[key] = item;
-    else if (item != null) values[key] = String(item);
+    if (item == null) continue;
+    values[key] = coerceStoredFieldValue(item);
   }
   return values;
 }

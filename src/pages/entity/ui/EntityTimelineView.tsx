@@ -10,6 +10,7 @@ import {
   formatRecordFieldValue,
   getEntityFieldValueKind,
   getEntityListOption,
+  getEntityTimelineRowsLabel,
   getEntityTimelineSetup,
   getRecordFieldIds,
   getRecordFieldNumber,
@@ -17,13 +18,9 @@ import {
   resolveRelationRecordLabel,
   useEntityConfig,
   type Entity,
+  type EntityField,
   type EntityRecord,
 } from "@/entities/entity";
-import {
-  DdsWalletTimelinePeriodBalances,
-  DdsWalletTimelineSection,
-  resolveDdsWalletSummarySetup,
-} from "@/features/hardcode";
 import {
   buildTimelineGroups,
   getTimelineColumns,
@@ -40,6 +37,7 @@ import {
 } from "../lib/timeline-layout";
 import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
+  applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
   getEntityBrowseFilterFields,
   recordMatchesFilters,
@@ -51,16 +49,6 @@ import { TimelineGroupRecordsDialog } from "./TimelineGroupRecordsDialog";
 
 /** Stable identity for the loading fallback so downstream memos don't churn. */
 const EMPTY_TIMELINE_GROUPS: TimelineGroup[] = [];
-
-function filtersWithoutField(
-  filters: EntityFiltersState,
-  fieldId: string,
-): EntityFiltersState {
-  if (!(fieldId in filters)) return filters;
-  const next = { ...filters };
-  delete next[fieldId];
-  return next;
-}
 
 const ROW_HEIGHT = 28;
 const HEADER_ROW = 24;
@@ -179,6 +167,7 @@ export function EntityTimelineView({
   onConfigure,
   headerSlot,
   className,
+  hiddenFilterFieldIds,
 }: {
   entity: Entity;
   records: EntityRecord[];
@@ -189,6 +178,8 @@ export function EntityTimelineView({
   /** Optional chrome above the grid (below filters). */
   headerSlot?: ReactNode;
   className?: string;
+  /** Personal prefs: host field ids hidden from the filter bar. */
+  hiddenFilterFieldIds?: ReadonlySet<string>;
 }) {
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
@@ -202,6 +193,7 @@ export function EntityTimelineView({
   const [expandedRowIds, setExpandedRowIds] = useState(() => new Set<string>());
   const scrollRef = useRef<HTMLDivElement>(null);
   const didScrollToToday = useRef(false);
+  const listWidth = LIST_WIDTH;
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<EntityFiltersState>({});
   const [browse, setBrowse] = useState<{
@@ -215,8 +207,12 @@ export function EntityTimelineView({
     [entity, role],
   );
   const filterFields = useMemo(
-    () => getEntityBrowseFilterFields(entity, role),
-    [entity, role],
+    () =>
+      applyHiddenBrowseFilterFields(
+        getEntityBrowseFilterFields(entity, role),
+        hiddenFilterFieldIds,
+      ),
+    [entity, hiddenFilterFieldIds, role],
   );
 
   const filteredRecords = useMemo(
@@ -248,45 +244,6 @@ export function EntityTimelineView({
       valueContext,
     ],
   );
-
-  const ddsWalletSetup = useMemo(
-    () => resolveDdsWalletSummarySetup(entity, entities),
-    [entity, entities],
-  );
-
-  const ddsWalletHistoryRecords = useMemo(() => {
-    if (!ddsWalletSetup) return [];
-    const historyFilters = filtersWithoutField(
-      filters,
-      ddsWalletSetup.cashFlow.dateFieldId,
-    );
-    return records.filter(
-      (record) =>
-        recordMatchesSearch(
-          valueContext,
-          entity,
-          record,
-          search,
-          hiddenFieldIds,
-        ) &&
-        recordMatchesFilters(
-          valueContext,
-          entity,
-          record,
-          filterFields,
-          historyFilters,
-        ),
-    );
-  }, [
-    ddsWalletSetup,
-    entity,
-    filterFields,
-    filters,
-    hiddenFieldIds,
-    records,
-    search,
-    valueContext,
-  ]);
 
   const groupsValue = useAsyncValue(
     () =>
@@ -322,12 +279,12 @@ export function EntityTimelineView({
     );
     if (todayIndex < 0) return;
     const target =
-      LIST_WIDTH +
+      listWidth +
       todayIndex * TIMELINE_COLUMN_WIDTH -
       Math.max(root.clientWidth * 0.35, TIMELINE_COLUMN_WIDTH * 2);
     root.scrollLeft = Math.max(0, target);
     didScrollToToday.current = true;
-  }, [columns, range.today]);
+  }, [columns, listWidth, range.today]);
 
   if (!setup) {
     return (
@@ -362,6 +319,15 @@ export function EntityTimelineView({
   }
 
   const timelineSetup = setup;
+  const numberLabelField =
+    timelineSetup.labelField &&
+    getEntityFieldValueKind(
+      entity,
+      timelineSetup.labelField,
+      valueContext.entities,
+    ) === "number"
+      ? timelineSetup.labelField
+      : null;
   const chartWidth = columns.length * TIMELINE_COLUMN_WIDTH;
   const headerHeight = monthBands.length > 0 ? HEADER_ROW * 2 : HEADER_ROW;
 
@@ -420,6 +386,10 @@ export function EntityTimelineView({
     return resolveRelationRecordLabel(entity, record.id) ?? "Без названия";
   }
 
+  function formatAmount(field: EntityField, value: number) {
+    return formatEntityFieldScalarValue(field, String(value));
+  }
+
   function cellLabel(record: EntityRecord) {
     const field = timelineSetup.labelField;
     if (!field) return recordTitle(record);
@@ -427,15 +397,16 @@ export function EntityTimelineView({
     return text === "—" ? recordTitle(record) : text;
   }
 
-  function groupCellLabel(items: TimelineItem[], column: TimelineSegment) {
+  /** Text of a cell with grouped records; its title is the exact amount. */
+  function groupCellText(
+    items: TimelineItem[],
+    column: TimelineSegment,
+  ): { label: string; title: string } | null {
     const inColumn = items.filter((item) => timelineItemInColumn(item, column));
     if (inColumn.length === 0) return null;
 
-    const field = timelineSetup.labelField;
-    if (
-      field &&
-      getEntityFieldValueKind(entity, field, valueContext.entities) === "number"
-    ) {
+    const field = numberLabelField;
+    if (field) {
       let sum = 0;
       let any = false;
       for (const item of inColumn) {
@@ -450,14 +421,17 @@ export function EntityTimelineView({
         any = true;
       }
       if (!any) return null;
-      const formatted = formatEntityFieldScalarValue(field, String(sum));
-      return formatted === "—" ? null : formatted;
+      const label = formatAmount(field, sum);
+      if (label === "—") return null;
+      return { label, title: label };
     }
 
     if (inColumn.length === 1) {
-      return cellLabel(inColumn[0]!.record);
+      const label = cellLabel(inColumn[0]!.record);
+      return { label, title: label };
     }
-    return String(inColumn.length);
+    const count = String(inColumn.length);
+    return { label: count, title: count };
   }
 
   function groupCellColor(items: TimelineItem[], column: TimelineSegment) {
@@ -499,6 +473,7 @@ export function EntityTimelineView({
           entity={entity}
           fields={filterFields}
           entities={entities}
+          scopeRecords={records}
           search={search}
           onSearchChange={setSearch}
           filters={filters}
@@ -510,16 +485,16 @@ export function EntityTimelineView({
         ref={scrollRef}
         className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs"
       >
-        <div className="relative" style={{ width: LIST_WIDTH + chartWidth }}>
+        <div className="relative" style={{ width: listWidth + chartWidth }}>
           <div
             className="sticky top-0 z-20 flex border-b border-border bg-card"
             style={{ height: headerHeight }}
           >
             <div
               className="sticky left-0 z-30 flex h-full shrink-0 items-center border-r border-border bg-card px-3 text-[11px] font-semibold leading-none tracking-wide text-muted-foreground uppercase shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]"
-              style={{ width: LIST_WIDTH }}
+              style={{ width: listWidth }}
             >
-              Записи
+              {getEntityTimelineRowsLabel(entity)}
             </div>
             <div className="relative shrink-0" style={{ width: chartWidth }}>
               {monthBands.map((month) => {
@@ -578,24 +553,6 @@ export function EntityTimelineView({
           </div>
 
           <div className="relative">
-            {ddsWalletSetup ? (
-              <DdsWalletTimelineSection
-                metric="opening"
-                title="Остаток на начало периода"
-                entity={entity}
-                historyRecords={ddsWalletHistoryRecords}
-                columns={columns}
-                listWidth={LIST_WIDTH}
-                chartWidth={chartWidth}
-                columnWidth={TIMELINE_COLUMN_WIDTH}
-                rowHeight={ROW_HEIGHT}
-                isWeekendColumn={
-                  scale === "day"
-                    ? (column) => isWeekendDayNumber(column.start)
-                    : undefined
-                }
-              />
-            ) : null}
             {rows.map((row) => {
               if (row.kind === "group") {
                 const tint =
@@ -627,6 +584,7 @@ export function EntityTimelineView({
                   >
                     <button
                       type="button"
+                      data-timeline-row-label
                       className={cn(
                         "sticky left-0 z-10 flex h-full shrink-0 items-center gap-1.5 border-r border-border pr-2 text-left shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]",
                         ROW_LABEL_CLASS,
@@ -637,7 +595,7 @@ export function EntityTimelineView({
                           "hover:bg-muted/40 hover:text-foreground",
                       )}
                       style={{
-                        width: LIST_WIDTH,
+                        width: listWidth,
                         paddingLeft: 8 + row.depth * 14,
                         ...(tint
                           ? {
@@ -648,6 +606,7 @@ export function EntityTimelineView({
                       aria-expanded={
                         row.expandable ? !row.collapsed : undefined
                       }
+                      title={row.label}
                       onClick={() => {
                         if (row.expandable) {
                           toggleGroup(row.key, row.groupKind);
@@ -666,7 +625,10 @@ export function EntityTimelineView({
                       ) : (
                         <span className="size-3.5 shrink-0" aria-hidden />
                       )}
-                      <span className="min-w-0 flex-1 truncate leading-none">
+                      <span
+                        data-timeline-row-label-text
+                        className="min-w-0 flex-1 truncate leading-none"
+                      >
                         {row.label}
                       </span>
                     </button>
@@ -678,7 +640,8 @@ export function EntityTimelineView({
                         const inColumn = row.items.filter((item) =>
                           timelineItemInColumn(item, column),
                         );
-                        const label = groupCellLabel(row.items, column);
+                        const cell = groupCellText(row.items, column);
+                        const label = cell?.label ?? null;
                         const color =
                           row.groupKind === "row"
                             ? (groupCellColor(row.items, column) ??
@@ -709,11 +672,11 @@ export function EntityTimelineView({
                             )}
                             style={{ width: TIMELINE_COLUMN_WIDTH }}
                           >
-                            {label ? (
+                            {cell ? (
                               <CellValue
-                                label={label}
+                                label={cell.label}
                                 color={color}
-                                title={label}
+                                title={cell.title}
                                 onClick={openGroupCell}
                               />
                             ) : null}
@@ -744,7 +707,7 @@ export function EntityTimelineView({
                       ROW_LABEL_CLASS,
                     )}
                     style={{
-                      width: LIST_WIDTH,
+                      width: listWidth,
                       paddingLeft: 8 + row.depth * 14,
                     }}
                     title={title}
@@ -784,22 +747,6 @@ export function EntityTimelineView({
                 </div>
               );
             })}
-            {ddsWalletSetup ? (
-              <DdsWalletTimelinePeriodBalances
-                entity={entity}
-                historyRecords={ddsWalletHistoryRecords}
-                columns={columns}
-                listWidth={LIST_WIDTH}
-                chartWidth={chartWidth}
-                columnWidth={TIMELINE_COLUMN_WIDTH}
-                rowHeight={ROW_HEIGHT}
-                isWeekendColumn={
-                  scale === "day"
-                    ? (column) => isWeekendDayNumber(column.start)
-                    : undefined
-                }
-              />
-            ) : null}
           </div>
         </div>
       </div>

@@ -1,15 +1,12 @@
-import {
-  useMemo,
-  useRef,
-  useState,
-  type KeyboardEvent,
-  type TextareaHTMLAttributes,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Editor } from "@tiptap/react";
 import { cn } from "@/shared/lib/cn";
-import { Textarea } from "@/shared/ui/textarea";
 import { getPersonInitials } from "@/shared/lib/person";
 import {
-  applyMentionInsertion,
+  RichTextEditor,
+  type RichTextEditorHandle,
+} from "@/shared/ui/rich-text-editor";
+import {
   filterMentionableUsers,
   findActiveMentionQuery,
   listMentionableUsers,
@@ -17,17 +14,42 @@ import {
 } from "../lib/record-mentions";
 import type { Entity } from "../model/types";
 
-type RecordMentionTextareaProps = Omit<
-  TextareaHTMLAttributes<HTMLTextAreaElement>,
-  "value" | "onChange"
-> & {
+type RecordMentionTextareaProps = {
   value: string;
   onChange: (value: string) => void;
   entities: readonly Entity[];
+  className?: string;
+  editorClassName?: string;
+  placeholder?: string;
+  disabled?: boolean;
+  autoFocus?: boolean;
+  id?: string;
+  submitHint?: boolean;
+  hint?: string | null;
+  toolbar?: boolean;
+  onKeyDown?: (event: KeyboardEvent) => void;
 };
 
+function readActiveMention(editor: Editor) {
+  const { $from } = editor.state.selection;
+  if (!$from.parent.isTextblock) return null;
+  const textBefore = $from.parent.textBetween(
+    0,
+    $from.parentOffset,
+    undefined,
+    "\n",
+  );
+  const active = findActiveMentionQuery(textBefore, textBefore.length);
+  if (!active) return null;
+  return {
+    ...active,
+    from: $from.start() + active.start,
+    to: $from.pos,
+  };
+}
+
 /**
- * Textarea with `@имя` autocomplete against system users.
+ * Rich-text composer with `@имя` autocomplete against system users.
  * Pick from the list to insert a stable full-name mention.
  */
 export function RecordMentionTextarea({
@@ -35,47 +57,77 @@ export function RecordMentionTextarea({
   onChange,
   entities,
   className,
+  editorClassName,
   onKeyDown,
+  submitHint = true,
+  hint,
+  toolbar = true,
   ...rest
 }: RecordMentionTextareaProps) {
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const [caret, setCaret] = useState(0);
+  const editorRef = useRef<RichTextEditorHandle>(null);
+  const [editor, setEditor] = useState<Editor | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [mention, setMention] = useState<{
+    start: number;
+    query: string;
+    from: number;
+    to: number;
+  } | null>(null);
 
   const users = useMemo(() => listMentionableUsers(entities), [entities]);
-  const active = useMemo(
-    () => findActiveMentionQuery(value, caret),
-    [value, caret],
-  );
   const suggestions = useMemo(
     () =>
-      active ? filterMentionableUsers(users, active.query).slice(0, 8) : [],
-    [active, users],
+      mention ? filterMentionableUsers(users, mention.query).slice(0, 8) : [],
+    [mention, users],
   );
   const open = suggestions.length > 0;
   const highlightIndex =
     suggestions.length === 0 ? 0 : activeIndex % suggestions.length;
 
-  function syncCaret() {
-    const node = textareaRef.current;
-    if (!node) return;
-    setCaret(node.selectionStart ?? 0);
-  }
+  const syncMention = useCallback((current: Editor | null) => {
+    if (!current) {
+      setMention(null);
+      return;
+    }
+    setMention(readActiveMention(current));
+  }, []);
+
+  useEffect(() => {
+    if (!editor) return;
+    const update = () => syncMention(editor);
+    editor.on("selectionUpdate", update);
+    editor.on("update", update);
+    update();
+    return () => {
+      editor.off("selectionUpdate", update);
+      editor.off("update", update);
+    };
+  }, [editor, syncMention]);
 
   function pick(user: MentionableUser) {
+    const editor = editorRef.current?.getEditor();
+    if (!editor) return;
+    const active = readActiveMention(editor) ?? mention;
     if (!active) return;
-    const next = applyMentionInsertion(value, caret, active.start, user.name);
-    onChange(next.text);
-    requestAnimationFrame(() => {
-      const node = textareaRef.current;
-      if (!node) return;
-      node.focus();
-      node.setSelectionRange(next.caret, next.caret);
-      setCaret(next.caret);
-    });
+
+    const after = editor.state.doc.textBetween(
+      active.to,
+      Math.min(active.to + 1, editor.state.doc.content.size),
+      "\n",
+      "\n",
+    );
+    const needsSpace = after.length === 0 || !/^\s/.test(after);
+    const chunk = needsSpace ? `@${user.name} ` : `@${user.name}`;
+
+    editor
+      .chain()
+      .focus()
+      .insertContentAt({ from: active.from, to: active.to }, chunk)
+      .run();
+    setMention(null);
   }
 
-  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+  function handleKeyDown(event: KeyboardEvent) {
     if (open) {
       if (event.key === "ArrowDown") {
         event.preventDefault();
@@ -99,7 +151,7 @@ export function RecordMentionTextarea({
       }
       if (event.key === "Escape") {
         event.preventDefault();
-        setCaret(active?.start ?? caret);
+        setMention(null);
         return;
       }
       if (event.key === "Tab") {
@@ -115,21 +167,18 @@ export function RecordMentionTextarea({
   }
 
   return (
-    <div className="relative">
-      <Textarea
-        {...rest}
-        ref={textareaRef}
+    <div className={cn("relative", className)}>
+      <RichTextEditor
+        ref={editorRef}
         value={value}
-        className={cn(className)}
-        onChange={(event) => {
-          onChange(event.target.value);
-          setCaret(event.target.selectionStart ?? event.target.value.length);
-          setActiveIndex(0);
-        }}
-        onKeyUp={syncCaret}
-        onClick={syncCaret}
-        onSelect={syncCaret}
+        onChange={onChange}
+        toolbar={toolbar}
+        submitHint={submitHint}
+        hint={hint}
+        editorClassName={editorClassName}
         onKeyDown={handleKeyDown}
+        onEditorReady={setEditor}
+        {...rest}
       />
       {open ? (
         <ul

@@ -32,16 +32,19 @@ function createNode(
   };
 }
 
-/** The former calendar hierarchy, aggregated over the filtered payment rows. */
-export function buildPaymentPlanTree(
+function buildBranch(
+  key: string,
+  label: string,
   rows: readonly PaymentRow[],
   stageEntityId?: string,
 ): PaymentPlanNode {
-  const root = createNode("plans", "Плановые поступления", null);
+  const root = createNode(key, label, null);
   const nodes = new Map<string, PaymentPlanNode>();
 
   for (const row of rows) {
     const { stage } = row;
+    const targetEntityId = row.sourceEntityId ?? stageEntityId ?? null;
+    const targetRecordId = row.sourceRecordId ?? stage.id;
     const levels = [
       { kind: "legal", ref: stage.legal, empty: "Без юрлица" },
       {
@@ -53,9 +56,9 @@ export function buildPaymentPlanTree(
       {
         kind: "stage",
         ref: {
-          id: stage.id,
+          id: targetRecordId,
           name: stage.name,
-          entityId: stageEntityId ?? null,
+          entityId: targetEntityId,
         },
         empty: "Без этапа",
       },
@@ -63,11 +66,11 @@ export function buildPaymentPlanTree(
     let parent = root;
     const path = [root];
     for (const { kind, ref, empty } of levels) {
-      const key = `${parent.key}/${kind}:${ref?.id ?? "none"}`;
-      let node = nodes.get(key);
+      const nodeKey = `${parent.key}/${kind}:${ref?.id ?? "none"}`;
+      let node = nodes.get(nodeKey);
       if (!node) {
-        node = createNode(key, ref?.name ?? empty, ref);
-        nodes.set(key, node);
+        node = createNode(nodeKey, ref?.name ?? empty, ref);
+        nodes.set(nodeKey, node);
         parent.children.push(node);
       }
       path.push(node);
@@ -82,4 +85,30 @@ export function buildPaymentPlanTree(
     }
   }
   return root;
+}
+
+/** Aggregated calendar hierarchy split into planned inflows and outflows. */
+export function buildPaymentPlanTrees(
+  rows: readonly PaymentRow[],
+  stageEntityId?: string,
+): PaymentPlanNode[] {
+  const inflows = rows.filter((row) => row.direction !== "expense");
+  const outflows = rows.filter((row) => row.direction === "expense");
+  const roots: PaymentPlanNode[] = [];
+  if (inflows.length > 0 || outflows.length === 0) {
+    roots.push(
+      buildBranch(
+        "plans:income",
+        "Плановые поступления",
+        inflows,
+        stageEntityId,
+      ),
+    );
+  }
+  if (outflows.length > 0) {
+    roots.push(
+      buildBranch("plans:expense", "Плановые выбытия", outflows, stageEntityId),
+    );
+  }
+  return roots;
 }

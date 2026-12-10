@@ -73,6 +73,7 @@ import { useSessionUser } from "@/entities/session";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { cn } from "@/shared/lib/cn";
+import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
 import {
   resolveTaskAssigneeName,
   resolveTaskLeadManagerName,
@@ -866,7 +867,9 @@ export function TaskTableView({
                     const leadManager = info?.leadManager ?? null;
                     const entityLabel =
                       entity?.namePlural?.trim() || entity?.name || "—";
-                    const description = task.description.trim();
+                    const description = isEmptyRichText(task.description)
+                      ? ""
+                      : richTextToPlainText(task.description);
                     return (
                       <TableRow
                         key={task.id}

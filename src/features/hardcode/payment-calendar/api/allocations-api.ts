@@ -1,17 +1,17 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
-import type { PaymentAllocation, PaymentKind } from "../model/types";
+import type { PaymentAllocation, StagePaymentKind } from "../model/types";
 
 type AllocationRow = {
   id: string;
   dds_record_id: string;
   stage_id: string;
-  part_kind: PaymentKind;
+  part_kind: StagePaymentKind;
   amount: number | string;
 };
 
 export type PaymentAllocationInput = {
   stageId: string;
-  partKind: PaymentKind;
+  partKind: StagePaymentKind;
   amount: number;
 };
 
@@ -32,9 +32,10 @@ function isMissingTable(error: { code?: string } | null) {
   return error?.code === "PGRST205" || error?.code === "42P01";
 }
 
-/** All manual links «операция ДДС → плановый платёж». */
+/** Manual links «операция ДДС → плановый платёж», optionally scoped by receipt or stage. */
 export async function fetchPaymentAllocations(
   ddsRecordId?: string,
+  stageId?: string,
 ): Promise<PaymentAllocation[]> {
   if (!isSupabaseConfigured || !supabase) return [];
   const out: PaymentAllocation[] = [];
@@ -43,6 +44,7 @@ export async function fetchPaymentAllocations(
       .from("payment_allocations")
       .select("id, dds_record_id, stage_id, part_kind, amount");
     if (ddsRecordId) query.eq("dds_record_id", ddsRecordId);
+    if (stageId) query.eq("stage_id", stageId);
     const { data, error } = await query
       .order("created_at", { ascending: true })
       .order("id", { ascending: true })

@@ -33,6 +33,7 @@ import {
 } from "@/entities/entity";
 import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
+  applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
   getEntityBrowseFilterFields,
   recordMatchesFilters,
@@ -115,6 +116,8 @@ type EntityKanbanViewProps = {
   records: EntityRecord[];
   /** Hidden option ids per list field — their columns are not shown. */
   hiddenOptionIds: Map<string, Set<string>> | null;
+  /** Personal prefs: host field ids hidden from the filter bar. */
+  hiddenFilterFieldIds?: ReadonlySet<string>;
   title: string;
   onOpenRecord?: (record: EntityRecord) => void;
 };
@@ -493,6 +496,7 @@ export function EntityKanbanView({
   entity,
   records,
   hiddenOptionIds,
+  hiddenFilterFieldIds,
   title,
   onOpenRecord,
 }: EntityKanbanViewProps) {
@@ -520,8 +524,12 @@ export function EntityKanbanView({
     [entity, role],
   );
   const filterFields = useMemo(
-    () => getEntityBrowseFilterFields(entity, role),
-    [entity, role],
+    () =>
+      applyHiddenBrowseFilterFields(
+        getEntityBrowseFilterFields(entity, role),
+        hiddenFilterFieldIds,
+      ),
+    [entity, hiddenFilterFieldIds, role],
   );
 
   const filteredRecords = useMemo(() => {
@@ -608,6 +616,7 @@ export function EntityKanbanView({
             entity={entity}
             fields={filterFields}
             entities={entities}
+            scopeRecords={records}
             search={search}
             onSearchChange={setSearch}
             filters={filters}

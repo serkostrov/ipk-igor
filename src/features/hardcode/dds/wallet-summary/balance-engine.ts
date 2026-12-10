@@ -1,5 +1,6 @@
 /**
- * Single source of truth for DDS wallet balance sheets.
+ * How the wallet balance sheets read their parts. The figures themselves are
+ * counted on the server; this only lays them out.
  *
  * Own cash (итог / аналог выписки) = main + deposit.
  * Overdraft / factoring «использованный» = closing of that part (not turnover).
@@ -78,79 +79,6 @@ function cashFlowHasActivity(cf: DdsWalletCashFlow): boolean {
     cf.expense !== 0 ||
     cf.closing !== 0
   );
-}
-
-/**
- * Rebuild wallet-level summary rows so totals use only main+deposit.
- * Unknown / empty part values count as main (own cash) so ops are not dropped.
- */
-export function rebuildWalletSummaryFromPartRows(options: {
-  orderRows: readonly EntityAggregateRow[];
-  partRows: readonly EntityAggregateRow[];
-  walletFieldId: string;
-  walletPartFieldId: string;
-}): EntityAggregateRow[] {
-  const { orderRows, partRows, walletFieldId, walletPartFieldId } = options;
-
-  const ownByWallet = new Map<string, DdsWalletCashFlow>();
-
-  for (const row of partRows) {
-    if (!row.cashFlow) continue;
-    const walletGroup =
-      row.groups.find((group) => group.fieldId === walletFieldId) ??
-      row.groups[0];
-    const walletId = walletGroup?.valueId ?? "";
-    if (!walletId) continue;
-
-    const partGroup = row.groups.find(
-      (group) => group.fieldId === walletPartFieldId,
-    );
-    const part =
-      matchWalletPart(partGroup?.valueId ?? "") ??
-      matchWalletPart(partGroup?.label ?? "");
-
-    // Credit parts stay out of the wallet total row.
-    if (isCreditPart(part)) continue;
-    // Known own parts + unknown/empty → own cash.
-    if (part != null && !isOwnCashPart(part)) continue;
-
-    const cf: DdsWalletCashFlow = {
-      opening: row.cashFlow.opening,
-      income: row.cashFlow.income,
-      expense: row.cashFlow.expense,
-      closing: row.cashFlow.closing,
-    };
-    const existing = ownByWallet.get(walletId);
-    ownByWallet.set(walletId, existing ? mergeCashFlow(existing, cf) : cf);
-  }
-
-  return orderRows.map((row) => {
-    const walletId =
-      row.groups.find((group) => group.fieldId === walletFieldId)?.valueId ??
-      row.groups[0]?.valueId ??
-      "";
-    const own = ownByWallet.get(walletId);
-    if (!own) {
-      return {
-        ...row,
-        cashFlow: {
-          opening: row.cashFlow?.opening ?? null,
-          income: 0,
-          expense: 0,
-          closing: row.cashFlow?.opening ?? 0,
-        },
-      };
-    }
-    return {
-      ...row,
-      cashFlow: {
-        opening: own.opening,
-        income: own.income,
-        expense: own.expense,
-        closing: own.closing,
-      },
-    };
-  });
 }
 
 /**

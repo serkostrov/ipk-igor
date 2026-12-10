@@ -196,6 +196,12 @@ export function summarizePaymentPeriod(
       (filters.status && row.status !== filters.status)
     )
       continue;
+    if (row.kind === "request") {
+      if (row.paid > 0 && inPeriod(row.dueDate, filters)) {
+        received = addPaymentAmounts(received, getPaidAmount(row));
+      }
+      continue;
+    }
     for (const share of row.receipts) {
       if (
         inPeriod(

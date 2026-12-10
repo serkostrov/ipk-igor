@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Loader } from "@/shared/ui/loader";
 import {
@@ -9,7 +9,11 @@ import {
 } from "@/entities/entity";
 import { useDealCard } from "../lib/use-deal-card";
 import { isDealsEntity, resolveDealCardSources } from "../match";
-import { loadContractPaymentSettings } from "../model/contract-payment-settings";
+import {
+  getContractPaymentSettingsVersion,
+  loadContractPaymentSettings,
+  subscribeContractPaymentSettings,
+} from "../model/contract-payment-settings";
 import { getDealLinkedTabSection, type DealCardSection } from "../model/tabs";
 import { DealCalculationPanel } from "./DealCalculationPanel";
 import { DealExpenseCategoriesPanel } from "./DealExpenseCategoriesPanel";
@@ -81,7 +85,14 @@ export function DealLinkedTabExtras({
   onCreateReceipt,
 }: SlotProps & { tab: EntityTab }) {
   const { entities } = useEntityConfig();
-  const settings = useAsyncValue(loadContractPaymentSettings, []);
+  const settingsVersion = useSyncExternalStore(
+    subscribeContractPaymentSettings,
+    getContractPaymentSettingsVersion,
+    getContractPaymentSettingsVersion,
+  );
+  const settings = useAsyncValue(loadContractPaymentSettings, [
+    settingsVersion,
+  ]);
   const section = useMemo(
     () =>
       isDealsEntity(entity)

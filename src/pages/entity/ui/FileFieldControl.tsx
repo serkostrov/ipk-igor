@@ -12,12 +12,11 @@ import { Button } from "@/shared/ui/button";
 import {
   countEntityFieldFiles,
   deleteEntityFileObject,
-  downloadEntityFileFromUrl,
+  downloadEntityStoredFile,
   EntityFileThumb,
   EntityFileViewer,
   formatEntityFileSize,
   parseEntityFieldFileEntries,
-  resolveEntityFileUrl,
   serializeEntityFieldFileEntries,
   uploadEntityFieldFile,
   type EntityTabFileEntry,
@@ -256,8 +255,7 @@ export function FileFieldControl({
     if (entry.kind !== "file") return;
     setError(null);
     try {
-      const href = await resolveEntityFileUrl(entry);
-      downloadEntityFileFromUrl(href, entry.name);
+      await downloadEntityStoredFile(entry);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось скачать файл");
     }

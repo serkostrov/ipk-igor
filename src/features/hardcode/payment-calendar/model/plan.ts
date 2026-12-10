@@ -1,45 +1,51 @@
-import {
-  addBusinessDays,
-  addCalendarDays,
-  extractIsoDate,
-} from "@/shared/lib/business-days";
-import { isRussianBusinessDay } from "@/shared/lib/russian-business-days";
+import { extractIsoDate } from "@/shared/lib/business-days";
 import { roundMoney } from "../../deal-card/model/calculations";
 import { splitPaymentAmount } from "./amounts";
-import type { CalendarStage, DaysKind, PlannedPart } from "./types";
+import {
+  shiftPaymentPeriodDays,
+  toNextPaymentWorkingDay,
+} from "./payment-working-days";
+import type { CalendarStage, PlannedPart } from "./types";
 
-function addDays(iso: string, days: number, kind: DaysKind): string {
-  return kind === "business"
-    ? addBusinessDays(iso, days, isRussianBusinessDay)
-    : addCalendarDays(iso, days);
-}
-
-/** Дата окончания приёмки = окончание этапа + срок приёмки. */
+/**
+ * Intermediate end of acceptance (no weekend/holiday snap).
+ * Used as the base for deferral; only the final due date snaps.
+ */
 export function resolveAcceptanceDate(stage: CalendarStage): string | null {
   const end = extractIsoDate(stage.endDate);
   if (!end) return null;
-  return addDays(end, stage.acceptanceDays, stage.acceptanceKind);
+  return shiftPaymentPeriodDays(
+    end,
+    stage.acceptanceDays,
+    stage.acceptanceKind,
+  );
 }
 
 /**
- * Плановая дата аванса в колонке «План. дата»:
- * «Дата аванса» + «Приемка этапа, дней» (календарные / рабочие).
+ * Плановая дата аванса = «Дата аванса».
+ * Приёмка и отсрочка влияют только на постоплату.
+ * Если дата выпала на выходной/праздник — следующий рабочий день.
  */
 export function resolveAdvanceDueDate(stage: CalendarStage): string | null {
   const base = extractIsoDate(stage.advanceDate);
   if (!base) return null;
-  if (stage.acceptanceDays <= 0) return base;
-  return addDays(base, stage.acceptanceDays, stage.acceptanceKind);
+  return toNextPaymentWorkingDay(base);
 }
 
 /**
- * Дата постоплаты = окончание этапа + срок приёмки + период отсрочки.
- * Оба периода считаются последовательно, каждый со своим типом дней.
+ * Дата постоплаты = окончание этапа + приёмка + отсрочка.
+ * Периоды считаются подряд без промежуточного переноса; ст. 193 ГК РФ
+ * применяется один раз к итоговой плановой дате.
  */
 export function resolvePostpayDate(stage: CalendarStage): string | null {
   const accepted = resolveAcceptanceDate(stage);
   if (!accepted) return null;
-  return addDays(accepted, stage.deferralDays, stage.deferralKind);
+  const due = shiftPaymentPeriodDays(
+    accepted,
+    stage.deferralDays,
+    stage.deferralKind,
+  );
+  return toNextPaymentWorkingDay(due);
 }
 
 /** Сумма аванса: сумма важнее процента, но не больше стоимости этапа. */

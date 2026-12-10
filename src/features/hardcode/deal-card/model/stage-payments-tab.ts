@@ -29,7 +29,8 @@ export function createStagePaymentsHardcodeTab(): EntityTab {
 
 /**
  * Inserts the hardcode «Платежи» tab for contract stages. Idempotent.
- * Second among tabs visible on the record (after «Обзор» / first content tab).
+ * Placed right after the single-record payment details tab when present,
+ * otherwise second among tabs visible on the record.
  */
 export function withStagePaymentsHardcodeTab(
   tabs: readonly EntityTab[],
@@ -39,7 +40,13 @@ export function withStagePaymentsHardcodeTab(
   if (tabs.some((tab) => isStagePaymentsHardcodeTab(tab))) return [...tabs];
 
   const extra = createStagePaymentsHardcodeTab();
+  const detailsTabIndex = tabs.findIndex(
+    (tab) =>
+      tab.showOnRecord !== false && tab.kind === "entity" && tab.singleRecord,
+  );
   const firstVisibleIndex = tabs.findIndex((tab) => tab.showOnRecord !== false);
-  const insertAt = firstVisibleIndex < 0 ? tabs.length : firstVisibleIndex + 1;
+  const anchorIndex =
+    detailsTabIndex >= 0 ? detailsTabIndex : firstVisibleIndex;
+  const insertAt = anchorIndex < 0 ? tabs.length : anchorIndex + 1;
   return [...tabs.slice(0, insertAt), extra, ...tabs.slice(insertAt)];
 }

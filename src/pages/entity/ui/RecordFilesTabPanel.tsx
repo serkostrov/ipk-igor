@@ -32,14 +32,13 @@ import {
   DEFAULT_ENTITY_FOLDER_COLOR,
   DEFAULT_ENTITY_LIST_COLORS,
   deleteEntityFileObject,
-  downloadEntityFileFromUrl,
+  downloadEntityStoredFile,
   EntityFileThumb,
   EntityFileViewer,
   formatEntityFileSize,
   getEntityTabFilesValueKey,
   normalizeListColor,
   parseEntityTabFileEntries,
-  resolveEntityFileUrl,
   serializeEntityTabFileEntries,
   updateEntityRecord,
   uploadEntityFile,
@@ -448,8 +447,7 @@ export function RecordFilesTabPanel({
   async function handleDownload(entry: EntityTabFileEntry) {
     setError(null);
     try {
-      const href = await resolveEntityFileUrl(entry);
-      downloadEntityFileFromUrl(href, entry.name);
+      await downloadEntityStoredFile(entry);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Не удалось скачать файл");
     }

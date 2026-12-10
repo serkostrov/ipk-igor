@@ -6,12 +6,30 @@ export type UserEntityTablePrefs = {
   updatedAt: string | null;
 };
 
+/** Personal prefs for browse filter fields on one entity. */
+export type UserEntityBrowseFilterPrefs = {
+  entityId: string;
+  /** Host field ids the user chose to hide from the filter bar. */
+  hiddenFilterFieldIds: string[];
+  updatedAt: string | null;
+};
+
 export function emptyUserEntityTablePrefs(
   entityId: string,
 ): UserEntityTablePrefs {
   return {
     entityId,
     hiddenColumnIds: [],
+    updatedAt: null,
+  };
+}
+
+export function emptyUserEntityBrowseFilterPrefs(
+  entityId: string,
+): UserEntityBrowseFilterPrefs {
+  return {
+    entityId,
+    hiddenFilterFieldIds: [],
     updatedAt: null,
   };
 }
@@ -29,3 +47,5 @@ export function normalizeHiddenColumnIds(value: unknown): string[] {
   }
   return out;
 }
+
+export const normalizeHiddenFilterFieldIds = normalizeHiddenColumnIds;

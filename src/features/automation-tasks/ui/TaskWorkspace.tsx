@@ -17,6 +17,8 @@ import {
 } from "@/entities/automation";
 import { cn } from "@/shared/lib/cn";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
+import { isEmptyRichText } from "@/shared/lib/rich-text";
+import { RichTextContent } from "@/shared/ui/rich-text-content";
 import { TaskReturnReasonBanner } from "./TaskReturnReasonBanner";
 import { TaskTimeSessionsPanel } from "./TaskTimeSessionsPanel";
 import { TaskUploadPanel } from "./TaskUploadPanel";
@@ -922,6 +924,26 @@ function TaskWorkspaceBody({
     setValues(next);
   }
 
+  async function applyValues(next: Record<string, string>) {
+    if (!entity) return;
+    autosave.markDirty();
+    const changedFieldId =
+      Object.keys(next).find(
+        (key) => (values[key] ?? "") !== (next[key] ?? ""),
+      ) ?? null;
+    const synced = changedFieldId
+      ? await syncRelatedAskValuesAfterLocalChange({
+          triggerEntity: entity,
+          entities,
+          relatedFields: relatedFieldsForForm,
+          changedFieldId,
+          values: next,
+          triggerRecordId: record?.id ?? task.recordId,
+        })
+      : next;
+    setValues(synced);
+  }
+
   async function setRelatedValue(valueKey: string, value: string) {
     if (!entity || !record) {
       autosave.markDirty();
@@ -1184,10 +1206,11 @@ function TaskWorkspaceBody({
             </span>
           ) : null}
         </div>
-        {task.description.trim() ? (
-          <p className="whitespace-pre-wrap text-sm leading-relaxed text-muted-foreground">
-            {task.description}
-          </p>
+        {!isEmptyRichText(task.description) ? (
+          <RichTextContent
+            value={task.description}
+            className="text-muted-foreground"
+          />
         ) : null}
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           <span>{entity?.name ?? "Сущность"}</span>
@@ -1448,6 +1471,9 @@ function TaskWorkspaceBody({
                             value={values[field.id] ?? ""}
                             values={mergedValues}
                             onChange={(value) => setValue(field.id, value)}
+                            onApplyValues={(next) => {
+                              void applyValues(next);
+                            }}
                             listOptions={listOptions}
                             listDisabled={listDisabled}
                             listDisabledHint={

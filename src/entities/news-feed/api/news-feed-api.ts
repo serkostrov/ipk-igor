@@ -29,6 +29,12 @@ function pollToJson(poll: FeedPostInput["poll"]) {
     allow_multiple: poll.allowMultiple,
     ends_at: poll.endsAt,
     options: poll.options.map((label) => ({ label })),
+    audience_mode: poll.audienceMode,
+    audience_targets: poll.audienceTargets.map((target) => ({
+      kind: target.kind,
+      id: target.id,
+    })),
+    eligible_user_ids: poll.eligibleUserIds,
   };
 }
 
@@ -89,6 +95,8 @@ export async function createFeedPost(input: FeedPostInput): Promise<FeedPost> {
     p_body: input.body,
     p_targets_all: input.targetsAll,
     p_legal_entity_ids: input.legalEntityIds,
+    p_targets_all_cities: input.targetsAllCities,
+    p_city_ids: input.cityIds,
     p_links: linksToJson(input.links),
     p_poll: pollToJson(input.poll),
   });
@@ -109,6 +117,8 @@ export async function updateFeedPost(
     p_body: input.body,
     p_targets_all: input.targetsAll,
     p_legal_entity_ids: input.legalEntityIds,
+    p_targets_all_cities: input.targetsAllCities,
+    p_city_ids: input.cityIds,
     p_links: linksToJson(input.links),
     p_poll: pollToJson(input.poll),
     p_keep_poll: input.keepPoll === true,
@@ -167,11 +177,19 @@ export async function removeFeedAttachment(
   if (error) throw error;
 }
 
-export async function getFeedFileUrl(storagePath: string): Promise<string> {
+export async function getFeedFileUrl(
+  storagePath: string,
+  options?: { downloadAs?: string },
+): Promise<string> {
   const client = requireClient();
+  const downloadAs = options?.downloadAs?.trim();
   const { data, error } = await client.storage
     .from("feed-files")
-    .createSignedUrl(storagePath, 60 * 60);
+    .createSignedUrl(
+      storagePath,
+      60 * 60,
+      downloadAs ? { download: downloadAs } : undefined,
+    );
   if (error) throw error;
   if (!data?.signedUrl) throw new Error("Не удалось получить ссылку на файл");
   return data.signedUrl;

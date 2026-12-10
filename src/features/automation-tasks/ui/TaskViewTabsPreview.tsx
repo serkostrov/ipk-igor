@@ -3,6 +3,7 @@ import {
   Check,
   ClipboardPen,
   Clock,
+  Download,
   ExternalLink,
   FileText,
   Folder,
@@ -10,11 +11,15 @@ import {
   History,
   LayoutGrid,
   Link2,
+  ListTodo,
   StickyNote,
   Table2,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
+  countFilesUnderFolder,
+  downloadEntityTabFile,
+  downloadEntityTabFolder,
   getEntityRecordById,
   filterEntityFieldGroupsForTab,
   formatEntityFileSize,
@@ -32,6 +37,10 @@ import {
   isEntityFieldVisibleOnRecord,
   formatEntityComputedNumber,
   getSystemUserName,
+  getEntityTabChecklistProgress,
+  getEntityTabChecklistValueKey,
+  isEntityAutomationTasksTab,
+  isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -40,8 +49,10 @@ import {
   isEntityRecordsTab,
   isEntityTabWithLinkedEntity,
   listRecordTimeEntries,
+  parseEntityTabChecklistItems,
   parseEntityTabFileEntries,
   PRIMARY_ENTITY_FIELD_GROUP,
+  RecordChecklistEditor,
   RecordNotesEditor,
   RecordValue,
   resolveEntityMirrorTab,
@@ -249,10 +260,14 @@ function TabKindIcon({ tab }: { tab: EntityTab }) {
   if (isProjectGanttHardcodeTab(tab))
     return <Table2 className="size-3.5" aria-hidden />;
   if (isEntityFilesTab(tab)) return <Folder className="size-3.5" aria-hidden />;
+  if (isEntityChecklistTab(tab))
+    return <ListTodo className="size-3.5" aria-hidden />;
   if (isEntityHistoryTab(tab))
     return <History className="size-3.5" aria-hidden />;
   if (isEntityTimeSessionsTab(tab))
     return <Clock className="size-3.5" aria-hidden />;
+  if (isEntityAutomationTasksTab(tab))
+    return <ListTodo className="size-3.5" aria-hidden />;
   if (isEntityRecordsTab(tab))
     return <StickyNote className="size-3.5" aria-hidden />;
   if (isEntityMirrorTab(tab)) return <Link2 className="size-3.5" aria-hidden />;
@@ -287,6 +302,29 @@ function RecordsPreview({
   );
 }
 
+function ChecklistPreview({
+  entity,
+  record,
+  tab,
+  readOnly = false,
+}: {
+  entity: Entity;
+  record: EntityRecord;
+  tab: EntityTab;
+  readOnly?: boolean;
+}) {
+  return (
+    <RecordChecklistEditor
+      entity={entity}
+      record={record}
+      tab={tab}
+      limit={PREVIEW_LIMIT}
+      compact
+      readOnly={readOnly}
+    />
+  );
+}
+
 function FilesPreview({
   entity,
   record,
@@ -302,6 +340,7 @@ function FilesPreview({
 }) {
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [destinationId, setDestinationId] = useState<string>("");
   const [actionError, setActionError] = useState<string | null>(null);
@@ -418,6 +457,36 @@ function FilesPreview({
     if (entry.kind !== "file") return;
     setActionError(null);
     setViewerId(entry.id);
+  }
+
+  async function downloadFile(entry: EntityTabFileEntry) {
+    if (entry.kind !== "file") return;
+    setActionError(null);
+    setDownloadingId(entry.id);
+    try {
+      await downloadEntityTabFile(entry);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Не удалось скачать файл",
+      );
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
+  async function downloadFolder(entry: EntityTabFileEntry) {
+    if (entry.kind !== "folder") return;
+    setActionError(null);
+    setDownloadingId(entry.id);
+    try {
+      await downloadEntityTabFolder(entries, entry.id, entry.name);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Не удалось скачать папку",
+      );
+    } finally {
+      setDownloadingId(null);
+    }
   }
 
   async function moveSelected() {
@@ -604,11 +673,12 @@ function FilesPreview({
             : null;
 
           if (isFile) {
+            const busy = downloadingId === entry.id || moving;
             return (
               <li key={entry.id} style={{ paddingLeft: indent }}>
                 <div
                   className={cn(
-                    "flex items-start gap-2 rounded-lg border px-2.5 py-2 transition-colors",
+                    "group/row flex items-start gap-2 rounded-lg border px-2.5 py-2 transition-colors",
                     selected
                       ? "border-primary/40 bg-primary/5"
                       : "border-border/60 bg-background",
@@ -625,7 +695,7 @@ function FilesPreview({
                       )}
                       aria-label={selected ? "Снять выбор" : "Выбрать"}
                       aria-pressed={selected}
-                      disabled={moving}
+                      disabled={busy}
                       onClick={() => toggleSelected(entry.id)}
                     >
                       {selected ? <Check className="size-2.5" /> : null}
@@ -669,15 +739,31 @@ function FilesPreview({
                       />
                     ) : null}
                   </button>
+                  {canOpen ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="mt-0.5 size-7 shrink-0 text-muted-foreground opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/row:opacity-100 sm:focus-within:opacity-100"
+                      aria-label="Скачать"
+                      title="Скачать"
+                      disabled={busy}
+                      onClick={() => void downloadFile(entry)}
+                    >
+                      <Download className="size-3.5" />
+                    </Button>
+                  ) : null}
                 </div>
               </li>
             );
           }
 
+          const folderFileCount = countFilesUnderFolder(entries, entry.id);
+          const folderBusy = downloadingId === entry.id || moving;
           return (
             <li
               key={entry.id}
-              className="flex items-center gap-2.5 rounded-lg border border-border/50 bg-muted/20 px-3 py-2 text-sm"
+              className="group/row flex items-center gap-2.5 rounded-lg border border-border/50 bg-muted/20 px-3 py-2 text-sm"
               style={{ marginLeft: indent }}
             >
               <Folder
@@ -692,8 +778,24 @@ function FilesPreview({
                 {entry.name}
               </span>
               <span className="shrink-0 text-[11px] text-muted-foreground">
-                папка
+                {folderFileCount > 0
+                  ? `${folderFileCount} ${pluralRu(folderFileCount, "файл", "файла", "файлов")}`
+                  : "папка"}
               </span>
+              {folderFileCount > 0 ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  className="size-7 shrink-0 text-muted-foreground opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/row:opacity-100 sm:focus-within:opacity-100"
+                  aria-label="Скачать папку"
+                  title="Скачать папку"
+                  disabled={folderBusy}
+                  onClick={() => void downloadFolder(entry)}
+                >
+                  <Download className="size-3.5" />
+                </Button>
+              ) : null}
             </li>
           );
         })}
@@ -1097,6 +1199,10 @@ function TabPreviewBody({
   if (isEntityRecordsTab(tab)) {
     return <RecordsPreview entity={entity} record={record} tab={tab} />;
   }
+  if (isEntityChecklistTab(tab)) {
+    // Task viewTabs grant edit (same as notes): assignee can check items.
+    return <ChecklistPreview entity={entity} record={record} tab={tab} />;
+  }
   if (isEntityFilesTab(tab)) {
     return (
       <FilesPreview
@@ -1113,6 +1219,13 @@ function TabPreviewBody({
   }
   if (isEntityTimeSessionsTab(tab)) {
     return <TimeSessionsPreview entity={entity} record={record} />;
+  }
+  if (isEntityAutomationTasksTab(tab)) {
+    return (
+      <EmptyPreview>
+        Задания автоматизации открываются на карточке записи
+      </EmptyPreview>
+    );
   }
   if (isEntityMirrorTab(tab)) {
     if (depth > 0) {
@@ -1235,16 +1348,34 @@ export function TaskViewTabsPreview({
               {fillBadge}
             </TabsTrigger>
           ) : null}
-          {viewTabs.map((item) => (
-            <TabsTrigger key={item.id} value={item.id} className={triggerClass}>
-              <span className="shrink-0 opacity-70">
-                <TabKindIcon tab={item} />
-              </span>
-              <span className="max-w-[10rem] truncate">
-                {item.name.trim() || "Вкладка"}
-              </span>
-            </TabsTrigger>
-          ))}
+          {viewTabs.map((item) => {
+            const checklistProgress = isEntityChecklistTab(item)
+              ? getEntityTabChecklistProgress(
+                  parseEntityTabChecklistItems(
+                    record.values[getEntityTabChecklistValueKey(item.id)],
+                  ),
+                )
+              : null;
+            return (
+              <TabsTrigger
+                key={item.id}
+                value={item.id}
+                className={triggerClass}
+              >
+                <span className="shrink-0 opacity-70">
+                  <TabKindIcon tab={item} />
+                </span>
+                <span className="max-w-[10rem] truncate">
+                  {item.name.trim() || "Вкладка"}
+                </span>
+                {checklistProgress && checklistProgress.total > 0 ? (
+                  <span className="text-[11px] font-normal text-muted-foreground">
+                    {checklistProgress.done}/{checklistProgress.total}
+                  </span>
+                ) : null}
+              </TabsTrigger>
+            );
+          })}
         </TabsList>
       </div>
 

@@ -99,8 +99,31 @@ function ChangeValue({
 }
 
 function describeTabChange(
-  item: Extract<EntityRecordChangeItem, { kind: "notes" | "files" }>,
+  item: Extract<
+    EntityRecordChangeItem,
+    { kind: "notes" | "files" | "checklist" }
+  >,
 ) {
+  if (item.kind === "checklist") {
+    const parts = [
+      item.added > 0
+        ? `добавлено ${item.added} ${pluralRu(item.added, "пункт", "пункта", "пунктов")}`
+        : null,
+      item.removed > 0
+        ? `удалено ${item.removed} ${pluralRu(item.removed, "пункт", "пункта", "пунктов")}`
+        : null,
+      item.renamed > 0
+        ? `изменено ${item.renamed} ${pluralRu(item.renamed, "пункт", "пункта", "пунктов")}`
+        : null,
+      item.completed > 0
+        ? `отмечено ${item.completed} ${pluralRu(item.completed, "пункт", "пункта", "пунктов")}`
+        : null,
+      item.reopened > 0
+        ? `снято ${item.reopened} ${pluralRu(item.reopened, "отметка", "отметки", "отметок")}`
+        : null,
+    ].filter(Boolean);
+    return parts.length > 0 ? parts.join(", ") : "изменено";
+  }
   const [one, few, many] =
     item.kind === "notes"
       ? ["запись", "записи", "записей"]

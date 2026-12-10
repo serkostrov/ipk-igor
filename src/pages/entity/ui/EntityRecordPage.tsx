@@ -26,6 +26,8 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { cn } from "@/shared/lib/cn";
+import { isEmptyRichText } from "@/shared/lib/rich-text";
+import { RichTextContent } from "@/shared/ui/rich-text-content";
 import {
   canField,
   canTab,
@@ -43,6 +45,7 @@ import {
   getSelectableStageOptionIds,
   type AutomationTask,
 } from "@/entities/automation";
+import { RecordAutomationTasksPanel } from "@/features/automation-tasks";
 import {
   addEntityRecord,
   ENTITY_FIELD_GROUP_COLUMNS,
@@ -69,6 +72,8 @@ import {
   isEntityFieldVisibleOnRecord,
   isEntityTabVisibleOnRecord,
   resolveHiddenTabFieldGroups,
+  isEntityAutomationTasksTab,
+  isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -136,6 +141,7 @@ import { useRecordListChange } from "./use-record-list-change";
 import { useRecordTimers } from "./use-record-timers";
 import { RecordTimer } from "./RecordTimer";
 import { CreateRecordChatButton } from "@/features/messenger-crm-chat";
+import { RecordChecklistTabPanel } from "./RecordChecklistTabPanel";
 import { RecordFilesTabPanel } from "./RecordFilesTabPanel";
 import { RecordHistoryTabPanel } from "./RecordHistoryTabPanel";
 import { RecordMirrorTabPanel } from "./RecordMirrorTabPanel";
@@ -201,7 +207,8 @@ function RecordFieldCell({
   value: string;
   multiline?: boolean;
 }) {
-  const empty = !value.trim() || value === "—";
+  const empty =
+    value === "—" || (multiline ? isEmptyRichText(value) : !value.trim());
   return (
     <div
       className={cn(
@@ -214,18 +221,20 @@ function RecordFieldCell({
           {label}
         </p>
       ) : null}
-      <p
-        className={
-          empty
-            ? "w-full text-sm text-muted-foreground/70"
-            : multiline
-              ? "min-h-0 w-full flex-1 overflow-auto text-sm leading-snug whitespace-pre-wrap text-foreground"
-              : "w-full truncate text-sm font-medium text-foreground"
-        }
-        title={empty || multiline ? undefined : value}
-      >
-        {empty ? "—" : value}
-      </p>
+      {empty ? (
+        <p className="w-full text-sm text-muted-foreground/70">—</p>
+      ) : multiline ? (
+        <div className="min-h-0 w-full flex-1 overflow-auto text-foreground">
+          <RichTextContent value={value} />
+        </div>
+      ) : (
+        <p
+          className="w-full truncate text-sm font-medium text-foreground"
+          title={value}
+        >
+          {value}
+        </p>
+      )}
     </div>
   );
 }
@@ -1129,7 +1138,9 @@ function RecordFieldDisplay({
     );
   }
 
-  const display = formatRecordFieldValue(ctx, entity, record, field);
+  const display = isMultiline
+    ? (value ?? "")
+    : formatRecordFieldValue(ctx, entity, record, field);
 
   return (
     <RecordFieldCell label={label} value={display} multiline={isMultiline} />
@@ -1344,7 +1355,7 @@ function EntityRecordContent({
   onOpenRelation,
 }: EntityRecordPageProps) {
   const location = useAppLocation();
-  const { go } = useAppNavigate();
+  const { replace } = useAppNavigate();
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
@@ -1518,7 +1529,8 @@ function EntityRecordContent({
     ENTITY_OVERVIEW_TAB_ID;
 
   function setActiveTabId(tabId: string) {
-    go(recordLocation(entity.id, record.id, tabId));
+    // In-page tabs must replace history so Back leaves the record immediately.
+    replace(recordLocation(entity.id, record.id, tabId));
   }
 
   const rawName = nameField ? (record.values[nameField.id] ?? "").trim() : "";
@@ -1774,6 +1786,17 @@ function EntityRecordContent({
                 );
               }
 
+              if (isEntityAutomationTasksTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <RecordAutomationTasksPanel
+                      entityId={entity.id}
+                      recordId={record.id}
+                    />
+                  </TabsContent>
+                );
+              }
+
               if (isEntityMirrorTab(tab)) {
                 return (
                   <TabsContent key={tab.id} value={tab.id} className="mt-0">
@@ -1827,6 +1850,19 @@ function EntityRecordContent({
                       entity={entity}
                       record={record}
                       tab={tab}
+                    />
+                  </TabsContent>
+                );
+              }
+
+              if (isEntityChecklistTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <RecordChecklistTabPanel
+                      entity={entity}
+                      record={record}
+                      tab={tab}
+                      readOnly={!canTab(role, entity.id, tab.id, "edit")}
                     />
                   </TabsContent>
                 );

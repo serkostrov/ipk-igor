@@ -16,7 +16,12 @@ import {
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
-import { Textarea } from "@/shared/ui/textarea";
+import {
+  isEmptyRichText,
+  serializeRichTextValue,
+} from "@/shared/lib/rich-text";
+import { RichTextContent } from "@/shared/ui/rich-text-content";
+import { RichTextEditor } from "@/shared/ui/rich-text-editor";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -230,17 +235,20 @@ function StaticField({
       <div className="mb-1 text-[10px] font-semibold tracking-wide text-muted-foreground uppercase">
         {label}
       </div>
-      <div
-        className={cn(
-          "text-sm font-medium text-foreground",
-          multiline
-            ? "whitespace-pre-wrap break-words leading-snug"
-            : "truncate",
-        )}
-        title={multiline ? undefined : value}
-      >
-        {value}
-      </div>
+      {multiline ? (
+        value === "—" || isEmptyRichText(value) ? (
+          <div className="text-sm font-medium text-muted-foreground">—</div>
+        ) : (
+          <RichTextContent value={value} className="font-medium" />
+        )
+      ) : (
+        <div
+          className="truncate text-sm font-medium text-foreground"
+          title={value}
+        >
+          {value}
+        </div>
+      )}
     </div>
   );
 }
@@ -508,10 +516,11 @@ export function DeptCalculationsView({
         "";
     }
     if (hostFields.description) {
-      patch[hostFields.description.id] =
+      patch[hostFields.description.id] = serializeRichTextValue(
         descriptionDrafts[record.id] ??
-        record.values[hostFields.description.id] ??
-        "";
+          record.values[hostFields.description.id] ??
+          "",
+      );
     }
     const persist = () => updateEntityRecord(entity.id, record.id, patch);
     if (taskWriteParity || isTaskFormWriteActive()) {
@@ -647,13 +656,13 @@ export function DeptCalculationsView({
                         )
                       : "—";
                     const comment = hostFields.comment
-                      ? (record.values[hostFields.comment.id] ?? "").trim()
+                      ? (record.values[hostFields.comment.id] ?? "")
                       : "";
                     const savedDeadline = hostFields.deadline
                       ? (record.values[hostFields.deadline.id] ?? "").trim()
                       : "";
                     const savedDescription = hostFields.description
-                      ? (record.values[hostFields.description.id] ?? "").trim()
+                      ? (record.values[hostFields.description.id] ?? "")
                       : "";
                     const deadlineInput =
                       deadlineDrafts[record.id] ??
@@ -670,7 +679,8 @@ export function DeptCalculationsView({
                     // Description is optional: deadline alone means «saved».
                     const contextSaved = hostFields.deadline
                       ? savedDeadline.length > 0
-                      : !hostFields.description || savedDescription.length > 0;
+                      : !hostFields.description ||
+                        !isEmptyRichText(savedDescription);
                     const lines = getDeptNestedLines(
                       valueContext,
                       record,
@@ -1241,14 +1251,13 @@ function DepartmentBlock({
                           <Label htmlFor={`description-${deptLabel}`}>
                             Описание работ
                           </Label>
-                          <Textarea
+                          <RichTextEditor
                             id={`description-${deptLabel}`}
-                            rows={3}
                             value={descriptionInput}
                             placeholder="Общее описание объёма работ для отдела"
-                            onChange={(event) =>
-                              onDescriptionChange(event.target.value)
-                            }
+                            editorClassName="min-h-20"
+                            hint={null}
+                            onChange={onDescriptionChange}
                           />
                         </div>
                       ) : null}
@@ -1298,7 +1307,9 @@ function DepartmentBlock({
                           <StaticField
                             label="Описание работ"
                             value={
-                              descriptionInput.trim() ? descriptionInput : "—"
+                              isEmptyRichText(descriptionInput)
+                                ? "—"
+                                : descriptionInput
                             }
                             multiline
                           />
@@ -1352,14 +1363,12 @@ function DepartmentBlock({
                 />
               </div>
 
-              {comment ? (
+              {!isEmptyRichText(comment) ? (
                 <div className="rounded-md border border-border bg-background px-3 py-2 text-sm">
                   <div className="mb-1 text-[11px] tracking-wide text-muted-foreground uppercase">
                     Комментарий отдела
                   </div>
-                  <div className="whitespace-pre-wrap break-words">
-                    {comment}
-                  </div>
+                  <RichTextContent value={comment} />
                 </div>
               ) : null}
 

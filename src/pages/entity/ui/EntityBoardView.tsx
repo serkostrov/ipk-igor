@@ -7,7 +7,6 @@ import {
   getEntityFieldDisplayName,
   getEntityPagePanel,
   hasEntityPageLayout,
-  useEnsureRecordsByIds,
   useEntityConfig,
   type Entity,
   type EntityAggregateRow,
@@ -16,16 +15,7 @@ import {
   type EntityPageFiltersPanel,
   type EntityPagePanel,
   type EntityRecord,
-  type EntityValueContext,
 } from "@/entities/entity";
-import {
-  buildDdsWalletPartSummaryRows,
-  buildDdsWalletSummaryRows,
-  DdsWalletSummaryTable,
-  isDdsWalletCashFlowPanel,
-  resolveDdsWalletSummarySetup,
-  type DdsWalletSummarySetup,
-} from "@/features/hardcode";
 import { cn } from "@/shared/lib/cn";
 import {
   Table,
@@ -38,6 +28,7 @@ import {
 } from "@/shared/ui/table";
 import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
+  applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
   getEntityBrowseFilterFields,
   isEntityFilterActive,
@@ -79,6 +70,8 @@ type EntityBoardViewProps = {
   onChromeCollapsedChange?: (collapsed: boolean) => void;
   columnResizeMode?: boolean;
   hiddenColumnIds?: ReadonlySet<string>;
+  /** Personal prefs: host field ids hidden from the filter bar. */
+  hiddenFilterFieldIds?: ReadonlySet<string>;
   onEditRecord?: (record: EntityRecord) => void;
   canMutateRecord?: (record: EntityRecord) => boolean;
   onOpenRecord?: (record: EntityRecord) => void;
@@ -320,6 +313,8 @@ function AggregatePanelView({
 function FiltersPanelView({
   entity,
   panel,
+  scopeRecords,
+  hiddenFilterFieldIds,
   search,
   onSearchChange,
   filters,
@@ -327,6 +322,8 @@ function FiltersPanelView({
 }: {
   entity: Entity;
   panel: EntityPageFiltersPanel;
+  scopeRecords: readonly EntityRecord[];
+  hiddenFilterFieldIds?: ReadonlySet<string>;
   search: string;
   onSearchChange: (value: string) => void;
   filters: EntityFiltersState;
@@ -334,7 +331,10 @@ function FiltersPanelView({
 }) {
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
-  const allFilterFields = getEntityBrowseFilterFields(entity, role);
+  const allFilterFields = applyHiddenBrowseFilterFields(
+    getEntityBrowseFilterFields(entity, role),
+    hiddenFilterFieldIds,
+  );
   const fields =
     panel.fieldIds == null
       ? allFilterFields
@@ -347,6 +347,7 @@ function FiltersPanelView({
       entity={entity}
       fields={fields}
       entities={entities}
+      scopeRecords={scopeRecords}
       search={search}
       onSearchChange={onSearchChange}
       filters={filters}
@@ -365,7 +366,7 @@ function applyDrillFilters(
   if (!row) return filters;
   const next = { ...filters };
   for (const group of row.groups) {
-    next[group.fieldId] = { kind: "list", optionId: group.valueId };
+    next[group.fieldId] = { kind: "list", optionIds: [group.valueId] };
   }
   return next;
 }
@@ -374,12 +375,9 @@ function BoardPanel({
   entity,
   panel,
   title,
+  scopeRecords,
   filteredRecords,
   aggregateRows,
-  walletPartRows,
-  enableWalletPartBreakdown = false,
-  ddsWalletSetup = null,
-  valueContext,
   drillKey,
   onDrill,
   search,
@@ -388,6 +386,7 @@ function BoardPanel({
   onFiltersChange,
   columnResizeMode = false,
   hiddenColumnIds,
+  hiddenFilterFieldIds,
   onEditRecord,
   canMutateRecord,
   onOpenRecord,
@@ -397,12 +396,9 @@ function BoardPanel({
   entity: Entity;
   panel: EntityPagePanel;
   title: string;
+  scopeRecords: readonly EntityRecord[];
   filteredRecords: EntityRecord[];
   aggregateRows: EntityAggregateRow[];
-  walletPartRows?: EntityAggregateRow[];
-  enableWalletPartBreakdown?: boolean;
-  ddsWalletSetup?: DdsWalletSummarySetup | null;
-  valueContext: EntityValueContext;
   drillKey: string | null;
   onDrill: (row: EntityAggregateRow) => void;
   search: string;
@@ -411,6 +407,7 @@ function BoardPanel({
   onFiltersChange: (next: EntityFiltersState) => void;
   columnResizeMode?: boolean;
   hiddenColumnIds?: ReadonlySet<string>;
+  hiddenFilterFieldIds?: ReadonlySet<string>;
   onEditRecord?: (record: EntityRecord) => void;
   canMutateRecord?: (record: EntityRecord) => boolean;
   onOpenRecord?: (record: EntityRecord) => void;
@@ -443,21 +440,6 @@ function BoardPanel({
   }
 
   if (panel.type === "aggregate") {
-    if (panel.cashFlow && enableWalletPartBreakdown) {
-      return (
-        <PanelChrome title={null} className="max-h-[min(20rem,40vh)] gap-0 p-0">
-          <DdsWalletSummaryTable
-            embedded
-            rows={aggregateRows}
-            partRows={walletPartRows}
-            enablePartBreakdown
-            valueContext={valueContext}
-            opsEntity={entity}
-            setup={ddsWalletSetup}
-          />
-        </PanelChrome>
-      );
-    }
     return (
       <PanelChrome title={null} className="max-h-[min(20rem,40vh)] gap-0 p-0">
         <AggregatePanelView
@@ -479,6 +461,8 @@ function BoardPanel({
       <FiltersPanelView
         entity={entity}
         panel={panel}
+        scopeRecords={scopeRecords}
+        hiddenFilterFieldIds={hiddenFilterFieldIds}
         search={search}
         onSearchChange={onSearchChange}
         filters={filters}
@@ -496,6 +480,7 @@ export function EntityBoardView({
   onChromeCollapsedChange,
   columnResizeMode = false,
   hiddenColumnIds,
+  hiddenFilterFieldIds,
   onEditRecord,
   canMutateRecord,
   onOpenRecord,
@@ -515,8 +500,12 @@ export function EntityBoardView({
     [entity, role],
   );
   const filterFields = useMemo(
-    () => getEntityBrowseFilterFields(entity, role),
-    [entity, role],
+    () =>
+      applyHiddenBrowseFilterFields(
+        getEntityBrowseFilterFields(entity, role),
+        hiddenFilterFieldIds,
+      ),
+    [entity, hiddenFilterFieldIds, role],
   );
 
   const hasFiltersPanel = Boolean(
@@ -580,11 +569,6 @@ export function EntityBoardView({
     [layout],
   );
 
-  const ddsWalletSetup = useMemo(
-    () => resolveDdsWalletSummarySetup(entity, entities),
-    [entity, entities],
-  );
-
   const aggregateByPanelId = useMemo(() => {
     const map = new Map<string, EntityAggregateRow[]>();
     for (const panel of aggregatePanels) {
@@ -609,30 +593,16 @@ export function EntityBoardView({
             ),
         );
         const period = cashFlowPeriodFromFilters(filters, dateFieldId);
-        if (isDdsWalletCashFlowPanel(panel, ddsWalletSetup, entity)) {
-          map.set(
-            panel.id,
-            buildDdsWalletSummaryRows(
-              valueContext,
-              entity,
-              historyRecords,
-              ddsWalletSetup!,
-              period,
-              panel,
-            ),
-          );
-        } else {
-          map.set(
-            panel.id,
-            buildEntityCashFlowRows(
-              valueContext,
-              entity,
-              historyRecords,
-              panel,
-              period,
-            ),
-          );
-        }
+        map.set(
+          panel.id,
+          buildEntityCashFlowRows(
+            valueContext,
+            entity,
+            historyRecords,
+            panel,
+            period,
+          ),
+        );
         continue;
       }
       map.set(
@@ -643,79 +613,12 @@ export function EntityBoardView({
     return map;
   }, [
     aggregatePanels,
-    ddsWalletSetup,
     entity,
     filterFields,
     filters,
     hiddenFieldIds,
     records,
     scopedRecords,
-    search,
-    valueContext,
-  ]);
-
-  const ddsWalletRecordIds = useMemo(() => {
-    if (!ddsWalletSetup) return [] as string[];
-    const ids = new Set<string>();
-    for (const rows of aggregateByPanelId.values()) {
-      for (const row of rows) {
-        const id =
-          row.groups.find(
-            (group) => group.fieldId === ddsWalletSetup.walletFieldId,
-          )?.valueId ??
-          row.groups[0]?.valueId ??
-          "";
-        if (id.trim()) ids.add(id.trim());
-      }
-    }
-    return [...ids];
-  }, [aggregateByPanelId, ddsWalletSetup]);
-  useEnsureRecordsByIds(ddsWalletRecordIds);
-
-  const ddsWalletPartRowsByPanelId = useMemo(() => {
-    const map = new Map<string, EntityAggregateRow[]>();
-    if (!ddsWalletSetup?.walletPartFieldId) return map;
-    for (const panel of aggregatePanels) {
-      if (!isDdsWalletCashFlowPanel(panel, ddsWalletSetup, entity)) continue;
-      const dateFieldId = panel.cashFlow!.dateFieldId;
-      const historyFilters = filtersWithoutField(filters, dateFieldId);
-      const historyRecords = records.filter(
-        (record) =>
-          recordMatchesSearch(
-            valueContext,
-            entity,
-            record,
-            search,
-            hiddenFieldIds,
-          ) &&
-          recordMatchesFilters(
-            valueContext,
-            entity,
-            record,
-            filterFields,
-            historyFilters,
-          ),
-      );
-      map.set(
-        panel.id,
-        buildDdsWalletPartSummaryRows(
-          valueContext,
-          entity,
-          historyRecords,
-          ddsWalletSetup,
-          cashFlowPeriodFromFilters(filters, dateFieldId),
-        ),
-      );
-    }
-    return map;
-  }, [
-    aggregatePanels,
-    ddsWalletSetup,
-    entity,
-    filterFields,
-    filters,
-    hiddenFieldIds,
-    records,
     search,
     valueContext,
   ]);
@@ -791,15 +694,9 @@ export function EntityBoardView({
               entity={entity}
               panel={panel}
               title={title}
+              scopeRecords={records}
               filteredRecords={registryRecords}
               aggregateRows={aggregateByPanelId.get(panelId) ?? []}
-              walletPartRows={ddsWalletPartRowsByPanelId.get(panelId) ?? []}
-              enableWalletPartBreakdown={
-                panel.type === "aggregate" &&
-                isDdsWalletCashFlowPanel(panel, ddsWalletSetup, entity)
-              }
-              ddsWalletSetup={ddsWalletSetup}
-              valueContext={valueContext}
               drillKey={drillRow?.key ?? null}
               onDrill={handleDrill}
               search={search}
@@ -808,6 +705,7 @@ export function EntityBoardView({
               onFiltersChange={handleFiltersChange}
               columnResizeMode={columnResizeMode}
               hiddenColumnIds={hiddenColumnIds}
+              hiddenFilterFieldIds={hiddenFilterFieldIds}
               onEditRecord={onEditRecord}
               canMutateRecord={canMutateRecord}
               onOpenRecord={onOpenRecord}
@@ -851,6 +749,7 @@ export function EntityBoardView({
                 entity={entity}
                 fields={filterFields}
                 entities={entities}
+                scopeRecords={records}
                 search={search}
                 onSearchChange={handleSearchChange}
                 filters={filters}

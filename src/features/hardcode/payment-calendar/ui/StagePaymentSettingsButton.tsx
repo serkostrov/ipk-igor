@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useEntityConfig, type Entity } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { notifyError } from "@/shared/lib/notify";
@@ -13,9 +13,13 @@ import {
 } from "@/shared/ui/dialog";
 import { SettingSelect } from "@/shared/ui/setting-controls";
 import {
+  blankContractPaymentSettings,
   fetchPaymentSettingsForEdit,
+  getContractPaymentSettingsVersion,
   loadContractPaymentSettings,
   savePaymentSettings,
+  subscribeContractPaymentSettings,
+  type ContractPaymentSettings,
 } from "../../deal-card/model/contract-payment-settings";
 import {
   getPaymentBinding,
@@ -23,7 +27,10 @@ import {
   stagePaymentBindings,
 } from "../model/stage-payment-bindings";
 
-type SettingsDocument = Awaited<ReturnType<typeof fetchPaymentSettingsForEdit>>;
+type SettingsDocument = {
+  settings: ContractPaymentSettings;
+  updatedAt: string | null;
+};
 
 function PaymentBindingsForm({
   document,
@@ -45,8 +52,9 @@ function PaymentBindingsForm({
       .size === 3;
   const valid =
     distinctOrders &&
-    fields.every(({ value, options }) =>
-      options.some((option) => option.value === value),
+    fields.every(
+      ({ value, options }) =>
+        Boolean(value) && options.some((option) => option.value === value),
     );
 
   async function save() {
@@ -113,11 +121,26 @@ function PaymentBindingsEditor({ onClose }: { onClose: () => void }) {
     return <p role="alert">Не удалось загрузить привязки оплаты.</p>;
   if (document.status !== "ready")
     return <p role="status">Загрузка привязок…</p>;
-  return <PaymentBindingsForm document={document.value} onClose={onClose} />;
+  return (
+    <PaymentBindingsForm
+      document={{
+        settings: document.value.settings ?? blankContractPaymentSettings(),
+        updatedAt: document.value.updatedAt,
+      }}
+      onClose={onClose}
+    />
+  );
 }
 
 export function StagePaymentSettingsButton({ entity }: { entity: Entity }) {
-  const settings = useAsyncValue(loadContractPaymentSettings, []);
+  const settingsVersion = useSyncExternalStore(
+    subscribeContractPaymentSettings,
+    getContractPaymentSettingsVersion,
+    getContractPaymentSettingsVersion,
+  );
+  const settings = useAsyncValue(loadContractPaymentSettings, [
+    settingsVersion,
+  ]);
   const [open, setOpen] = useState(false);
   if (
     settings.status !== "ready" ||

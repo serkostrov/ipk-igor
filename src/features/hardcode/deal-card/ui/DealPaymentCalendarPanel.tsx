@@ -27,7 +27,9 @@ export function DealPaymentCalendarPanel({
   onCreateReceipt?: (draft: ReceiptDraft) => void;
 }) {
   const role = useCurrentRole();
-  const { sources, ready, calendar, today } = usePaymentCalendar();
+  const { sources, ready, calendar, today } = usePaymentCalendar(
+    scope === "stage" ? { stageId: record.id } : { dealId: record.id },
+  );
 
   const rows = useMemo(
     () =>
@@ -56,13 +58,16 @@ export function DealPaymentCalendarPanel({
           onCreateReceipt({
             entity: dds,
             values: paymentReceiptPreset(dds, sources, row, today),
-            links: [
-              {
-                stageId: row.stage.id,
-                partKind: row.kind,
-                amountText: String(row.remaining),
-              },
-            ],
+            links:
+              row.kind === "request"
+                ? []
+                : [
+                    {
+                      stageId: row.stage.id,
+                      partKind: row.kind,
+                      amountText: String(row.remaining),
+                    },
+                  ],
           });
         }
       : undefined;

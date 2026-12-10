@@ -10,6 +10,8 @@ import {
   getEntityFieldTabId,
   groupEntityFields,
   isEntityFieldVisibleOnRecord,
+  isEntityAutomationTasksTab,
+  isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -26,6 +28,8 @@ import {
   type EntityRecord,
   type EntityTab,
 } from "@/entities/entity";
+import { RecordAutomationTasksPanel } from "@/features/automation-tasks";
+import { RecordChecklistTabPanel } from "./RecordChecklistTabPanel";
 import { RecordEntityTabPanel } from "./RecordEntityTabPanel";
 import { RecordFilesTabPanel } from "./RecordFilesTabPanel";
 import { RecordHistoryTabPanel } from "./RecordHistoryTabPanel";
@@ -216,6 +220,15 @@ export function RecordMirrorTabPanel({
         />
       );
     }
+    if (isEntityChecklistTab(sourceTab)) {
+      return (
+        <RecordChecklistTabPanel
+          entity={sourceEntity}
+          record={sourceRecord}
+          tab={sourceTab}
+        />
+      );
+    }
     if (isEntityFilesTab(sourceTab)) {
       return (
         <RecordFilesTabPanel
@@ -240,6 +253,14 @@ export function RecordMirrorTabPanel({
           entity={sourceEntity}
           record={sourceRecord}
           tab={sourceTab}
+        />
+      );
+    }
+    if (isEntityAutomationTasksTab(sourceTab)) {
+      return (
+        <RecordAutomationTasksPanel
+          entityId={sourceEntity.id}
+          recordId={sourceRecord.id}
         />
       );
     }

@@ -15,6 +15,10 @@ import { cn } from "@/shared/lib/cn";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { getPersonInitials } from "@/shared/lib/person";
 import {
+  isEmptyRichText,
+  serializeRichTextValue,
+} from "@/shared/lib/rich-text";
+import {
   deleteEntityFileObject,
   uploadEntityNoteAttachment,
 } from "../api/entity-files-api";
@@ -67,7 +71,7 @@ type NoteDraftPayload = {
 
 function noteHasContent(payload: NoteDraftPayload) {
   return (
-    payload.text.trim().length > 0 ||
+    !isEmptyRichText(payload.text) ||
     payload.attachments.length > 0 ||
     payload.links.length > 0
   );
@@ -423,11 +427,12 @@ function NoteItem({
           storagePath,
         })),
       );
+      const serializedText = serializeRichTextValue(text);
       await onSave({
-        text: text.trim(),
+        text: serializedText,
         attachments: [...attachments, ...uploaded],
         links,
-        mentions: rebaseRecordMentions(text, text.trim(), mentions),
+        mentions: rebaseRecordMentions(text, serializedText, mentions),
       });
       setPending([]);
       setRemovedPaths([]);
@@ -504,7 +509,8 @@ function NoteItem({
                 value={text}
                 entities={entities}
                 autoFocus
-                className="min-h-20 resize-y bg-background"
+                editorClassName="min-h-20"
+                hint={null}
                 disabled={busy}
                 onChange={(next) => {
                   setMentions(rebaseRecordMentions(text, next, mentions));
@@ -658,7 +664,7 @@ export function RecordNotesEditor({
   const [error, setError] = useState<string | null>(null);
   const canSave =
     !busy &&
-    (draft.trim().length > 0 || links.length > 0 || pending.length > 0);
+    (!isEmptyRichText(draft) || links.length > 0 || pending.length > 0);
 
   async function persist(
     next: EntityTabRecordEntry[],
@@ -676,7 +682,7 @@ export function RecordNotesEditor({
         ...record.values,
         [valueKey]: serializeEntityTabRecordEntries(next),
       });
-      if (mention?.text.trim()) {
+      if (mention && !isEmptyRichText(mention.text)) {
         await notifyRecordMentions({
           entities,
           entityId: entity.id,
@@ -695,7 +701,7 @@ export function RecordNotesEditor({
   }
 
   async function handleSave() {
-    const text = draft.trim();
+    const text = serializeRichTextValue(draft);
     if (!text && links.length === 0 && pending.length === 0) return;
     const noteId = crypto.randomUUID();
     setBusy(true);
@@ -721,6 +727,11 @@ export function RecordNotesEditor({
         ...record.values,
         [valueKey]: serializeEntityTabRecordEntries([entry, ...entries]),
       });
+      // Clear the composer as soon as the note is stored — mention notify
+      // must not leave the draft visible if it fails afterwards.
+      setDraft("");
+      setLinks([]);
+      setPending([]);
       if (text) {
         await notifyRecordMentions({
           entities,
@@ -731,9 +742,6 @@ export function RecordNotesEditor({
           entityName: entity.name,
         });
       }
-      setDraft("");
-      setLinks([]);
-      setPending([]);
     } catch (err: unknown) {
       setError(
         err instanceof Error ? err.message : "Не удалось сохранить запись",
@@ -813,7 +821,8 @@ export function RecordNotesEditor({
           value={draft}
           entities={entities}
           placeholder="Добавить запись… @имя · файлы · ссылки"
-          className={cn("resize-y", compact ? "min-h-20" : "min-h-24")}
+          editorClassName={compact ? "min-h-20" : "min-h-24"}
+          hint={null}
           disabled={busy}
           onChange={setDraft}
           onKeyDown={(event) => {
@@ -854,7 +863,7 @@ export function RecordNotesEditor({
               onAdd={(link) => setLinks((current) => [...current, link])}
             />
             <p className="truncate text-xs text-muted-foreground">
-              ⌘/Ctrl + Enter
+              Enter — новая строка · ⌘/Ctrl+Enter — сохранить
             </p>
           </div>
           <Button

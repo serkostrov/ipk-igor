@@ -25,12 +25,51 @@ function overlayLiveListCatalog(
 }
 
 /**
+ * Card layout / visibility should follow the live draft for every record
+ * (same as `headerFieldId` and tabs). Formulas and field types stay on the
+ * published snapshot the record was created with.
+ */
+function overlayLiveFieldPresentation(
+  versioned: EntityField,
+  live: EntityField | undefined,
+): EntityField {
+  if (!live) return overlayLiveListCatalog(versioned, live);
+  return overlayLiveListCatalog(
+    {
+      ...versioned,
+      // `daysCount` replaces number+list; old schema snapshots still say
+      // "number" while values are already `{days, kind}` JSON.
+      type: live.type === "daysCount" ? "daysCount" : versioned.type,
+      name: live.name,
+      hint: live.hint,
+      group: live.group,
+      tabId: live.tabId,
+      showOnRecord: live.showOnRecord,
+      showOnCreate: live.showOnCreate,
+      showInTable: live.showInTable,
+      showInFilters: live.showInFilters,
+      colSpan: live.colSpan,
+      rowSpan: live.rowSpan,
+      tableOrder: live.tableOrder,
+      tableWidthPercent: live.tableWidthPercent,
+      visibilityConditions: live.visibilityConditions,
+      booleanInline: live.booleanInline,
+      numberDisplay: live.numberDisplay,
+      numberSignColor: live.numberSignColor,
+      datetimeWithTime: live.datetimeWithTime,
+      daysCount: live.daysCount ?? versioned.daysCount,
+    },
+    live,
+  );
+}
+
+/**
  * Entity structure used for a record: fields/formulas from the published
  * schema version the record was created on.
  *
  * Presentation that should follow current settings for every record comes
- * from the live entity: tabs (files / notes / history / time / …), time
- * tracking, header field, records, and list option catalogs.
+ * from the live entity: tabs, time tracking, header field, field groups /
+ * layout (incl. «Основное»), records, and list option catalogs.
  */
 export function resolveEntityForRecord(
   liveEntity: Entity,
@@ -41,6 +80,15 @@ export function resolveEntityForRecord(
   const liveFieldById = new Map(
     liveEntity.fields.map((field) => [field.id, field]),
   );
+  const fields = versionDefinition.fields.map((field) =>
+    overlayLiveFieldPresentation(field, liveFieldById.get(field.id)),
+  );
+  // Header badge field may exist only on the live draft — keep it visible.
+  const headerId = liveEntity.headerFieldId?.trim() || null;
+  if (headerId && !fields.some((field) => field.id === headerId)) {
+    const liveHeader = liveFieldById.get(headerId);
+    if (liveHeader) fields.push(liveHeader);
+  }
   return {
     ...versionDefinition,
     id: liveEntity.id,
@@ -49,9 +97,8 @@ export function resolveEntityForRecord(
     headerFieldId: liveEntity.headerFieldId,
     tabs: liveEntity.tabs,
     timeTracking: liveEntity.timeTracking,
-    fields: versionDefinition.fields.map((field) =>
-      overlayLiveListCatalog(field, liveFieldById.get(field.id)),
-    ),
+    fieldGroups: liveEntity.fieldGroups,
+    fields,
   };
 }
 

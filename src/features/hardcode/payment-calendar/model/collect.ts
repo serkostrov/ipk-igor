@@ -1,9 +1,14 @@
 import {
+  getEntityListOptions,
   getEntityRecordTitle,
   getEntityLinkedRecords,
   getEntityRelationTargetId,
   getEntityTimelineSetup,
   getRecordFieldIds,
+  isEntityDaysCountStoredValue,
+  parseEntityDecimal,
+  resolveEntityListFieldOptions,
+  type Entity,
   type EntityField,
   type EntityRecord,
   type EntityValueContext,
@@ -22,7 +27,14 @@ import {
 import { roundMoney } from "../../deal-card/model/calculations";
 import { type PaymentCalendarSources } from "../match";
 import { resolveAmountWithoutVat } from "./amounts";
-import type { CalendarReceipt, CalendarStage, RecordRef } from "./types";
+import { readDaysCountPeriod } from "./days-period";
+import type {
+  CalendarReceipt,
+  CalendarRequest,
+  CalendarStage,
+  DaysKind,
+  RecordRef,
+} from "./types";
 
 const NOT_FOUND = "Запись не найдена";
 
@@ -64,16 +76,64 @@ function days(value: number | null): number {
   return Math.max(0, Math.round(value ?? 0));
 }
 
-function fieldByNames(
-  entity: { fields: EntityField[] } | null | undefined,
-  names: readonly string[],
-) {
-  if (!entity) return null;
-  const wanted = new Set(names.map((name) => name.trim().toLowerCase()));
-  return (
-    entity.fields.find((field) => wanted.has(field.name.trim().toLowerCase())) ??
-    null
-  );
+function parseVatRateLabel(text: string): number | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+  if (/без\s*ндс/i.test(trimmed)) return 0;
+  const value = parseEntityDecimal(trimmed.replace(/%/g, ""));
+  return Number.isFinite(value) ? value : null;
+}
+
+/** Reads VAT rate from either a numeric/formula field or a list field (`"22"`, `"без НДС"`, legacy numeric strings). */
+function readVatRate(
+  ctx: EntityValueContext,
+  entity: Entity,
+  record: EntityRecord,
+  field: EntityField | null,
+): number | null {
+  if (!field) return null;
+  if (field.type !== "list") {
+    return readNumber(ctx, entity, record, field);
+  }
+  const raw = (record.values[field.id] ?? "").trim();
+  if (!raw) return null;
+  const option = getEntityListOptions(
+    resolveEntityListFieldOptions(field, ctx.entities),
+    raw,
+  )[0];
+  return parseVatRateLabel(option ? option.name : raw);
+}
+
+type DaysPeriod = { days: number; kind: DaysKind };
+
+/**
+ * Prefer `daysCount` `{days, kind}`; fall back to legacy number + configured
+ * list option ID (strictly by ID, no Russian title matching).
+ */
+function readPeriod(
+  ctx: EntityValueContext,
+  entity: Entity,
+  record: EntityRecord | undefined,
+  daysField: EntityField | null,
+  kindField: EntityField | null,
+  businessOptionId: string | undefined,
+): DaysPeriod | null {
+  if (!record || !daysField) return null;
+  const raw = record.values[daysField.id];
+  if (daysField.type === "daysCount" || isEntityDaysCountStoredValue(raw)) {
+    return readDaysCountPeriod(raw);
+  }
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
+  const amount = days(readNumber(ctx, entity, record, daysField));
+  let kind: DaysKind = "calendar";
+  if (kindField && businessOptionId) {
+    const selected = readConfiguredIds(ctx, entity, record, kindField);
+    if (selected.includes(businessOptionId)) {
+      kind = "business";
+    }
+  }
+  return { days: amount, kind };
 }
 
 function readStages(
@@ -99,12 +159,8 @@ function readStages(
     advanceNet: configuredField(details, payment.advanceNet),
     advanceGross: configuredField(details, payment.advanceGross),
     advanceDate: configuredField(details, payment.advanceDate),
-    acceptance:
-      configuredField(details, payment.acceptance) ??
-      fieldByNames(details, ["Приемка этапа, дней", "Срок приёмки, дней"]),
-    acceptanceKind:
-      configuredField(details, payment.acceptanceKind) ??
-      fieldByNames(details, ["Тип приемки, дни", "Тип приёмки, дни"]),
+    acceptance: configuredField(details, payment.acceptance),
+    acceptanceKind: configuredField(details, payment.acceptanceKind),
     deferral: configuredField(details, payment.deferral),
     deferralKind: configuredField(details, payment.deferralKind),
   };
@@ -232,7 +288,7 @@ function readStages(
         : defaultArticleId);
     const number = (target: EntityField | null) =>
       readNumber(ctx, entity, record, target);
-    const rate = number(fields.rate);
+    const rate = readVatRate(ctx, entity, record, fields.rate);
     const withoutVat = number(fields.net);
     const withVat = number(fields.gross);
     const vat = number(fields.vat);
@@ -244,6 +300,31 @@ function readStages(
     const detailNumber = (target: EntityField | null) =>
       detail ? readNumber(ctx, details, detail, target) : null;
     const advance = detailNumber(detailFields.advanceNet);
+    const acceptance =
+      readPeriod(
+        ctx,
+        details,
+        detail,
+        detailFields.acceptance,
+        detailFields.acceptanceKind,
+        payment.businessAcceptance,
+      ) ??
+      readPeriod(
+        ctx,
+        entity,
+        record,
+        fields.acceptance,
+        fields.acceptanceKind,
+        stage.businessAcceptance,
+      );
+    const deferral = readPeriod(
+      ctx,
+      details,
+      detail,
+      detailFields.deferral,
+      detailFields.deferralKind,
+      payment.businessDays,
+    );
 
     return {
       id: record.id,
@@ -269,52 +350,10 @@ function readStages(
       advanceDate: detail
         ? readRaw(detail, detailFields.advanceDate) || null
         : null,
-      acceptanceDays: days(
-        detailNumber(detailFields.acceptance) ?? number(fields.acceptance),
-      ),
-      acceptanceKind: (() => {
-        if (detail && detailFields.acceptanceKind) {
-          const selected = readConfiguredIds(
-            ctx,
-            details,
-            detail,
-            detailFields.acceptanceKind,
-          );
-          if (
-            payment.businessAcceptance &&
-            selected.includes(payment.businessAcceptance)
-          ) {
-            return "business";
-          }
-          const businessOption = detailFields.acceptanceKind.listOptions?.find(
-            (option) => /рабоч/i.test(option.name),
-          );
-          if (businessOption && selected.includes(businessOption.id)) {
-            return "business";
-          }
-          return "calendar";
-        }
-        return stage.businessAcceptance &&
-          readConfiguredIds(
-            ctx,
-            entity,
-            record,
-            fields.acceptanceKind,
-          ).includes(stage.businessAcceptance)
-          ? "business"
-          : "calendar";
-      })(),
-      deferralDays: days(detailNumber(detailFields.deferral)),
-      deferralKind:
-        detail &&
-        readConfiguredIds(
-          ctx,
-          details,
-          detail,
-          detailFields.deferralKind,
-        ).includes(payment.businessDays)
-          ? "business"
-          : "calendar",
+      acceptanceDays: acceptance?.days ?? 0,
+      acceptanceKind: acceptance?.kind ?? "calendar",
+      deferralDays: deferral?.days ?? 0,
+      deferralKind: deferral?.kind ?? "calendar",
     };
   });
 }
@@ -376,7 +415,7 @@ export function createDdsOperationReader(
               sum,
               number(withoutVat),
               number(vat),
-              number(rate),
+              readVatRate(ctx, entity, record, rate),
             ),
       dealId: firstRelationId(record, links.deal),
       contractId: firstRelationId(record, links.contract),
@@ -422,13 +461,124 @@ function readReceipts(
   return receipts;
 }
 
+/** Утверждённые заявки на оплату с заполненной согласованной плановой датой. */
+export function collectPaymentCalendarRequests(
+  ctx: EntityValueContext,
+  sources: PaymentCalendarSources,
+): CalendarRequest[] {
+  const { request: entity, article, settings } = sources;
+  const config = settings.request;
+  if (!entity || !config || !config.date) return [];
+
+  const dateField = configuredField(entity, config.date);
+  if (!dateField) return [];
+  const stageField = configuredField(entity, config.stage);
+  const articleField = configuredField(entity, config.article);
+  const netField = configuredField(entity, config.net);
+  const grossField = configuredField(entity, config.gross);
+  const vatField = configuredField(entity, config.vat);
+  const rateField = configuredField(entity, config.rate);
+  const legalField = configuredField(entity, config.legal);
+  const counterpartyField = configuredField(entity, config.counterparty);
+  const contractField = configuredField(entity, config.contract);
+  const dealField = configuredField(entity, config.deal);
+  const contractStageField = configuredField(entity, config.contractStage);
+
+  const setup = sources.dds ? getEntityTimelineSetup(sources.dds) : null;
+  const articleMovement = configuredField(
+    article,
+    settings.dds.articleDirection,
+  );
+  const articleActivity = configuredField(
+    article,
+    setup?.clusterFieldId ?? undefined,
+  );
+
+  const planSet = new Set(config.planStages);
+  const paidSet = new Set(config.paidStages);
+  const allowedStages = new Set([...planSet, ...paidSet]);
+
+  const result: CalendarRequest[] = [];
+  for (const record of ctx.getRecords(entity.id)) {
+    const dueDate = extractIsoDate(readRaw(record, dateField));
+    if (!dueDate) continue;
+
+    const stageOpt = stageField
+      ? readConfiguredIds(ctx, entity, record, stageField)[0]
+      : undefined;
+    if (allowedStages.size > 0 && (!stageOpt || !allowedStages.has(stageOpt))) {
+      continue;
+    }
+
+    const num = (field: EntityField | null) =>
+      readNumber(ctx, entity, record, field);
+    const rate = readVatRate(ctx, entity, record, rateField);
+    const net = num(netField);
+    const gross = num(grossField);
+    const vat = num(vatField);
+    const amount =
+      gross ??
+      (net != null
+        ? roundMoney(net + (vat ?? (net * (rate ?? 0)) / 100))
+        : null);
+    if (amount == null || amount <= 0) continue;
+
+    const articleId = firstRelationId(record, articleField);
+    const articleRecord =
+      article && articleId ? ctx.getRecord(article.id, articleId) : null;
+    const isIncomeArticle =
+      article &&
+      articleRecord &&
+      readConfiguredIds(ctx, article, articleRecord, articleMovement).includes(
+        settings.dds.income,
+      );
+    const activityId =
+      article && articleRecord && articleActivity
+        ? (getRecordFieldIds(ctx, article, articleRecord, articleActivity)[0] ??
+          null)
+        : null;
+
+    result.push({
+      id: record.id,
+      name: getEntityRecordTitle(ctx, entity, record),
+      dueDate,
+      direction: isIncomeArticle ? "income" : "expense",
+      articleId,
+      activityId,
+      contract: readRef(ctx, record, contractField),
+      dealId: firstRelationId(record, dealField),
+      linkedStageId: firstRelationId(record, contractStageField),
+      legal: readRef(ctx, record, legalField),
+      counterparty: readRef(ctx, record, counterpartyField),
+      amount: roundMoney(amount),
+      amountWithoutVat: resolveAmountWithoutVat(amount, net, vat, rate),
+      paid: Boolean(stageOpt && paidSet.has(stageOpt)),
+      entityId: entity.id,
+    });
+  }
+  return result;
+}
+
+/** Stages only (used when DDS fact receipts come from `payment_calendar_dds_fact`). */
+export function collectPaymentCalendarStages(
+  ctx: EntityValueContext,
+  sources: PaymentCalendarSources,
+): CalendarStage[] {
+  return readStages(ctx, sources);
+}
+
 /** Everything the calendar needs, read synchronously from the value context. */
 export function collectPaymentCalendarData(
   ctx: EntityValueContext,
   sources: PaymentCalendarSources,
-): { stages: CalendarStage[]; receipts: CalendarReceipt[] } {
+): {
+  stages: CalendarStage[];
+  receipts: CalendarReceipt[];
+  requests: CalendarRequest[];
+} {
   return {
     stages: readStages(ctx, sources),
     receipts: readReceipts(ctx, sources),
+    requests: collectPaymentCalendarRequests(ctx, sources),
   };
 }

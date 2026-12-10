@@ -15,6 +15,7 @@ import {
 } from "@/shared/ui/select";
 import {
   fetchEntityRecordsForEntity,
+  getEntityFieldTypeLabel,
   getEntityRelationTargetId,
   resolveEntityListFieldOptions,
   SYSTEM_USERS_ENTITY_ID,
@@ -24,18 +25,29 @@ import {
   type EntityFieldType,
 } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { DDS_LEVELS, DDS_LEVEL_LABELS } from "@/entities/access";
 import {
   blankDdsSettings,
+  blankDdsSafes,
+  blankDdsWalletPartOptions,
   ddsRefPath,
   ddsArticleKinds,
+  ddsSafeLevels,
+  ddsWalletPartOptions,
   DDS_ARTICLE_KIND_KEYS,
   findStaleDdsFieldRefs,
   makeDdsRef,
   type DdsAccessConfig,
   type DdsArticleKinds,
   type DdsFieldRef,
+  type DdsSafesConfig,
   type DdsSettings,
 } from "../model/dds-settings";
+import {
+  WALLET_PART_LABELS,
+  WALLET_PARTS,
+  type WalletPart,
+} from "../../dds/wallet-parts";
 import {
   fetchDdsSettings,
   saveDdsSettings,
@@ -48,6 +60,7 @@ const RELATION_TYPES: EntityFieldType[] = ["relation", "belonging"];
 const DATE_TYPES: EntityFieldType[] = ["datetime"];
 const LIST_TYPES: EntityFieldType[] = ["list"];
 const TEXT_TYPES: EntityFieldType[] = ["text", "textarea"];
+const BOOLEAN_TYPES: EntityFieldType[] = ["boolean"];
 const NUMBER_TYPES: EntityFieldType[] = [
   "number",
   "numberSum",
@@ -56,6 +69,8 @@ const NUMBER_TYPES: EntityFieldType[] = [
   "timeHours",
   "relatedTimeHours",
 ];
+/** The DDS level of a wallet is a number — or the digits in a text field. */
+const DDS_LEVEL_TYPES: EntityFieldType[] = [...NUMBER_TYPES, "text"];
 
 const KIND_LABELS: Record<keyof DdsArticleKinds, string> = {
   clients: "Клиенты",
@@ -64,6 +79,24 @@ const KIND_LABELS: Record<keyof DdsArticleKinds, string> = {
   returnsAndSales: "Возвраты и продажа ОС",
   internalTransfer: "Перевод между счетами",
 };
+
+/** What is broken about a reference, by the kind the validator reports. */
+const ISSUE_LABELS: Record<DdsSettingsIssue["kind"], (ref: string) => string> =
+  {
+    entity: (ref) => `сущность «${ref}» не найдена`,
+    record: (ref) => `запись «${ref}» удалена`,
+    field: (ref) => `поле «${ref}» удалено`,
+    type: (ref) =>
+      `привязано поле типа «${getEntityFieldTypeLabel(ref as EntityFieldType)}», а нужно «Да/Нет»`,
+    option: (ref) => `вариант «${ref}» удалён`,
+  };
+
+/** The list with the item added, or removed when it is already there. */
+function toggleIn<T>(list: readonly T[], item: T): T[] {
+  return list.includes(item)
+    ? list.filter((known) => known !== item)
+    : [...list, item];
+}
 
 export function DdsSettings({ leading }: { leading?: ReactNode }) {
   const { entities } = useEntityConfig();
@@ -104,7 +137,7 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
       ...fieldIssues.map((i) => ({
         path: i.path,
         ref: i.ref,
-        kind: "field" as const,
+        kind: i.kind,
       })),
     ],
     [serverIssues, fieldIssues],
@@ -167,11 +200,9 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
     setDraft({ ...draft, articles: { ...draft.articles, ...patch } });
   const articleKinds = ddsArticleKinds(draft.articles);
   const toggleArticleKind = (kind: keyof DdsArticleKinds, id: string) => {
-    const current = articleKinds[kind];
-    const next = current.includes(id)
-      ? current.filter((x) => x !== id)
-      : [...current, id];
-    patchArticles({ kinds: { ...articleKinds, [kind]: next } });
+    patchArticles({
+      kinds: { ...articleKinds, [kind]: toggleIn(articleKinds[kind], id) },
+    });
   };
   const patchWallets = (patch: Partial<DdsSettings["wallets"]>) =>
     setDraft({ ...draft, wallets: { ...draft.wallets, ...patch } });
@@ -181,6 +212,10 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
   };
   const patchAccess = (patch: Partial<DdsAccessConfig>) =>
     setDraft({ ...draft, access: { ...access, ...patch } });
+  const safes: DdsSafesConfig = draft.safes ?? blankDdsSafes();
+  const patchSafes = (patch: Partial<DdsSafesConfig>) =>
+    setDraft({ ...draft, safes: { ...safes, ...patch } });
+  const safeLevels = ddsSafeLevels(safes);
 
   // Movement options come from the article's movement field (where this register
   // defines Поступление / Выбытие), falling back to the operation's own field.
@@ -206,11 +241,44 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
     ? resolveEntityListFieldOptions(statusLeaf, entities)
     : [];
   const toggleDoneStatus = (optionId: string) => {
-    const current = ops.doneStatusOptions;
-    patchOps({
-      doneStatusOptions: current.includes(optionId)
-        ? current.filter((id) => id !== optionId)
-        : [...current, optionId],
+    patchOps({ doneStatusOptions: toggleIn(ops.doneStatusOptions, optionId) });
+  };
+
+  // Wallet part of an article: the «Часть кошелька» list field and which of
+  // its options mean each part. An article without its own option inherits the
+  // parent's; anything unmapped counts as р/с.
+  const walletPartLeaf = resolveLeafField(
+    entities,
+    draft.articles.entityId,
+    ddsRefPath(draft.articles.walletPart ?? null),
+  );
+  const walletPartOptions = walletPartLeaf
+    ? resolveEntityListFieldOptions(walletPartLeaf, entities)
+    : [];
+  const partOptions = ddsWalletPartOptions(draft.articles);
+  const toggleWalletPartOption = (part: WalletPart, optionId: string) => {
+    patchArticles({
+      walletPartOptions: {
+        ...partOptions,
+        [part]: toggleIn(partOptions[part], optionId),
+      },
+    });
+  };
+
+  // Activities that only move money between own accounts — the report leaves
+  // them out. Picked among the options of the «Вид деятельности» field.
+  const activityLeaf = resolveLeafField(
+    entities,
+    draft.articles.entityId,
+    ddsRefPath(draft.articles.activity ?? null),
+  );
+  const activityOptions = activityLeaf
+    ? resolveEntityListFieldOptions(activityLeaf, entities)
+    : [];
+  const technicalActivities = draft.articles.technicalActivityOptions ?? [];
+  const toggleTechnicalActivity = (optionId: string) => {
+    patchArticles({
+      technicalActivityOptions: toggleIn(technicalActivities, optionId),
     });
   };
 
@@ -228,16 +296,11 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
       </div>
 
       {issues.length > 0 ? (
-        <Alert variant="warning" title={`Устаревшие ссылки (${issues.length})`}>
+        <Alert variant="warning" title={`Проблемные ссылки (${issues.length})`}>
           <ul className="list-disc pl-5">
             {issues.map((issue) => (
-              <li key={`${issue.kind}:${issue.path}`}>
-                {issue.path}:{" "}
-                {issue.kind === "entity"
-                  ? `сущность «${issue.ref}» не найдена`
-                  : issue.kind === "record"
-                    ? `запись «${issue.ref}» удалена`
-                    : `поле «${issue.ref}» удалено`}
+              <li key={`${issue.kind}:${issue.path}:${issue.ref}`}>
+                {issue.path}: {ISSUE_LABELS[issue.kind](issue.ref)}
               </li>
             ))}
           </ul>
@@ -378,6 +441,47 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
           types={NUMBER_TYPES}
           onChange={(r) => patchOps({ rbpMonths: r })}
         />
+        <FieldRow
+          label="Контрагент (реестр)"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.counterparty ?? null}
+          types={RELATION_TYPES}
+          onChange={(r) => patchOps({ counterparty: r })}
+        />
+        <FieldRow
+          label="Проверено (реестр)"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.verified ?? null}
+          types={BOOLEAN_TYPES}
+          onChange={(r) => patchOps({ verified: r })}
+        />
+        <FieldRow
+          label="Архив (реестр)"
+          hint="Поле «Да/Нет». «Удалить» в реестре переводит операцию в архив; без этого поля удалить её оттуда нельзя."
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.archived ?? null}
+          types={BOOLEAN_TYPES}
+          onChange={(r) => patchOps({ archived: r })}
+        />
+        <FieldRow
+          label="Ставка НДС (переводы)"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.vatRate ?? null}
+          types={NUMBER_TYPES}
+          onChange={(r) => patchOps({ vatRate: r })}
+        />
+        <FieldRow
+          label="Сейф (реестр)"
+          entities={entities}
+          baseEntityId={ops.entityId}
+          value={ops.safe ?? null}
+          types={RELATION_TYPES}
+          onChange={(r) => patchOps({ safe: r })}
+        />
       </Section>
 
       <Section title="Статьи ДДС">
@@ -412,6 +516,73 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
           types={LIST_TYPES}
           onChange={(r) => patchArticles({ movement: r })}
         />
+        <FieldRow
+          label="Часть кошелька"
+          entities={entities}
+          baseEntityId={draft.articles.entityId}
+          value={draft.articles.walletPart ?? null}
+          types={LIST_TYPES}
+          onChange={(r) =>
+            patchArticles({
+              walletPart: r,
+              walletPartOptions: blankDdsWalletPartOptions(),
+            })
+          }
+        />
+        {draft.articles.walletPart && walletPartOptions.length > 0 ? (
+          <div className="grid gap-2 sm:col-span-2 xl:col-span-3">
+            <span className="text-[11px] text-muted-foreground">
+              Варианты части кошелька — непривязанные варианты считаются р/с;
+              статья без своего варианта наследует родителя
+            </span>
+            {WALLET_PARTS.map((part) => (
+              <div key={part} className="grid gap-1">
+                <span className="text-[11px] font-medium">
+                  {WALLET_PART_LABELS[part]}
+                </span>
+                <div className="flex flex-wrap gap-1.5">
+                  {walletPartOptions.map((option) => (
+                    <Chip
+                      key={option.id}
+                      active={partOptions[part].includes(option.id)}
+                      onClick={() => toggleWalletPartOption(part, option.id)}
+                    >
+                      {option.name}
+                    </Chip>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+        <FieldRow
+          label="Вид деятельности"
+          entities={entities}
+          baseEntityId={draft.articles.entityId}
+          value={draft.articles.activity ?? null}
+          types={LIST_TYPES}
+          onChange={(r) =>
+            patchArticles({ activity: r, technicalActivityOptions: [] })
+          }
+        />
+        {draft.articles.activity && activityOptions.length > 0 ? (
+          <div className="grid gap-1 sm:col-span-2 xl:col-span-3">
+            <span className="text-[11px] text-muted-foreground">
+              Технические виды деятельности — отчёт ДДС их не показывает
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {activityOptions.map((option) => (
+                <Chip
+                  key={option.id}
+                  active={technicalActivities.includes(option.id)}
+                  onClick={() => toggleTechnicalActivity(option.id)}
+                >
+                  {option.name}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        ) : null}
         <ArticleKindsEditor
           kinds={articleKinds}
           rootArticles={
@@ -458,13 +629,40 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
           onChange={(r) => patchWallets({ department: r })}
         />
         <FieldRow
-          label="Начальный остаток"
+          label="Уровень ДДС"
+          hint="1, 2 или 3 в записи кошелька, пусто — без уровня. Кошелёк виден и доступен уровням не ниже его собственного."
+          entities={entities}
+          baseEntityId={draft.wallets.entityId}
+          value={draft.wallets.level ?? null}
+          types={DDS_LEVEL_TYPES}
+          onChange={(r) => patchWallets({ level: r })}
+        />
+        <FieldRow
+          label="Начальный остаток · Р/с"
           entities={entities}
           baseEntityId={draft.wallets.entityId}
           value={draft.wallets.startingBalance}
           types={NUMBER_TYPES}
           onChange={(r) => patchWallets({ startingBalance: r })}
         />
+        {WALLET_PARTS.filter((part) => part !== "main").map((part) => (
+          <FieldRow
+            key={part}
+            label={`Начальный остаток · ${WALLET_PART_LABELS[part]}`}
+            entities={entities}
+            baseEntityId={draft.wallets.entityId}
+            value={draft.wallets.startingBalances?.[part] ?? null}
+            types={NUMBER_TYPES}
+            onChange={(r) =>
+              patchWallets({
+                startingBalances: {
+                  ...draft.wallets.startingBalances,
+                  [part]: r,
+                },
+              })
+            }
+          />
+        ))}
         <FieldRow
           label="Лимит овердрафта"
           entities={entities}
@@ -481,6 +679,64 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
           types={NUMBER_TYPES}
           onChange={(r) => patchWallets({ factoringLimit: r })}
         />
+      </Section>
+
+      <Section title="Сейфы">
+        <Row label="Сущность">
+          <EntitySelect
+            entities={entities}
+            value={safes.entityId}
+            onChange={(id) => patchSafes({ entityId: id })}
+          />
+        </Row>
+        <FieldRow
+          label="Название"
+          entities={entities}
+          baseEntityId={safes.entityId}
+          value={safes.name}
+          types={TEXT_TYPES}
+          onChange={(r) => patchSafes({ name: r })}
+        />
+        <FieldRow
+          label="Кошелёк"
+          entities={entities}
+          baseEntityId={safes.entityId}
+          value={safes.wallet}
+          types={RELATION_TYPES}
+          onChange={(r) => patchSafes({ wallet: r })}
+        />
+        <FieldRow
+          label="Начальный остаток"
+          entities={entities}
+          baseEntityId={safes.entityId}
+          value={safes.startingBalance}
+          types={NUMBER_TYPES}
+          onChange={(r) => patchSafes({ startingBalance: r })}
+        />
+        <div className="grid gap-1 sm:col-span-2 xl:col-span-3">
+          <span className="text-[11px] text-muted-foreground">
+            Сейфы видят уровни ДДС
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {DDS_LEVELS.map((level) => (
+              <Chip
+                key={level}
+                active={safeLevels.includes(level)}
+                onClick={() =>
+                  patchSafes({ visibleLevels: toggleIn(safeLevels, level) })
+                }
+              >
+                {DDS_LEVEL_LABELS[level]}
+              </Chip>
+            ))}
+          </div>
+          <span className="text-[11px] text-muted-foreground">
+            Колонка «Сейф», фильтр и разбивка остатков по сейфам. Пока ничего не
+            выбрано, роли с уровнем сейфов не видят; роль без уровня видит
+            всегда. Уровень без сейфов всё равно указывает сейф при вводе
+            операции.
+          </span>
+        </div>
       </Section>
 
       <Section title="Юрлица">
@@ -762,6 +1018,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 
 function FieldRow({
   label,
+  hint,
   entities,
   baseEntityId,
   value,
@@ -769,6 +1026,8 @@ function FieldRow({
   onChange,
 }: {
   label: string;
+  /** A line under the picker: what the slot is for. */
+  hint?: string;
   entities: readonly Entity[];
   baseEntityId: string | null;
   value: DdsFieldRef;
@@ -784,6 +1043,9 @@ function FieldRow({
         types={types}
         onChange={(path) => onChange(makeDdsRef(path))}
       />
+      {hint ? (
+        <span className="text-[11px] text-muted-foreground">{hint}</span>
+      ) : null}
     </Row>
   );
 }
