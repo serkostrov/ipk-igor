@@ -69,6 +69,11 @@ const NUMBER_TYPES: EntityFieldType[] = [
   "timeHours",
   "relatedTimeHours",
 ];
+/**
+ * The operations' VAT rate is a number — or a list of named rates («без НДС»,
+ * «5», «22»): the payment calendar reads the rate out of the option's name.
+ */
+const VAT_RATE_TYPES: EntityFieldType[] = [...NUMBER_TYPES, "list"];
 /** The DDS level of a wallet is a number — or the digits in a text field. */
 const DDS_LEVEL_TYPES: EntityFieldType[] = [...NUMBER_TYPES, "text"];
 
@@ -468,10 +473,11 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
         />
         <FieldRow
           label="Ставка НДС (переводы)"
+          hint="Число или список ставок — платёжный календарь читает ставку из названия варианта («без НДС» = 0)."
           entities={entities}
           baseEntityId={ops.entityId}
           value={ops.vatRate ?? null}
-          types={NUMBER_TYPES}
+          types={VAT_RATE_TYPES}
           onChange={(r) => patchOps({ vatRate: r })}
         />
         <FieldRow
