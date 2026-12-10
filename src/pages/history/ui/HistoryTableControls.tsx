@@ -4,7 +4,7 @@ import type { EntityRecordEventsStatus } from "@/entities/history";
 
 export function HistoryColumn({ children }: { children: string }) {
   return (
-    <TableHead className="h-9 border-b border-border bg-foreground/[0.045] px-3 text-[11px] font-semibold tracking-wide text-foreground/65 uppercase">
+    <TableHead className="h-9 border-b border-border bg-muted px-3 text-[11px] font-semibold tracking-wide text-foreground/65 uppercase">
       {children}
     </TableHead>
   );

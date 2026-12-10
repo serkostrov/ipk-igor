@@ -93,7 +93,10 @@ export function RecordHistoryTable({
   const rows = visibleEvents.status === "ready" ? visibleEvents.value : [];
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs">
-      <Table className="table-fixed text-[13px]">
+      <Table
+        className="min-w-[960px] table-fixed text-[13px]"
+        containerClassName="overflow-visible"
+      >
         <colgroup>
           <col className="w-36" />
           <col className="w-44" />
@@ -134,7 +137,7 @@ export function RecordHistoryTable({
               const title = recordTitle(eventEntity, event, labels, exists);
               return (
                 <TableRow key={event.id} className="border-border/60 align-top">
-                  <TableCell className="px-3 py-2 text-muted-foreground tabular-nums">
+                  <TableCell className="overflow-hidden px-3 py-2 text-muted-foreground tabular-nums">
                     {formatTimestampDisplay(event.createdAt)}
                   </TableCell>
                   <TableCell className="truncate px-3 py-2">
@@ -144,7 +147,7 @@ export function RecordHistoryTable({
                   <TableCell className="truncate px-3 py-2 text-muted-foreground">
                     {eventEntity ? getEntityDisplayName(eventEntity) : "—"}
                   </TableCell>
-                  <TableCell className="px-3 py-2">
+                  <TableCell className="overflow-hidden px-3 py-2">
                     {exists && eventEntity ? (
                       <RecordLink
                         entityId={eventEntity.id}
@@ -155,7 +158,7 @@ export function RecordHistoryTable({
                             ? () => onOpenRecord(eventEntity.id, event.recordId)
                             : undefined
                         }
-                        className="max-w-full truncate font-medium text-primary underline-offset-2 hover:underline"
+                        className="block max-w-full truncate font-medium text-primary underline-offset-2 hover:underline"
                       >
                         {title}
                       </RecordLink>
@@ -168,7 +171,7 @@ export function RecordHistoryTable({
                       </span>
                     )}
                   </TableCell>
-                  <TableCell className="px-3 py-2 whitespace-normal">
+                  <TableCell className="overflow-hidden px-3 py-2 whitespace-normal">
                     {event.action === "update" && eventEntity ? (
                       <RecordChangeList
                         ctx={valueContext}
