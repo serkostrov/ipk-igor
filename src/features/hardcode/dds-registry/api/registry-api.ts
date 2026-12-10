@@ -107,6 +107,7 @@ function normalizeCatalogs(
     })),
     legalEntities: catalogs?.legalEntities ?? [],
     projects: catalogs?.projects ?? [],
+    counterparties: catalogs?.counterparties ?? [],
     safes: (catalogs?.safes ?? []).map((safe) => ({
       id: safe.id,
       name: safe.name,
@@ -177,6 +178,11 @@ function toFilterPayload(
   if (filter.movement) payload.movement = filter.movement;
   if (filter.statusId) payload.statusId = filter.statusId;
   if (filter.safeId) payload.safeId = filter.safeId;
+  if (filter.counterpartyId) payload.counterpartyId = filter.counterpartyId;
+  if (filter.amountWithVatFrom) {
+    payload.amountWithVatFrom = filter.amountWithVatFrom;
+  }
+  if (filter.amountWithVatTo) payload.amountWithVatTo = filter.amountWithVatTo;
   const search = filter.search?.trim();
   if (search) payload.search = search;
   // The two row-list switches are sent only when on (the server defaults to off).

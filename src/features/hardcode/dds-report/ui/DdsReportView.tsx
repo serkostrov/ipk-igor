@@ -40,6 +40,7 @@ const LABEL_WIDTH = 260;
 
 /** Minimum width of a period column by scale. */
 const COLUMN_WIDTH: Record<DdsReportScale, number> = {
+  day: 56,
   week: 110,
   month: 130,
   year: 150,

@@ -8,9 +8,10 @@
 
 import type { WalletPart } from "../../dds/wallet-parts";
 
-export type DdsReportScale = "week" | "month" | "year";
+export type DdsReportScale = "day" | "week" | "month" | "year";
 
 export const DDS_REPORT_SCALES: readonly DdsReportScale[] = [
+  "day",
   "week",
   "month",
   "year",
@@ -44,6 +45,11 @@ export type DdsReportArticle = {
   /** Options of the article «Тип движения». */
   movements: string[];
   isTransfer: boolean;
+  /**
+   * The article's «Сортировка» value: the report orders its rows by it —
+   * smaller first, the articles without a value last, by name inside.
+   */
+  sort: number | null;
 };
 
 export type DdsReportCatalogs = {

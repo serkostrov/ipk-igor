@@ -139,16 +139,16 @@ export function RegistryRowCells({
       <TableCell
         className={cn(
           CELL_CLASS,
-          "text-right tabular-nums",
+          "tabular-nums",
           !transfer && amountToneClass(row.movement),
         )}
       >
         {moneyCell(row.amountWithVat)}
       </TableCell>
-      <TableCell className={cn(CELL_CLASS, "text-right tabular-nums")}>
+      <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
         {moneyCell(row.vat)}
       </TableCell>
-      <TableCell className={cn(CELL_CLASS, "text-right tabular-nums")}>
+      <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
         {moneyCell(row.amountWithoutVat)}
       </TableCell>
       <TableCell
@@ -216,7 +216,7 @@ export function RegistryRowCells({
         </TableCell>
       ) : null}
       {columns.rbpMonths ? (
-        <TableCell className={cn(CELL_CLASS, "text-right tabular-nums")}>
+        <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
           {row.rbpMonths ?? "—"}
         </TableCell>
       ) : null}

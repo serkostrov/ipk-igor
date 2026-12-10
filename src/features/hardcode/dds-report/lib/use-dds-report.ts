@@ -51,6 +51,7 @@ function defaultState(): DdsReportState {
   return {
     scale: "month",
     windows: {
+      day: ddsReportDefaultWindow("day"),
       week: ddsReportDefaultWindow("week"),
       month: ddsReportDefaultWindow("month"),
       year: ddsReportDefaultWindow("year"),

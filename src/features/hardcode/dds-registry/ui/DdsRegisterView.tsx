@@ -33,6 +33,7 @@ import {
   appendEntityRecord,
   getCurrentUserRecordId,
   getEntityRecordById,
+  normalizeEntityDecimalInput,
   removeEntityRecordsLocal,
   type Entity,
 } from "@/entities/entity";
@@ -179,6 +180,7 @@ type SelectFilterKey =
   | "safeId"
   | "articleId"
   | "legalId"
+  | "counterpartyId"
   | "projectId"
   | "statusId";
 
@@ -215,6 +217,8 @@ export function DdsRegisterView({
   );
   const [searchDraft, setSearchDraft] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  /** The typed-but-not-applied range of «Сумма с НДС». */
+  const [amountDraft, setAmountDraft] = useState({ from: "", to: "" });
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(50);
   const [exporting, setExporting] = useState(false);
@@ -265,6 +269,18 @@ export function DdsRegisterView({
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(handle);
   }, [searchDraft]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      setCriteria((prev) => ({
+        ...prev,
+        amountWithVatFrom: amountDraft.from || null,
+        amountWithVatTo: amountDraft.to || null,
+      }));
+      setPage(1);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [amountDraft]);
 
   const filter = useMemo<DdsRegistryFilter>(
     () => ({ ...criteria, search: searchQuery || null }),
@@ -686,6 +702,55 @@ export function DdsRegisterView({
                     className={cn("h-8", periodValue && filterClearPadClass)}
                   />
                 </ClearableFilter>
+                <ClearableFilter
+                  label="Сумма с НДС"
+                  active={
+                    amountDraft.from.length > 0 || amountDraft.to.length > 0
+                  }
+                  onClear={() => setAmountDraft({ from: "", to: "" })}
+                >
+                  <div
+                    className={cn(
+                      "flex items-center gap-1",
+                      (amountDraft.from.length > 0 ||
+                        amountDraft.to.length > 0) &&
+                        filterClearPadClass,
+                    )}
+                  >
+                    <Input
+                      value={amountDraft.from}
+                      inputMode="decimal"
+                      placeholder="от"
+                      aria-label="Сумма с НДС от"
+                      className={cn(filterControlClass, "px-2")}
+                      onChange={(event) =>
+                        setAmountDraft((draft) => ({
+                          ...draft,
+                          from: normalizeEntityDecimalInput(event.target.value),
+                        }))
+                      }
+                    />
+                    <span
+                      aria-hidden
+                      className="shrink-0 text-muted-foreground"
+                    >
+                      —
+                    </span>
+                    <Input
+                      value={amountDraft.to}
+                      inputMode="decimal"
+                      placeholder="до"
+                      aria-label="Сумма с НДС до"
+                      className={cn(filterControlClass, "px-2")}
+                      onChange={(event) =>
+                        setAmountDraft((draft) => ({
+                          ...draft,
+                          to: normalizeEntityDecimalInput(event.target.value),
+                        }))
+                      }
+                    />
+                  </div>
+                </ClearableFilter>
                 <DdsFilterSelect
                   className={FILTER_CLASS}
                   label="Движение"
@@ -725,6 +790,15 @@ export function DdsRegisterView({
                     value={criteria.legalId ?? ALL}
                     options={catalogs.legalEntities}
                     onChange={onSelect("legalId")}
+                  />
+                ) : null}
+                {columns.counterparty && catalogs.counterparties.length > 0 ? (
+                  <DdsFilterSelect
+                    className={FILTER_CLASS}
+                    label="Контрагент"
+                    value={criteria.counterpartyId ?? ALL}
+                    options={catalogs.counterparties}
+                    onChange={onSelect("counterpartyId")}
                   />
                 ) : null}
                 {columns.project && catalogs.projects.length > 0 ? (

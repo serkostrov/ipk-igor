@@ -537,7 +537,10 @@ export function RelationSelect({
                       {checked ? <Check className="size-3" /> : null}
                     </span>
                   ) : null}
-                  <span className="min-w-0 flex-1 truncate">
+                  <span
+                    className="min-w-0 flex-1 truncate"
+                    title={option.label}
+                  >
                     {option.label}
                   </span>
                   {!multiple && checked ? (
