@@ -2,19 +2,25 @@ import { useMemo, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
+  ensureEntityRecords,
   findLegalEntitiesEntity,
+  getFeedCityOptions,
   getRelationRecordOptions,
+  getSystemUsersEntity,
   parseEntityRelationIds,
   RelationSelect,
   serializeEntityRelationIds,
   useEntityConfig,
 } from "@/entities/entity";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   assertFeedFileAllowed,
   assertFeedFilesCount,
+  expandFeedPollAudience,
   FEED_MAX_FILES_PER_POST,
   formatFeedFileSize,
   type FeedLinkInput,
+  type FeedPollAudienceTarget,
   type FeedPost,
   type FeedPostInput,
   publishNewsFeedPost,
@@ -33,10 +39,15 @@ import {
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Switch } from "@/shared/ui/switch";
-import { Textarea } from "@/shared/ui/textarea";
+import { RichTextEditor } from "@/shared/ui/rich-text-editor";
 import { TimePicker } from "@/shared/ui/time-picker";
 import { cn } from "@/shared/lib/cn";
 import { joinDatetime, splitDatetime } from "@/shared/lib/format-date";
+import { serializeRichTextValue } from "@/shared/lib/rich-text";
+import {
+  NewsFeedPollAudienceFields,
+  type PollAudienceDraft,
+} from "./NewsFeedPollAudienceFields";
 
 type DraftLink = {
   kind: "external" | "google_form";
@@ -50,15 +61,26 @@ type DraftPoll = {
   allowMultiple: boolean;
   endsAt: string;
   options: string[];
+  audience: PollAudienceDraft;
 };
 
-function emptyPoll(): DraftPoll {
+function emptyAudience(legalEntityIds: string[] = []): PollAudienceDraft {
+  return {
+    mode: "legal_entities",
+    legalEntityIds: [...legalEntityIds],
+    branchIds: [],
+    employeeRecordIds: [],
+  };
+}
+
+function emptyPoll(legalEntityIds: string[] = []): DraftPoll {
   return {
     enabled: false,
     question: "",
     allowMultiple: false,
     endsAt: "",
     options: ["", ""],
+    audience: emptyAudience(legalEntityIds),
   };
 }
 
@@ -71,8 +93,41 @@ function linksFromPost(post: FeedPost | null): DraftLink[] {
   }));
 }
 
-function pollFromPost(post: FeedPost | null): DraftPoll {
-  if (!post?.poll) return emptyPoll();
+function audienceFromPoll(
+  post: FeedPost,
+  usersByAuthId: Map<string, string>,
+): PollAudienceDraft {
+  const poll = post.poll;
+  if (!poll) {
+    return emptyAudience(post.targetsAll ? [] : post.legalEntityIds);
+  }
+  const draft = emptyAudience();
+  draft.mode = poll.audienceMode;
+  for (const target of poll.audienceTargets) {
+    if (target.kind === "legal_entity") draft.legalEntityIds.push(target.id);
+    if (target.kind === "branch") draft.branchIds.push(target.id);
+    if (target.kind === "employee") {
+      const recordId = usersByAuthId.get(target.id) ?? target.id;
+      draft.employeeRecordIds.push(recordId);
+    }
+  }
+  if (
+    draft.mode === "legal_entities" &&
+    draft.legalEntityIds.length === 0 &&
+    !post.targetsAll
+  ) {
+    draft.legalEntityIds = [...post.legalEntityIds];
+  }
+  return draft;
+}
+
+function pollFromPost(
+  post: FeedPost | null,
+  usersByAuthId: Map<string, string>,
+): DraftPoll {
+  if (!post?.poll) {
+    return emptyPoll(post && !post.targetsAll ? post.legalEntityIds : []);
+  }
   return {
     enabled: true,
     question: post.poll.question,
@@ -82,7 +137,26 @@ function pollFromPost(post: FeedPost | null): DraftPoll {
       post.poll.options.length >= 2
         ? post.poll.options.map((item) => item.label)
         : ["", ""],
+    audience: audienceFromPoll(post, usersByAuthId),
   };
+}
+
+function audienceTargetsFromDraft(
+  audience: PollAudienceDraft,
+): FeedPollAudienceTarget[] {
+  if (audience.mode === "branches") {
+    return audience.branchIds.map((id) => ({ kind: "branch", id }));
+  }
+  if (audience.mode === "employees") {
+    return audience.employeeRecordIds.map((id) => ({
+      kind: "employee",
+      id,
+    }));
+  }
+  return audience.legalEntityIds.map((id) => ({
+    kind: "legal_entity",
+    id,
+  }));
 }
 
 function validateUrl(value: string): boolean {
@@ -94,15 +168,18 @@ function validateUrl(value: string): boolean {
   }
 }
 
-function buildInput(params: {
+async function buildInput(params: {
   title: string;
   body: string;
   targetsAll: boolean;
   legalEntityIds: string[];
+  targetsAllCities: boolean;
+  cityIds: string[];
   links: DraftLink[];
   poll: DraftPoll;
   keepPoll: boolean;
-}): FeedPostInput {
+  entities: Parameters<typeof expandFeedPollAudience>[0]["entities"];
+}): Promise<FeedPostInput> {
   const links: FeedLinkInput[] = [];
   for (const link of params.links) {
     const url = link.url.trim();
@@ -127,6 +204,53 @@ function buildInput(params: {
     if (options.length < 2) {
       throw new Error("В опросе должно быть минимум 2 варианта");
     }
+
+    const audience = params.poll.audience;
+    if (audience.mode === "branches" && audience.branchIds.length === 0) {
+      throw new Error("Выберите хотя бы один филиал для опроса");
+    }
+    if (
+      audience.mode === "employees" &&
+      audience.employeeRecordIds.length === 0
+    ) {
+      throw new Error("Выберите хотя бы одного сотрудника для опроса");
+    }
+
+    const draftTargets = audienceTargetsFromDraft(audience);
+    const preview = await expandFeedPollAudience({
+      entities: params.entities,
+      mode: audience.mode,
+      targets: draftTargets,
+    });
+    if (preview.eligibleCount < 1) {
+      throw new Error("В аудитории опроса нет участников");
+    }
+
+    const users = getSystemUsersEntity(params.entities);
+    const recordToAuth = new Map(
+      (users?.records ?? [])
+        .map((record) => {
+          const auth = record.authUserId?.trim();
+          return auth ? ([record.id, auth] as const) : null;
+        })
+        .filter((item): item is readonly [string, string] => Boolean(item)),
+    );
+
+    const audienceTargets: FeedPollAudienceTarget[] =
+      audience.mode === "employees"
+        ? preview.eligibleUserIds.map((id) => ({
+            kind: "employee" as const,
+            id,
+          }))
+        : draftTargets.map((target) =>
+            target.kind === "employee"
+              ? {
+                  kind: "employee" as const,
+                  id: recordToAuth.get(target.id) ?? target.id,
+                }
+              : target,
+          );
+
     poll = {
       question,
       allowMultiple: params.poll.allowMultiple,
@@ -134,18 +258,26 @@ function buildInput(params: {
         ? new Date(params.poll.endsAt).toISOString()
         : null,
       options,
+      audienceMode: audience.mode,
+      audienceTargets,
+      eligibleUserIds: preview.eligibleUserIds,
     };
   }
 
   if (!params.targetsAll && params.legalEntityIds.length === 0) {
     throw new Error("Выберите юридические лица или «Все»");
   }
+  if (!params.targetsAllCities && params.cityIds.length === 0) {
+    throw new Error("Выберите города или «Все города»");
+  }
 
   return {
     title: params.title.trim(),
-    body: params.body.trim(),
+    body: serializeRichTextValue(params.body),
     targetsAll: params.targetsAll,
     legalEntityIds: params.targetsAll ? [] : params.legalEntityIds,
+    targetsAllCities: params.targetsAllCities,
+    cityIds: params.targetsAllCities ? [] : params.cityIds,
     links,
     poll,
     keepPoll: params.keepPoll,
@@ -185,14 +317,30 @@ function NewsFeedComposeForm({
   const editing = post != null;
   const pollLocked = Boolean(post?.poll?.hasVoted || post?.poll?.totalVotes);
 
+  const usersByAuthId = useMemo(() => {
+    const users = getSystemUsersEntity(entities);
+    const map = new Map<string, string>();
+    for (const record of users?.records ?? []) {
+      const auth = record.authUserId?.trim();
+      if (auth) map.set(auth, record.id);
+    }
+    return map;
+  }, [entities]);
+
   const [title, setTitle] = useState(post?.title ?? "");
   const [body, setBody] = useState(post?.body ?? "");
   const [targetsAll, setTargetsAll] = useState(post?.targetsAll ?? false);
   const [legalEntityIds, setLegalEntityIds] = useState<string[]>(
     post?.legalEntityIds ?? [],
   );
+  const [targetsAllCities, setTargetsAllCities] = useState(
+    post?.targetsAllCities ?? true,
+  );
+  const [cityIds, setCityIds] = useState<string[]>(post?.cityIds ?? []);
   const [links, setLinks] = useState<DraftLink[]>(() => linksFromPost(post));
-  const [poll, setPoll] = useState<DraftPoll>(() => pollFromPost(post));
+  const [poll, setPoll] = useState<DraftPoll>(() =>
+    pollFromPost(post, usersByAuthId),
+  );
   const [files, setFiles] = useState<File[]>([]);
   const [removeAttachmentIds, setRemoveAttachmentIds] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
@@ -201,10 +349,20 @@ function NewsFeedComposeForm({
     () => findLegalEntitiesEntity(entities),
     [entities],
   );
+  const catalogsReady = useAsyncValue(async () => {
+    const ids = [legalEntitiesEntity?.id].filter((id): id is string =>
+      Boolean(id),
+    );
+    await Promise.all(ids.map((id) => ensureEntityRecords(id)));
+    return true;
+  }, [legalEntitiesEntity?.id]);
+  void catalogsReady;
+
   const legalEntityOptions = useMemo(
     () => getRelationRecordOptions(legalEntitiesEntity, entities),
     [legalEntitiesEntity, entities],
   );
+  const cityOptions = useMemo(() => getFeedCityOptions(entities), [entities]);
 
   const visibleAttachments = useMemo(() => {
     if (!post) return [];
@@ -247,14 +405,18 @@ function NewsFeedComposeForm({
   async function handleSubmit() {
     setBusy(true);
     try {
-      const input = buildInput({
+      const keepPoll = pollLocked && poll.enabled;
+      const input = await buildInput({
         title,
         body,
         targetsAll,
         legalEntityIds,
+        targetsAllCities,
+        cityIds,
         links,
         poll,
-        keepPoll: pollLocked && poll.enabled,
+        keepPoll,
+        entities,
       });
       if (!input.title) throw new Error("Укажите заголовок");
       if (!input.body) throw new Error("Укажите текст публикации");
@@ -280,7 +442,7 @@ function NewsFeedComposeForm({
   }
 
   return (
-    <DialogContent className="flex max-h-[90vh] max-w-2xl flex-col gap-0 overflow-hidden p-0">
+    <DialogContent className="flex max-h-[90vh] w-full max-w-[min(92vw,52rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(92vw,52rem)]">
       <DialogHeader className="shrink-0 border-b border-border px-6 py-4">
         <DialogTitle>
           {editing ? "Редактировать публикацию" : "Создать публикацию"}
@@ -304,12 +466,13 @@ function NewsFeedComposeForm({
 
         <div className="space-y-2">
           <Label htmlFor="feed-body">Текст публикации</Label>
-          <Textarea
+          <RichTextEditor
             id="feed-body"
             value={body}
-            onChange={(event) => setBody(event.target.value)}
+            onChange={setBody}
             placeholder="Текст новости или объявления"
-            rows={6}
+            editorClassName="min-h-32"
+            hint={null}
           />
         </div>
 
@@ -352,7 +515,50 @@ function NewsFeedComposeForm({
             )
           ) : (
             <p className="text-xs text-muted-foreground">
-              Публикация будет доступна всем пользователям с доступом к ленте
+              Без ограничения по юридическим лицам
+            </p>
+          )}
+        </div>
+
+        <div className="space-y-3 rounded-xl border border-border p-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-medium">Города</p>
+              <p className="text-xs text-muted-foreground">
+                Видна сотрудникам с выбранным городом в карточке
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <Label htmlFor="feed-targets-all-cities" className="text-xs">
+                Все города
+              </Label>
+              <Switch
+                id="feed-targets-all-cities"
+                checked={targetsAllCities}
+                onCheckedChange={setTargetsAllCities}
+              />
+            </div>
+          </div>
+          {!targetsAllCities ? (
+            cityOptions.length > 0 ? (
+              <RelationSelect
+                id="feed-cities"
+                multiple
+                options={cityOptions}
+                value={serializeEntityRelationIds(cityIds)}
+                placeholder="Выберите города"
+                aria-label="Города"
+                onChange={(value) => setCityIds(parseEntityRelationIds(value))}
+              />
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                В карточке пользователя нет поля «Город» типа список с
+                вариантами
+              </p>
+            )
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              Без ограничения по городу привязки сотрудника
             </p>
           )}
         </div>
@@ -511,7 +717,20 @@ function NewsFeedComposeForm({
               checked={poll.enabled}
               disabled={pollLocked}
               onCheckedChange={(checked) =>
-                setPoll((current) => ({ ...current, enabled: checked }))
+                setPoll((current) => ({
+                  ...current,
+                  enabled: checked,
+                  audience:
+                    checked &&
+                    current.audience.mode === "legal_entities" &&
+                    current.audience.legalEntityIds.length === 0 &&
+                    !targetsAll
+                      ? {
+                          ...current.audience,
+                          legalEntityIds: [...legalEntityIds],
+                        }
+                      : current.audience,
+                }))
               }
             />
           </div>
@@ -643,6 +862,13 @@ function NewsFeedComposeForm({
                   })()}
                 </div>
               </div>
+              <NewsFeedPollAudienceFields
+                value={poll.audience}
+                disabled={pollLocked}
+                onChange={(audience) =>
+                  setPoll((current) => ({ ...current, audience }))
+                }
+              />
             </div>
           ) : null}
         </div>

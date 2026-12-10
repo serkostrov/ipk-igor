@@ -379,11 +379,17 @@ export async function uploadMessengerFile(
 
 export async function getMessengerFileUrl(
   storagePath: string,
+  options?: { downloadAs?: string },
 ): Promise<string> {
   const client = requireClient();
+  const downloadAs = options?.downloadAs?.trim();
   const { data, error } = await client.storage
     .from("messenger-files")
-    .createSignedUrl(storagePath, 60 * 60);
+    .createSignedUrl(
+      storagePath,
+      60 * 60,
+      downloadAs ? { download: downloadAs } : undefined,
+    );
   if (error) throw error;
   if (!data?.signedUrl) throw new Error("Не удалось получить ссылку на файл");
   return data.signedUrl;

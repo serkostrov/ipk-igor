@@ -1,10 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Search, X } from "lucide-react";
 import { useCanCreateNewsPosts } from "@/entities/access";
-import { findLegalEntitiesEntity, useEntityConfig } from "@/entities/entity";
+import {
+  ensureEntityRecords,
+  findLegalEntitiesEntity,
+  useEntityConfig,
+} from "@/entities/entity";
 import {
   loadMoreNewsFeed,
   loadNewsFeed,
+  resolveCityLabel,
   resolveFeedAuthorName,
   resolveLegalEntityLabel,
   useNewsFeedError,
@@ -15,8 +20,10 @@ import {
   useNewsFeedStatus,
   type FeedPost,
 } from "@/entities/news-feed";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { NewsFeedComposeDialog } from "@/features/news-feed-compose";
 import { NewsFeedPostCard } from "@/features/news-feed-post";
+import { richTextToPlainText } from "@/shared/lib/rich-text";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import {
@@ -28,6 +35,8 @@ import {
 } from "@/shared/ui/select";
 const AUDIENCE_ALL = "__all__";
 const AUDIENCE_EVERYONE = "__everyone__";
+const CITY_ALL = "__all__";
+const CITY_EVERYONE = "__everyone__";
 const KIND_ALL = "__all__";
 
 type ContentKind = "" | "poll" | "files" | "forms" | "links";
@@ -40,7 +49,7 @@ function matchesQuery(
   if (!query) return true;
   const haystack = [
     post.title,
-    post.body,
+    richTextToPlainText(post.body),
     authorName,
     ...post.links.map((link) => `${link.title} ${link.url}`),
     post.poll?.question ?? "",
@@ -55,6 +64,13 @@ function matchesAudience(post: FeedPost, audience: string): boolean {
   if (audience === AUDIENCE_EVERYONE) return post.targetsAll;
   if (post.targetsAll) return true;
   return post.legalEntityIds.includes(audience);
+}
+
+function matchesCity(post: FeedPost, city: string): boolean {
+  if (!city) return true;
+  if (city === CITY_EVERYONE) return post.targetsAllCities;
+  if (post.targetsAllCities) return true;
+  return post.cityIds.includes(city);
 }
 
 function matchesKind(post: FeedPost, kind: ContentKind): boolean {
@@ -80,6 +96,7 @@ export function NewsFeedPage() {
   const [composeOpen, setComposeOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [audience, setAudience] = useState("");
+  const [city, setCity] = useState("");
   const [kind, setKind] = useState<ContentKind>("");
 
   useEffect(() => {
@@ -90,6 +107,15 @@ export function NewsFeedPage() {
     () => findLegalEntitiesEntity(entities),
     [entities],
   );
+  const catalogsReady = useAsyncValue(async () => {
+    if (!isAdminViewer) return true;
+    const ids = [legalEntitiesEntity?.id].filter((id): id is string =>
+      Boolean(id),
+    );
+    await Promise.all(ids.map((id) => ensureEntityRecords(id)));
+    return true;
+  }, [isAdminViewer, legalEntitiesEntity?.id]);
+  void catalogsReady;
 
   const audienceOptions = useMemo(() => {
     const ids = new Set<string>();
@@ -108,6 +134,19 @@ export function NewsFeedPage() {
       .sort((a, b) => a.label.localeCompare(b.label, "ru"));
   }, [posts, entities, legalEntitiesEntity?.id]);
 
+  const cityOptions = useMemo(() => {
+    const ids = new Set<string>();
+    for (const post of posts) {
+      for (const id of post.cityIds) ids.add(id);
+    }
+    return [...ids]
+      .map((id) => ({
+        id,
+        label: resolveCityLabel(entities, id),
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+  }, [posts, entities]);
+
   const normalizedQuery = query.trim().toLowerCase();
   const filteredPosts = useMemo(() => {
     return posts.filter((post) => {
@@ -115,16 +154,21 @@ export function NewsFeedPage() {
       return (
         matchesQuery(post, normalizedQuery, authorName) &&
         matchesAudience(post, audience) &&
+        matchesCity(post, city) &&
         matchesKind(post, kind)
       );
     });
-  }, [posts, entities, normalizedQuery, audience, kind]);
+  }, [posts, entities, normalizedQuery, audience, city, kind]);
 
-  const hasFilters = Boolean(normalizedQuery || audience || kind);
+  const hasFilters = Boolean(normalizedQuery || audience || city || kind);
   const selectedAudienceLabel =
     audience === AUDIENCE_EVERYONE
       ? "все юрлица"
       : (audienceOptions.find((item) => item.id === audience)?.label ?? "все");
+  const selectedCityLabel =
+    city === CITY_EVERYONE
+      ? "все города"
+      : (cityOptions.find((item) => item.id === city)?.label ?? "все");
   const kindLabels: Record<Exclude<ContentKind, "">, string> = {
     poll: "с опросом",
     files: "с файлами",
@@ -162,32 +206,61 @@ export function NewsFeedPage() {
         </div>
 
         {isAdminViewer ? (
-          <Select
-            value={audience || AUDIENCE_ALL}
-            onValueChange={(next) => {
-              if (next == null) return;
-              const value = String(next);
-              setAudience(value === AUDIENCE_ALL ? "" : value);
-            }}
-          >
-            <SelectTrigger className="h-9 w-52" aria-label="Аудитория">
-              <SelectValue>
-                <span className="truncate">
-                  <span className="text-muted-foreground">Аудитория:</span>{" "}
-                  {selectedAudienceLabel}
-                </span>
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={AUDIENCE_ALL}>Все</SelectItem>
-              <SelectItem value={AUDIENCE_EVERYONE}>Все юрлица</SelectItem>
-              {audienceOptions.map((option) => (
-                <SelectItem key={option.id} value={option.id}>
-                  {option.label}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <>
+            <Select
+              value={audience || AUDIENCE_ALL}
+              onValueChange={(next) => {
+                if (next == null) return;
+                const value = String(next);
+                setAudience(value === AUDIENCE_ALL ? "" : value);
+              }}
+            >
+              <SelectTrigger className="h-9 w-52" aria-label="Юрлица">
+                <SelectValue>
+                  <span className="truncate">
+                    <span className="text-muted-foreground">Юрлица:</span>{" "}
+                    {selectedAudienceLabel}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={AUDIENCE_ALL}>Все</SelectItem>
+                <SelectItem value={AUDIENCE_EVERYONE}>Все юрлица</SelectItem>
+                {audienceOptions.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+
+            <Select
+              value={city || CITY_ALL}
+              onValueChange={(next) => {
+                if (next == null) return;
+                const value = String(next);
+                setCity(value === CITY_ALL ? "" : value);
+              }}
+            >
+              <SelectTrigger className="h-9 w-52" aria-label="Города">
+                <SelectValue>
+                  <span className="truncate">
+                    <span className="text-muted-foreground">Города:</span>{" "}
+                    {selectedCityLabel}
+                  </span>
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={CITY_ALL}>Все</SelectItem>
+                <SelectItem value={CITY_EVERYONE}>Все города</SelectItem>
+                {cityOptions.map((option) => (
+                  <SelectItem key={option.id} value={option.id}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </>
         ) : null}
 
         <Select
@@ -224,6 +297,7 @@ export function NewsFeedPage() {
             onClick={() => {
               setQuery("");
               setAudience("");
+              setCity("");
               setKind("");
             }}
           >

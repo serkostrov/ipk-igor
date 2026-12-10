@@ -1396,6 +1396,8 @@ export function addEntityField(
     relationGroups: data?.relationGroups,
     defaultValue: data?.defaultValue,
     relationFilter: data?.relationFilter,
+    relationAutofill: data?.relationAutofill,
+    autofillFrom: data?.autofillFrom,
     deadline: data?.deadline,
     datetimeRestrictions: data?.datetimeRestrictions,
     numberRestrictions: data?.numberRestrictions,
@@ -1529,6 +1531,10 @@ export function updateEntityField(
           (field.type === "relation" || field.type === "belonging")
         ) {
           layoutOnly.relationCascadeDelete = patch.relationCascadeDelete;
+        }
+        // Destination autofill source is layout-level (bridge stays locked).
+        if (isTabLinkField && patch.autofillFrom !== undefined) {
+          layoutOnly.autofillFrom = patch.autofillFrom;
         }
         // System «Роль» (list): allow presentation toggles — otherwise switches
         // in list settings appear stuck (patch was silently dropped).
@@ -1766,6 +1772,8 @@ export async function convertTabLinkRelationFieldToLookup(
     rollup: undefined,
     defaultValue: undefined,
     relationFilter: field.relationFilter,
+    relationAutofill: undefined,
+    autofillFrom: undefined,
   });
 
   const targetFieldId = patch.lookup.targetFieldId.trim();
@@ -1816,6 +1824,8 @@ export async function convertTabLinkRelationFieldToLookup(
     rollup: undefined,
     defaultValue: undefined,
     relationFilter: undefined,
+    relationAutofill: undefined,
+    autofillFrom: undefined,
   });
 
   // DB-first: move each record's link value to the bridge field before the

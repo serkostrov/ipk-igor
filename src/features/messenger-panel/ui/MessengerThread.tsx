@@ -130,9 +130,11 @@ export function MessengerThread({
     crmEntity &&
     canEntity(role, currentChat.entityId, "read");
 
-  async function onOpenAttachment(storagePath: string) {
+  async function onOpenAttachment(storagePath: string, fileName?: string) {
     try {
-      const url = await getMessengerFileUrl(storagePath);
+      const url = await getMessengerFileUrl(storagePath, {
+        downloadAs: fileName?.trim() || undefined,
+      });
       window.open(url, "_blank", "noopener,noreferrer");
     } catch (error) {
       toast.error(
@@ -256,7 +258,9 @@ export function MessengerThread({
                 <button
                   key={att.id}
                   type="button"
-                  onClick={() => void onOpenAttachment(att.storagePath)}
+                  onClick={() =>
+                    void onOpenAttachment(att.storagePath, att.fileName)
+                  }
                   className={cn(
                     "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs",
                     mine

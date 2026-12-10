@@ -13,11 +13,10 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  downloadEntityFileFromUrl,
+  downloadEntityStoredFile,
   EntityFileThumb,
   EntityFileViewer,
   formatEntityFileSize,
-  resolveEntityFileUrl,
   type EntityTabFileEntry,
 } from "@/entities/entity";
 import { getAutomationErrorMessage } from "@/shared/lib/error-message";
@@ -80,8 +79,7 @@ export function RevisionFilesPanel({
 
   async function handleDownload(entry: EntityTabFileEntry) {
     try {
-      const href = await resolveEntityFileUrl(entry);
-      downloadEntityFileFromUrl(href, entry.name);
+      await downloadEntityStoredFile(entry);
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Не удалось скачать файл",

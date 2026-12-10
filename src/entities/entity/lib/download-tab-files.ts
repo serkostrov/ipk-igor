@@ -2,7 +2,7 @@ import { zipSync } from "fflate";
 import { downloadEntityFileBytes } from "../api/entity-files-api";
 import {
   downloadEntityFileFromUrl,
-  resolveEntityFileUrl,
+  downloadEntityStoredFile,
 } from "./file-preview";
 import { listFilesUnderFolder } from "./upload-to-files-tab";
 import type { EntityTabFileEntry } from "../model/types";
@@ -58,8 +58,7 @@ export async function downloadEntityTabFile(
   if (entry.kind !== "file") {
     throw new Error("Можно скачать только файл");
   }
-  const href = await resolveEntityFileUrl(entry);
-  downloadEntityFileFromUrl(href, entry.name);
+  await downloadEntityStoredFile(entry);
 }
 
 /**

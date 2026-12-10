@@ -29,6 +29,9 @@ export type {
   EntityLookupConfig,
   EntityNumberDecimals,
   EntityNumberSignColor,
+  EntityFieldAutofillFrom,
+  EntityRelationAutofillConfig,
+  EntityRelationAutofillMapping,
   EntityRelationFilter,
   EntityRelatedTimeHoursConfig,
   EntityRollupAggregation,
@@ -174,6 +177,7 @@ export {
   getEntityFieldsHostTabIds,
   getEntityHomeFieldsTabId,
   getEntityTabKindLabel,
+  isEntityAutomationTasksTab,
   isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
@@ -459,6 +463,18 @@ export {
   recordMatchesLegalEntityScope,
 } from "./model/legal-entities";
 export {
+  collectAuthUserIdsForBranches,
+  collectUserBranchIds,
+  findBranchesEntity,
+  getBranchLinkFields,
+} from "./model/branches";
+export {
+  collectUserCityIds,
+  findCitiesEntity,
+  findUserCityField,
+  getFeedCityOptions,
+} from "./model/cities";
+export {
   collectDepartmentScopeLinkIds,
   collectRecordDepartmentIds,
   collectUserDepartmentIds,
@@ -634,6 +650,12 @@ export {
   type EntityAggregateRow,
   type EntityCashFlowPeriod,
 } from "./model/page-layout";
+export {
+  collectBrowseFilterPrerequisiteRecordIds,
+  collectDistinctBrowseFilterValueIds,
+  resolveBrowseFilterRelationTargetEntity,
+  retainBrowseFilterOptionIds,
+} from "./model/browse-filter-options";
 export { DeadlineChip } from "./ui/DeadlineChip";
 export { ProgressValue } from "./ui/ProgressValue";
 export { RecordValue } from "./ui/RecordValue";
@@ -660,6 +682,7 @@ export {
 } from "./lib/upload-to-files-tab";
 export {
   downloadEntityFileFromUrl,
+  downloadEntityStoredFile,
   buildOfficeOnlineEmbedUrl,
   getEntityFilePreviewKind,
   isEntityFilePreviewable,
@@ -695,6 +718,30 @@ export {
 } from "./lib/record-mentions";
 export { notifyRecordMentions } from "./lib/notify-record-mentions";
 export { softFillRelationsFromParentRecord } from "./lib/soft-fill-from-parent";
+export {
+  applyRelationAutofill,
+  canMapRelationAutofillFields,
+  canRelationAutofill,
+  collectRelationAutofillMappings,
+  getAutofillBridgeEntityIds,
+  getAutofillBridgeFields,
+  getAutofillBridgesToEntity,
+  getAutofillSourceFieldsForDestination,
+  resolveAutofillBridgeForEntity,
+  getRelationAutofillButtonLabel,
+  getRelationAutofillMappings,
+  getRelationAutofillSourceFields,
+  getRelationAutofillSourceRecordId,
+  getRelationAutofillTargetFields,
+  isRelationAutofillSourceField,
+  isRelationAutofillTargetField,
+  listRelationAutofillCandidates,
+  normalizeAutofillFromConfig,
+  normalizeRelationAutofillConfig,
+  relationAutofillFieldOptions,
+  resolveRelationAutofillSourceValue,
+  resolveRelationAutofillTargetField,
+} from "./lib/relation-autofill";
 export {
   collectEntityRecordCascadeDeletes,
   countCascadeDependents,

@@ -584,6 +584,23 @@ function EntityRecordForm({
     }
   }
 
+  function applyValues(next: Record<string, string>) {
+    let computedNext = next;
+    if (softFillParent) {
+      computedNext = softFillRelationsFromParentRecord({
+        childEntity: entity,
+        childValues: next,
+        parentEntity: softFillParent.entity,
+        parentRecord: softFillParent.record,
+        entities,
+      });
+    }
+    setValues(computedNext);
+    if (softFillParent) {
+      overlayGipDepartmentUsers(computedNext, null);
+    }
+  }
+
   function renderField(field: EntityField) {
     const parentField = getEntityListParentField(entity, field);
     const parentValue = parentField ? values[parentField.id] : undefined;
@@ -612,6 +629,7 @@ function EntityRecordForm({
         value={displayValues[field.id] ?? ""}
         values={displayValues}
         onChange={(value) => setValue(field.id, value)}
+        onApplyValues={applyValues}
         listOptions={listOptions}
         listDisabled={listDisabled}
         listDisabledHint={listDisabledHint}

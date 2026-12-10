@@ -12,9 +12,14 @@ import {
 import { useEntityConfig } from "@/entities/entity";
 import { useSessionUser } from "@/entities/session";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
+import {
+  isEmptyRichText,
+  serializeRichTextValue,
+} from "@/shared/lib/rich-text";
 import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
-import { Textarea } from "@/shared/ui/textarea";
+import { RichTextContent } from "@/shared/ui/rich-text-content";
+import { RichTextEditor } from "@/shared/ui/rich-text-editor";
 
 export function NewsFeedComments({
   postId,
@@ -43,7 +48,7 @@ export function NewsFeedComments({
   const visible = alwaysOpen || open;
 
   async function handleSend() {
-    const body = draft.trim();
+    const body = serializeRichTextValue(draft);
     if (!body) return;
     setBusy(true);
     try {
@@ -61,7 +66,7 @@ export function NewsFeedComments({
 
   async function handleSaveEdit() {
     if (!editingId) return;
-    const body = editBody.trim();
+    const body = serializeRichTextValue(editBody);
     if (!body) return;
     setBusy(true);
     try {
@@ -152,16 +157,26 @@ export function NewsFeedComments({
                     </div>
                     {editing ? (
                       <div className="mt-2 space-y-2">
-                        <Textarea
+                        <RichTextEditor
                           value={editBody}
-                          onChange={(event) => setEditBody(event.target.value)}
-                          rows={2}
+                          onChange={setEditBody}
+                          editorClassName="min-h-16"
+                          submitHint
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === "Enter" &&
+                              (event.metaKey || event.ctrlKey)
+                            ) {
+                              event.preventDefault();
+                              void handleSaveEdit();
+                            }
+                          }}
                         />
                         <div className="flex gap-2">
                           <Button
                             type="button"
                             size="sm"
-                            disabled={busy}
+                            disabled={busy || isEmptyRichText(editBody)}
                             onClick={() => void handleSaveEdit()}
                           >
                             Сохранить
@@ -180,9 +195,10 @@ export function NewsFeedComments({
                         </div>
                       </div>
                     ) : (
-                      <p className="mt-2 whitespace-pre-wrap text-sm text-foreground">
-                        {comment.body}
-                      </p>
+                      <RichTextContent
+                        value={comment.body}
+                        className="mt-2 text-foreground"
+                      />
                     )}
                   </li>
                 );
@@ -190,21 +206,29 @@ export function NewsFeedComments({
             </ul>
           )}
 
-          <div className="flex flex-col gap-2 rounded-xl border border-border/80 bg-background p-3 sm:flex-row sm:items-end">
-            <Textarea
+          <div className="space-y-2 rounded-xl border border-border/80 bg-background p-3">
+            <RichTextEditor
               value={draft}
-              onChange={(event) => setDraft(event.target.value)}
+              onChange={setDraft}
               placeholder="Написать комментарий..."
-              rows={2}
-              className="min-h-[64px] flex-1 border-0 bg-transparent shadow-none focus-visible:ring-0"
+              editorClassName="min-h-16"
+              submitHint
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                  event.preventDefault();
+                  void handleSend();
+                }
+              }}
             />
-            <Button
-              type="button"
-              disabled={busy || !draft.trim()}
-              onClick={() => void handleSend()}
-            >
-              Отправить
-            </Button>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                disabled={busy || isEmptyRichText(draft)}
+                onClick={() => void handleSend()}
+              >
+                Отправить
+              </Button>
+            </div>
           </div>
         </div>
       ) : null}

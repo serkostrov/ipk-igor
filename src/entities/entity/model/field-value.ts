@@ -1469,9 +1469,21 @@ export function getRecordFieldIds(
     }
     const fromCells = [
       ...new Set(
-        resolveRecordFieldCells(ctx, entity, record, field).flatMap((cell) =>
-          getRecordFieldIds(ctx, cell.entity, cell.record, cell.field),
-        ),
+        resolveRecordFieldCells(ctx, entity, record, field).flatMap((cell) => {
+          const nested = getRecordFieldIds(
+            ctx,
+            cell.entity,
+            cell.record,
+            cell.field,
+          );
+          if (nested.length > 0) return nested;
+          // Lookup landed on a scalar of a related record (e.g. department
+          // name via manager) — match/filter by that related record's id.
+          if (cell.entity.id !== entity.id && cell.record.id.trim()) {
+            return [cell.record.id.trim()];
+          }
+          return [];
+        }),
       ),
     ];
     if (fromCells.length > 0) return fromCells;

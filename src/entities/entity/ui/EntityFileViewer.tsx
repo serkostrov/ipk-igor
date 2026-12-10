@@ -28,7 +28,7 @@ import { cn } from "@/shared/lib/cn";
 import { formatEntityFileSize } from "../model/types";
 import {
   buildOfficeOnlineEmbedUrl,
-  downloadEntityFileFromUrl,
+  downloadEntityStoredFile,
   ENTITY_FILE_TEXT_PREVIEW_MAX_BYTES,
   getEntityFilePreviewKind,
   resolveEntityFileUrl,
@@ -334,8 +334,12 @@ export function EntityFileViewer({
   const loading = Boolean(open && fileId && !matchedLoad);
 
   function handleDownload() {
-    if (!file || !url) return;
-    downloadEntityFileFromUrl(url, file.name);
+    if (!file) return;
+    void downloadEntityStoredFile(file).catch((error: unknown) => {
+      toast.error(
+        error instanceof Error ? error.message : "Не удалось скачать файл",
+      );
+    });
   }
 
   function handleOpenExternal() {

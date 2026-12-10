@@ -360,6 +360,33 @@ export type EntityRelationFilter = {
   conditions: EntityCondition[];
 };
 
+/** One mapping for legacy «Автозаполнение» stored on a bridge relation. */
+export type EntityRelationAutofillMapping = {
+  /** Field on the related (target) entity. */
+  sourceFieldId: string;
+  /** Field on this entity to write into. */
+  targetFieldId: string;
+};
+
+/**
+ * Legacy: mappings on a relation / belonging bridge field.
+ * Prefer `autofillFrom` on the destination field.
+ */
+export type EntityRelationAutofillConfig = {
+  mappings: EntityRelationAutofillMapping[];
+};
+
+/**
+ * Destination field: where to take the value when the user clicks
+ * «Автозаполнить» on `relationFieldId`.
+ */
+export type EntityFieldAutofillFrom = {
+  /** Relation / belonging field on this entity (button lives there). */
+  relationFieldId: string;
+  /** Field on the related entity to copy from. */
+  sourceFieldId: string;
+};
+
 /** «Контроль срока» of a date field. */
 export type EntityDeadlineConfig = {
   /** List field whose final options mark the record done. */
@@ -529,6 +556,15 @@ export type EntityField = {
   defaultValue?: EntityFieldDefaultValue;
   /** `relation` fields: which target records can be chosen. */
   relationFilter?: EntityRelationFilter;
+  /**
+   * Legacy bridge-side autofill mappings. Prefer `autofillFrom` on destinations.
+   */
+  relationAutofill?: EntityRelationAutofillConfig;
+  /**
+   * This field is filled from a related record when the user clicks
+   * «Автозаполнить» on `autofillFrom.relationFieldId`.
+   */
+  autofillFrom?: EntityFieldAutofillFrom;
   /** `datetime` fields: overdue / due-soon highlighting. */
   deadline?: EntityDeadlineConfig;
   /** `datetime` fields: input limits (e.g. not earlier than another date). */
@@ -917,6 +953,7 @@ export const ENTITY_TAB_KINDS = [
   "checklist",
   "history",
   "timeSessions",
+  "automationTasks",
   "mirror",
 ] as const;
 export type EntityTabKind = (typeof ENTITY_TAB_KINDS)[number];
@@ -929,6 +966,7 @@ export const ENTITY_TAB_KIND_LABELS: Record<EntityTabKind, string> = {
   checklist: "Чек-лист",
   history: "История",
   timeSessions: "Учёт времени",
+  automationTasks: "Задания автоматизации",
   entity: "Сущность",
   mirror: "Из записи",
 };
@@ -947,6 +985,7 @@ export const ENTITY_TAB_KIND_GROUPS: Array<{
       "checklist",
       "history",
       "timeSessions",
+      "automationTasks",
     ],
   },
   {
@@ -1136,6 +1175,10 @@ export function isEntityTimeSessionsTab(tab: Pick<EntityTab, "kind">) {
   return tab.kind === "timeSessions";
 }
 
+export function isEntityAutomationTasksTab(tab: Pick<EntityTab, "kind">) {
+  return tab.kind === "automationTasks";
+}
+
 export function isEntityMirrorTab(tab: Pick<EntityTab, "kind">) {
   return tab.kind === "mirror";
 }
@@ -1147,7 +1190,8 @@ export function isEntityContentTab(tab: Pick<EntityTab, "kind">) {
     isEntityFilesTab(tab) ||
     isEntityChecklistTab(tab) ||
     isEntityHistoryTab(tab) ||
-    isEntityTimeSessionsTab(tab)
+    isEntityTimeSessionsTab(tab) ||
+    isEntityAutomationTasksTab(tab)
   );
 }
 
@@ -1167,6 +1211,7 @@ export function isRoleConfigurableTab(
     isEntityChecklistTab(tab) ||
     isEntityHistoryTab(tab) ||
     isEntityTimeSessionsTab(tab) ||
+    isEntityAutomationTasksTab(tab) ||
     tab.kind === "entity" ||
     isEntityMirrorTab(tab)
   ) {

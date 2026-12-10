@@ -534,7 +534,9 @@ function EntityTabForm({
                               ? "Например, История"
                               : kind === "timeSessions"
                                 ? "Например, Учёт времени"
-                                : "Например, Детали"
+                                : kind === "automationTasks"
+                                  ? "Например, Задания"
+                                  : "Например, Детали"
               }
               autoFocus={!isExisting && !isMirrorTab}
               onKeyDown={(event) => {
@@ -585,6 +587,12 @@ function EntityTabForm({
               <p className="text-xs text-muted-foreground">
                 На странице записи появится список сессий таймера и ручных
                 записей времени. У сущности должен быть включён учёт времени.
+              </p>
+            ) : null}
+            {!isEdit && kind === "automationTasks" ? (
+              <p className="text-xs text-muted-foreground">
+                На странице записи появится список заданий автоматизации по этой
+                карточке: активные и архив, сроки и просрочки.
               </p>
             ) : null}
           </div>

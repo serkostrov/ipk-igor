@@ -136,6 +136,7 @@ import { EntityTableColumnResizeHandle } from "./EntityTableColumnResizeHandle";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { useRecordListChange } from "./use-record-list-change";
 import {
+  applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
   getEntityBrowseFilterFields,
   isEntityFilterActive,
@@ -281,6 +282,8 @@ type EntityTableViewProps = {
   columnResizeMode?: boolean;
   /** Personal hide set (`EntityTableDisplayColumn.id`) from user prefs. */
   hiddenColumnIds?: ReadonlySet<string>;
+  /** Personal prefs: host field ids hidden from the filter bar. */
+  hiddenFilterFieldIds?: ReadonlySet<string>;
 };
 
 function SortIcon({
@@ -391,6 +394,7 @@ function EntityTableViewInner({
   hideFilters = false,
   columnResizeMode = false,
   hiddenColumnIds,
+  hiddenFilterFieldIds,
 }: EntityTableViewProps) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
@@ -535,8 +539,11 @@ function EntityTableViewInner({
     () => roleHiddenFieldIds(role, entity),
     [entity, role],
   );
-  const filterFields = getEntityBrowseFilterFields(entity, role).filter(
-    (field) => field.id !== parentField?.id && field.id !== subgroupField?.id,
+  const filterFields = applyHiddenBrowseFilterFields(
+    getEntityBrowseFilterFields(entity, role).filter(
+      (field) => field.id !== parentField?.id && field.id !== subgroupField?.id,
+    ),
+    hiddenFilterFieldIds,
   );
 
   const [selectionEntityId, setSelectionEntityId] = useState(entity.id);
@@ -1221,6 +1228,7 @@ function EntityTableViewInner({
             entity={entity}
             fields={filterFields}
             entities={entities}
+            scopeRecords={records}
             search={search}
             onSearchChange={setSearch}
             filters={filters}

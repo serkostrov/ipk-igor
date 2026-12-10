@@ -26,6 +26,8 @@ import {
   type EntityNumberDecimals,
   type EntityNumberSignColor,
   type EntityRelatedTimeHoursConfig,
+  type EntityFieldAutofillFrom,
+  type EntityRelationAutofillConfig,
   type EntityRelationFilter,
   type EntityRelationGroupsConfig,
   type EntityRollupAggregation,
@@ -44,6 +46,8 @@ export type EntityFieldTypeSettings = Pick<
   | "relationGroups"
   | "defaultValue"
   | "relationFilter"
+  | "relationAutofill"
+  | "autofillFrom"
   | "deadline"
   | "datetimeRestrictions"
   | "numberRestrictions"
@@ -73,6 +77,8 @@ export type FieldTypeSettingsDraft = {
   relationGroups: EntityRelationGroupsConfig;
   defaultValue: EntityFieldDefaultValue | null;
   relationFilter: EntityRelationFilter | null;
+  relationAutofill: EntityRelationAutofillConfig | null;
+  autofillFrom: EntityFieldAutofillFrom | null;
   deadline: EntityDeadlineConfig | null;
   datetimeRestrictions: EntityDatetimeRestrictionsConfig | null;
   numberRestrictions: EntityNumberRestrictionsConfig | null;
@@ -225,6 +231,8 @@ export function createFieldTypeSettingsDraft(
       : emptyEntityRelationGroupsConfig(),
     defaultValue: field?.defaultValue ?? null,
     relationFilter: field?.relationFilter ?? null,
+    relationAutofill: field?.relationAutofill ?? null,
+    autofillFrom: field?.autofillFrom ?? null,
     deadline: field?.deadline ?? null,
     datetimeRestrictions: field?.datetimeRestrictions ?? null,
     numberRestrictions: field?.numberRestrictions ?? null,
@@ -349,6 +357,18 @@ export function resolveFieldTypeSettings(
     defaultValue: draft.defaultValue ?? undefined,
     relationFilter:
       type === "relation" ? (draft.relationFilter ?? undefined) : undefined,
+    // Legacy bridge mappings — no longer edited in UI; keep when present on relation.
+    relationAutofill:
+      type === "relation" || type === "belonging"
+        ? (draft.relationAutofill ?? undefined)
+        : undefined,
+    autofillFrom:
+      type === "file" ||
+      type === "dependencies" ||
+      type === "relationGroups" ||
+      (canEntityFieldAllowManualInput(type) && !draft.allowManualInput)
+        ? undefined
+        : (draft.autofillFrom ?? undefined),
     deadline: type === "datetime" ? (draft.deadline ?? undefined) : undefined,
     datetimeRestrictions:
       type === "datetime"
