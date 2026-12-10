@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { Button } from "@/shared/ui/button";
+import { MenuLink } from "@/shared/ui/app-location-link";
 import { TreeBranchRow } from "@/shared/ui/tree-branch-guides";
 import { cn } from "@/shared/lib/cn";
 import { getPersonInitials } from "@/shared/lib/person";
@@ -185,8 +186,40 @@ function menuItemBadgeAriaLabel(
   return `${label}, ${count}`;
 }
 
-function handleMenuNavigate(menuId: string, onNavigate?: (id: string) => void) {
-  onNavigate?.(menuId);
+function SidebarNavLink({
+  menuId,
+  collapsed,
+  isActive,
+  onNavigate,
+  className,
+  children,
+  ...rest
+}: {
+  menuId: string;
+  collapsed: boolean;
+  isActive: boolean;
+  onNavigate?: (id: string) => void;
+  className?: string;
+  children: ReactNode;
+  title?: string;
+  "aria-label"?: string;
+}) {
+  return (
+    <MenuLink
+      menuId={menuId}
+      onNavigate={onNavigate ? () => onNavigate(menuId) : undefined}
+      aria-current={isActive ? "page" : undefined}
+      className={cn(
+        "inline-flex items-center rounded-md border border-transparent text-sm font-medium outline-none select-none",
+        "focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50",
+        navItemClass({ collapsed, isActive }),
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+    </MenuLink>
+  );
 }
 
 function SidebarTreeRow({
@@ -260,23 +293,17 @@ function renderNestedEntries({
                 badges={badges}
               />
             ) : (
-              <Button
-                type="button"
-                variant="ghost"
-                aria-current={entry.id === activeId ? "page" : undefined}
+              <SidebarNavLink
+                menuId={entry.id}
+                collapsed={false}
+                isActive={entry.id === activeId}
+                onNavigate={onNavigate}
                 aria-label={menuItemBadgeAriaLabel(
                   entry.id,
                   entry.label,
                   badge,
                 )}
-                onClick={() => handleMenuNavigate(entry.id, onNavigate)}
-                className={cn(
-                  navItemClass({
-                    collapsed: false,
-                    isActive: entry.id === activeId,
-                  }),
-                  "relative h-9 min-w-0 w-full px-2 py-0",
-                )}
+                className="relative h-9 min-w-0 w-full px-2 py-0"
               >
                 <SidebarMenuIcon
                   name={entry.icon}
@@ -286,7 +313,7 @@ function renderNestedEntries({
                   {entry.label}
                 </span>
                 <NavCountBadge count={badge} collapsed={false} />
-              </Button>
+              </SidebarNavLink>
             )
           ) : (
             <SidebarGroupTree
@@ -330,26 +357,20 @@ function SidebarCollapsedLeaves({
         const isActive = item.id === activeId;
         const badge = menuItemBadgeCount(item.id, badges);
         return (
-          <Button
+          <SidebarNavLink
             key={item.id}
-            type="button"
-            variant="ghost"
-            aria-current={isActive ? "page" : undefined}
+            menuId={item.id}
+            collapsed
+            isActive={isActive}
+            onNavigate={onNavigate}
             aria-label={menuItemBadgeAriaLabel(item.id, item.label, badge)}
             title={`${pathLabel} → ${item.label}`}
-            onClick={() => handleMenuNavigate(item.id, onNavigate)}
-            className={cn(
-              navItemClass({
-                collapsed: true,
-                isActive,
-              }),
-              "relative rounded-md",
-            )}
+            className="relative rounded-md"
           >
             <SidebarMenuIcon name={item.icon} className="size-4 shrink-0" />
             <NavLabel collapsed>{item.label}</NavLabel>
             <NavCountBadge count={badge} collapsed />
-          </Button>
+          </SidebarNavLink>
         );
       })}
     </div>
@@ -388,17 +409,13 @@ function SidebarItemFolder({
           nested && !collapsed && "h-9",
         )}
       >
-        <Button
-          type="button"
-          variant="ghost"
-          aria-current={isActive ? "page" : undefined}
+        <SidebarNavLink
+          menuId={item.id}
+          collapsed={collapsed}
+          isActive={isActive}
+          onNavigate={onNavigate}
           title={item.label}
-          onClick={() => handleMenuNavigate(item.id, onNavigate)}
           className={cn(
-            navItemClass({
-              collapsed,
-              isActive,
-            }),
             "min-w-0 flex-1",
             nested && !collapsed && "h-9 px-2 py-0",
             showCollapsedCluster &&
@@ -407,7 +424,7 @@ function SidebarItemFolder({
         >
           <SidebarMenuIcon name={item.icon} className="size-4 shrink-0" />
           <NavLabel collapsed={collapsed}>{item.label}</NavLabel>
-        </Button>
+        </SidebarNavLink>
         {!collapsed ? (
           <Button
             type="button"
@@ -595,20 +612,20 @@ function renderSidebarEntries({
       const isActive = entry.id === activeId;
       const badge = menuItemBadgeCount(entry.id, badges);
       return (
-        <Button
+        <SidebarNavLink
           key={entry.id}
-          type="button"
-          variant="ghost"
-          aria-current={isActive ? "page" : undefined}
+          menuId={entry.id}
+          collapsed={collapsed}
+          isActive={isActive}
+          onNavigate={onNavigate}
           aria-label={menuItemBadgeAriaLabel(entry.id, entry.label, badge)}
           title={entry.label}
-          onClick={() => handleMenuNavigate(entry.id, onNavigate)}
-          className={cn(navItemClass({ collapsed, isActive }), "relative")}
+          className="relative"
         >
           <SidebarMenuIcon name={entry.icon} className="size-4 shrink-0" />
           <NavLabel collapsed={collapsed}>{entry.label}</NavLabel>
           <NavCountBadge count={badge} collapsed={collapsed} />
-        </Button>
+        </SidebarNavLink>
       );
     }
 

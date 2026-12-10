@@ -1064,6 +1064,7 @@ function TaskFillFieldsDialogBody({
                   ? taskAsk?.viewFilesTabAllowMove === true
                   : ask?.viewFilesTabAllowMove === true
               }
+              onOpenRecord={onOpenRecord}
               relatedTabsWritable
               fillBadge={
                 hasEditableFill && missingRequiredCount > 0 ? (

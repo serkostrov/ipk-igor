@@ -2,6 +2,7 @@ import { Loader2 } from "lucide-react";
 import { AsyncValue } from "@/shared/ui/async-value";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
 import {
   assertAutomationTimeTrackingReady,
@@ -1231,13 +1232,14 @@ function TaskWorkspaceBody({
               <span className="text-muted-foreground/40" aria-hidden>
                 ·
               </span>
-              <button
-                type="button"
+              <RecordLink
+                entityId={task.entityId}
+                recordId={task.recordId}
+                onNavigate={() => onOpenRecord(task.entityId, task.recordId)}
                 className="truncate font-medium text-foreground underline-offset-2 hover:underline"
-                onClick={() => onOpenRecord(task.entityId, task.recordId)}
               >
                 {title}
-              </button>
+              </RecordLink>
             </>
           ) : title ? (
             <>
@@ -1360,6 +1362,7 @@ function TaskWorkspaceBody({
           omitPriceHardcodeTab={
             isFinalCostReviewTask || isCommercialPriceFormTask
           }
+          onOpenRecord={onOpenRecord}
           relatedTabsWritable={
             !busy && (task.status === "pending" || task.status === "returned")
           }

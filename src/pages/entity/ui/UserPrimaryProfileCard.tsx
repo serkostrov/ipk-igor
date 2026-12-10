@@ -1,5 +1,6 @@
 import { Camera } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { cn } from "@/shared/lib/cn";
 import { getPersonInitials } from "@/shared/lib/person";
 import {
@@ -162,15 +163,18 @@ function ProfileMetaChip({
 
   if (canOpen) {
     return (
-      <button
-        type="button"
+      <RecordLink
+        entityId={chip.relationTargetId!}
+        recordId={chip.recordId!}
+        onNavigate={() =>
+          onOpenRelation?.(chip.relationTargetId!, chip.recordId!)
+        }
         className={className}
         style={colorStyle}
         title={title}
-        onClick={() => onOpenRelation?.(chip.relationTargetId!, chip.recordId!)}
       >
         {content}
-      </button>
+      </RecordLink>
     );
   }
 

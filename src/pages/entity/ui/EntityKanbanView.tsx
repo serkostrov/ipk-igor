@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { Columns3, Play, Square } from "lucide-react";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { cn } from "@/shared/lib/cn";
 import {
   ENTITY_KANBAN_EMPTY_COLUMN_ID,
@@ -341,9 +342,21 @@ function KanbanCard({
       )}
     >
       <div className="flex items-start gap-2">
-        <p className="min-w-0 flex-1 text-sm font-semibold tracking-tight break-all text-foreground">
-          {title}
-        </p>
+        {onOpen ? (
+          <RecordLink
+            entityId={entity.id}
+            recordId={record.id}
+            onNavigate={onOpen}
+            onClick={(event) => event.stopPropagation()}
+            className="min-w-0 flex-1 text-sm font-semibold tracking-tight break-all text-foreground"
+          >
+            {title}
+          </RecordLink>
+        ) : (
+          <p className="min-w-0 flex-1 text-sm font-semibold tracking-tight break-all text-foreground">
+            {title}
+          </p>
+        )}
         {timers.enabled ? (
           <KanbanTimerButton record={record} timers={timers} />
         ) : null}

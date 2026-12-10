@@ -177,22 +177,25 @@ export async function removeFeedAttachment(
   if (error) throw error;
 }
 
-export async function getFeedFileUrl(
-  storagePath: string,
-  options?: { downloadAs?: string },
-): Promise<string> {
+export async function getFeedFileUrl(storagePath: string): Promise<string> {
   const client = requireClient();
-  const downloadAs = options?.downloadAs?.trim();
   const { data, error } = await client.storage
     .from("feed-files")
-    .createSignedUrl(
-      storagePath,
-      60 * 60,
-      downloadAs ? { download: downloadAs } : undefined,
-    );
+    .createSignedUrl(storagePath, 60 * 60);
   if (error) throw error;
   if (!data?.signedUrl) throw new Error("Не удалось получить ссылку на файл");
   return data.signedUrl;
+}
+
+/** Read feed attachment bytes via Storage (auth’d) for Unicode-safe Save As. */
+export async function downloadFeedFileBlob(storagePath: string): Promise<Blob> {
+  const client = requireClient();
+  const { data, error } = await client.storage
+    .from("feed-files")
+    .download(storagePath);
+  if (error) throw error;
+  if (!data) throw new Error("Не удалось скачать файл");
+  return data;
 }
 
 export async function addFeedComment(
@@ -245,5 +248,20 @@ export async function voteFeedPoll(
   if (error) throw error;
   const poll = normalizeFeedPoll(data);
   if (!poll) throw new Error("Не удалось сохранить голос");
+  return poll;
+}
+
+export async function updateFeedPollEndsAt(
+  pollId: string,
+  endsAt: string | null,
+): Promise<FeedPoll> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("feed_update_poll_ends_at", {
+    p_poll_id: pollId,
+    p_ends_at: endsAt,
+  });
+  if (error) throw error;
+  const poll = normalizeFeedPoll(data);
+  if (!poll) throw new Error("Не удалось изменить срок опроса");
   return poll;
 }

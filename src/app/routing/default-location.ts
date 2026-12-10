@@ -57,11 +57,18 @@ export function isLocationAllowed(
   if (location.type === "payment-calendar") {
     return canMenuItem(role, PAYMENT_CALENDAR_ITEM_ID);
   }
-  if (location.type === "entity" || location.type === "record") {
+  // Entity list pages stay behind the role menu checklist (sidebar sections).
+  if (location.type === "entity") {
     return (
       canMenuItem(role, location.entityId, location.entityId) &&
       canEntity(role, location.entityId, "read")
     );
+  }
+  // Record deep-links (automation, relations, task tabs) need entity read only.
+  // Requiring a menu tick redirected allowed users to the first sidebar page
+  // (often Лента) even when the entity ACL already granted access.
+  if (location.type === "record") {
+    return canEntity(role, location.entityId, "read");
   }
   return true;
 }

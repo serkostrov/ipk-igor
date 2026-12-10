@@ -158,9 +158,9 @@ export async function getEntityFileDownloadUrl(
   storagePath: string,
   options?: {
     /**
-     * Forces `Content-Disposition: attachment` with this filename.
-     * Required for cross-origin signed URLs — `a.download` is ignored there,
-     * and storage keys are ASCII-sanitized (Cyrillic often becomes `file.ext`).
+     * Forces `Content-Disposition: attachment` via the signed URL query.
+     * Prefer `downloadEntityStoredFile` / blob download for Save As — non-ASCII
+     * names in `download=` become percent-encoded in the saved filename.
      */
     downloadAs?: string;
   },

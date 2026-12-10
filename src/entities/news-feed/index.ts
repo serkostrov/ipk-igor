@@ -40,7 +40,7 @@ export {
   resolveFeedAuthorName,
   resolveLegalEntityLabel,
 } from "./lib/user-directory";
-export { getFeedFileUrl } from "./api/news-feed-api";
+export { downloadFeedFileBlob, getFeedFileUrl } from "./api/news-feed-api";
 export type { NewsFeedStatus } from "./store/news-feed-store";
 export {
   createNewsFeedComment,
@@ -58,6 +58,7 @@ export {
   publishNewsFeedPost,
   removeNewsFeedComment,
   saveNewsFeedComment,
+  saveNewsFeedPollEndsAt,
   saveNewsFeedPost,
   submitNewsFeedPollVote,
   subscribeNewsFeedStore,
