@@ -265,10 +265,14 @@ async function buildInput(params: {
   }
 
   if (!params.targetsAll && params.legalEntityIds.length === 0) {
-    throw new Error("Выберите юридические лица или «Все»");
+    throw new Error(
+      "В блоке «Юридические лица» выберите юрлица или включите «Все юрлица»",
+    );
   }
   if (!params.targetsAllCities && params.cityIds.length === 0) {
-    throw new Error("Выберите города или «Все города»");
+    throw new Error(
+      "В блоке «Города» выберите города или включите «Все города»",
+    );
   }
 
   return {
@@ -329,7 +333,9 @@ function NewsFeedComposeForm({
 
   const [title, setTitle] = useState(post?.title ?? "");
   const [body, setBody] = useState(post?.body ?? "");
-  const [targetsAll, setTargetsAll] = useState(post?.targetsAll ?? false);
+  // New posts default to «Все юрлица» (same as «Все города») so publish
+  // works without a mandatory second audience pass for the poll block.
+  const [targetsAll, setTargetsAll] = useState(post?.targetsAll ?? true);
   const [legalEntityIds, setLegalEntityIds] = useState<string[]>(
     post?.legalEntityIds ?? [],
   );
