@@ -15,6 +15,7 @@ MCP-сервер для Codex. Работает от имени владельц
 | `list_task_time`, `record_task_time`                                        | просмотр сеансов, запуск и остановка своего таймера, ручная запись длительности                                            |
 | `list_legal_entities`                                                       | юрлица (заказчики задач, аудитория ленты)                                                                                  |
 | `list_crm_sections`, `list_crm_records`, `get_crm_record`                   | доступные роли разделы CRM, поиск по названию и сохранённые поля карточки                                                  |
+| `get_dev_request_form`, `create_dev_request`                                | форма и создание обращения в раздел «Разработчикам» со ссылкой на созданную заявку                                         |
 | `get_finance_data`, `list_payment_allocations`                              | операции и проведённые суммы ДДС, источники ОПиУ, сохранённые распределения платежей                                       |
 | `list_posts`, `get_post`                                                    | страницы ленты и полная публикация с комментариями, файлами и опросом                                                      |
 | `publish_post`, `update_post`                                               | публикация и частичная правка. Поддерживаются файлы, опросы и ссылки на Google Forms                                       |
@@ -33,6 +34,7 @@ SQL задач: `20261203170000_codex_tasks.sql`, `20261203190000_codex_task_man
 Чтение разделов CRM и финансов, запрет удаления целых задач и новостей через
 MCP: `20261206100000_codex_crm_read.sql`,
 `20261210180000_codex_crm_dynamic_sections.sql`.
+Обращения в раздел «Разработчикам»: `20261210190000_codex_dev_requests.sql`.
 Упоминания сотрудников: `20261206101000_codex_task_comment_mentions.sql`.
 Основная сущность задач привязана по id в `private.codex_settings`. MCP читает
 настройки подзадач и журналов времени, проверяет привязки полей и использует
@@ -158,8 +160,9 @@ Function получает файл и сохраняет его в `feed-files`.
 `20261205143000_codex_linked_subtasks_and_approval.sql` и
 `20261205144000_codex_task_time_journal.sql`. Для чтения разделов CRM и
 упоминаний примените `20261206100000_codex_crm_read.sql`,
-`20261206101000_codex_task_comment_mentions.sql` и
-`20261210180000_codex_crm_dynamic_sections.sql`. Для копирования
+`20261206101000_codex_task_comment_mentions.sql`,
+`20261210180000_codex_crm_dynamic_sections.sql` и
+`20261210190000_codex_dev_requests.sql`. Для копирования
 токена примените `20261205130000_codex_copy_token.sql` перед обновлением
 фронтенда CRM.
 
