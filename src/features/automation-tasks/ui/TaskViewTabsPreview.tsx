@@ -39,6 +39,7 @@ import {
   getSystemUserName,
   getEntityTabChecklistProgress,
   getEntityTabChecklistValueKey,
+  isEntityAutomationTasksTab,
   isEntityChecklistTab,
   isEntityFilesTab,
   isEntityHistoryTab,
@@ -265,6 +266,8 @@ function TabKindIcon({ tab }: { tab: EntityTab }) {
     return <History className="size-3.5" aria-hidden />;
   if (isEntityTimeSessionsTab(tab))
     return <Clock className="size-3.5" aria-hidden />;
+  if (isEntityAutomationTasksTab(tab))
+    return <ListTodo className="size-3.5" aria-hidden />;
   if (isEntityRecordsTab(tab))
     return <StickyNote className="size-3.5" aria-hidden />;
   if (isEntityMirrorTab(tab)) return <Link2 className="size-3.5" aria-hidden />;
@@ -1216,6 +1219,13 @@ function TabPreviewBody({
   }
   if (isEntityTimeSessionsTab(tab)) {
     return <TimeSessionsPreview entity={entity} record={record} />;
+  }
+  if (isEntityAutomationTasksTab(tab)) {
+    return (
+      <EmptyPreview>
+        Задания автоматизации открываются на карточке записи
+      </EmptyPreview>
+    );
   }
   if (isEntityMirrorTab(tab)) {
     if (depth > 0) {

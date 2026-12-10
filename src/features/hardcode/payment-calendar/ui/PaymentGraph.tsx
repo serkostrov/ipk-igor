@@ -577,6 +577,7 @@ export function PaymentGraph({
           entity={entity}
           fields={filterFields}
           entities={entities}
+          scopeRecords={effectiveRecords}
           search={search}
           onSearchChange={setSearch}
           filters={filters}

@@ -37,6 +37,7 @@ import {
 } from "../lib/timeline-layout";
 import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
+  applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
   getEntityBrowseFilterFields,
   recordMatchesFilters,
@@ -166,6 +167,7 @@ export function EntityTimelineView({
   onConfigure,
   headerSlot,
   className,
+  hiddenFilterFieldIds,
 }: {
   entity: Entity;
   records: EntityRecord[];
@@ -176,6 +178,8 @@ export function EntityTimelineView({
   /** Optional chrome above the grid (below filters). */
   headerSlot?: ReactNode;
   className?: string;
+  /** Personal prefs: host field ids hidden from the filter bar. */
+  hiddenFilterFieldIds?: ReadonlySet<string>;
 }) {
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
@@ -203,8 +207,12 @@ export function EntityTimelineView({
     [entity, role],
   );
   const filterFields = useMemo(
-    () => getEntityBrowseFilterFields(entity, role),
-    [entity, role],
+    () =>
+      applyHiddenBrowseFilterFields(
+        getEntityBrowseFilterFields(entity, role),
+        hiddenFilterFieldIds,
+      ),
+    [entity, hiddenFilterFieldIds, role],
   );
 
   const filteredRecords = useMemo(
@@ -465,6 +473,7 @@ export function EntityTimelineView({
           entity={entity}
           fields={filterFields}
           entities={entities}
+          scopeRecords={records}
           search={search}
           onSearchChange={setSearch}
           filters={filters}

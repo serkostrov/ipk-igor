@@ -71,14 +71,19 @@ export function isEntityFilePreviewable(file: {
 }
 
 /** Resolve a temporary URL for display / download (signed or data URL). */
-export async function resolveEntityFileUrl(file: {
-  storagePath?: string;
-  dataUrl?: string;
-}): Promise<string> {
+export async function resolveEntityFileUrl(
+  file: {
+    storagePath?: string;
+    dataUrl?: string;
+  },
+  options?: { downloadAs?: string },
+): Promise<string> {
   if (file.dataUrl?.trim()) return file.dataUrl.trim();
   const path = file.storagePath?.trim();
   if (!path) throw new Error("Файл недоступен");
-  return getEntityFileDownloadUrl(path);
+  return getEntityFileDownloadUrl(path, {
+    downloadAs: options?.downloadAs,
+  });
 }
 
 export function downloadEntityFileFromUrl(url: string, fileName: string) {
@@ -89,4 +94,18 @@ export function downloadEntityFileFromUrl(url: string, fileName: string) {
   document.body.appendChild(link);
   link.click();
   link.remove();
+}
+
+/**
+ * Download a stored entity file under its original display name.
+ * Preview URLs must not use this — signed download URLs force attachment.
+ */
+export async function downloadEntityStoredFile(file: {
+  name: string;
+  storagePath?: string;
+  dataUrl?: string;
+}): Promise<void> {
+  const fileName = file.name.trim() || "file";
+  const href = await resolveEntityFileUrl(file, { downloadAs: fileName });
+  downloadEntityFileFromUrl(href, fileName);
 }

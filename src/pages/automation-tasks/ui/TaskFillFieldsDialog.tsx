@@ -708,6 +708,26 @@ function TaskFillFieldsDialogBody({
     setValues(next);
   }
 
+  async function applyValues(next: Record<string, string>) {
+    if (!entity) return;
+    autosave.markDirty();
+    const changedFieldId =
+      Object.keys(next).find(
+        (key) => (values[key] ?? "") !== (next[key] ?? ""),
+      ) ?? null;
+    const synced = changedFieldId
+      ? await syncRelatedAskValuesAfterLocalChange({
+          triggerEntity: entity,
+          entities,
+          relatedFields: relatedFieldsForForm,
+          changedFieldId,
+          values: next,
+          triggerRecordId: record?.id ?? task?.recordId ?? "",
+        })
+      : next;
+    setValues(synced);
+  }
+
   async function setRelatedValue(valueKey: string, value: string) {
     if (!entity || !record) {
       autosave.markDirty();
@@ -1144,6 +1164,9 @@ function TaskFillFieldsDialogBody({
                                 value={values[field.id] ?? ""}
                                 values={{ ...record.values, ...values }}
                                 onChange={(value) => setValue(field.id, value)}
+                                onApplyValues={(next) => {
+                                  void applyValues(next);
+                                }}
                                 listOptions={listOptions}
                                 listDisabled={listDisabled}
                                 listDisabledHint={

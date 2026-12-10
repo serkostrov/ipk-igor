@@ -31,6 +31,8 @@ import type {
   EntityNumberSignColor,
   EntityRecord,
   EntityRelatedTimeHoursConfig,
+  EntityFieldAutofillFrom,
+  EntityRelationAutofillConfig,
   EntityRelationFilter,
   EntityRelationGroupsConfig,
   EntityRollupConfig,
@@ -357,6 +359,33 @@ function normalizeRelationFilter(
   return { matches, conditions };
 }
 
+function normalizeRelationAutofill(
+  value: unknown,
+): EntityRelationAutofillConfig | undefined {
+  if (!isRecord(value)) return undefined;
+  const raw = Array.isArray(value.mappings) ? value.mappings : [];
+  const mappings = raw.flatMap((item) => {
+    if (!isRecord(item)) return [];
+    const sourceFieldId = normalizeId(item.sourceFieldId);
+    const targetFieldId = normalizeId(item.targetFieldId);
+    return sourceFieldId && targetFieldId
+      ? [{ sourceFieldId, targetFieldId }]
+      : [];
+  });
+  if (mappings.length === 0) return undefined;
+  return { mappings };
+}
+
+function normalizeAutofillFrom(
+  value: unknown,
+): EntityFieldAutofillFrom | undefined {
+  if (!isRecord(value)) return undefined;
+  const relationFieldId = normalizeId(value.relationFieldId);
+  const sourceFieldId = normalizeId(value.sourceFieldId);
+  if (!relationFieldId || !sourceFieldId) return undefined;
+  return { relationFieldId, sourceFieldId };
+}
+
 function normalizeDeadline(value: unknown): EntityDeadlineConfig | undefined {
   if (!isRecord(value)) return undefined;
   return {
@@ -661,6 +690,17 @@ export function normalizeEntityField(field: EntityField): EntityField {
       type === "relation"
         ? normalizeRelationFilter(field.relationFilter)
         : undefined,
+    relationAutofill:
+      type === "relation" || type === "belonging"
+        ? normalizeRelationAutofill(field.relationAutofill)
+        : undefined,
+    autofillFrom:
+      type === "file" ||
+      type === "dependencies" ||
+      type === "relationGroups" ||
+      (isEntityComputedFieldType(type) && field.allowManualInput !== true)
+        ? undefined
+        : normalizeAutofillFrom(field.autofillFrom),
     deadline:
       type === "datetime" ? normalizeDeadline(field.deadline) : undefined,
     datetimeRestrictions:
@@ -726,6 +766,8 @@ export function normalizeEntityField(field: EntityField): EntityField {
     relationGroups: undefined,
     defaultValue: undefined,
     relationFilter: undefined,
+    relationAutofill: undefined,
+    autofillFrom: undefined,
     deadline: undefined,
     datetimeRestrictions: undefined,
     numberRestrictions: undefined,
@@ -897,6 +939,8 @@ function parseField(value: unknown): EntityField | null {
       parseEntityFieldType(value.type),
     ),
     relationFilter: normalizeRelationFilter(value.relationFilter),
+    relationAutofill: normalizeRelationAutofill(value.relationAutofill),
+    autofillFrom: normalizeAutofillFrom(value.autofillFrom),
     deadline: normalizeDeadline(value.deadline),
     datetimeRestrictions: normalizeDatetimeRestrictions(
       value.datetimeRestrictions,

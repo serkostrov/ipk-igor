@@ -63,6 +63,11 @@ import {
   useEntityTableColumnPrefs,
 } from "@/features/entity-table-column-prefs";
 import {
+  EntityBrowseFilterPrefsMenu,
+  useEntityBrowseFilterPrefs,
+} from "@/features/entity-browse-filter-prefs";
+import { getEntityBrowseFilterFields } from "./EntityBrowseFilters";
+import {
   DdsRegisterView,
   DdsReportView,
   isDeptCalculationsEntity,
@@ -256,6 +261,11 @@ export function EntityPage({
     entityId,
     defaultHiddenColumnIds,
   );
+  const browseFilterFields = useMemo(
+    () => (entity ? getEntityBrowseFilterFields(entity, role) : []),
+    [entity, role],
+  );
+  const filterPrefs = useEntityBrowseFilterPrefs(entityId);
 
   const editRecordId = locationState?.editRecordId ?? null;
 
@@ -484,6 +494,22 @@ export function EntityPage({
         onResizeModeChange={setColumnResizeMode}
       />
     ) : null;
+  const showFilterPrefs =
+    !isDeptCalculationsEntity(currentEntity) &&
+    browseFilterFields.length > 0 &&
+    (activeView === "table" ||
+      activeView === "kanban" ||
+      activeView === "timeline");
+  const filtersAction = showFilterPrefs ? (
+    <EntityBrowseFilterPrefsMenu
+      fields={browseFilterFields}
+      hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
+      onSetHidden={filterPrefs.setFilterHidden}
+      onReset={filterPrefs.resetHiddenFilters}
+      loading={filterPrefs.loading}
+      visibilityDisabled={!filterPrefs.canPersist}
+    />
+  ) : null;
   const entitySettingsAction = canOpenEntitySettings ? (
     <Button
       type="button"
@@ -505,8 +531,9 @@ export function EntityPage({
     </Button>
   ) : null;
   const headerActions =
-    columnsAction || entitySettingsAction || addAction ? (
+    columnsAction || filtersAction || entitySettingsAction || addAction ? (
       <div className="flex items-center gap-2">
+        {filtersAction}
         {columnsAction}
         {entitySettingsAction}
         {addAction}
@@ -586,6 +613,7 @@ export function EntityPage({
         title,
         columnResizeMode,
         hiddenColumnIds: columnPrefs.hiddenColumnIds,
+        hiddenFilterFieldIds: filterPrefs.hiddenFilterFieldIds,
         onEditRecord: canOpenRecord ? editRecordLocal : undefined,
         canMutateRecord,
         onOpenRecord: canOpenRecord ? openRecordLocal : undefined,
@@ -624,6 +652,7 @@ export function EntityPage({
           entity={currentEntity}
           records={viewRecords}
           scale={timelineScale}
+          hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
           onOpenRecord={canOpenRecord ? editRecordLocal : undefined}
           onConfigure={() => setTimelineSettingsOpen(true)}
         />
@@ -634,6 +663,7 @@ export function EntityPage({
         entity={currentEntity}
         records={viewRecords}
         hiddenOptionIds={scope.showHidden ? null : scope.hiddenOptionIds}
+        hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
         title={title}
         onOpenRecord={canOpenRecord ? openRecordLocal : undefined}
       />
@@ -647,7 +677,8 @@ export function EntityPage({
         value={activeView}
         onValueChange={(next) => {
           if (!isEntityBrowseView(next)) return;
-          go(entityListLocation(currentEntity.id, next));
+          // Browse views (table/kanban/…) are in-page; replace history.
+          replace(entityListLocation(currentEntity.id, next));
         }}
         className="flex min-h-0 flex-1 flex-col gap-3"
       >

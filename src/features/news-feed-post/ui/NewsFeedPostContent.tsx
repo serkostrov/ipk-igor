@@ -1,15 +1,22 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ExternalLink, FileText } from "lucide-react";
-import { findLegalEntitiesEntity, useEntityConfig } from "@/entities/entity";
+import {
+  ensureEntityRecords,
+  findLegalEntitiesEntity,
+  useEntityConfig,
+} from "@/entities/entity";
 import {
   formatFeedFileSize,
   getFeedFileUrl,
   isFeedImageAttachment,
+  resolveCityLabel,
   resolveLegalEntityLabel,
   type FeedAttachment,
   type FeedPost,
   useNewsFeedIsAdminViewer,
 } from "@/entities/news-feed";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { RichTextContent } from "@/shared/ui/rich-text-content";
 import { NewsFeedPollBlock } from "./NewsFeedPollBlock";
 
 function FeedAttachmentThumb({
@@ -27,7 +34,12 @@ function FeedAttachmentThumb({
 
   useEffect(() => {
     let cancelled = false;
-    void getFeedFileUrl(attachment.storagePath)
+    // Non-image attachments are downloaded; pass the display name so the
+    // signed URL sets Content-Disposition (cross-origin `download=` is ignored).
+    void getFeedFileUrl(
+      attachment.storagePath,
+      isImage ? undefined : { downloadAs: attachment.fileName },
+    )
       .then((signed) => {
         if (!cancelled) setUrl(signed);
       })
@@ -37,7 +49,7 @@ function FeedAttachmentThumb({
     return () => {
       cancelled = true;
     };
-  }, [attachment.storagePath]);
+  }, [attachment.storagePath, attachment.fileName, isImage]);
 
   if (isImage && url) {
     return (
@@ -97,6 +109,15 @@ export function NewsFeedPostContent({
     () => findLegalEntitiesEntity(entities),
     [entities],
   );
+  const catalogsReady = useAsyncValue(async () => {
+    if (!isAdminViewer) return true;
+    const ids = [legalEntitiesEntity?.id].filter((id): id is string =>
+      Boolean(id),
+    );
+    await Promise.all(ids.map((id) => ensureEntityRecords(id)));
+    return true;
+  }, [isAdminViewer, legalEntitiesEntity?.id]);
+  void catalogsReady;
 
   const externalLinks = post.links.filter((link) => link.kind === "external");
   const formLinks = post.links.filter((link) => link.kind === "google_form");
@@ -124,9 +145,10 @@ export function NewsFeedPostContent({
           </TitleTag>
           {meta ? <div className="shrink-0 text-right">{meta}</div> : null}
         </div>
-        <p className="whitespace-pre-wrap text-sm leading-relaxed text-foreground/90 md:text-[15px]">
-          {post.body}
-        </p>
+        <RichTextContent
+          value={post.body}
+          className="text-foreground/90 md:text-[15px]"
+        />
       </div>
 
       {isAdminViewer ? (
@@ -138,7 +160,7 @@ export function NewsFeedPostContent({
           ) : (
             post.legalEntityIds.map((id) => (
               <span
-                key={id}
+                key={`le-${id}`}
                 className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground"
               >
                 {resolveLegalEntityLabel(
@@ -146,6 +168,20 @@ export function NewsFeedPostContent({
                   id,
                   legalEntitiesEntity?.id ?? null,
                 )}
+              </span>
+            ))
+          )}
+          {post.targetsAllCities ? (
+            <span className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground">
+              Все города
+            </span>
+          ) : (
+            post.cityIds.map((id) => (
+              <span
+                key={`city-${id}`}
+                className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground"
+              >
+                {resolveCityLabel(entities, id)}
               </span>
             ))
           )}
@@ -218,7 +254,11 @@ export function NewsFeedPostContent({
       ) : null}
 
       {post.poll ? (
-        <NewsFeedPollBlock postId={post.id} poll={post.poll} />
+        <NewsFeedPollBlock
+          postId={post.id}
+          poll={post.poll}
+          showAudience={post.canManage || isAdminViewer}
+        />
       ) : null}
     </div>
   );

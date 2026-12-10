@@ -90,7 +90,7 @@ function isCatalogReady(
 export function AppShell() {
   const { pathname } = useLocation();
   const location = useAppLocation();
-  const { go, replace, goMenu, openRecord, openTask } = useAppNavigate();
+  const { replace, goMenu, openRecord, openTask } = useAppNavigate();
   const { entities } = useEntityConfig();
   const entityStatus = useEntityStatus();
   const menuConfig = useMenuConfig();
@@ -342,7 +342,7 @@ export function AppShell() {
           <HistoryPage
             tab={accessResolved.tab}
             onSelectTab={(tab) =>
-              go({
+              replace({
                 type: "history",
                 ...(tab === "entity" ? { tab: "entity" } : {}),
               })

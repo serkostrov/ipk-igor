@@ -108,7 +108,7 @@ type SettingsPageProps = {
 
 export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const location = useAppLocation();
-  const { go, replace } = useAppNavigate();
+  const { replace } = useAppNavigate();
   const canAccess = useCanAccessSettings();
   const canMenu = useCanSettingsTab("menu");
   const canEntities = useCanSettingsTab("entities");
@@ -256,7 +256,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
 
   function selectTab(tab: SettingsTab) {
     setStoredTab(tab);
-    go(
+    // Settings tabs are in-page; replace so Back leaves Settings in one step.
+    replace(
       settingsLocation({
         tab: tab as SettingsPathTab,
         entityId:
@@ -320,15 +321,12 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
                   ) {
                     return;
                   }
-                  const next = settingsLocation({
-                    tab: "entities",
-                    entityId,
-                  });
-                  if (location.entityId) {
-                    go(next);
-                  } else {
-                    replace(next);
-                  }
+                  replace(
+                    settingsLocation({
+                      tab: "entities",
+                      entityId,
+                    }),
+                  );
                 }}
                 onSelectedEntityTabIdChange={(entityId, entityTabId) => {
                   setStoredEntityId(entityId);
@@ -339,7 +337,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
                   ) {
                     return;
                   }
-                  go(
+                  replace(
                     settingsLocation({
                       tab: "entities",
                       entityId,

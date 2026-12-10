@@ -1,19 +1,40 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import { submitNewsFeedPollVote, type FeedPoll } from "@/entities/news-feed";
+import { findLegalEntitiesEntity, useEntityConfig } from "@/entities/entity";
+import {
+  describeFeedPollAudience,
+  submitNewsFeedPollVote,
+  type FeedPoll,
+} from "@/entities/news-feed";
 import { Button } from "@/shared/ui/button";
 import { cn } from "@/shared/lib/cn";
 
 export function NewsFeedPollBlock({
   postId,
   poll,
+  showAudience = false,
 }: {
   postId: string;
   poll: FeedPoll;
+  /** Author / admin: show who may vote. */
+  showAudience?: boolean;
 }) {
+  const { entities } = useEntityConfig();
   const [selected, setSelected] = useState<string[]>(poll.myOptionIds);
   const [busy, setBusy] = useState(false);
-  const canVote = !poll.hasVoted && !poll.ended;
+  const canVote = poll.canVote && !poll.hasVoted && !poll.ended;
+
+  const audience = useMemo(() => {
+    if (!showAudience) return null;
+    const legal = findLegalEntitiesEntity(entities);
+    return describeFeedPollAudience({
+      entities,
+      mode: poll.audienceMode,
+      targets: poll.audienceTargets,
+      eligibleCount: poll.eligibleCount,
+      legalEntitiesEntityId: legal?.id ?? null,
+    });
+  }, [showAudience, entities, poll]);
 
   function toggleOption(optionId: string) {
     if (!canVote) return;
@@ -52,11 +73,30 @@ export function NewsFeedPollBlock({
         <p className="mt-0.5 text-xs text-muted-foreground">
           {poll.ended
             ? "Опрос завершён"
-            : poll.allowMultiple
-              ? "Можно выбрать несколько вариантов"
-              : "Выберите один вариант"}
+            : !poll.canVote && !poll.hasVoted
+              ? "Вы не входите в аудиторию опроса"
+              : poll.allowMultiple
+                ? "Можно выбрать несколько вариантов"
+                : "Выберите один вариант"}
         </p>
       </div>
+
+      {audience ? (
+        <div className="rounded-lg border border-border/70 bg-background/70 px-3 py-2 text-xs text-muted-foreground">
+          <p>
+            <span className="font-medium text-foreground/80">
+              {audience.modeLabel}
+            </span>
+            {" · "}
+            {audience.countLabel}
+          </p>
+          {audience.targetLabels.length > 0 ? (
+            <p className="mt-1 line-clamp-2">
+              {audience.targetLabels.join(", ")}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <ul className="space-y-2">
         {poll.options.map((option) => {

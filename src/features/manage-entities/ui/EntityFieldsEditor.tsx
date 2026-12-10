@@ -57,6 +57,7 @@ import {
   getEntityTabLinkFieldIds,
   groupEntityFields,
   isEntityFieldsHostTab,
+  isEntityAutomationTasksTab,
   isEntityFilesTab,
   isEntityHistoryTab,
   isEntityTimeSessionsTab,
@@ -3912,6 +3913,7 @@ export function EntityFieldsEditor({
           dialog.field.type === "relation" || dialog.field.type === "belonging"
             ? data.relationCascadeDelete
             : false,
+        ...(isTabLink ? { autofillFrom: data.settings.autofillFrom } : {}),
         listSourceFieldId: isTabLink ? null : data.listSourceFieldId,
         listFixed: isTabLink
           ? dialog.field.listFixed
@@ -4964,6 +4966,17 @@ export function EntityFieldsEditor({
                 <p className="max-w-sm text-sm text-muted-foreground">
                   На странице карточки здесь будет лента изменений записи: кто,
                   когда и что поменял — без отдельных полей.
+                </p>
+              </div>
+            ) : activeTab && isEntityAutomationTasksTab(activeTab) ? (
+              <div className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/15 px-6 py-12 text-center">
+                <p className="text-sm font-medium text-foreground">
+                  Задания автоматизации
+                </p>
+                <p className="max-w-sm text-sm text-muted-foreground">
+                  На странице карточки здесь будет список заданий по этой
+                  записи: активные и архив, исполнитель, сроки и просрочки — без
+                  отдельных полей.
                 </p>
               </div>
             ) : activeTab && isEntityTimeSessionsTab(activeTab) ? (

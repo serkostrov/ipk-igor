@@ -45,6 +45,7 @@ import {
   isEntityNameField,
   isEntityNumericFieldType,
   isEntityUnitFieldType,
+  isRelationAutofillTargetField,
   isSystemEntityField,
   normalizeEntitySumFieldIds,
   getEntityRelationTargetId,
@@ -95,6 +96,7 @@ import {
 import { DaysCountSettings } from "./DaysCountSettings";
 import { FormulaSettings } from "./FormulaSettings";
 import { LookupSettings } from "./LookupSettings";
+import { FieldAutofillFromSettings } from "./FieldAutofillFromSettings";
 import { RelationFilterSettings } from "./RelationFilterSettings";
 import { RelationGroupsSettings } from "./RelationGroupsSettings";
 import {
@@ -1720,6 +1722,73 @@ function EntityFieldForm({
             (type === "belonging" ? (entityId ?? "") : relationEntityId),
         ) ?? null)
       : null;
+  /** Draft of the field under edit — for autofill source compatibility. */
+  const autofillDestinationDraft = useMemo((): EntityField => {
+    const base: EntityField =
+      field ??
+      ({
+        id: "__draft__",
+        name: "Поле",
+        type: effectiveType,
+        hint: "",
+        group: "",
+        tabId: "overview",
+        required: false,
+        locked: false,
+        systemKey: null,
+        showInTable: false,
+        showInFilters: false,
+        showOnRecord: true,
+        showOnCreate: true,
+        visibilityConditions: [],
+        includeInTotal: false,
+        tableOrder: 0,
+        tableWidthPercent: null,
+        relationEntityId: null,
+        relationMultiple: false,
+        relationSpawnPerUser: false,
+        relationCascadeDelete: false,
+        unitSuffix: null,
+        decimals: 2,
+        sumFieldIds: [],
+        listOptions: [],
+        listSourceFieldId: null,
+        listFixed: false,
+        listMultiple: false,
+        listAllowOther: false,
+        listDependsOnFieldId: null,
+        listUseColors: true,
+        listShowEmptyValue: true,
+        datetimeWithTime: false,
+        booleanInline: false,
+        colSpan: 1,
+        rowSpan: 1,
+      } satisfies EntityField);
+    return {
+      ...base,
+      name: name.trim() || base.name,
+      type: effectiveType,
+      relationEntityId:
+        effectiveType === "belonging"
+          ? (entityId ?? null)
+          : effectiveType === "relation"
+            ? relationEntityId.trim() || null
+            : base.relationEntityId,
+      allowManualInput: typeSettings.allowManualInput ? true : undefined,
+    };
+  }, [
+    effectiveType,
+    entityId,
+    field,
+    name,
+    relationEntityId,
+    typeSettings.allowManualInput,
+  ]);
+  const showAutofillFrom =
+    !isNameField &&
+    !systemBindingLocked &&
+    currentEntity != null &&
+    isRelationAutofillTargetField(autofillDestinationDraft, null);
   const listDefaultOptions =
     field?.type === "list" &&
     listSourceFieldId === (field.listSourceFieldId ?? "")
@@ -2039,6 +2108,7 @@ function EntityFieldForm({
     patchTypeSettings({
       defaultValue: null,
       relationFilter: null,
+      relationAutofill: null,
     });
   }
 
@@ -2682,6 +2752,18 @@ function EntityFieldForm({
                     value={typeSettings.defaultValue}
                     onChange={(defaultValue) =>
                       patchTypeSettings({ defaultValue })
+                    }
+                  />
+                ) : null}
+                {showAutofillFrom && currentEntity ? (
+                  <FieldAutofillFromSettings
+                    entity={currentEntity}
+                    field={autofillDestinationDraft}
+                    fieldId={field?.id ?? null}
+                    entities={entities}
+                    value={typeSettings.autofillFrom}
+                    onChange={(autofillFrom) =>
+                      patchTypeSettings({ autofillFrom })
                     }
                   />
                 ) : null}

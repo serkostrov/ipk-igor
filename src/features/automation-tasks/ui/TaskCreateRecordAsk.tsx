@@ -852,9 +852,15 @@ function CreateAskDraftCard({
                       "mt-1 text-sm font-medium",
                       display === "—"
                         ? "text-muted-foreground/70"
-                        : "truncate text-foreground",
+                        : field.type === "textarea"
+                          ? "whitespace-pre-wrap break-words leading-relaxed text-foreground"
+                          : "truncate text-foreground",
                     )}
-                    title={display === "—" ? undefined : display}
+                    title={
+                      display === "—" || field.type === "textarea"
+                        ? undefined
+                        : display
+                    }
                   >
                     {display}
                   </p>

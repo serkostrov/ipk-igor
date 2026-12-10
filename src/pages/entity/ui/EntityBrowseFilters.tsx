@@ -1,11 +1,12 @@
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import type { ComponentProps } from "react";
+import { useCallback, useMemo, type ComponentProps } from "react";
 import { Search, X } from "lucide-react";
 import {
   canField,
   canTab,
-  readVisibleEntityRecords,
+  retainVisibleEntityRecords,
   useCurrentRole,
+  useDisplayValueContext,
   type Role,
 } from "@/entities/access";
 import { Button } from "@/shared/ui/button";
@@ -27,12 +28,13 @@ import {
 } from "@/shared/ui/select";
 import { cn } from "@/shared/lib/cn";
 import {
+  collectBrowseFilterPrerequisiteRecordIds,
+  collectDistinctBrowseFilterValueIds,
   formatEntityFieldFilesSummary,
   formatEntityPeriodDisplay,
   formatRecordFieldValue,
   getEntityFieldDisplayName,
   getEntityFieldTabId,
-  getEntityListOption,
   getEntityRelationTargetId,
   getRecordFieldIds,
   getRecordFieldNumber,
@@ -41,15 +43,24 @@ import {
   isEntityNameField,
   isRoleConfigurableTab,
   isEntityNumericFieldType,
+  ListSelect,
   normalizeEntityDecimalInput,
   parseEntityDecimal,
+  parseEntityListValueIds,
   parseEntityPeriod,
+  parseEntityRelationIds,
+  RelationSelect,
+  resolveBrowseFilterRelationTargetEntity,
   resolveEntityComputedManualEditField,
   resolveEntityFieldSource,
   resolveEntityListFieldOptions,
   resolveEntityListFieldPresentation,
   resolveEntityLookupTarget,
   resolveRecordFieldCells,
+  retainBrowseFilterOptionIds,
+  serializeEntityListValueIds,
+  serializeEntityRelationIds,
+  useEnsureRecordsByIds,
   type Entity,
   type EntityField,
   type EntityRecord,
@@ -92,6 +103,18 @@ export function getEntityBrowseFilterFields(
       !isEntityNameField(field) &&
       !hidden?.has(field.id),
   );
+}
+
+/** Drop fields the user hid in personal browse-filter prefs. */
+// eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
+export function applyHiddenBrowseFilterFields(
+  fields: readonly EntityField[],
+  hiddenFilterFieldIds?: ReadonlySet<string> | null,
+): EntityField[] {
+  if (!hiddenFilterFieldIds || hiddenFilterFieldIds.size === 0) {
+    return [...fields];
+  }
+  return fields.filter((field) => !hiddenFilterFieldIds.has(field.id));
 }
 
 /**
@@ -153,12 +176,21 @@ export const ENTITY_FILTER_ALL_OPTION = "__all__";
 export type EntityFieldFilter =
   | { kind: "text"; query: string }
   | { kind: "boolean"; value: string }
-  | { kind: "list"; optionId: string }
+  | { kind: "list"; optionIds: string[] }
   | { kind: "number"; from: string; to: string }
   | { kind: "datetime"; from: string; to: string }
   | { kind: "period"; from: string; to: string };
 
 export type EntityFiltersState = Record<string, EntityFieldFilter>;
+
+/** Selected ids for a list/relation browse filter. */
+// eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
+export function getEntityFilterListOptionIds(
+  filter: EntityFieldFilter | undefined,
+): string[] {
+  if (!filter || filter.kind !== "list") return [];
+  return filter.optionIds.map((id) => id.trim()).filter((id) => id.length > 0);
+}
 
 function fieldSearchText(
   ctx: EntityValueContext,
@@ -219,7 +251,8 @@ export function isEntityFilterActive(filter: EntityFieldFilter | undefined) {
   if (!filter) return false;
   if (filter.kind === "text") return filter.query.trim().length > 0;
   if (filter.kind === "boolean") return filter.value.length > 0;
-  if (filter.kind === "list") return filter.optionId.length > 0;
+  if (filter.kind === "list")
+    return getEntityFilterListOptionIds(filter).length > 0;
   return filter.from.trim().length > 0 || filter.to.trim().length > 0;
 }
 
@@ -243,8 +276,10 @@ export function recordMatchesFilters(
 
     if (filter.kind === "list") {
       // Covers list / relation / belonging and lookups of those kinds.
-      return getRecordFieldIds(ctx, entity, record, field).includes(
-        filter.optionId,
+      const selected = new Set(getEntityFilterListOptionIds(filter));
+      if (selected.size === 0) return true;
+      return getRecordFieldIds(ctx, entity, record, field).some((id) =>
+        selected.has(id),
       );
     }
 
@@ -303,6 +338,7 @@ export function EntityBrowseFilters({
   entity,
   fields,
   entities = [],
+  scopeRecords = [],
   search,
   onSearchChange,
   filters,
@@ -316,6 +352,11 @@ export function EntityBrowseFilters({
   entity: Entity;
   fields: EntityField[];
   entities?: Entity[];
+  /**
+   * Host rows that define which filter options appear.
+   * Relation/list filters only offer values present on these records.
+   */
+  scopeRecords?: readonly EntityRecord[];
   search: string;
   onSearchChange: (value: string) => void;
   filters: EntityFiltersState;
@@ -328,33 +369,106 @@ export function EntityBrowseFilters({
   searchId?: string;
 }) {
   const role = useCurrentRole();
+  const valueContext = useDisplayValueContext(entity);
+
+  const usedValueIdsByField = useMemo(() => {
+    const map = new Map<string, Set<string>>();
+    for (const field of fields) {
+      const used = collectDistinctBrowseFilterValueIds(
+        valueContext,
+        entity,
+        field,
+        scopeRecords,
+      );
+      for (const id of getEntityFilterListOptionIds(filters[field.id])) {
+        used.add(id);
+      }
+      map.set(field.id, used);
+    }
+    return map;
+  }, [entity, fields, filters, scopeRecords, valueContext]);
+
+  const ensureRelationIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const field of fields) {
+      for (const id of collectBrowseFilterPrerequisiteRecordIds(
+        entity,
+        field,
+        scopeRecords,
+        entities,
+      )) {
+        ids.add(id);
+      }
+      for (const id of usedValueIdsByField.get(field.id) ?? []) {
+        ids.add(id);
+      }
+    }
+    return [...ids];
+  }, [entities, entity, fields, scopeRecords, usedValueIdsByField]);
+
+  useEnsureRecordsByIds(ensureRelationIds);
+
+  const resolveFilterRelationTarget = useCallback(
+    (field: EntityField): Entity | null => {
+      const viaTarget = resolveBrowseFilterRelationTargetEntity(
+        entity,
+        field,
+        entities,
+      );
+      if (viaTarget) return viaTarget;
+      const source = resolveBrowseFilterSource(entity, field, entities);
+      if (!source) return null;
+      if (source.field.type === "belonging") return source.entity;
+      if (source.field.type === "relation") {
+        const targetId = getEntityRelationTargetId(source.field);
+        return targetId
+          ? (entities.find((item) => item.id === targetId) ?? null)
+          : null;
+      }
+      return null;
+    },
+    [entities, entity],
+  );
+
   const visibleRelationIds = useAsyncValue(async () => {
     const ids = new Set<string>();
     if (!role) return ids;
-    const seen = new Set<string>();
+
+    const candidatesByTarget = new Map<string, Map<string, EntityRecord>>();
     for (const field of fields) {
-      const source = resolveBrowseFilterSource(entity, field, entities);
-      if (!source) continue;
-      if (
-        source.field.type !== "relation" &&
-        source.field.type !== "belonging"
-      ) {
-        continue;
+      const target = resolveFilterRelationTarget(field);
+      if (!target) continue;
+      const used = usedValueIdsByField.get(field.id);
+      if (!used || used.size === 0) continue;
+
+      let bucket = candidatesByTarget.get(target.id);
+      if (!bucket) {
+        bucket = new Map();
+        candidatesByTarget.set(target.id, bucket);
       }
-      const targetId =
-        source.field.type === "belonging"
-          ? source.entity.id
-          : getEntityRelationTargetId(source.field);
-      const target = targetId
-        ? (entities.find((item) => item.id === targetId) ?? null)
-        : null;
-      if (!target || seen.has(target.id)) continue;
-      seen.add(target.id);
-      const visible = await readVisibleEntityRecords(target);
+      for (const id of used) {
+        if (bucket.has(id)) continue;
+        const record = target.records.find((item) => item.id === id);
+        if (record) bucket.set(id, record);
+      }
+    }
+
+    for (const [targetId, bucket] of candidatesByTarget) {
+      const target = entities.find((item) => item.id === targetId);
+      if (!target) continue;
+      const visible = await retainVisibleEntityRecords(target, [
+        ...bucket.values(),
+      ]);
       for (const record of visible) ids.add(record.id);
     }
     return ids;
-  }, [entities, entity, fields, role]);
+  }, [
+    entities,
+    fields,
+    resolveFilterRelationTarget,
+    role,
+    usedValueIdsByField,
+  ]);
   const allowedRelationIds =
     visibleRelationIds.status === "ready" ? visibleRelationIds.value : null;
 
@@ -480,157 +594,122 @@ export function EntityBrowseFilters({
         }
 
         if (browseField?.type === "list") {
-          const current = filters[field.id];
-          const optionId = current?.kind === "list" ? current.optionId : "";
-          const listOptions = resolveEntityListFieldOptions(
-            browseField,
-            entities,
+          const optionIds = getEntityFilterListOptionIds(filters[field.id]);
+          const usedIds =
+            usedValueIdsByField.get(field.id) ?? new Set<string>();
+          const listOptions = retainBrowseFilterOptionIds(
+            resolveEntityListFieldOptions(browseField, entities),
+            usedIds,
+            optionIds,
           );
           const listPresentation = resolveEntityListFieldPresentation(
             browseField,
             entities,
           );
-          const selected = getEntityListOption(listOptions, optionId);
+          const active = optionIds.length > 0;
+          const summary =
+            optionIds.length === 0
+              ? "все"
+              : optionIds.length === 1
+                ? (listOptions.find((item) => item.id === optionIds[0])?.name ??
+                  "1")
+                : `${optionIds.length}`;
           return (
             <ClearableFilter
               key={field.id}
               label={label}
-              active={optionId.length > 0}
+              active={active}
               onClear={() => setFilter(field.id, null)}
             >
-              <Select
-                value={optionId || ENTITY_FILTER_ALL_OPTION}
-                onValueChange={(next) => {
-                  if (next == null || next === ENTITY_FILTER_ALL_OPTION) {
-                    setFilter(field.id, null);
-                    return;
-                  }
-                  setFilter(field.id, {
-                    kind: "list",
-                    optionId: String(next),
-                  });
-                }}
-              >
-                <SelectTrigger
-                  id={fieldId}
-                  size="sm"
-                  className={filterControlClass}
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {label}:
+                </span>
+                <ListSelect
+                  multiple
+                  options={listOptions}
+                  value={serializeEntityListValueIds(optionIds)}
+                  showColors={listPresentation.listUseColors}
+                  emptyLabel={summary === "все" ? "все" : "Выберите"}
                   aria-label={`Фильтр: ${label}`}
-                >
-                  <SelectValue>
-                    <FilterValueLabel
-                      label={label}
-                      value={
-                        selected ? (
-                          <span className="inline-flex min-w-0 items-center gap-1.5">
-                            {listPresentation.listUseColors ? (
-                              <span
-                                className="size-2 shrink-0 rounded-full"
-                                style={{ backgroundColor: selected.color }}
-                                aria-hidden
-                              />
-                            ) : null}
-                            <span className="truncate">{selected.name}</span>
-                          </span>
-                        ) : (
-                          "все"
-                        )
-                      }
-                    />
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ENTITY_FILTER_ALL_OPTION}>Все</SelectItem>
-                  {listOptions.map((option) => (
-                    <SelectItem key={option.id} value={option.id}>
-                      <span className="inline-flex items-center gap-1.5">
-                        {listPresentation.listUseColors ? (
-                          <span
-                            className="size-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: option.color }}
-                            aria-hidden
-                          />
-                        ) : null}
-                        {option.name}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                  size="sm"
+                  className={cn(filterControlClass, "min-w-0 flex-1")}
+                  onChange={(next) => {
+                    const ids = parseEntityListValueIds(next);
+                    setFilter(
+                      field.id,
+                      ids.length > 0 ? { kind: "list", optionIds: ids } : null,
+                    );
+                  }}
+                />
+              </div>
             </ClearableFilter>
           );
         }
 
-        if (
-          browseSource &&
-          (browseSource.field.type === "relation" ||
-            browseSource.field.type === "belonging")
-        ) {
-          const relationField = browseSource.field;
-          const targetId =
-            relationField.type === "belonging"
-              ? browseSource.entity.id
-              : getEntityRelationTargetId(relationField);
-          const target = targetId
-            ? (entities.find((item) => item.id === targetId) ?? null)
-            : null;
-          const recordOptions = getRelationRecordOptions(
-            target && allowedRelationIds
-              ? {
-                  ...target,
-                  records: target.records.filter((record) =>
-                    allowedRelationIds.has(record.id),
-                  ),
+        {
+          const relationTarget = resolveFilterRelationTarget(field);
+          if (relationTarget) {
+            const optionIds = getEntityFilterListOptionIds(filters[field.id]);
+            const usedIds =
+              usedValueIdsByField.get(field.id) ?? new Set<string>();
+            const keep = new Set(optionIds);
+            const scopedTarget = {
+              ...relationTarget,
+              records: relationTarget.records.filter((record) => {
+                if (keep.has(record.id)) return true;
+                if (!usedIds.has(record.id)) return false;
+                if (allowedRelationIds && !allowedRelationIds.has(record.id)) {
+                  return false;
                 }
-              : null,
-          );
-          const current = filters[field.id];
-          const optionId = current?.kind === "list" ? current.optionId : "";
-          const selected = recordOptions.find((item) => item.id === optionId);
-          return (
-            <ClearableFilter
-              key={field.id}
-              label={label}
-              active={optionId.length > 0}
-              onClear={() => setFilter(field.id, null)}
-            >
-              <Select
-                value={optionId || ENTITY_FILTER_ALL_OPTION}
-                onValueChange={(next) => {
-                  if (next == null || next === ENTITY_FILTER_ALL_OPTION) {
-                    setFilter(field.id, null);
-                    return;
-                  }
-                  setFilter(field.id, {
-                    kind: "list",
-                    optionId: String(next),
-                  });
-                }}
+                return true;
+              }),
+            };
+            const recordOptions = retainBrowseFilterOptionIds(
+              getRelationRecordOptions(scopedTarget),
+              usedIds,
+              optionIds,
+            );
+            const active = optionIds.length > 0;
+            const summary =
+              optionIds.length === 0
+                ? "все"
+                : optionIds.length === 1
+                  ? (recordOptions.find((item) => item.id === optionIds[0])
+                      ?.label ?? "1")
+                  : `${optionIds.length}`;
+            return (
+              <ClearableFilter
+                key={field.id}
+                label={label}
+                active={active}
+                onClear={() => setFilter(field.id, null)}
               >
-                <SelectTrigger
-                  id={fieldId}
-                  size="sm"
-                  className={filterControlClass}
-                  aria-label={`Фильтр: ${label}`}
-                >
-                  <SelectValue>
-                    <FilterValueLabel
-                      label={label}
-                      value={selected?.label ?? "все"}
-                    />
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={ENTITY_FILTER_ALL_OPTION}>Все</SelectItem>
-                  {recordOptions.map((option) => (
-                    <SelectItem key={option.id} value={option.id}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </ClearableFilter>
-          );
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <span className="shrink-0 text-xs text-muted-foreground">
+                    {label}:
+                  </span>
+                  <RelationSelect
+                    multiple
+                    options={recordOptions}
+                    value={serializeEntityRelationIds(optionIds)}
+                    placeholder={summary === "все" ? "все" : "Выберите"}
+                    aria-label={`Фильтр: ${label}`}
+                    className={cn(filterControlClass, "min-w-0 flex-1")}
+                    onChange={(next) => {
+                      const ids = parseEntityRelationIds(next);
+                      setFilter(
+                        field.id,
+                        ids.length > 0
+                          ? { kind: "list", optionIds: ids }
+                          : null,
+                      );
+                    }}
+                  />
+                </div>
+              </ClearableFilter>
+            );
+          }
         }
 
         if (browseField?.type === "datetime") {

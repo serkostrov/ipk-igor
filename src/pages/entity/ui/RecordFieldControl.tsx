@@ -1,18 +1,25 @@
 import { DatePicker } from "@/shared/ui/date-picker";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
+import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Switch } from "@/shared/ui/switch";
-import { Textarea } from "@/shared/ui/textarea";
+import { RichTextEditor } from "@/shared/ui/rich-text-editor";
 import { TimePicker } from "@/shared/ui/time-picker";
-import { useMemo } from "react";
+import { Loader2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { toast } from "sonner";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, useCurrentRole } from "@/entities/access";
 import {
+  applyRelationAutofill,
+  canRelationAutofill,
   createEntityDraftRecord,
   asEntityDaysCountField,
   DaysCountControl,
   getEntityRecordById,
+  getRelationAutofillButtonLabel,
+  getRelationAutofillSourceRecordId,
   shouldRenderDaysCountControl,
   getRelationGroupsLevelEntityId,
   ListSelect,
@@ -313,6 +320,7 @@ export function RecordFieldControl({
    */
   bypassCatalogAcl = false,
   onOpenRelation,
+  onApplyValues,
   maxDate,
 }: {
   /** Preview context: computed values follow the unsaved `values`. */
@@ -347,6 +355,11 @@ export function RecordFieldControl({
   creating?: boolean;
   /** Open a related / belonging record from the chip label. */
   onOpenRelation?: (entityId: string, recordId: string) => void;
+  /**
+   * Batch write after relation autofill (already run through
+   * `applyRelationAutofill` / `applyEntityFieldValue`).
+   */
+  onApplyValues?: (next: Record<string, string>) => void;
   /** Inclusive max `YYYY-MM-DD` for datetime date pickers. */
   maxDate?: string;
 }) {
@@ -358,6 +371,7 @@ export function RecordFieldControl({
   const target = targetId
     ? (entities.find((item) => item.id === targetId) ?? null)
     : null;
+  const [autofillBusy, setAutofillBusy] = useState(false);
   const relationUnavailable =
     (field.type === "relation" || field.type === "belonging") && !target;
   const nestedParentField =
@@ -642,6 +656,43 @@ export function RecordFieldControl({
       field.type === "belonging"
         ? (entities.find((item) => item.id === entity.id) ?? entity)
         : target;
+    const stringValues = Object.fromEntries(
+      Object.entries(values).map(([key, entry]) => [key, entry ?? ""]),
+    );
+    const showAutofill =
+      onApplyValues != null &&
+      !relationParentEmpty &&
+      canRelationAutofill(entity, field, stringValues);
+
+    async function handleRelationAutofill() {
+      if (!onApplyValues || !belongingTarget || autofillBusy) return;
+      const relatedId = getRelationAutofillSourceRecordId(field, stringValues);
+      if (!relatedId) return;
+      setAutofillBusy(true);
+      try {
+        const relatedRecord = await getEntityRecordById(
+          belongingTarget,
+          relatedId,
+        );
+        if (!relatedRecord) {
+          toast.error("Не удалось загрузить связанную запись");
+          return;
+        }
+        const next = applyRelationAutofill({
+          entity,
+          field,
+          values: stringValues,
+          entities,
+          relatedRecord,
+        });
+        onApplyValues(next);
+      } catch {
+        toast.error("Не удалось автозаполнить из связи");
+      } finally {
+        setAutofillBusy(false);
+      }
+    }
+
     return (
       <div className="flex flex-col gap-2">
         {labelNode}
@@ -702,6 +753,23 @@ export function RecordFieldControl({
             }
           />
         )}
+        {showAutofill ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-7 gap-1.5 self-start px-2 text-xs text-muted-foreground hover:text-foreground"
+            disabled={autofillBusy || relationParentEmpty}
+            onClick={() => {
+              void handleRelationAutofill();
+            }}
+          >
+            {autofillBusy ? (
+              <Loader2 className="size-3.5 animate-spin" aria-hidden />
+            ) : null}
+            {getRelationAutofillButtonLabel(belongingTarget)}
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -761,12 +829,14 @@ export function RecordFieldControl({
     return (
       <div className="flex h-full min-h-0 flex-col gap-2">
         {labelNode}
-        <Textarea
+        <RichTextEditor
           id={id}
           value={value}
           placeholder={hint || undefined}
-          className="min-h-20 flex-1 resize-none"
-          onChange={(event) => onChange(event.target.value)}
+          className="min-h-0 flex-1"
+          editorClassName="min-h-20"
+          hint={null}
+          onChange={onChange}
         />
       </div>
     );

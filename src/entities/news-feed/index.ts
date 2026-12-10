@@ -5,6 +5,9 @@ export type {
   FeedLinkInput,
   FeedLinkKind,
   FeedPoll,
+  FeedPollAudienceMode,
+  FeedPollAudienceTarget,
+  FeedPollAudienceTargetKind,
   FeedPollInput,
   FeedPollOption,
   FeedPost,
@@ -27,6 +30,13 @@ export {
   isFeedImageAttachment,
 } from "./lib/file-policy";
 export {
+  expandFeedPollAudience,
+  type FeedPollAudiencePreview,
+} from "./lib/expand-poll-audience";
+export {
+  describeFeedPollAudience,
+  resolveBranchLabel,
+  resolveCityLabel,
   resolveFeedAuthorName,
   resolveLegalEntityLabel,
 } from "./lib/user-directory";

@@ -156,14 +156,27 @@ export async function uploadEntityNoteAttachment(params: {
 
 export async function getEntityFileDownloadUrl(
   storagePath: string,
+  options?: {
+    /**
+     * Forces `Content-Disposition: attachment` with this filename.
+     * Required for cross-origin signed URLs — `a.download` is ignored there,
+     * and storage keys are ASCII-sanitized (Cyrillic often becomes `file.ext`).
+     */
+    downloadAs?: string;
+  },
 ): Promise<string> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Хранилище файлов недоступно");
   }
 
+  const downloadAs = options?.downloadAs?.trim();
   const { data, error } = await supabase.storage
     .from(ENTITY_FILES_BUCKET)
-    .createSignedUrl(storagePath, 60 * 10);
+    .createSignedUrl(
+      storagePath,
+      60 * 10,
+      downloadAs ? { download: downloadAs } : undefined,
+    );
 
   if (error) throw error;
   if (!data?.signedUrl) throw new Error("Не удалось получить ссылку на файл");
