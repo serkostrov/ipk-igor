@@ -864,11 +864,12 @@ Deno.serve(async (request) => {
   }
 
   const server = new McpServer(
-    { name: "ipk-crm", version: "2.9.0" },
+    { name: "ipk-crm", version: "2.10.0" },
     {
       instructions: [
         "Работа с общими задачами CRM и лентой новостей от имени владельца токена.",
         "Разделы CRM (лиды, сделки, проекты, отделы, контрагенты, договоры, финансы и др.) доступны для чтения по правам роли. Сначала запроси актуальный список разделов через list_crm_sections (поле menuPath помогает отличить одноимённые разделы).",
+        "Для отправки обращения в раздел «Разработчикам» сначала вызови get_dev_request_form (получишь актуальные поля и варианты), затем create_dev_request — он вернёт ссылку url на созданную заявку.",
         "Изменения (создание, правка, действия, комментарии, публикации) — только по явной просьбе пользователя.",
         "Сотрудников ищи через find_users; если найдено несколько — уточни у пользователя.",
         "Для @упоминаний в комментариях к задачам передавай ID сотрудников из find_users в mentionUserIds.",
@@ -1702,6 +1703,92 @@ Deno.serve(async (request) => {
           p_offset: offset,
         }),
       ),
+  );
+
+  server.registerTool(
+    "get_dev_request_form",
+    {
+      title: "Форма обращения «Разработчикам»",
+      description:
+        "Показывает актуальные поля создания и варианты списков раздела «Разработчикам» («Сущность», «Тип проблемы» и др.) и проверяет право создания. Вызовите перед create_dev_request.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => respond(() => readRpc("codex_dev_request_form", {})),
+  );
+
+  const createDevRequest = z.object({
+    title: z
+      .string()
+      .trim()
+      .min(1)
+      .max(300)
+      .describe("Короткое название обращения"),
+    description: z
+      .string()
+      .trim()
+      .min(1)
+      .max(10_000)
+      .describe("Подробное описание вопроса, бага или доработки"),
+    area: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        "Значение поля «Сущность» из get_dev_request_form (название варианта или ID)",
+      ),
+    problemType: z
+      .string()
+      .trim()
+      .min(1)
+      .max(200)
+      .optional()
+      .describe(
+        "Значение поля «Тип проблемы» из get_dev_request_form (например, Баг, Доработка, Новый функционал). Если не указано, используется значение по умолчанию",
+      ),
+    fields: z
+      .record(z.union([z.string(), z.boolean(), z.array(z.string()), z.null()]))
+      .optional()
+      .describe(
+        "Дополнительные поля формы создания (ключ — название или ID поля из get_dev_request_form)",
+      ),
+    requestId,
+  });
+  server.registerTool(
+    "create_dev_request",
+    {
+      title: "Создать обращение «Разработчикам»",
+      description:
+        "Создаёт заявку в разделе «Разработчикам» от имени владельца токена и возвращает ссылку url на созданную карточку. Перед вызовом запросите get_dev_request_form, чтобы узнать актуальные обязательные поля и варианты. Только по явной просьбе пользователя.",
+      inputSchema: createDevRequest.shape,
+      annotations: feedWrite,
+    },
+    ({
+      title,
+      description,
+      area,
+      problemType,
+      fields,
+      requestId,
+    }: z.infer<typeof createDevRequest>) =>
+      respond(async () => {
+        const data = z.record(z.unknown()).parse(
+          await readRpc("codex_create_dev_request", {
+            p_request_id: requestId,
+            p_title: title,
+            p_description: description,
+            p_area: area ?? null,
+            p_problem_type: problemType ?? null,
+            p_fields: fields ?? null,
+          }),
+        );
+        return {
+          ...data,
+          url: recordLink(data.entityId, data.recordId),
+        };
+      }),
   );
 
   const storage = db.storage.from(feedBucket);
