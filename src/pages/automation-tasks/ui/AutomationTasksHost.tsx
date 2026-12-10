@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import {
   automationTasksScope,
+  canEntity,
   useCurrentRole,
   viewerAutomationAssigneeUserIds,
 } from "@/entities/access";
@@ -12,7 +13,11 @@ import {
   subscribeAutomationTasks,
   type AutomationTask,
 } from "@/entities/automation";
-import { findSystemUserByAuthId, useEntityConfig } from "@/entities/entity";
+import {
+  findSystemUserByAuthId,
+  isEntityInternal,
+  useEntityConfig,
+} from "@/entities/entity";
 import { useSessionUser } from "@/entities/session";
 import {
   clearMyOpenAutomationTaskCount,
@@ -248,6 +253,12 @@ export function AutomationTasksHost() {
         // Resume already awaited inside TaskFillFieldsDialog after complete.
       }}
       onOpenRecord={(entityId, recordId) => {
+        if (role && !canEntity(role, entityId, "read")) return;
+        const entity = entities.find((item) => item.id === entityId);
+        if (entity && isEntityInternal(entity)) {
+          openRecord(entityId, recordId, { edit: true });
+          return;
+        }
         openRecord(entityId, recordId);
       }}
     />

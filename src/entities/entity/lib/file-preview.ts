@@ -1,4 +1,8 @@
-import { getEntityFileDownloadUrl } from "../api/entity-files-api";
+import { downloadBytesAsFile } from "@/shared/lib/download-file";
+import {
+  downloadEntityFileBytes,
+  getEntityFileDownloadUrl,
+} from "../api/entity-files-api";
 
 /** Minimal file shape the in-app viewer can open. */
 export type EntityFileViewerItem = {
@@ -86,26 +90,51 @@ export async function resolveEntityFileUrl(
   });
 }
 
+/**
+ * Trigger download from a same-origin URL (`blob:` / `data:`).
+ * Cross-origin signed URLs ignore `download` — use {@link downloadEntityStoredFile}.
+ */
 export function downloadEntityFileFromUrl(url: string, fileName: string) {
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = fileName;
-  link.rel = "noopener";
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
+  const name = fileName.trim() || "file";
+  if (url.startsWith("blob:") || url.startsWith("data:")) {
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = name;
+    link.rel = "noopener";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    return;
+  }
+  // Legacy / unexpected remote URL — open without relying on `download`.
+  window.open(url, "_blank", "noopener,noreferrer");
 }
 
 /**
  * Download a stored entity file under its original display name.
- * Preview URLs must not use this — signed download URLs force attachment.
+ * Reads bytes via the Storage API and saves through a `blob:` URL so Cyrillic
+ * (and other non-ASCII) names are preserved. Do not use for in-app preview.
  */
 export async function downloadEntityStoredFile(file: {
   name: string;
   storagePath?: string;
   dataUrl?: string;
+  mimeType?: string;
 }): Promise<void> {
   const fileName = file.name.trim() || "file";
-  const href = await resolveEntityFileUrl(file, { downloadAs: fileName });
-  downloadEntityFileFromUrl(href, fileName);
+  const dataUrl = file.dataUrl?.trim();
+  if (dataUrl) {
+    downloadEntityFileFromUrl(dataUrl, fileName);
+    return;
+  }
+
+  const path = file.storagePath?.trim();
+  if (!path) throw new Error("Файл недоступен");
+
+  const bytes = await downloadEntityFileBytes(path);
+  downloadBytesAsFile(
+    bytes,
+    fileName,
+    file.mimeType?.trim() || "application/octet-stream",
+  );
 }

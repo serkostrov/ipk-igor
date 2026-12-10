@@ -7,8 +7,9 @@ import {
   resolveFeedAuthorName,
   type FeedPost,
 } from "@/entities/news-feed";
-import { useAppNavigate } from "@/shared/lib/navigation";
+import { feedPostLocation } from "@/shared/lib/navigation";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
+import { AppLocationLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import {
@@ -22,7 +23,6 @@ import { NewsFeedPostContent } from "./NewsFeedPostContent";
 
 export function NewsFeedPostCard({ post }: { post: FeedPost }) {
   const { entities } = useEntityConfig();
-  const { openFeedPost } = useAppNavigate();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
 
@@ -32,30 +32,14 @@ export function NewsFeedPostCard({ post }: { post: FeedPost }) {
   );
 
   return (
-    <article
-      role="link"
-      tabIndex={0}
-      className="group cursor-pointer rounded-2xl border border-border/80 bg-card px-5 py-5 transition-colors hover:border-border hover:bg-muted/10 md:px-6 md:py-6"
-      onClick={(event) => {
-        const target = event.target as HTMLElement | null;
-        if (
-          target?.closest(
-            "a, button, input, textarea, label, [role='button'], [data-stop-feed-nav]",
-          )
-        ) {
-          return;
-        }
-        openFeedPost(post.id);
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Enter" || event.key === " ") {
-          event.preventDefault();
-          openFeedPost(post.id);
-        }
-      }}
-    >
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+    <article className="group relative rounded-2xl border border-border/80 bg-card px-5 py-5 transition-colors hover:border-border hover:bg-muted/10 md:px-6 md:py-6">
+      <AppLocationLink
+        location={feedPostLocation(post.id)}
+        aria-label={`Открыть «${post.title}»`}
+        className="absolute inset-0 z-0 rounded-2xl"
+      />
+      <div className="relative z-10 flex items-start gap-3">
+        <div className="pointer-events-none min-w-0 flex-1 [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
           <NewsFeedPostContent
             post={post}
             meta={
@@ -72,11 +56,7 @@ export function NewsFeedPostCard({ post }: { post: FeedPost }) {
           />
         </div>
         {post.canManage ? (
-          <div
-            className="shrink-0"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
+          <div className="relative z-10 shrink-0">
             <DropdownMenu>
               <DropdownMenuTrigger
                 render={
@@ -108,7 +88,7 @@ export function NewsFeedPostCard({ post }: { post: FeedPost }) {
         ) : null}
       </div>
 
-      <div className="mt-5 flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="relative z-10 mt-5 flex items-center gap-2 text-xs text-muted-foreground pointer-events-none">
         <span className="inline-flex items-center gap-1.5 rounded-full bg-muted/70 px-3 py-1 font-medium transition-colors group-hover:bg-muted group-hover:text-foreground">
           <MessageCircle className="size-3.5" />
           Комментарии · {post.commentCount}

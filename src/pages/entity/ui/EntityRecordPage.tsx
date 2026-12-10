@@ -16,6 +16,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
 import { useEnsureAutomationTimeHours } from "./use-automation-time-hours";
 import {
@@ -384,6 +385,7 @@ function RecordToolbar({
   onBack,
   entityLabel,
   title,
+  titleOpenTarget,
   onTitleOpen,
   actions,
   extra,
@@ -398,6 +400,8 @@ function RecordToolbar({
   /** Current entity caption — shown inline as «Сущность: название». */
   entityLabel?: string;
   title?: string;
+  /** Related record opened from the title (real href for new tab). */
+  titleOpenTarget?: { entityId: string; recordId: string } | null;
   /** Open related parent / protocol from the title. */
   onTitleOpen?: () => void;
   /** Extra controls shown before the header field (e.g. timer). */
@@ -445,13 +449,14 @@ function RecordToolbar({
           <ArrowLeft />
         </Button>
         {entityLabel || title ? (
-          onTitleOpen && title ? (
-            <button
-              type="button"
-              className="group/title flex min-w-0 items-center gap-1.5 text-left"
-              onClick={onTitleOpen}
+          onTitleOpen && title && titleOpenTarget ? (
+            <RecordLink
+              entityId={titleOpenTarget.entityId}
+              recordId={titleOpenTarget.recordId}
+              onNavigate={onTitleOpen}
               title="Открыть связанную запись"
               aria-label={`Открыть связанную запись «${title}»`}
+              className="group/title flex min-w-0 items-center gap-1.5 text-left"
             >
               <h1 className="min-w-0 truncate text-2xl font-semibold tracking-tight transition-colors group-hover/title:text-primary group-hover/title:underline group-hover/title:underline-offset-4">
                 {entityLabel ? (
@@ -469,7 +474,7 @@ function RecordToolbar({
                 className="size-4 shrink-0 text-muted-foreground transition-colors group-hover/title:text-primary"
                 aria-hidden
               />
-            </button>
+            </RecordLink>
           ) : (
             heading
           )
@@ -813,8 +818,10 @@ function RecordHeaderField({
 
     if (canOpen && targetId && primaryRecordId) {
       return (
-        <button
-          type="button"
+        <RecordLink
+          entityId={targetId}
+          recordId={primaryRecordId}
+          onNavigate={() => onOpenRelation?.(targetId, primaryRecordId)}
           style={{ width: RELATION_HEADER_SLOT_WIDTH }}
           className={shellClass}
           title={fullTitle}
@@ -823,10 +830,9 @@ function RecordHeaderField({
               ? `Открыть «${primaryLabel}» (${label})`
               : `Открыть «${primaryLabel}»`
           }
-          onClick={() => onOpenRelation?.(targetId, primaryRecordId)}
         >
           {content}
-        </button>
+        </RecordLink>
       );
     }
 
@@ -951,15 +957,16 @@ function RecordFieldDisplay({
               {empty ? (
                 <p className="w-full text-sm text-muted-foreground/70">—</p>
               ) : relationIds.length === 1 ? (
-                <button
-                  type="button"
-                  className="w-full truncate text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
-                  onClick={() =>
+                <RecordLink
+                  entityId={bridgeTargetId}
+                  recordId={relationIds[0]!}
+                  onNavigate={() =>
                     onOpenRelation(bridgeTargetId, relationIds[0]!)
                   }
+                  className="w-full truncate text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
                 >
                   {display}
-                </button>
+                </RecordLink>
               ) : (
                 <div className="flex flex-wrap gap-x-2 gap-y-1">
                   {relationIds.map((recordId) => {
@@ -969,14 +976,17 @@ function RecordFieldDisplay({
                         recordId,
                       ) ?? display;
                     return (
-                      <button
+                      <RecordLink
                         key={recordId}
-                        type="button"
+                        entityId={bridgeTargetId}
+                        recordId={recordId}
+                        onNavigate={() =>
+                          onOpenRelation(bridgeTargetId, recordId)
+                        }
                         className="truncate text-sm font-medium text-primary underline-offset-2 hover:underline"
-                        onClick={() => onOpenRelation(bridgeTargetId, recordId)}
                       >
                         {itemLabel}
-                      </button>
+                      </RecordLink>
                     );
                   })}
                 </div>
@@ -1046,27 +1056,29 @@ function RecordFieldDisplay({
         {empty || !targetId ? (
           <p className="w-full text-sm text-muted-foreground/70">—</p>
         ) : relationIds.length === 1 ? (
-          <button
-            type="button"
+          <RecordLink
+            entityId={targetId}
+            recordId={relationIds[0]!}
+            onNavigate={() => onOpenRelation?.(targetId, relationIds[0]!)}
             className="w-full truncate text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
-            onClick={() => onOpenRelation?.(targetId, relationIds[0]!)}
           >
             {relationLabel}
-          </button>
+          </RecordLink>
         ) : (
           <div className="flex flex-wrap gap-x-2 gap-y-1">
             {relationIds.map((recordId) => {
               const itemLabel =
                 resolveRelationRecordLabel(target, recordId) ?? "Без названия";
               return (
-                <button
+                <RecordLink
                   key={recordId}
-                  type="button"
+                  entityId={targetId}
+                  recordId={recordId}
+                  onNavigate={() => onOpenRelation?.(targetId, recordId)}
                   className="truncate text-sm font-medium text-primary underline-offset-2 hover:underline"
-                  onClick={() => onOpenRelation?.(targetId, recordId)}
                 >
                   {itemLabel}
-                </button>
+                </RecordLink>
               );
             })}
           </div>
@@ -1591,6 +1603,7 @@ function EntityRecordContent({
         onBack={onBack}
         entityLabel={entityLabel}
         title={isUsersEntity ? undefined : title}
+        titleOpenTarget={titleOpenTarget}
         onTitleOpen={
           titleOpenTarget && onOpenRelation
             ? () =>

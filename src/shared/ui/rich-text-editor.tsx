@@ -21,6 +21,7 @@ import { Button } from "@/shared/ui/button";
 
 export type RichTextEditorHandle = {
   focus: () => void;
+  clear: () => void;
   getEditor: () => Editor | null;
 };
 
@@ -171,6 +172,11 @@ export const RichTextEditor = forwardRef<
       focus: () => {
         editor?.commands.focus("end");
       },
+      clear: () => {
+        if (!editor || editor.isEmpty) return;
+        // emitUpdate so controlled parents receive "" if they still hold HTML.
+        editor.commands.clearContent(true);
+      },
       getEditor: () => editor,
     }),
     [editor],
@@ -191,7 +197,7 @@ export const RichTextEditor = forwardRef<
     // Clearing must use clearContent — setContent("<p></p>") can leave lists
     // and other nodes visually in place after a controlled reset.
     if (isEmptyRichText(value)) {
-      if (!isEmptyRichText(editor.getHTML())) {
+      if (!editor.isEmpty) {
         editor.commands.clearContent(false);
       }
       return;

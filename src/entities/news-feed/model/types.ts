@@ -25,6 +25,8 @@ export type FeedPollOption = {
   sortOrder: number;
   voteCount: number;
   selected: boolean;
+  /** Auth user ids — filled only for poll managers (author / system admin). */
+  voterUserIds: string[];
 };
 
 export type FeedPollAudienceMode = "legal_entities" | "branches" | "employees";
@@ -44,6 +46,8 @@ export type FeedPoll = {
   ended: boolean;
   hasVoted: boolean;
   showResults: boolean;
+  /** Author / system admin may see named voters (any time). */
+  canRevealVoters: boolean;
   /** Viewer is in the poll audience (independent of post visibility). */
   canVote: boolean;
   audienceMode: FeedPollAudienceMode;
@@ -221,6 +225,7 @@ export function normalizeFeedPoll(value: unknown): FeedPoll | null {
       sortOrder: asNumber(opt.sort_order),
       voteCount: asNumber(opt.vote_count),
       selected: asBool(opt.selected),
+      voterUserIds: asStringArray(opt.voter_user_ids),
     });
   }
   const ended = asBool(row.ended);
@@ -228,6 +233,10 @@ export function normalizeFeedPoll(value: unknown): FeedPoll | null {
   // Legacy payloads without can_vote: anyone who can see the post may vote.
   const canVote =
     typeof row.can_vote === "boolean" ? row.can_vote : !hasVoted && !ended;
+  const canRevealVoters =
+    typeof row.can_reveal_voters === "boolean"
+      ? row.can_reveal_voters
+      : options.some((option) => option.voterUserIds.length > 0);
   return {
     id,
     question,
@@ -236,6 +245,7 @@ export function normalizeFeedPoll(value: unknown): FeedPoll | null {
     ended,
     hasVoted,
     showResults: asBool(row.show_results),
+    canRevealVoters,
     canVote,
     audienceMode: normalizeAudienceMode(row.audience_mode),
     audienceTargets: normalizeAudienceTargets(row.audience_targets),

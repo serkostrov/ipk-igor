@@ -41,6 +41,7 @@ export function NewsFeedComments({
 
   const [open, setOpen] = useState(alwaysOpen);
   const [draft, setDraft] = useState("");
+  const [composerKey, setComposerKey] = useState(0);
   const [busy, setBusy] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editBody, setEditBody] = useState("");
@@ -50,12 +51,15 @@ export function NewsFeedComments({
   async function handleSend() {
     const body = serializeRichTextValue(draft);
     if (!body) return;
+    setDraft("");
+    setComposerKey((key) => key + 1);
     setBusy(true);
     try {
       await createNewsFeedComment(postId, body);
-      setDraft("");
       setOpen(true);
     } catch (error) {
+      setDraft(body);
+      setComposerKey((key) => key + 1);
       toast.error(
         error instanceof Error ? error.message : "Не удалось отправить",
       );
@@ -208,6 +212,7 @@ export function NewsFeedComments({
 
           <div className="space-y-2 rounded-xl border border-border/80 bg-background p-3">
             <RichTextEditor
+              key={composerKey}
               value={draft}
               onChange={setDraft}
               placeholder="Написать комментарий..."

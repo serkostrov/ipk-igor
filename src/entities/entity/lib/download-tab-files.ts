@@ -1,9 +1,7 @@
 import { zipSync } from "fflate";
+import { downloadBlobAsFile } from "@/shared/lib/download-file";
 import { downloadEntityFileBytes } from "../api/entity-files-api";
-import {
-  downloadEntityFileFromUrl,
-  downloadEntityStoredFile,
-} from "./file-preview";
+import { downloadEntityStoredFile } from "./file-preview";
 import { listFilesUnderFolder } from "./upload-to-files-tab";
 import type { EntityTabFileEntry } from "../model/types";
 
@@ -99,9 +97,6 @@ export async function downloadEntityTabFolder(
 
   const zipped = zipSync(zipEntries, { level: 1 });
   const blob = new Blob([zipped], { type: "application/zip" });
-  const objectUrl = URL.createObjectURL(blob);
   const base = sanitizeFileName(folderName?.trim() || folder?.name || "folder");
-  downloadEntityFileFromUrl(objectUrl, `${base}.zip`);
-  // Defer revoke so the browser can start the download from the object URL.
-  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
+  downloadBlobAsFile(blob, `${base}.zip`);
 }

@@ -26,8 +26,9 @@ import {
   formatOverdueDuration,
   isTimestampOverdue,
 } from "@/shared/lib/format-overdue";
-import { useAppNavigate } from "@/shared/lib/navigation";
+import { taskLocation, useAppNavigate } from "@/shared/lib/navigation";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
+import { AppLocationLink } from "@/shared/ui/app-location-link";
 import {
   Table,
   TableBody,
@@ -330,9 +331,14 @@ export function RecordAutomationTasksPanel({
                           />
                         ) : null}
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium text-foreground">
+                          <AppLocationLink
+                            location={taskLocation(task.id)}
+                            onNavigate={() => openTask(task.id)}
+                            onClick={(event) => event.stopPropagation()}
+                            className="block truncate text-sm font-medium text-foreground"
+                          >
                             {task.name.trim() || "Без названия"}
-                          </p>
+                          </AppLocationLink>
                           {preview ? (
                             <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
                               {preview}

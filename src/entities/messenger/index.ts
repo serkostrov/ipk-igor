@@ -40,7 +40,11 @@ export {
   listMessengerUserOptions,
   type MessengerUserOption,
 } from "./lib/user-directory";
-export { fetchMessageReads, getMessengerFileUrl } from "./api/messenger-api";
+export {
+  downloadMessengerFileBlob,
+  fetchMessageReads,
+  getMessengerFileUrl,
+} from "./api/messenger-api";
 export type { MessengerStatus } from "./store/messenger-store";
 export {
   addMessengerMembers,

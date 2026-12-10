@@ -646,6 +646,7 @@ export function RecordNotesEditor({
   const shown = limit != null ? entries.slice(0, limit) : entries;
   const rest = limit != null ? Math.max(0, entries.length - shown.length) : 0;
   const [draft, setDraft] = useState("");
+  const [composerKey, setComposerKey] = useState(0);
   const [links, setLinks] = useState<EntityTabRecordLink[]>([]);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [busy, setBusy] = useState(false);
@@ -653,6 +654,14 @@ export function RecordNotesEditor({
   const canSave =
     !busy &&
     (!isEmptyRichText(draft) || links.length > 0 || pending.length > 0);
+
+  function resetComposer() {
+    setDraft("");
+    setLinks([]);
+    setPending([]);
+    // Remount TipTap — controlled clear alone can leave lists/nodes on screen.
+    setComposerKey((key) => key + 1);
+  }
 
   async function persist(
     next: EntityTabRecordEntry[],
@@ -683,8 +692,12 @@ export function RecordNotesEditor({
 
   async function handleSave() {
     const text = serializeRichTextValue(draft);
-    if (!text && links.length === 0 && pending.length === 0) return;
+    const draftLinks = links;
+    const draftPending = pending;
+    if (!text && draftLinks.length === 0 && draftPending.length === 0) return;
     const noteId = crypto.randomUUID();
+    // Clear immediately so the field never keeps the sent text while saving.
+    resetComposer();
     setBusy(true);
     setError(null);
     try {
@@ -693,7 +706,7 @@ export function RecordNotesEditor({
         recordId: record.id,
         tabId: tab.id,
         noteId,
-        pending,
+        pending: draftPending,
       });
       const entry: EntityTabRecordEntry = {
         id: noteId,
@@ -702,17 +715,12 @@ export function RecordNotesEditor({
         authorId: currentUserRecordId,
         editedAt: null,
         attachments,
-        links,
+        links: draftLinks,
       };
       await updateEntityRecord(entity.id, record.id, {
         ...record.values,
         [valueKey]: serializeEntityTabRecordEntries([entry, ...entries]),
       });
-      // Clear the composer as soon as the note is stored — mention notify
-      // must not leave the draft visible if it fails afterwards.
-      setDraft("");
-      setLinks([]);
-      setPending([]);
       if (text) {
         await notifyRecordMentions({
           entities,
@@ -724,6 +732,10 @@ export function RecordNotesEditor({
         });
       }
     } catch (err: unknown) {
+      setDraft(text);
+      setLinks(draftLinks);
+      setPending(draftPending);
+      setComposerKey((key) => key + 1);
       setError(
         err instanceof Error ? err.message : "Не удалось сохранить запись",
       );
@@ -796,6 +808,7 @@ export function RecordNotesEditor({
         )}
       >
         <RecordMentionTextarea
+          key={composerKey}
           value={draft}
           entities={entities}
           placeholder="Добавить запись… @имя · файлы · ссылки"

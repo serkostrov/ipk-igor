@@ -751,6 +751,9 @@ export function RecordFieldControl({
                 ? (optionId) => onOpenRelation(belongingTarget.id, optionId)
                 : undefined
             }
+            openEntityId={
+              onOpenRelation && belongingTarget ? belongingTarget.id : undefined
+            }
           />
         )}
         {showAutofill ? (

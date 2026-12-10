@@ -10,7 +10,10 @@ import {
 } from "@/entities/access";
 import type { EntityView } from "@/entities/entity";
 import type { MenuEntry } from "@/entities/menu";
-import { firstVisibleMenuLocation } from "./default-location";
+import {
+  firstVisibleMenuLocation,
+  isLocationAllowed,
+} from "./default-location";
 
 function assertSame(actual: unknown, expected: unknown, message?: string) {
   const left = JSON.stringify(actual);
@@ -165,5 +168,29 @@ const nobody = firstVisibleMenuLocation({
   entityStatus: "ready",
 });
 assertSame(nobody, { type: "settings" });
+
+// Record deep-link: entity read is enough (menu checklist is sidebar-only).
+const readWithoutMenu = role([contracts], [leads]);
+assertSame(
+  isLocationAllowed(
+    { type: "record", entityId: leads, recordId: "r1" },
+    readWithoutMenu,
+  ),
+  true,
+  "record opens with entity read even when the menu item is unchecked",
+);
+assertSame(
+  isLocationAllowed({ type: "entity", entityId: leads }, readWithoutMenu),
+  false,
+  "entity list still requires the menu checklist",
+);
+assertSame(
+  isLocationAllowed(
+    { type: "record", entityId: leads, recordId: "r1" },
+    role([leads], []),
+  ),
+  false,
+  "record is denied without entity read",
+);
 
 console.log("default-location: ok");

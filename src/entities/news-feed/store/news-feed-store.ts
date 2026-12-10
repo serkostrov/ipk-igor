@@ -9,6 +9,7 @@ import {
   fetchFeedPosts,
   removeFeedAttachment,
   softDeleteFeedPost,
+  updateFeedPollEndsAt,
   updateFeedPost,
   uploadFeedAttachment,
   voteFeedPoll,
@@ -258,6 +259,17 @@ export async function submitNewsFeedPollVote(
   optionIds: string[],
 ) {
   const poll = await voteFeedPoll(pollId, optionIds);
+  posts = posts.map((post) => (post.id === postId ? { ...post, poll } : post));
+  notify();
+  return poll;
+}
+
+export async function saveNewsFeedPollEndsAt(
+  postId: string,
+  pollId: string,
+  endsAt: string | null,
+) {
+  const poll = await updateFeedPollEndsAt(pollId, endsAt);
   posts = posts.map((post) => (post.id === postId ? { ...post, poll } : post));
   notify();
   return poll;

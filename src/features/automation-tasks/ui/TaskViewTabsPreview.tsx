@@ -131,6 +131,8 @@ type TaskViewTabsPreviewProps = {
    * manager stage «Цена ТКП» / task «Сформировать ТКП».
    */
   omitPriceHardcodeTab?: boolean;
+  /** Open a related record (подзадачи и т.п.) from a linked-entity tab. */
+  onOpenRecord?: (entityId: string, recordId: string) => void;
 };
 
 function folderPathLabel(
@@ -1043,11 +1045,13 @@ function LinkedEntityPreview({
   parentEntityId,
   parentRecordId,
   readOnly,
+  onOpenRecord,
 }: {
   tab: EntityTab;
   parentEntityId: string;
   parentRecordId: string;
   readOnly: boolean;
+  onOpenRecord?: (entityId: string, recordId: string) => void;
 }) {
   const { entities } = useEntityConfig();
   const linkedEntity =
@@ -1068,6 +1072,7 @@ function LinkedEntityPreview({
       // Task viewTabs are the grant — protocol / linked rows stay visible
       // even when the assignee’s entity scope is «own» (менеджер ≠ создатель).
       revealDespiteScope
+      onOpenRelation={onOpenRecord}
       emptyHint={
         readOnly
           ? undefined
@@ -1081,10 +1086,12 @@ function MirrorPreview({
   hostEntity,
   hostRecord,
   tab,
+  onOpenRecord,
 }: {
   hostEntity: Entity;
   hostRecord: EntityRecord;
   tab: EntityTab;
+  onOpenRecord?: (entityId: string, recordId: string) => void;
 }) {
   const { entities } = useEntityConfig();
   const resolved = resolveEntityMirrorTab(
@@ -1151,6 +1158,7 @@ function MirrorPreview({
         record={sourceRecord}
         tab={sourceTab}
         depth={1}
+        onOpenRecord={onOpenRecord}
       />
     </div>
   );
@@ -1165,6 +1173,7 @@ function TabPreviewBody({
   depth = 0,
   readOnly = true,
   relatedTabsWritable = false,
+  onOpenRecord,
 }: {
   entity: Entity;
   record: EntityRecord;
@@ -1175,6 +1184,7 @@ function TabPreviewBody({
   depth?: number;
   readOnly?: boolean;
   relatedTabsWritable?: boolean;
+  onOpenRecord?: (entityId: string, recordId: string) => void;
 }) {
   if (isTkpPriceHardcodeTab(tab)) {
     return (
@@ -1231,7 +1241,14 @@ function TabPreviewBody({
     if (depth > 0) {
       return <EmptyPreview>Вложенное зеркало недоступно в задаче</EmptyPreview>;
     }
-    return <MirrorPreview hostEntity={entity} hostRecord={record} tab={tab} />;
+    return (
+      <MirrorPreview
+        hostEntity={entity}
+        hostRecord={record}
+        tab={tab}
+        onOpenRecord={onOpenRecord}
+      />
+    );
   }
   if (isEntityTabWithLinkedEntity(tab)) {
     return (
@@ -1240,6 +1257,7 @@ function TabPreviewBody({
         parentEntityId={entity.id}
         parentRecordId={record.id}
         readOnly={!relatedTabsWritable}
+        onOpenRecord={onOpenRecord}
       />
     );
   }
@@ -1262,6 +1280,7 @@ export function TaskViewTabsPreview({
   readOnly = true,
   relatedTabsWritable = false,
   omitPriceHardcodeTab = false,
+  onOpenRecord,
 }: TaskViewTabsPreviewProps) {
   const role = useCurrentRole();
   const showCommercialPricing = useMemo(
@@ -1402,6 +1421,7 @@ export function TaskViewTabsPreview({
             filesTabAllowMove={filesTabAllowMove}
             readOnly={readOnly}
             relatedTabsWritable={relatedTabsWritable}
+            onOpenRecord={onOpenRecord}
           />
         </TabsContent>
       ))}

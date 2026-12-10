@@ -17,7 +17,9 @@ import {
 } from "@/entities/notification";
 import { useVisibleNotifications } from "../lib/use-visible-notifications";
 import { useEnsureRecordsByIds, useEntityConfig } from "@/entities/entity";
+import { AppLocationLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
+import { notificationAppLocation } from "./notification-location";
 import { cn } from "@/shared/lib/cn";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 
@@ -146,9 +148,9 @@ export function NotificationInbox({
               });
               return (
                 <li key={item.id} className="group relative">
-                  <button
-                    type="button"
-                    onClick={() => handleOpen(item)}
+                  <AppLocationLink
+                    location={notificationAppLocation(item)}
+                    onNavigate={() => handleOpen(item)}
                     className={cn(
                       "flex w-full flex-col gap-0.5 rounded-lg px-3 py-2.5 pr-10 text-left transition-colors hover:bg-muted/60",
                       item.readAt == null && "bg-accent/40",
@@ -167,7 +169,7 @@ export function NotificationInbox({
                         {copy.message}
                       </p>
                     ) : null}
-                  </button>
+                  </AppLocationLink>
                   <Button
                     type="button"
                     variant="ghost"

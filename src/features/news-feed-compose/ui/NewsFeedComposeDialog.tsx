@@ -24,6 +24,7 @@ import {
   type FeedPost,
   type FeedPostInput,
   publishNewsFeedPost,
+  saveNewsFeedPollEndsAt,
   saveNewsFeedPost,
 } from "@/entities/news-feed";
 import { Button } from "@/shared/ui/button";
@@ -432,6 +433,14 @@ function NewsFeedComposeForm({
           filesToAdd: files,
           attachmentIdsToRemove: removeAttachmentIds,
         });
+        // keep_poll skips replace — patch ends_at separately for managers.
+        if (keepPoll && poll.enabled && post.poll) {
+          await saveNewsFeedPollEndsAt(
+            post.id,
+            post.poll.id,
+            input.poll?.endsAt ?? null,
+          );
+        }
         toast.success("Публикация сохранена");
       } else {
         await publishNewsFeedPost(input, files);
@@ -744,7 +753,8 @@ function NewsFeedComposeForm({
             <div className="space-y-3">
               {pollLocked ? (
                 <p className="text-xs text-muted-foreground">
-                  В опросе уже есть голоса — структуру менять нельзя
+                  В опросе уже есть голоса — структуру менять нельзя. Срок
+                  окончания можно изменить.
                 </p>
               ) : null}
               <Input
@@ -844,7 +854,6 @@ function NewsFeedComposeForm({
                         <DatePicker
                           id="feed-poll-ends"
                           value={date}
-                          disabled={pollLocked}
                           onChange={(next) =>
                             setPoll((current) => ({
                               ...current,
@@ -855,7 +864,6 @@ function NewsFeedComposeForm({
                         <TimePicker
                           id="feed-poll-ends-time"
                           value={time}
-                          disabled={pollLocked}
                           onChange={(next) =>
                             setPoll((current) => ({
                               ...current,

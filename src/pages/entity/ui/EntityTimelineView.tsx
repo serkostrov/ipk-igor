@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChartGantt, ChevronDown, ChevronRight } from "lucide-react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Button } from "@/shared/ui/button";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { isWeekendDayNumber } from "@/shared/lib/business-days";
 import { cn } from "@/shared/lib/cn";
@@ -700,21 +701,38 @@ export function EntityTimelineView({
                   className="flex h-7 shrink-0 border-b border-border/40"
                   style={{ height: ROW_HEIGHT }}
                 >
-                  <button
-                    type="button"
-                    className={cn(
-                      "sticky left-0 z-10 flex h-full shrink-0 items-center border-r border-border bg-card pr-2 text-left text-muted-foreground shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] hover:bg-muted/40 hover:text-foreground",
-                      ROW_LABEL_CLASS,
-                    )}
-                    style={{
-                      width: listWidth,
-                      paddingLeft: 8 + row.depth * 14,
-                    }}
-                    title={title}
-                    onClick={() => onOpenRecord?.(record)}
-                  >
-                    <span className="truncate leading-none">{title}</span>
-                  </button>
+                  {onOpenRecord ? (
+                    <RecordLink
+                      entityId={entity.id}
+                      recordId={record.id}
+                      onNavigate={() => onOpenRecord(record)}
+                      className={cn(
+                        "sticky left-0 z-10 flex h-full shrink-0 items-center border-r border-border bg-card pr-2 text-left text-muted-foreground shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)] hover:bg-muted/40 hover:text-foreground",
+                        ROW_LABEL_CLASS,
+                      )}
+                      style={{
+                        width: listWidth,
+                        paddingLeft: 8 + row.depth * 14,
+                      }}
+                      title={title}
+                    >
+                      <span className="truncate leading-none">{title}</span>
+                    </RecordLink>
+                  ) : (
+                    <div
+                      className={cn(
+                        "sticky left-0 z-10 flex h-full shrink-0 items-center border-r border-border bg-card pr-2 text-left text-muted-foreground shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]",
+                        ROW_LABEL_CLASS,
+                      )}
+                      style={{
+                        width: listWidth,
+                        paddingLeft: 8 + row.depth * 14,
+                      }}
+                      title={title}
+                    >
+                      <span className="truncate leading-none">{title}</span>
+                    </div>
+                  )}
                   <div
                     className="flex h-full shrink-0"
                     style={{ width: chartWidth }}

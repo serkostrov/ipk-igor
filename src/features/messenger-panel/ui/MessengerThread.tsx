@@ -19,10 +19,10 @@ import { getSystemUserNameByAuthId, useEntityConfig } from "@/entities/entity";
 import {
   archiveMessengerChat,
   deleteMessengerMessage,
+  downloadMessengerFileBlob,
   editMessengerMessage,
   formatFileSize,
   getMessengerCrmNavigateLabel,
-  getMessengerFileUrl,
   leaveMessengerChat,
   loadOlderMessengerMessages,
   pinMessengerChat,
@@ -42,8 +42,10 @@ import {
 } from "@/entities/messenger";
 import { useSessionUser } from "@/entities/session";
 import { copyTextToClipboard } from "@/shared/lib/clipboard";
+import { downloadBlobAsFile } from "@/shared/lib/download-file";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { cn } from "@/shared/lib/cn";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
 import {
   DropdownMenu,
@@ -132,13 +134,11 @@ export function MessengerThread({
 
   async function onOpenAttachment(storagePath: string, fileName?: string) {
     try {
-      const url = await getMessengerFileUrl(storagePath, {
-        downloadAs: fileName?.trim() || undefined,
-      });
-      window.open(url, "_blank", "noopener,noreferrer");
+      const blob = await downloadMessengerFileBlob(storagePath);
+      downloadBlobAsFile(blob, fileName?.trim() || "file");
     } catch (error) {
       toast.error(
-        error instanceof Error ? error.message : "Не удалось открыть файл",
+        error instanceof Error ? error.message : "Не удалось скачать файл",
       );
     }
   }
@@ -412,18 +412,17 @@ export function MessengerThread({
         currentChat.entityId &&
         currentChat.recordId &&
         crmEntity ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            className="h-7 shrink-0 gap-1 text-xs"
-            onClick={() =>
+          <RecordLink
+            entityId={currentChat.entityId}
+            recordId={currentChat.recordId}
+            onNavigate={() =>
               onOpenRecord?.(currentChat.entityId!, currentChat.recordId!)
             }
+            className="inline-flex h-7 shrink-0 items-center gap-1 rounded-md px-2.5 text-xs font-medium text-foreground hover:bg-muted"
           >
             <ExternalLink className="size-3.5" />
             {getMessengerCrmNavigateLabel(crmEntity)}
-          </Button>
+          </RecordLink>
         ) : null}
         <DropdownMenu>
           <DropdownMenuTrigger

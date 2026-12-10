@@ -4,6 +4,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
@@ -17,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
 import {
@@ -48,6 +50,7 @@ import { TreeBranchGuides } from "@/shared/ui/tree-branch-guides";
 import {
   createEntityRecordsWithUserSpawn,
   updateEntityRecord,
+  updateEntityTableColumnWidths,
   encodeEntityTableParentValue,
   entityRelationIncludesId,
   entityTableDisplayColumnIncludeInTotal,
@@ -118,6 +121,7 @@ import {
   filterVisibleEntityRecords,
   isAdminRole,
   readVisibleEntityRecords,
+  useCanSettingsTab,
   useCurrentRole,
   useDisplayValueContext,
   type Role,
@@ -134,6 +138,10 @@ import {
   TkpReviewHardcodeSlot,
   useDetailsPostpayDate,
 } from "@/features/hardcode";
+import {
+  EntityBrowseFilterPrefsMenu,
+  useEntityBrowseFilterPrefs,
+} from "@/features/entity-browse-filter-prefs";
 import { cn } from "@/shared/lib/cn";
 import {
   ENTITY_TABLE_ACTIONS_WIDTH,
@@ -141,12 +149,28 @@ import {
 } from "../lib/table-column-width";
 import { resolveEntityTableColumnLayout } from "../lib/resolve-table-column-layout";
 import {
+  clampEntityTableColumnPercent,
+  ENTITY_TABLE_RESIZE_MIN_WIDTH_PX,
+  getEntityTableDataAreaWidthPx,
+  measureEntityTableColumnPercents,
+  minEntityTableColumnPercent,
+} from "../lib/entity-table-column-resize";
+import {
   EntityTableColumnPrefsMenu,
   filterVisibleEntityTableColumns,
   getDefaultHiddenEntityTableColumnIds,
   getLinkedEntityTableColumnOptions,
   useEntityTableColumnPrefs,
 } from "@/features/entity-table-column-prefs";
+import {
+  applyHiddenBrowseFilterFields,
+  EntityBrowseFilters,
+  getEntityBrowseFilterFields,
+  recordMatchesFilters,
+  recordMatchesSearch,
+  type EntityFiltersState,
+} from "./EntityBrowseFilters";
+import { EntityTableColumnResizeHandle } from "./EntityTableColumnResizeHandle";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 
@@ -339,6 +363,8 @@ function RecordsTableFieldCell({
   isGroupEnd = false,
   leading = null,
   emphasize = false,
+  onOpenRecord,
+  linkRecord = false,
 }: {
   entity: Entity;
   record: EntityRecord;
@@ -353,6 +379,9 @@ function RecordsTableFieldCell({
   /** Content before the value (e.g. hierarchy expand control). */
   leading?: ReactNode;
   emphasize?: boolean;
+  onOpenRecord?: (record: EntityRecord) => void;
+  /** First column: real href for middle-click / open in new tab. */
+  linkRecord?: boolean;
 }) {
   const guideLevel = Math.max(1, indentLevel);
   const guideLeftPx = 11 + (guideLevel - 1) * 24;
@@ -377,7 +406,7 @@ function RecordsTableFieldCell({
       ? resolveEntityListFieldPresentation(field, entities)
       : null;
 
-  const value = (
+  const rawValue = (
     <>
       {field.type === "list" && listPresentation ? (
         <ListValueDisplay
@@ -405,6 +434,20 @@ function RecordsTableFieldCell({
       )}
     </>
   );
+  const value =
+    linkRecord && onOpenRecord ? (
+      <RecordLink
+        entityId={entity.id}
+        recordId={record.id}
+        onNavigate={() => onOpenRecord(record)}
+        onClick={(event) => event.stopPropagation()}
+        className="block min-w-0"
+      >
+        {rawValue}
+      </RecordLink>
+    ) : (
+      rawValue
+    );
 
   return (
     <TableCell
@@ -450,6 +493,7 @@ function RecordsTable({
   parentLinkFieldId,
   flat = false,
   hiddenColumnIds,
+  columnResizeMode = false,
   onEdit,
   onDelete,
   canMutateRecord,
@@ -465,6 +509,8 @@ function RecordsTable({
   flat?: boolean;
   /** Personal column visibility prefs (same store as the entity browse table). */
   hiddenColumnIds?: ReadonlySet<string>;
+  /** Excel-like column resize (persists to entity field widths). */
+  columnResizeMode?: boolean;
   onEdit?: (record: EntityRecord) => void;
   onDelete?: (record: EntityRecord) => void;
   /** Per-record edit/delete (e.g. «Задачи»: only постановщик). */
@@ -481,6 +527,15 @@ function RecordsTable({
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
   const role = useCurrentRole();
+  const [draftColumnPercents, setDraftColumnPercents] = useState<
+    number[] | null
+  >(null);
+  const [resizingColumnIndex, setResizingColumnIndex] = useState<number | null>(
+    null,
+  );
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const tableScrollRef = useRef<HTMLDivElement | null>(null);
+  const [dataAreaWidthPx, setDataAreaWidthPx] = useState(0);
   const nestedTarget = flat
     ? null
     : resolveEntityTableNestedTarget(entity, entities);
@@ -666,14 +721,49 @@ function RecordsTable({
     });
   });
   const fixedColsWidth = canMutate ? ENTITY_TABLE_ACTIONS_WIDTH : 0;
-  // Embedded linked tables have no column resize — use header/content mins so
-  // many columns (e.g. ДДС) scroll horizontally instead of overlapping labels.
+
+  const columnResizeScopeKey = `${entity.id}:${columns.length}:${columnResizeMode ? 1 : 0}`;
+  const [activeColumnResizeScopeKey, setActiveColumnResizeScopeKey] =
+    useState(columnResizeScopeKey);
+  if (activeColumnResizeScopeKey !== columnResizeScopeKey) {
+    setActiveColumnResizeScopeKey(columnResizeScopeKey);
+    setDraftColumnPercents(null);
+    setResizingColumnIndex(null);
+  }
+
+  useEffect(() => {
+    if (resizingColumnIndex == null) return;
+    const previousCursor = document.body.style.cursor;
+    const previousSelect = document.body.style.userSelect;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+    return () => {
+      document.body.style.cursor = previousCursor;
+      document.body.style.userSelect = previousSelect;
+    };
+  }, [resizingColumnIndex]);
+
+  useEffect(() => {
+    const el = tableScrollRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver((entries) => {
+      const width = entries[0]?.contentRect.width ?? el.clientWidth;
+      setDataAreaWidthPx(Math.max(1, width - fixedColsWidth));
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [fixedColsWidth, columns.length, columnResizeMode]);
+
   const percentLayout = resolveEntityTableColumnLayout(
-    columns.map((_, index) => ({
-      tableWidthPercent: null,
+    columns.map((column, index) => ({
+      tableWidthPercent:
+        draftColumnPercents?.[index] ??
+        column.fields[0]?.tableWidthPercent ??
+        null,
       minWidthPx: columnMinWidths[index] ?? 72,
     })),
     fixedColsWidth,
+    dataAreaWidthPx,
   );
   const tableMinWidth =
     columnMinWidths.reduce((sum, width) => sum + width, 0) + fixedColsWidth;
@@ -683,6 +773,99 @@ function RecordsTable({
         width: `max(100%, ${tableMinWidth}px)`,
         minWidth: tableMinWidth,
       };
+
+  function persistColumnPercents(percents: number[]) {
+    const widths = columns.flatMap((column, index) => {
+      const fieldId = column.fields[0]?.id;
+      const percent = percents[index];
+      if (!fieldId || percent == null) return [];
+      return [
+        {
+          fieldId,
+          tableWidthPercent: clampEntityTableColumnPercent(percent),
+        },
+      ];
+    });
+    if (widths.length === 0) return;
+    updateEntityTableColumnWidths(entity.id, widths);
+  }
+
+  function startColumnResize(
+    columnIndex: number,
+    event: ReactPointerEvent<HTMLDivElement>,
+  ) {
+    const table = tableRef.current;
+    if (!table) return;
+    const headerCells = table.querySelectorAll<HTMLTableCellElement>(
+      "thead tr [data-entity-table-col]",
+    );
+    if (headerCells.length !== columns.length) return;
+
+    const dataAreaWidth = Math.max(
+      1,
+      dataAreaWidthPx || getEntityTableDataAreaWidthPx(table, fixedColsWidth),
+    );
+    const resizeMinPercent = minEntityTableColumnPercent(
+      ENTITY_TABLE_RESIZE_MIN_WIDTH_PX,
+      dataAreaWidth,
+    );
+    const measuredWidths = [...headerCells].map(
+      (cell) => cell.getBoundingClientRect().width,
+    );
+    const startPercents = measureEntityTableColumnPercents(
+      measuredWidths,
+      dataAreaWidth,
+    ).map((percent) =>
+      clampEntityTableColumnPercent(percent, resizeMinPercent),
+    );
+    const startWidthPx = measuredWidths[columnIndex] ?? 0;
+    let currentPercents = startPercents;
+    setDraftColumnPercents(startPercents);
+    setResizingColumnIndex(columnIndex);
+
+    const pointerId = event.pointerId;
+    const target = event.currentTarget;
+    const startX = event.clientX;
+
+    try {
+      target.setPointerCapture(pointerId);
+    } catch {
+      // ignore
+    }
+
+    const onMove = (moveEvent: PointerEvent) => {
+      const nextPx = Math.max(
+        ENTITY_TABLE_RESIZE_MIN_WIDTH_PX,
+        startWidthPx + (moveEvent.clientX - startX),
+      );
+      const nextPercent = clampEntityTableColumnPercent(
+        (nextPx / dataAreaWidth) * 100,
+        resizeMinPercent,
+      );
+      if (currentPercents[columnIndex] === nextPercent) return;
+      const next = [...currentPercents];
+      next[columnIndex] = nextPercent;
+      currentPercents = next;
+      setDraftColumnPercents(next);
+    };
+
+    const onUp = () => {
+      setResizingColumnIndex(null);
+      try {
+        target.releasePointerCapture(pointerId);
+      } catch {
+        // already released
+      }
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      persistColumnPercents(currentPercents);
+    };
+
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
   const totalColumns = columns.filter((column) =>
     entityTableDisplayColumnIncludeInTotal(column),
   );
@@ -783,42 +966,24 @@ function RecordsTable({
   }, [effectiveExpandedIds, hierarchyRows, isSelfHierarchy]);
 
   return (
-    <div className="min-w-0 overflow-x-auto">
-      <Table
-        className="table-fixed w-auto max-w-none text-[13px]"
-        containerClassName="overflow-visible"
-        style={tableWidthStyle}
-      >
-        <colgroup>
-          {columns.map((column, index) => (
-            <col
-              key={column.id}
-              style={
-                percentLayout.usesPercentLayout
-                  ? percentLayout.colStyles[index]
-                  : {
-                      width: columnMinWidths[index],
-                      minWidth: columnMinWidths[index],
-                    }
-              }
-            />
-          ))}
-          {canMutate ? (
-            <col
-              style={{
-                width: ENTITY_TABLE_ACTIONS_WIDTH,
-                minWidth: ENTITY_TABLE_ACTIONS_WIDTH,
-              }}
-            />
-          ) : null}
-        </colgroup>
-        <TableHeader>
-          <TableRow className="border-0 hover:bg-transparent">
+    <div className="flex min-h-0 flex-col gap-2">
+      {columnResizeMode ? (
+        <p className="shrink-0 px-1 text-xs text-muted-foreground">
+          Тяните правый край заголовка колонки. Остальные колонки сохраняют
+          ширину; если сумма больше экрана — появится горизонтальный скролл.
+        </p>
+      ) : null}
+      <div ref={tableScrollRef} className="min-w-0 overflow-x-auto">
+        <Table
+          ref={tableRef}
+          className="table-fixed w-auto max-w-none text-[13px]"
+          containerClassName="overflow-visible"
+          style={tableWidthStyle}
+        >
+          <colgroup>
             {columns.map((column, index) => (
-              <TableHead
+              <col
                 key={column.id}
-                title={column.label}
-                className={cn(dataTableHeadClass, index === 0 && "pl-3.5")}
                 style={
                   percentLayout.usesPercentLayout
                     ? percentLayout.colStyles[index]
@@ -827,156 +992,427 @@ function RecordsTable({
                         minWidth: columnMinWidths[index],
                       }
                 }
-              >
-                <span className="block truncate">{column.label}</span>
-              </TableHead>
+              />
             ))}
             {canMutate ? (
-              <TableHead className={dataTableActionsHeadClass}>
-                Действия
-              </TableHead>
+              <col
+                style={{
+                  width: ENTITY_TABLE_ACTIONS_WIDTH,
+                  minWidth: ENTITY_TABLE_ACTIONS_WIDTH,
+                }}
+              />
             ) : null}
-          </TableRow>
-        </TableHeader>
-        <TableBody className="[&_tr:last-child]:border-0">
-          {bodyRows.map((row) => {
-            if (row.kind === "group") {
-              const groupId = row.id;
-              const expanded = effectiveExpandedIds.has(groupId);
-              const parentRecord =
-                "parentRecord" in row ? row.parentRecord : null;
-              const nestedCount =
-                nestedChildCountByParentId?.get(groupId) ?? row.childCount;
+          </colgroup>
+          <TableHeader>
+            <TableRow className="border-0 hover:bg-transparent">
+              {columns.map((column, index) => (
+                <TableHead
+                  key={column.id}
+                  data-entity-table-col={column.id}
+                  data-resizing={
+                    resizingColumnIndex === index ? "true" : undefined
+                  }
+                  title={column.label}
+                  className={cn(
+                    dataTableHeadClass,
+                    "group/col relative overflow-visible",
+                    index === 0 && "pl-3.5",
+                    columnResizeMode && "select-none pr-3.5",
+                    resizingColumnIndex === index && "z-20 bg-muted/70",
+                  )}
+                  style={
+                    percentLayout.usesPercentLayout
+                      ? percentLayout.colStyles[index]
+                      : {
+                          width: columnMinWidths[index],
+                          minWidth: columnMinWidths[index],
+                        }
+                  }
+                >
+                  <span className="block truncate">{column.label}</span>
+                  <EntityTableColumnResizeHandle
+                    active={columnResizeMode}
+                    resizing={resizingColumnIndex === index}
+                    onResizeStart={(event) => startColumnResize(index, event)}
+                  />
+                </TableHead>
+              ))}
+              {canMutate ? (
+                <TableHead className={dataTableActionsHeadClass}>
+                  Действия
+                </TableHead>
+              ) : null}
+            </TableRow>
+          </TableHeader>
+          <TableBody className="[&_tr:last-child]:border-0">
+            {bodyRows.map((row) => {
+              if (row.kind === "group") {
+                const groupId = row.id;
+                const expanded = effectiveExpandedIds.has(groupId);
+                const parentRecord =
+                  "parentRecord" in row ? row.parentRecord : null;
+                const nestedCount =
+                  nestedChildCountByParentId?.get(groupId) ?? row.childCount;
 
-              function toggleExpanded(event: { stopPropagation: () => void }) {
-                event.stopPropagation();
-                setExpandedIds((prev) => {
-                  const next = new Set(prev ?? effectiveExpandedIds);
-                  if (expanded) next.delete(groupId);
-                  else next.add(groupId);
-                  return next;
-                });
+                function toggleExpanded(event: {
+                  stopPropagation: () => void;
+                }) {
+                  event.stopPropagation();
+                  setExpandedIds((prev) => {
+                    const next = new Set(prev ?? effectiveExpandedIds);
+                    if (expanded) next.delete(groupId);
+                    else next.add(groupId);
+                    return next;
+                  });
+                }
+
+                const expandButton = (
+                  <button
+                    type="button"
+                    className={cn(
+                      "relative z-[1] inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                      expanded && "bg-muted text-foreground",
+                    )}
+                    aria-label={expanded ? "Свернуть" : "Развернуть"}
+                    aria-expanded={expanded}
+                    onClick={toggleExpanded}
+                  >
+                    {expanded ? (
+                      <ChevronDown className="size-3.5" />
+                    ) : (
+                      <ChevronRight className="size-3.5" />
+                    )}
+                  </button>
+                );
+
+                // Nested hierarchy: parent is a normal record row; children follow as list rows.
+                if (parentRecord && nestedTarget) {
+                  const nestedLabel = nestedTarget.label.trim() || "Связанные";
+                  const showEmptyAdd = expanded && nestedCount === 0;
+                  return (
+                    <Fragment key={`group:${groupId}`}>
+                      <TableRow
+                        className={cn(
+                          "border-border/70 hover:bg-muted/35",
+                          onOpenRecord && "cursor-pointer",
+                          expanded && "border-b-transparent",
+                        )}
+                        onClick={
+                          onOpenRecord
+                            ? () => onOpenRecord(parentRecord)
+                            : undefined
+                        }
+                      >
+                        {columns.map((column, index) => (
+                          <RecordsTableFieldCell
+                            key={column.id}
+                            entity={entity}
+                            record={parentRecord}
+                            column={column}
+                            entities={entities}
+                            valueContext={valueContext}
+                            emphasize={index === 0}
+                            onOpenRecord={onOpenRecord}
+                            linkRecord={index === 0 && Boolean(onOpenRecord)}
+                            leading={
+                              index === 0 ? (
+                                <span className="inline-flex items-center gap-1.5">
+                                  {expandButton}
+                                  {!expanded && nestedCount > 0 ? (
+                                    <span
+                                      className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground"
+                                      title={`${nestedLabel}: ${nestedCount}`}
+                                    >
+                                      {nestedCount}
+                                    </span>
+                                  ) : null}
+                                </span>
+                              ) : null
+                            }
+                          />
+                        ))}
+                        {canMutate ? (
+                          <TableCell className="w-24 min-w-24 max-w-24 px-2 py-1.5 text-right">
+                            <div
+                              className="inline-flex items-center justify-end gap-0.5"
+                              onClick={(event) => event.stopPropagation()}
+                            >
+                              {onEdit &&
+                              (canMutateRecord?.(parentRecord) ?? true) ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  className="size-7 text-foreground"
+                                  aria-label="Редактировать запись"
+                                  onClick={() => onEdit(parentRecord)}
+                                >
+                                  <Pencil className="size-3.5" />
+                                </Button>
+                              ) : null}
+                              {onDelete &&
+                              (canMutateRecord?.(parentRecord) ?? true) ? (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  className="size-7 text-foreground hover:text-destructive"
+                                  aria-label="Удалить запись"
+                                  onClick={() => onDelete(parentRecord)}
+                                >
+                                  <Trash2 className="size-3.5" />
+                                </Button>
+                              ) : null}
+                            </div>
+                          </TableCell>
+                        ) : null}
+                      </TableRow>
+                      {showEmptyAdd && onCreateNestedChild ? (
+                        <TableRow className="border-border/70 hover:bg-transparent">
+                          <TableCell
+                            colSpan={columns.length + (canMutate ? 1 : 0)}
+                            className="relative px-3 py-1.5 pl-3.5"
+                          >
+                            <TreeBranchGuides
+                              isFirst
+                              isLast
+                              className="left-[23px]"
+                              armClassName="w-3"
+                              elbowTopPx={18}
+                            />
+                            <button
+                              type="button"
+                              className="relative ml-8 flex h-8 w-full max-w-md items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+                              onClick={() => onCreateNestedChild(groupId)}
+                            >
+                              <Plus className="size-3.5 shrink-0" />
+                              Добавить в «{nestedLabel}»
+                            </button>
+                          </TableCell>
+                        </TableRow>
+                      ) : null}
+                    </Fragment>
+                  );
+                }
+
+                // List-field hierarchy: option label only (root or subgroup).
+                const isSubgroup = row.depth === 1;
+                const rootGroupId = isSubgroup
+                  ? (row.parentGroupId ?? "")
+                  : row.id;
+                return (
+                  <TableRow
+                    key={`group:${groupId}`}
+                    className={cn(
+                      "border-border/70",
+                      isSubgroup ? "bg-background" : "bg-muted/70",
+                      expanded ? "border-b-transparent" : "border-b-border/70",
+                    )}
+                  >
+                    <TableCell
+                      colSpan={Math.max(columns.length, 1)}
+                      className={cn(
+                        "relative min-w-0 px-3 py-2",
+                        isSubgroup
+                          ? "py-1.5 font-medium text-muted-foreground"
+                          : "font-semibold text-foreground",
+                      )}
+                    >
+                      {isSubgroup ? (
+                        <TreeBranchGuides
+                          isFirst={false}
+                          isLast={!expanded}
+                          className="left-[11px]"
+                          armClassName="w-3"
+                          elbowTopPx={18}
+                        />
+                      ) : null}
+                      <div
+                        className={cn(
+                          "flex min-w-0 items-center gap-1.5",
+                          isSubgroup && "relative pl-5",
+                        )}
+                      >
+                        {expandButton}
+                        <span
+                          className={cn(
+                            "min-w-0 flex-1 truncate",
+                            isSubgroup ? "text-[12.5px]" : "text-sm",
+                          )}
+                        >
+                          {row.label}
+                        </span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="w-24 min-w-24 max-w-24 px-2 py-1.5 text-right">
+                      <div
+                        className="inline-flex items-center justify-end gap-0.5"
+                        onClick={(event) => event.stopPropagation()}
+                      >
+                        <span
+                          className={cn(
+                            "px-0.5 text-[11px] font-medium tabular-nums",
+                            isSubgroup
+                              ? "text-muted-foreground/80"
+                              : "text-muted-foreground",
+                          )}
+                        >
+                          {row.childCount}
+                        </span>
+                        {onCreateInHierarchy && parentField ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className={cn(
+                              "text-foreground",
+                              isSubgroup ? "size-6" : "size-7",
+                            )}
+                            aria-label="Добавить запись в группу"
+                            title="Добавить запись в группу"
+                            onClick={() => {
+                              setExpandedIds((prev) => {
+                                const next = new Set(
+                                  prev ?? effectiveExpandedIds,
+                                );
+                                next.add(groupId);
+                                if (rootGroupId) next.add(rootGroupId);
+                                return next;
+                              });
+                              onCreateInHierarchy(
+                                rootGroupId,
+                                isSubgroup ? row.valueId : undefined,
+                              );
+                            }}
+                          >
+                            <Plus className="size-3.5" />
+                          </Button>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                );
               }
 
-              const expandButton = (
-                <button
-                  type="button"
-                  className={cn(
-                    "relative z-[1] inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-                    expanded && "bg-muted text-foreground",
-                  )}
-                  aria-label={expanded ? "Свернуть" : "Развернуть"}
-                  aria-expanded={expanded}
-                  onClick={toggleExpanded}
-                >
-                  {expanded ? (
-                    <ChevronDown className="size-3.5" />
-                  ) : (
-                    <ChevronRight className="size-3.5" />
-                  )}
-                </button>
-              );
+              if (row.kind === "nested") {
+                const nestedEntity = nestedTarget!.entity;
+                const meta = recordMeta?.get(`${row.groupId}:${row.record.id}`);
+                const title = getEntityRecordTitle(
+                  valueContext,
+                  nestedEntity,
+                  row.record,
+                );
+                const nestedFields = getNestedRowDisplayFields(
+                  nestedEntity,
+                  nestedTarget!.parentLinkFieldId,
+                  valueContext,
+                  row.record,
+                  role,
+                );
+                const isLastChild = meta?.isGroupEnd === true;
+                const showAddAfter =
+                  isLastChild && Boolean(onCreateNestedChild) && nestedTarget;
+                const restColSpan = Math.max(columns.length - 1, 0);
 
-              // Nested hierarchy: parent is a normal record row; children follow as list rows.
-              if (parentRecord && nestedTarget) {
-                const nestedLabel = nestedTarget.label.trim() || "Связанные";
-                const showEmptyAdd = expanded && nestedCount === 0;
                 return (
-                  <Fragment key={`group:${groupId}`}>
+                  <Fragment key={`nested:${row.record.id}`}>
                     <TableRow
                       className={cn(
-                        "border-border/70 hover:bg-muted/35",
-                        onOpenRecord && "cursor-pointer",
-                        expanded && "border-b-transparent",
+                        "group/nested cursor-pointer border-border/70 hover:bg-muted/40",
+                        isLastChild && !showAddAfter
+                          ? "border-b-border/70"
+                          : "border-b-transparent",
                       )}
-                      onClick={
-                        onOpenRecord
-                          ? () => onOpenRecord(parentRecord)
-                          : undefined
+                      onClick={() =>
+                        onOpenNested?.(nestedTarget!.entityId, row.record.id)
                       }
                     >
-                      {columns.map((column, index) => (
-                        <RecordsTableFieldCell
-                          key={column.id}
-                          entity={entity}
-                          record={parentRecord}
-                          column={column}
-                          entities={entities}
-                          valueContext={valueContext}
-                          emphasize={index === 0}
-                          leading={
-                            index === 0 ? (
-                              <span className="inline-flex items-center gap-1.5">
-                                {expandButton}
-                                {!expanded && nestedCount > 0 ? (
-                                  <span
-                                    className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground"
-                                    title={`${nestedLabel}: ${nestedCount}`}
-                                  >
-                                    {nestedCount}
-                                  </span>
-                                ) : null}
-                              </span>
-                            ) : null
-                          }
+                      <TableCell className="relative min-w-0 overflow-hidden px-3 py-2 pl-3.5">
+                        <TreeBranchGuides
+                          isFirst={meta?.isGroupStart}
+                          isLast={isLastChild && !showAddAfter}
+                          className="left-[23px]"
+                          armClassName="w-3"
+                          elbowTopPx={18}
                         />
-                      ))}
-                      {canMutate ? (
-                        <TableCell className="w-24 min-w-24 max-w-24 px-2 py-1.5 text-right">
-                          <div
-                            className="inline-flex items-center justify-end gap-0.5"
-                            onClick={(event) => event.stopPropagation()}
+                        <div className="relative ml-8 min-w-0 py-0.5">
+                          <span
+                            className="block truncate text-sm font-medium text-foreground"
+                            title={title}
                           >
-                            {onEdit &&
-                            (canMutateRecord?.(parentRecord) ?? true) ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                className="size-7 text-foreground"
-                                aria-label="Редактировать запись"
-                                onClick={() => onEdit(parentRecord)}
-                              >
-                                <Pencil className="size-3.5" />
-                              </Button>
-                            ) : null}
-                            {onDelete &&
-                            (canMutateRecord?.(parentRecord) ?? true) ? (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon-sm"
-                                className="size-7 text-foreground hover:text-destructive"
-                                aria-label="Удалить запись"
-                                onClick={() => onDelete(parentRecord)}
-                              >
-                                <Trash2 className="size-3.5" />
-                              </Button>
-                            ) : null}
-                          </div>
+                            {title}
+                          </span>
+                          {nestedFields.length > 0 && restColSpan === 0 ? (
+                            <div className="mt-1.5">
+                              <NestedRecordFieldsStrip
+                                entity={nestedEntity}
+                                record={row.record}
+                                fields={nestedFields}
+                                entities={entities}
+                                valueContext={valueContext}
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                      {restColSpan > 0 ? (
+                        <TableCell
+                          colSpan={restColSpan}
+                          className="min-w-0 overflow-hidden px-3 py-2 align-middle"
+                        >
+                          <NestedRecordFieldsStrip
+                            entity={nestedEntity}
+                            record={row.record}
+                            fields={nestedFields}
+                            entities={entities}
+                            valueContext={valueContext}
+                          />
                         </TableCell>
                       ) : null}
+                      <TableCell className="w-24 min-w-24 max-w-24 px-2 py-2 text-right align-middle">
+                        <div
+                          className="inline-flex items-center justify-end opacity-0 transition-opacity group-hover/nested:opacity-100"
+                          onClick={(event) => event.stopPropagation()}
+                        >
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-7 text-muted-foreground hover:text-foreground"
+                            aria-label="Открыть"
+                            title="Открыть"
+                            onClick={() =>
+                              onOpenNested?.(
+                                nestedTarget!.entityId,
+                                row.record.id,
+                              )
+                            }
+                          >
+                            <ChevronRight className="size-3.5" />
+                          </Button>
+                        </div>
+                      </TableCell>
                     </TableRow>
-                    {showEmptyAdd && onCreateNestedChild ? (
+                    {showAddAfter ? (
                       <TableRow className="border-border/70 hover:bg-transparent">
                         <TableCell
                           colSpan={columns.length + (canMutate ? 1 : 0)}
-                          className="relative px-3 py-1.5 pl-3.5"
+                          className="relative px-3 py-1 pl-3.5"
                         >
                           <TreeBranchGuides
-                            isFirst
+                            isFirst={false}
                             isLast
                             className="left-[23px]"
                             armClassName="w-3"
-                            elbowTopPx={18}
+                            elbowTopPx={16}
                           />
                           <button
                             type="button"
                             className="relative ml-8 flex h-8 w-full max-w-md items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                            onClick={() => onCreateNestedChild(groupId)}
+                            onClick={() => onCreateNestedChild?.(row.groupId)}
                           >
                             <Plus className="size-3.5 shrink-0" />
-                            Добавить в «{nestedLabel}»
+                            Добавить
                           </button>
                         </TableCell>
                       </TableRow>
@@ -985,405 +1421,186 @@ function RecordsTable({
                 );
               }
 
-              // List-field hierarchy: option label only (root or subgroup).
-              const isSubgroup = row.depth === 1;
-              const rootGroupId = isSubgroup
-                ? (row.parentGroupId ?? "")
-                : row.id;
+              const record = row.record;
+              const rowKey = `${row.groupId}:${record.id}`;
+              const meta = recordMeta?.get(rowKey);
+              const recordDepth = meta?.depth ?? row.depth;
+              const childCount = meta?.childCount ?? 0;
+              const recordExpanded = meta?.expanded === true;
+              const indented =
+                Boolean(parentField) &&
+                (isSelfHierarchy ? recordDepth > 0 : true);
+              const indentLevel = isSelfHierarchy
+                ? Math.max(1, recordDepth)
+                : recordDepth >= 2
+                  ? 2
+                  : 1;
+              const expandLeading =
+                isSelfHierarchy && childCount > 0 ? (
+                  <button
+                    type="button"
+                    className={cn(
+                      "relative z-[1] inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                      recordExpanded && "bg-muted text-foreground",
+                    )}
+                    aria-label={recordExpanded ? "Свернуть" : "Развернуть"}
+                    aria-expanded={recordExpanded}
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      setExpandedIds((prev) => {
+                        const next = new Set(prev ?? effectiveExpandedIds);
+                        if (recordExpanded) next.delete(record.id);
+                        else next.add(record.id);
+                        return next;
+                      });
+                    }}
+                  >
+                    {recordExpanded ? (
+                      <ChevronDown className="size-3.5" />
+                    ) : (
+                      <ChevronRight className="size-3.5" />
+                    )}
+                  </button>
+                ) : null;
+
               return (
                 <TableRow
-                  key={`group:${groupId}`}
+                  key={rowKey}
                   className={cn(
-                    "border-border/70",
-                    isSubgroup ? "bg-background" : "bg-muted/70",
-                    expanded ? "border-b-transparent" : "border-b-border/70",
+                    "border-border/70 hover:bg-muted/35",
+                    onOpenRecord && "cursor-pointer",
                   )}
+                  onClick={
+                    onOpenRecord ? () => onOpenRecord(record) : undefined
+                  }
                 >
-                  <TableCell
-                    colSpan={Math.max(columns.length, 1)}
-                    className={cn(
-                      "relative min-w-0 px-3 py-2",
-                      isSubgroup
-                        ? "py-1.5 font-medium text-muted-foreground"
-                        : "font-semibold text-foreground",
-                    )}
-                  >
-                    {isSubgroup ? (
-                      <TreeBranchGuides
-                        isFirst={false}
-                        isLast={!expanded}
-                        className="left-[11px]"
-                        armClassName="w-3"
-                        elbowTopPx={18}
-                      />
-                    ) : null}
-                    <div
-                      className={cn(
-                        "flex min-w-0 items-center gap-1.5",
-                        isSubgroup && "relative pl-5",
-                      )}
-                    >
-                      {expandButton}
-                      <span
-                        className={cn(
-                          "min-w-0 flex-1 truncate",
-                          isSubgroup ? "text-[12.5px]" : "text-sm",
-                        )}
+                  {columns.map((column, index) => (
+                    <RecordsTableFieldCell
+                      key={column.id}
+                      entity={entity}
+                      record={record}
+                      column={column}
+                      entities={entities}
+                      valueContext={valueContext}
+                      indent={indented && index === 0}
+                      indentLevel={indentLevel}
+                      isGroupStart={meta?.isGroupStart}
+                      isGroupEnd={meta?.isGroupEnd}
+                      leading={index === 0 ? expandLeading : null}
+                      onOpenRecord={onOpenRecord}
+                      linkRecord={index === 0 && Boolean(onOpenRecord)}
+                    />
+                  ))}
+                  {canMutate ? (
+                    <TableCell className="w-24 min-w-24 max-w-24 px-2 py-1.5 text-right">
+                      <div
+                        className="inline-flex items-center justify-end gap-0"
+                        onClick={(event) => event.stopPropagation()}
                       >
-                        {row.label}
-                      </span>
-                    </div>
-                  </TableCell>
-                  <TableCell className="w-24 min-w-24 max-w-24 px-2 py-1.5 text-right">
-                    <div
-                      className="inline-flex items-center justify-end gap-0.5"
-                      onClick={(event) => event.stopPropagation()}
-                    >
-                      <span
-                        className={cn(
-                          "px-0.5 text-[11px] font-medium tabular-nums",
-                          isSubgroup
-                            ? "text-muted-foreground/80"
-                            : "text-muted-foreground",
-                        )}
-                      >
-                        {row.childCount}
-                      </span>
-                      {onCreateInHierarchy && parentField ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className={cn(
-                            "text-foreground",
-                            isSubgroup ? "size-6" : "size-7",
-                          )}
-                          aria-label="Добавить запись в группу"
-                          title="Добавить запись в группу"
-                          onClick={() => {
-                            setExpandedIds((prev) => {
-                              const next = new Set(
-                                prev ?? effectiveExpandedIds,
-                              );
-                              next.add(groupId);
-                              if (rootGroupId) next.add(rootGroupId);
-                              return next;
-                            });
-                            onCreateInHierarchy(
-                              rootGroupId,
-                              isSubgroup ? row.valueId : undefined,
-                            );
-                          }}
-                        >
-                          <Plus className="size-3.5" />
-                        </Button>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                </TableRow>
-              );
-            }
-
-            if (row.kind === "nested") {
-              const nestedEntity = nestedTarget!.entity;
-              const meta = recordMeta?.get(`${row.groupId}:${row.record.id}`);
-              const title = getEntityRecordTitle(
-                valueContext,
-                nestedEntity,
-                row.record,
-              );
-              const nestedFields = getNestedRowDisplayFields(
-                nestedEntity,
-                nestedTarget!.parentLinkFieldId,
-                valueContext,
-                row.record,
-                role,
-              );
-              const isLastChild = meta?.isGroupEnd === true;
-              const showAddAfter =
-                isLastChild && Boolean(onCreateNestedChild) && nestedTarget;
-              const restColSpan = Math.max(columns.length - 1, 0);
-
-              return (
-                <Fragment key={`nested:${row.record.id}`}>
-                  <TableRow
-                    className={cn(
-                      "group/nested cursor-pointer border-border/70 hover:bg-muted/40",
-                      isLastChild && !showAddAfter
-                        ? "border-b-border/70"
-                        : "border-b-transparent",
-                    )}
-                    onClick={() =>
-                      onOpenNested?.(nestedTarget!.entityId, row.record.id)
-                    }
-                  >
-                    <TableCell className="relative min-w-0 overflow-hidden px-3 py-2 pl-3.5">
-                      <TreeBranchGuides
-                        isFirst={meta?.isGroupStart}
-                        isLast={isLastChild && !showAddAfter}
-                        className="left-[23px]"
-                        armClassName="w-3"
-                        elbowTopPx={18}
-                      />
-                      <div className="relative ml-8 min-w-0 py-0.5">
-                        <span
-                          className="block truncate text-sm font-medium text-foreground"
-                          title={title}
-                        >
-                          {title}
-                        </span>
-                        {nestedFields.length > 0 && restColSpan === 0 ? (
-                          <div className="mt-1.5">
-                            <NestedRecordFieldsStrip
-                              entity={nestedEntity}
-                              record={row.record}
-                              fields={nestedFields}
-                              entities={entities}
-                              valueContext={valueContext}
-                            />
-                          </div>
+                        {isSelfHierarchy &&
+                        onCreateInHierarchy &&
+                        parentField ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-7 text-foreground"
+                            aria-label="Добавить дочернюю запись"
+                            title="Добавить дочернюю запись"
+                            onClick={() => {
+                              setExpandedIds((prev) => {
+                                const next = new Set(
+                                  prev ?? effectiveExpandedIds,
+                                );
+                                next.add(record.id);
+                                return next;
+                              });
+                              onCreateInHierarchy(record.id);
+                            }}
+                          >
+                            <Plus className="size-3.5" />
+                          </Button>
+                        ) : null}
+                        {onEdit && (canMutateRecord?.(record) ?? true) ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-7 text-foreground"
+                            aria-label="Редактировать запись"
+                            onClick={() => onEdit(record)}
+                          >
+                            <Pencil className="size-3.5" />
+                          </Button>
+                        ) : null}
+                        {onDelete && (canMutateRecord?.(record) ?? true) ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="size-7 text-foreground hover:text-destructive"
+                            aria-label="Удалить запись"
+                            onClick={() => onDelete(record)}
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
                         ) : null}
                       </div>
                     </TableCell>
-                    {restColSpan > 0 ? (
-                      <TableCell
-                        colSpan={restColSpan}
-                        className="min-w-0 overflow-hidden px-3 py-2 align-middle"
-                      >
-                        <NestedRecordFieldsStrip
-                          entity={nestedEntity}
-                          record={row.record}
-                          fields={nestedFields}
-                          entities={entities}
-                          valueContext={valueContext}
-                        />
-                      </TableCell>
-                    ) : null}
-                    <TableCell className="w-24 min-w-24 max-w-24 px-2 py-2 text-right align-middle">
-                      <div
-                        className="inline-flex items-center justify-end opacity-0 transition-opacity group-hover/nested:opacity-100"
-                        onClick={(event) => event.stopPropagation()}
-                      >
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="size-7 text-muted-foreground hover:text-foreground"
-                          aria-label="Открыть"
-                          title="Открыть"
-                          onClick={() =>
-                            onOpenNested?.(
-                              nestedTarget!.entityId,
-                              row.record.id,
-                            )
-                          }
-                        >
-                          <ChevronRight className="size-3.5" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                  {showAddAfter ? (
-                    <TableRow className="border-border/70 hover:bg-transparent">
-                      <TableCell
-                        colSpan={columns.length + (canMutate ? 1 : 0)}
-                        className="relative px-3 py-1 pl-3.5"
-                      >
-                        <TreeBranchGuides
-                          isFirst={false}
-                          isLast
-                          className="left-[23px]"
-                          armClassName="w-3"
-                          elbowTopPx={16}
-                        />
-                        <button
-                          type="button"
-                          className="relative ml-8 flex h-8 w-full max-w-md items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
-                          onClick={() => onCreateNestedChild?.(row.groupId)}
-                        >
-                          <Plus className="size-3.5 shrink-0" />
-                          Добавить
-                        </button>
-                      </TableCell>
-                    </TableRow>
                   ) : null}
-                </Fragment>
+                </TableRow>
               );
-            }
+            })}
+          </TableBody>
+          {showTotalsRow ? (
+            <TableFooter className="sticky bottom-0 z-[5] border-t border-border bg-muted [&>tr]:h-9 [&>tr]:border-0">
+              <TableRow className="h-9 hover:bg-transparent">
+                {columns.map((column, index) => {
+                  const isTotalColumn =
+                    entityTableDisplayColumnIncludeInTotal(column);
+                  const totalValue = isTotalColumn
+                    ? formatEntityDecimalTotal(columnTotals[column.id] ?? 0)
+                    : null;
 
-            const record = row.record;
-            const rowKey = `${row.groupId}:${record.id}`;
-            const meta = recordMeta?.get(rowKey);
-            const recordDepth = meta?.depth ?? row.depth;
-            const childCount = meta?.childCount ?? 0;
-            const recordExpanded = meta?.expanded === true;
-            const indented =
-              Boolean(parentField) &&
-              (isSelfHierarchy ? recordDepth > 0 : true);
-            const indentLevel = isSelfHierarchy
-              ? Math.max(1, recordDepth)
-              : recordDepth >= 2
-                ? 2
-                : 1;
-            const expandLeading =
-              isSelfHierarchy && childCount > 0 ? (
-                <button
-                  type="button"
-                  className={cn(
-                    "relative z-[1] inline-flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-                    recordExpanded && "bg-muted text-foreground",
-                  )}
-                  aria-label={recordExpanded ? "Свернуть" : "Развернуть"}
-                  aria-expanded={recordExpanded}
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    setExpandedIds((prev) => {
-                      const next = new Set(prev ?? effectiveExpandedIds);
-                      if (recordExpanded) next.delete(record.id);
-                      else next.add(record.id);
-                      return next;
-                    });
-                  }}
-                >
-                  {recordExpanded ? (
-                    <ChevronDown className="size-3.5" />
-                  ) : (
-                    <ChevronRight className="size-3.5" />
-                  )}
-                </button>
-              ) : null;
-
-            return (
-              <TableRow
-                key={rowKey}
-                className={cn(
-                  "border-border/70 hover:bg-muted/35",
-                  onOpenRecord && "cursor-pointer",
-                )}
-                onClick={onOpenRecord ? () => onOpenRecord(record) : undefined}
-              >
-                {columns.map((column, index) => (
-                  <RecordsTableFieldCell
-                    key={column.id}
-                    entity={entity}
-                    record={record}
-                    column={column}
-                    entities={entities}
-                    valueContext={valueContext}
-                    indent={indented && index === 0}
-                    indentLevel={indentLevel}
-                    isGroupStart={meta?.isGroupStart}
-                    isGroupEnd={meta?.isGroupEnd}
-                    leading={index === 0 ? expandLeading : null}
-                  />
-                ))}
-                {canMutate ? (
-                  <TableCell className="w-24 min-w-24 max-w-24 px-2 py-1.5 text-right">
-                    <div
-                      className="inline-flex items-center justify-end gap-0"
-                      onClick={(event) => event.stopPropagation()}
+                  return (
+                    <TableCell
+                      key={column.id}
+                      className={cn(
+                        dataTableFootClass,
+                        index === 0 && "pl-3.5 font-medium text-foreground",
+                      )}
                     >
-                      {isSelfHierarchy && onCreateInHierarchy && parentField ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="size-7 text-foreground"
-                          aria-label="Добавить дочернюю запись"
-                          title="Добавить дочернюю запись"
-                          onClick={() => {
-                            setExpandedIds((prev) => {
-                              const next = new Set(
-                                prev ?? effectiveExpandedIds,
-                              );
-                              next.add(record.id);
-                              return next;
-                            });
-                            onCreateInHierarchy(record.id);
-                          }}
-                        >
-                          <Plus className="size-3.5" />
-                        </Button>
-                      ) : null}
-                      {onEdit && (canMutateRecord?.(record) ?? true) ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="size-7 text-foreground"
-                          aria-label="Редактировать запись"
-                          onClick={() => onEdit(record)}
-                        >
-                          <Pencil className="size-3.5" />
-                        </Button>
-                      ) : null}
-                      {onDelete && (canMutateRecord?.(record) ?? true) ? (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-sm"
-                          className="size-7 text-foreground hover:text-destructive"
-                          aria-label="Удалить запись"
-                          onClick={() => onDelete(record)}
-                        >
-                          <Trash2 className="size-3.5" />
-                        </Button>
-                      ) : null}
-                    </div>
-                  </TableCell>
-                ) : null}
-              </TableRow>
-            );
-          })}
-        </TableBody>
-        {showTotalsRow ? (
-          <TableFooter className="sticky bottom-0 z-[5] border-t border-border bg-muted [&>tr]:h-9 [&>tr]:border-0">
-            <TableRow className="h-9 hover:bg-transparent">
-              {columns.map((column, index) => {
-                const isTotalColumn =
-                  entityTableDisplayColumnIncludeInTotal(column);
-                const totalValue = isTotalColumn
-                  ? formatEntityDecimalTotal(columnTotals[column.id] ?? 0)
-                  : null;
-
-                return (
-                  <TableCell
-                    key={column.id}
-                    className={cn(
-                      dataTableFootClass,
-                      index === 0 && "pl-3.5 font-medium text-foreground",
-                    )}
-                  >
-                    {index === 0 ? (
-                      isTotalColumn ? (
-                        <span className="flex h-full min-w-0 items-center gap-1.5">
-                          <span className="shrink-0 text-[11px] font-semibold tracking-wide text-foreground/65 uppercase">
+                      {index === 0 ? (
+                        isTotalColumn ? (
+                          <span className="flex h-full min-w-0 items-center gap-1.5">
+                            <span className="shrink-0 text-[11px] font-semibold tracking-wide text-foreground/65 uppercase">
+                              Итог
+                            </span>
+                            <span className="block min-w-0 truncate font-normal">
+                              {totalValue}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-[11px] font-semibold tracking-wide text-foreground/65 uppercase">
                             Итог
                           </span>
-                          <span className="block min-w-0 truncate font-normal">
-                            {totalValue}
-                          </span>
-                        </span>
+                        )
+                      ) : isTotalColumn ? (
+                        <span className="block truncate">{totalValue}</span>
                       ) : (
-                        <span className="text-[11px] font-semibold tracking-wide text-foreground/65 uppercase">
-                          Итог
-                        </span>
-                      )
-                    ) : isTotalColumn ? (
-                      <span className="block truncate">{totalValue}</span>
-                    ) : (
-                      <span className="text-muted-foreground/50">—</span>
-                    )}
-                  </TableCell>
-                );
-              })}
-              {canMutate ? (
-                <TableCell className={dataTableActionsFootClass} />
-              ) : null}
-            </TableRow>
-          </TableFooter>
-        ) : null}
-      </Table>
+                        <span className="text-muted-foreground/50">—</span>
+                      )}
+                    </TableCell>
+                  );
+                })}
+                {canMutate ? (
+                  <TableCell className={dataTableActionsFootClass} />
+                ) : null}
+              </TableRow>
+            </TableFooter>
+          ) : null}
+        </Table>
+      </div>
     </div>
   );
 }
@@ -1513,28 +1730,32 @@ function RecordCardFieldValue({
           />
         </div>
       ) : openTargets.length === 1 ? (
-        <button
-          type="button"
-          className="mt-1 w-full truncate text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
+        <RecordLink
+          entityId={openTargets[0]!.entityId}
+          recordId={openTargets[0]!.recordId}
           title={openTargets[0]!.label}
-          onClick={() =>
+          onNavigate={() =>
             onOpenRelation?.(openTargets[0]!.entityId, openTargets[0]!.recordId)
           }
+          className="mt-1 block w-full truncate text-left text-sm font-medium text-primary underline-offset-2 hover:underline"
         >
           {openTargets[0]!.label}
-        </button>
+        </RecordLink>
       ) : openTargets.length > 1 ? (
         <div className="mt-1 flex flex-wrap gap-x-2 gap-y-1">
           {openTargets.map((target) => (
-            <button
+            <RecordLink
               key={target.recordId}
-              type="button"
-              className="truncate text-sm font-medium text-primary underline-offset-2 hover:underline"
+              entityId={target.entityId}
+              recordId={target.recordId}
               title={target.label}
-              onClick={() => onOpenRelation?.(target.entityId, target.recordId)}
+              onNavigate={() =>
+                onOpenRelation?.(target.entityId, target.recordId)
+              }
+              className="truncate text-sm font-medium text-primary underline-offset-2 hover:underline"
             >
               {target.label}
-            </button>
+            </RecordLink>
           ))}
         </div>
       ) : isRecordValueDecorated(field) ? (
@@ -2262,20 +2483,86 @@ export function RecordEntityTabPanel({
     linkedEntity.id,
     defaultHiddenColumnIds,
   );
-  const showColumnVisibility =
+  const canOpenEntitySettings = useCanSettingsTab("entities");
+  const [columnResizeMode, setColumnResizeMode] = useState(false);
+  const [search, setSearch] = useState("");
+  const [filters, setFilters] = useState<EntityFiltersState>({});
+  const filterPrefs = useEntityBrowseFilterPrefs(linkedEntity.id);
+  const linkedValueContext = useDisplayValueContext(linkedEntity);
+
+  const browseFilterFields = useMemo(
+    () =>
+      getEntityBrowseFilterFields(linkedEntity, role).filter(
+        (field) =>
+          field.id !== parentLinkFieldId &&
+          field.id !== tableParentField?.id &&
+          field.id !== tableSubgroupField?.id,
+      ),
+    [
+      linkedEntity,
+      parentLinkFieldId,
+      role,
+      tableParentField,
+      tableSubgroupField,
+    ],
+  );
+  const filterFields = applyHiddenBrowseFilterFields(
+    browseFilterFields,
+    filterPrefs.hiddenFilterFieldIds,
+  );
+
+  const filteredRecords = useMemo(
+    () =>
+      records.filter(
+        (record) =>
+          recordMatchesSearch(
+            linkedValueContext,
+            linkedEntity,
+            record,
+            search,
+          ) &&
+          recordMatchesFilters(
+            linkedValueContext,
+            linkedEntity,
+            record,
+            filterFields,
+            filters,
+          ),
+      ),
+    [filterFields, filters, linkedEntity, linkedValueContext, records, search],
+  );
+
+  const showTableChrome =
     recordsDisplay === "table" &&
     !singleRecord &&
-    !isDeptCalculationsEntity(linkedEntity) &&
-    tableColumnOptions.length > 0;
-  const columnsAction = showColumnVisibility ? (
-    <EntityTableColumnPrefsMenu
-      columns={tableColumnOptions}
-      hiddenColumnIds={columnPrefs.hiddenColumnIds}
-      onSetHidden={columnPrefs.setColumnHidden}
-      onReset={columnPrefs.resetHiddenColumns}
-      loading={columnPrefs.loading}
-      visibilityDisabled={!columnPrefs.canPersist}
-      showResize={false}
+    !isDeptCalculationsEntity(linkedEntity);
+  const showColumnVisibility = showTableChrome && tableColumnOptions.length > 0;
+  const showColumnResize = showTableChrome && canOpenEntitySettings;
+  const showFilterPrefs = showTableChrome && browseFilterFields.length > 0;
+  const showFiltersBar = showTableChrome && filterFields.length > 0;
+
+  const columnsAction =
+    showColumnVisibility || showColumnResize ? (
+      <EntityTableColumnPrefsMenu
+        columns={showColumnVisibility ? tableColumnOptions : []}
+        hiddenColumnIds={columnPrefs.hiddenColumnIds}
+        onSetHidden={columnPrefs.setColumnHidden}
+        onReset={columnPrefs.resetHiddenColumns}
+        loading={columnPrefs.loading}
+        visibilityDisabled={!columnPrefs.canPersist}
+        showResize={showColumnResize}
+        resizeMode={columnResizeMode}
+        onResizeModeChange={setColumnResizeMode}
+      />
+    ) : null;
+  const filtersAction = showFilterPrefs ? (
+    <EntityBrowseFilterPrefsMenu
+      fields={browseFilterFields}
+      hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
+      onSetHidden={filterPrefs.setFilterHidden}
+      onReset={filterPrefs.resetHiddenFilters}
+      loading={filterPrefs.loading}
+      visibilityDisabled={!filterPrefs.canPersist}
     />
   ) : null;
 
@@ -2423,16 +2710,19 @@ export function RecordEntityTabPanel({
         <header
           className={cn(
             "flex flex-wrap items-center justify-between gap-3 border-b border-border",
-            viewOnlyChrome ? "px-1 pb-3" : "px-4 py-3",
+            viewOnlyChrome ? "px-1 pb-3 pt-1" : "px-4 pb-3 pt-4",
           )}
         >
           <h2 className="text-base font-semibold tracking-tight text-foreground">
             {tab.name}
           </h2>
           <div className="flex items-center gap-2">
+            {filtersAction}
             {columnsAction}
             <span className="text-sm text-muted-foreground">
-              {records.length} записей
+              {showFiltersBar
+                ? `${filteredRecords.length} из ${records.length}`
+                : `${records.length} записей`}
             </span>
             {!atSingleRecordLimit && canAddLinked ? (
               <Button
@@ -2481,7 +2771,7 @@ export function RecordEntityTabPanel({
         </div>
       ) : recordsDisplay === "table" && !singleRecord ? (
         isDeptCalculationsEntity(linkedEntity) ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-4 p-3 pt-0">
+          <div className="flex min-h-0 flex-1 flex-col gap-4 p-3">
             {tkpGipSummary}
             <DeptCalculationsView
               entity={linkedEntity}
@@ -2492,46 +2782,72 @@ export function RecordEntityTabPanel({
             />
           </div>
         ) : (
-          <RecordsTable
-            entity={linkedEntity}
-            records={records}
-            parentLinkFieldId={parentLinkFieldId}
-            flat={tableFlat}
-            hiddenColumnIds={columnPrefs.hiddenColumnIds}
-            canMutateRecord={canMutateLinkedRecord}
-            onEdit={
-              canEditLinked
-                ? (record) => {
-                    if (!canMutateLinkedRecord(record)) return;
-                    setDialogRecord(record);
-                  }
-                : undefined
-            }
-            onDelete={
-              canEditLinked && canDelete
-                ? (record) => {
-                    if (!canMutateLinkedRecord(record)) return;
-                    setPendingDelete(record);
-                  }
-                : undefined
-            }
-            onOpenRecord={
-              onOpenRelation
-                ? (record) => onOpenRelation(linkedEntity.id, record.id)
-                : undefined
-            }
-            onOpenNested={onOpenRelation}
-            onCreateNestedChild={
-              !readOnly && canAddLinked && !tableFlat && nestedTarget
-                ? (hostRecordId) => setNestedCreateParentId(hostRecordId)
-                : undefined
-            }
-            onCreateInHierarchy={
-              !readOnly && canAddLinked && !tableFlat && tableParentField
-                ? openAddInHierarchy
-                : undefined
-            }
-          />
+          <div className="flex min-h-0 flex-col gap-3 p-3">
+            {showFiltersBar ? (
+              <EntityBrowseFilters
+                entity={linkedEntity}
+                fields={filterFields}
+                entities={entities}
+                scopeRecords={records}
+                search={search}
+                onSearchChange={setSearch}
+                filters={filters}
+                onFiltersChange={setFilters}
+              />
+            ) : null}
+            {filteredRecords.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border px-6 py-12 text-center">
+                <p className="text-sm font-medium text-foreground">
+                  Ничего не найдено
+                </p>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Измените фильтры или сбросьте поиск
+                </p>
+              </div>
+            ) : (
+              <RecordsTable
+                entity={linkedEntity}
+                records={filteredRecords}
+                parentLinkFieldId={parentLinkFieldId}
+                flat={tableFlat}
+                hiddenColumnIds={columnPrefs.hiddenColumnIds}
+                columnResizeMode={columnResizeMode}
+                canMutateRecord={canMutateLinkedRecord}
+                onEdit={
+                  canEditLinked
+                    ? (record) => {
+                        if (!canMutateLinkedRecord(record)) return;
+                        setDialogRecord(record);
+                      }
+                    : undefined
+                }
+                onDelete={
+                  canEditLinked && canDelete
+                    ? (record) => {
+                        if (!canMutateLinkedRecord(record)) return;
+                        setPendingDelete(record);
+                      }
+                    : undefined
+                }
+                onOpenRecord={
+                  onOpenRelation
+                    ? (record) => onOpenRelation(linkedEntity.id, record.id)
+                    : undefined
+                }
+                onOpenNested={onOpenRelation}
+                onCreateNestedChild={
+                  !readOnly && canAddLinked && !tableFlat && nestedTarget
+                    ? (hostRecordId) => setNestedCreateParentId(hostRecordId)
+                    : undefined
+                }
+                onCreateInHierarchy={
+                  !readOnly && canAddLinked && !tableFlat && tableParentField
+                    ? openAddInHierarchy
+                    : undefined
+                }
+              />
+            )}
+          </div>
         )
       ) : (
         <div
