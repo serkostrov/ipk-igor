@@ -9,6 +9,9 @@ export {
   getDefaultHiddenEntityTableColumnIds,
   getEntityTableColumnOptions,
   getEntityTableEligibleFields,
+  getLinkedEntityTableColumnOptions,
+  getLinkedEntityTableEligibleFields,
   isEntityTableColumnRequired,
   isEntityTableColumnSchemaDefault,
+  type LinkedEntityTableColumnOptionsInput,
 } from "./lib/entity-table-column-options";
