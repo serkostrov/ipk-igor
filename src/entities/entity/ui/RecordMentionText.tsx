@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from "react";
 import { cn } from "@/shared/lib/cn";
+import { recordLocation, toPath } from "@/shared/lib/navigation";
 import {
   isRichTextHtml,
   normalizeRichTextValue,
@@ -11,16 +12,20 @@ import {
   type MentionableUser,
   type RecordMentionSegment,
 } from "../lib/record-mentions";
-import type { Entity } from "../model/types";
+import { SYSTEM_USERS_ENTITY_ID } from "../model/system-entities";
+import type { Entity, EntityTabRecordMention } from "../model/types";
 
 type RecordMentionTextProps = {
   text: string;
   entities: readonly Entity[];
+  mentions?: readonly EntityTabRecordMention[];
   className?: string;
 };
 
 const NOTE_LINK_CLASS =
   "break-all font-medium text-primary underline-offset-2 hover:underline";
+const MENTION_CLASS =
+  "rounded-sm bg-primary/10 px-0.5 font-medium text-primary";
 
 const BLOCK_TAGS = new Set(["P", "UL", "OL", "LI"]);
 const INLINE_TAGS = new Set(["STRONG", "B", "EM", "I", "BR"]);
@@ -32,11 +37,16 @@ function renderSegments(
   return segments.map((segment, index) => {
     const key = `${keyPrefix}-${index}`;
     if (segment.kind === "mention") {
-      return (
-        <span
+      return segment.explicit ? (
+        <a
           key={key}
-          className="rounded-sm bg-primary/10 px-0.5 font-medium text-primary"
+          href={toPath(recordLocation(SYSTEM_USERS_ENTITY_ID, segment.userId))}
+          className={cn(MENTION_CLASS, "underline-offset-2 hover:underline")}
         >
+          {segment.value}
+        </a>
+      ) : (
+        <span key={key} className={MENTION_CLASS}>
           {segment.value}
         </span>
       );
@@ -62,8 +72,12 @@ function renderTextWithMentions(
   text: string,
   users: readonly MentionableUser[],
   keyPrefix: string,
+  mentions?: readonly EntityTabRecordMention[],
 ): ReactNode[] {
-  return renderSegments(splitRecordMentionSegments(text, users), keyPrefix);
+  return renderSegments(
+    splitRecordMentionSegments(text, users, mentions),
+    keyPrefix,
+  );
 }
 
 function renderDomNode(
@@ -117,6 +131,7 @@ function renderDomNode(
 export function RecordMentionText({
   text,
   entities,
+  mentions,
   className,
 }: RecordMentionTextProps) {
   const users = useMemo(() => listMentionableUsers(entities), [entities]);
@@ -125,7 +140,7 @@ export function RecordMentionText({
     if (!isRichTextHtml(text)) {
       return (
         <p className="whitespace-pre-wrap">
-          {renderTextWithMentions(text, users, "plain")}
+          {renderTextWithMentions(text, users, "plain", mentions)}
         </p>
       );
     }
@@ -135,7 +150,7 @@ export function RecordMentionText({
     return Array.from(root.childNodes).map((node, index) =>
       renderDomNode(node, users, `html-${index}`),
     );
-  }, [text, users]);
+  }, [text, users, mentions]);
 
   if (!content) return null;
 

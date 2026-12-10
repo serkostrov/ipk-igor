@@ -23,6 +23,7 @@ import {
   uploadEntityNoteAttachment,
 } from "../api/entity-files-api";
 import { notifyRecordMentions } from "../lib/notify-record-mentions";
+import { rebaseRecordMentions } from "../lib/record-mentions";
 import { getEntityUrlHref } from "../model/field";
 import { getSystemUserName } from "../model/system-entities";
 import {
@@ -36,6 +37,7 @@ import {
   type EntityTabRecordAttachment,
   type EntityTabRecordEntry,
   type EntityTabRecordLink,
+  type EntityTabRecordMention,
 } from "../model/types";
 import { useCurrentUserRecordId, useEntityConfig } from "../hooks/use-entity";
 import { updateEntityRecord } from "../store/entity-store";
@@ -64,6 +66,7 @@ type NoteDraftPayload = {
   text: string;
   attachments: EntityTabRecordAttachment[];
   links: EntityTabRecordLink[];
+  mentions?: EntityTabRecordMention[];
 };
 
 function noteHasContent(payload: NoteDraftPayload) {
@@ -386,6 +389,7 @@ function NoteItem({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(entry.text);
+  const [mentions, setMentions] = useState(entry.mentions ?? []);
   const [attachments, setAttachments] = useState(entry.attachments);
   const [links, setLinks] = useState(entry.links);
   const [pending, setPending] = useState<PendingFile[]>([]);
@@ -397,6 +401,7 @@ function NoteItem({
 
   function cancel() {
     setText(entry.text);
+    setMentions(entry.mentions ?? []);
     setAttachments(entry.attachments);
     setLinks(entry.links);
     setPending([]);
@@ -422,10 +427,12 @@ function NoteItem({
           storagePath,
         })),
       );
+      const serializedText = serializeRichTextValue(text);
       await onSave({
-        text: serializeRichTextValue(text),
+        text: serializedText,
         attachments: [...attachments, ...uploaded],
         links,
+        mentions: rebaseRecordMentions(text, serializedText, mentions),
       });
       setPending([]);
       setRemovedPaths([]);
@@ -473,6 +480,7 @@ function NoteItem({
                   aria-label="Изменить запись"
                   onClick={() => {
                     setText(entry.text);
+                    setMentions(entry.mentions ?? []);
                     setAttachments(entry.attachments);
                     setLinks(entry.links);
                     setPending([]);
@@ -504,7 +512,10 @@ function NoteItem({
                 editorClassName="min-h-20"
                 hint={null}
                 disabled={busy}
-                onChange={setText}
+                onChange={(next) => {
+                  setMentions(rebaseRecordMentions(text, next, mentions));
+                  setText(next);
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Escape") cancel();
                   if (
@@ -597,6 +608,7 @@ function NoteItem({
                 <RecordMentionText
                   text={entry.text}
                   entities={entities}
+                  mentions={entry.mentions}
                   className="text-sm leading-relaxed text-foreground"
                 />
               ) : null}
@@ -656,7 +668,12 @@ export function RecordNotesEditor({
 
   async function persist(
     next: EntityTabRecordEntry[],
-    mention?: { text: string; previousText?: string },
+    mention?: {
+      text: string;
+      previousText?: string;
+      mentions?: EntityTabRecordMention[];
+      previousMentions?: EntityTabRecordMention[];
+    },
   ) {
     setBusy(true);
     setError(null);
@@ -672,6 +689,8 @@ export function RecordNotesEditor({
           recordId: record.id,
           text: mention.text,
           previousText: mention.previousText,
+          mentions: mention.mentions,
+          previousMentions: mention.previousMentions,
           authorId: currentUserRecordId,
           entityName: entity.name,
         });
@@ -742,6 +761,7 @@ export function RecordNotesEditor({
               text: payload.text,
               attachments: payload.attachments,
               links: payload.links,
+              mentions: payload.mentions,
               editedAt: new Date().toISOString(),
             }
           : entry,
@@ -749,6 +769,8 @@ export function RecordNotesEditor({
       {
         text: payload.text,
         previousText: previous?.text ?? "",
+        mentions: payload.mentions,
+        previousMentions: previous?.mentions,
       },
     );
   }

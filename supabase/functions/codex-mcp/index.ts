@@ -864,12 +864,14 @@ Deno.serve(async (request) => {
   }
 
   const server = new McpServer(
-    { name: "ipk-crm", version: "2.6.0" },
+    { name: "ipk-crm", version: "2.9.0" },
     {
       instructions: [
         "Работа с общими задачами CRM и лентой новостей от имени владельца токена.",
+        "Разделы CRM (лиды, сделки, проекты, отделы, контрагенты, договоры, финансы и др.) доступны для чтения по правам роли. Сначала запроси актуальный список разделов через list_crm_sections (поле menuPath помогает отличить одноимённые разделы).",
         "Изменения (создание, правка, действия, комментарии, публикации) — только по явной просьбе пользователя.",
         "Сотрудников ищи через find_users; если найдено несколько — уточни у пользователя.",
+        "Для @упоминаний в комментариях к задачам передавай ID сотрудников из find_users в mentionUserIds.",
         "Статус задачи меняется только кнопками из actions в get_task (task_action), как в CRM.",
         "Для каждого изменения передавай новый requestId; при повторе того же запроса — тот же.",
         "Уточняй принимающего через find_users и передавай acceptorId при создании или правке. Если CRM просит заполнить принимающего перед переходом, назначь его и повтори переход.",
@@ -1130,6 +1132,12 @@ Deno.serve(async (request) => {
   const addComment = z.object({
     taskId: z.string().min(1),
     text: z.string().trim().max(5000).optional(),
+    mentionUserIds: ids
+      .max(20)
+      .optional()
+      .describe(
+        "ID сотрудников из find_users. Упоминания добавляются в конец. Чтобы указать место в тексте, вставьте @[ID] и включите этот ID в список.",
+      ),
     links: z
       .array(
         z.object({
@@ -1177,6 +1185,7 @@ Deno.serve(async (request) => {
               p_comment_id: input.commentId ?? null,
               p_action: action,
               p_text: input.text ?? null,
+              p_mention_user_ids: input.mentionUserIds ?? null,
               p_links: input.links ?? null,
               p_files: await taskUploads(input, input.requestId, input.taskId),
               p_remove_attachment_ids: input.removeAttachmentIds ?? [],
@@ -1192,7 +1201,7 @@ Deno.serve(async (request) => {
     {
       title: "Комментарий к задаче",
       description:
-        "Добавляет комментарий с текстом, ссылками и файлами во вкладку «Комментарии».",
+        "Добавляет комментарий с текстом, ссылками, файлами и упоминаниями. Для упоминаний найдите сотрудников через find_users и передайте их ID в mentionUserIds.",
       inputSchema: addComment.shape,
       annotations: {
         readOnlyHint: false,
@@ -1214,7 +1223,7 @@ Deno.serve(async (request) => {
     {
       title: "Изменить комментарий к задаче",
       description:
-        "Изменяет собственный комментарий. Переданные ссылки заменяют список ссылок, новые файлы добавляются к существующим.",
+        "Изменяет собственный комментарий. Передайте новых упомянутых через mentionUserIds. При замене всего текста передайте ID всех упоминаний, которые нужны в новом тексте. Переданные ссылки заменяют список ссылок, новые файлы добавляются к существующим.",
       inputSchema: editTaskComment.shape,
       annotations: destructiveTaskWrite,
       _meta: openAiFiles,
@@ -1544,22 +1553,6 @@ Deno.serve(async (request) => {
   );
 
   server.registerTool(
-    "delete_task",
-    {
-      title: "Удалить общую задачу",
-      description:
-        "Удаляет карточку общей задачи и связанные записи тем же способом, что CRM. Используйте только по прямой просьбе удалить задачу.",
-      inputSchema: { taskId: z.string().min(1), requestId },
-      annotations: destructiveTaskWrite,
-    },
-    ({ taskId, requestId }: { taskId: string; requestId: string }) =>
-      call("codex_task_delete", {
-        p_task_id: taskId,
-        p_request_id: requestId,
-      }),
-  );
-
-  server.registerTool(
     "list_legal_entities",
     {
       title: "Юрлица",
@@ -1569,6 +1562,146 @@ Deno.serve(async (request) => {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     () => call("codex_list_legal_entities", {}),
+  );
+
+  const crmSection = z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .describe("Код раздела (section) из list_crm_sections");
+  const crmRecordId = z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe("ID карточки из list_crm_records");
+  const crmPage = z.object({
+    limit: z.number().int().min(1).max(50).default(20),
+    offset: z
+      .number()
+      .int()
+      .min(0)
+      .max(1_000_000)
+      .default(0)
+      .describe("Для следующей страницы передайте nextOffset"),
+  });
+
+  server.registerTool(
+    "list_crm_sections",
+    {
+      title: "Доступные разделы CRM",
+      description:
+        "Список всех разделов CRM, доступных роли владельца токена для чтения (лиды, отделы, контрагенты, сделки, проекты, договоры, финансовые записи и др.). Возвращает код section, название, путь в меню menuPath и доступные финансовые отчёты.",
+      inputSchema: {},
+      annotations: readOnly,
+    },
+    () => respond(() => readRpc("codex_list_crm_sections", {})),
+  );
+
+  const listCrmRecords = crmPage.extend({
+    section: crmSection,
+    query: z
+      .string()
+      .trim()
+      .max(200)
+      .optional()
+      .describe("Часть названия карточки"),
+  });
+  server.registerTool(
+    "list_crm_records",
+    {
+      title: "Найти записи CRM",
+      description:
+        "Ищет записи выбранного раздела CRM по названию. Код раздела берите из list_crm_sections. Для полной карточки передайте её id в get_crm_record. Возвращает nextOffset, если есть следующая страница.",
+      inputSchema: listCrmRecords.shape,
+      annotations: readOnly,
+    },
+    ({ section, query, limit, offset }: z.infer<typeof listCrmRecords>) =>
+      respond(() =>
+        readRpc("codex_list_crm_records", {
+          p_section: section,
+          p_query: query ?? null,
+          p_limit: limit,
+          p_offset: offset,
+        }),
+      ),
+  );
+
+  server.registerTool(
+    "get_crm_record",
+    {
+      title: "Открыть карточку CRM",
+      description:
+        "Возвращает доступные сохранённые поля карточки выбранного раздела CRM. Связанные значения содержат ID, а при доступе — название. Для итогов ДДС используйте get_finance_data.",
+      inputSchema: { section: crmSection, recordId: crmRecordId },
+      annotations: readOnly,
+    },
+    ({ section, recordId }: { section: string; recordId: string }) =>
+      respond(async () => {
+        const data = z.record(z.unknown()).parse(
+          await readRpc("codex_get_crm_record", {
+            p_section: section,
+            p_record_id: recordId,
+          }),
+        );
+        return {
+          ...data,
+          url: data.directAccess
+            ? recordLink(data.entityId, data.id)
+            : undefined,
+        };
+      }),
+  );
+
+  const financeData = crmPage.extend({
+    report: z
+      .enum(["dds", "opiu"])
+      .describe("dds — ДДС, opiu — источники ОПиУ"),
+    from: date.describe("Первый день периода, включительно"),
+    to: date.describe("Последний день периода, включительно"),
+  });
+  server.registerTool(
+    "get_finance_data",
+    {
+      title: "Данные ДДС и ОПиУ за период",
+      description:
+        "ДДС — операции и суммы проведённых поступлений и выбытий. ОПиУ — операции для отчёта, в том числе месяцы РБП, и выручка по актам без НДС. Период до 366 дней. Для следующей страницы используйте nextOffset.",
+      inputSchema: financeData.shape,
+      annotations: readOnly,
+    },
+    ({ report, from, to, limit, offset }: z.infer<typeof financeData>) =>
+      respond(() =>
+        readRpc("codex_get_finance_data", {
+          p_report: report,
+          p_from: from,
+          p_to: to,
+          p_limit: limit,
+          p_offset: offset,
+        }),
+      ),
+  );
+
+  const paymentAllocations = crmPage.extend({
+    recordId: crmRecordId.describe("ID операции ДДС или этапа договора"),
+  });
+  server.registerTool(
+    "list_payment_allocations",
+    {
+      title: "Распределения платежей",
+      description:
+        "Читает сохранённые распределения платежей по операции ДДС или этапу договора: ID операции и этапа, аванс или постоплата, сумма.",
+      inputSchema: paymentAllocations.shape,
+      annotations: readOnly,
+    },
+    ({ recordId, limit, offset }: z.infer<typeof paymentAllocations>) =>
+      respond(() =>
+        readRpc("codex_list_payment_allocations", {
+          p_record_id: recordId,
+          p_limit: limit,
+          p_offset: offset,
+        }),
+      ),
   );
 
   const storage = db.storage.from(feedBucket);
@@ -1752,7 +1885,6 @@ Deno.serve(async (request) => {
 
   async function feedAction(
     action:
-      | "delete_post"
       | "add_comment"
       | "edit_comment"
       | "delete_comment"
@@ -1770,18 +1902,6 @@ Deno.serve(async (request) => {
       p_option_ids: options.optionIds ?? null,
     });
   }
-
-  server.registerTool(
-    "delete_post",
-    {
-      title: "Удалить публикацию",
-      description: "Удаляет публикацию из ленты CRM.",
-      inputSchema: { postId, requestId },
-      annotations: { ...feedWrite, destructiveHint: true },
-    },
-    ({ postId, requestId }: { postId: string; requestId: string }) =>
-      respond(() => feedAction("delete_post", postId, requestId)),
-  );
 
   const commentId = z.string().min(1).describe("id комментария из get_post");
   const commentBody = z.string().trim().min(1).max(5000);

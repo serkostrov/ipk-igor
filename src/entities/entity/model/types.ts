@@ -1093,6 +1093,14 @@ export type EntityTabRecordLink = {
   title: string | null;
 };
 
+/** A linked user inside a comment's text. */
+export type EntityTabRecordMention = {
+  userId: string;
+  /** Zero-based range in Unicode code points, with an exclusive end. */
+  start: number;
+  end: number;
+};
+
 /** Free-form entries on a `kind: "records"` tab (stored on the parent record). */
 export type EntityTabRecordEntry = {
   id: string;
@@ -1103,6 +1111,7 @@ export type EntityTabRecordEntry = {
   editedAt: string | null;
   attachments: EntityTabRecordAttachment[];
   links: EntityTabRecordLink[];
+  mentions?: EntityTabRecordMention[];
 };
 
 /** Folder/file entries on a `kind: "files"` tab (metadata on the parent record). */
@@ -1276,11 +1285,12 @@ export function parseEntityTabRecordEntries(
     const parsed = JSON.parse(raw) as unknown;
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .map((item) => {
+      .map((item): EntityTabRecordEntry | null => {
         if (!item || typeof item !== "object") return null;
         const record = item as Record<string, unknown>;
         const id = typeof record.id === "string" ? record.id.trim() : "";
-        const text = typeof record.text === "string" ? record.text.trim() : "";
+        const rawText = typeof record.text === "string" ? record.text : "";
+        const text = rawText.trim();
         const createdAt =
           typeof record.createdAt === "string" ? record.createdAt.trim() : "";
         if (!id || !createdAt) return null;
@@ -1306,12 +1316,59 @@ export function parseEntityTabRecordEntries(
           typeof record.editedAt === "string" && record.editedAt.trim()
             ? record.editedAt.trim()
             : null;
-        return { id, text, createdAt, authorId, editedAt, attachments, links };
+        const mentions = Array.isArray(record.mentions)
+          ? parseEntityTabRecordMentions(record.mentions, rawText)
+          : undefined;
+        return {
+          id,
+          text,
+          createdAt,
+          authorId,
+          editedAt,
+          attachments,
+          links,
+          mentions,
+        };
       })
       .filter((item): item is EntityTabRecordEntry => item != null);
   } catch {
     return [];
   }
+}
+
+function parseEntityTabRecordMentions(
+  mentions: unknown[],
+  rawText: string,
+): EntityTabRecordMention[] {
+  const text = Array.from(rawText.trim());
+  const leading = Array.from(
+    rawText.slice(0, rawText.length - rawText.trimStart().length),
+  ).length;
+  const result: EntityTabRecordMention[] = [];
+  for (const value of mentions) {
+    if (!value || typeof value !== "object") continue;
+    const { userId, start, end } = value as Record<string, unknown>;
+    if (
+      typeof userId !== "string" ||
+      !userId.trim() ||
+      typeof start !== "number" ||
+      !Number.isInteger(start) ||
+      typeof end !== "number" ||
+      !Number.isInteger(end)
+    )
+      continue;
+    const first = start - leading;
+    const last = end - leading;
+    if (
+      first < (result.at(-1)?.end ?? 0) ||
+      last <= first + 1 ||
+      last > text.length ||
+      text[first] !== "@"
+    )
+      continue;
+    result.push({ userId, start: first, end: last });
+  }
+  return result;
 }
 
 export function serializeEntityTabRecordEntries(
@@ -1328,6 +1385,7 @@ export function serializeEntityTabRecordEntries(
       };
       if (entry.attachments.length > 0) next.attachments = entry.attachments;
       if (entry.links.length > 0) next.links = entry.links;
+      if (entry.mentions?.length) next.mentions = entry.mentions;
       return next;
     }),
   );

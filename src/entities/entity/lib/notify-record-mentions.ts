@@ -1,6 +1,6 @@
 import { createNotification } from "@/entities/notification";
 import { richTextToPlainText } from "@/shared/lib/rich-text";
-import type { Entity } from "../model/types";
+import type { Entity, EntityTabRecordMention } from "../model/types";
 import {
   extractNewMentionedUserIds,
   listMentionableUsers,
@@ -12,6 +12,8 @@ export type NotifyRecordMentionsInput = {
   recordId: string;
   text: string;
   previousText?: string;
+  mentions?: readonly EntityTabRecordMention[];
+  previousMentions?: readonly EntityTabRecordMention[];
   /** Users-record id of the author — excluded from recipients. */
   authorId?: string | null;
   entityName?: string;
@@ -28,7 +30,13 @@ export async function notifyRecordMentions(
   const users = listMentionableUsers(input.entities);
   const plainText = richTextToPlainText(input.text);
   const previousPlain = richTextToPlainText(input.previousText ?? "");
-  const newIds = extractNewMentionedUserIds(previousPlain, plainText, users);
+  const newIds = extractNewMentionedUserIds(
+    previousPlain,
+    plainText,
+    users,
+    input.previousMentions,
+    input.mentions,
+  );
   if (newIds.length === 0) return;
 
   const authorId = input.authorId?.trim() || null;
