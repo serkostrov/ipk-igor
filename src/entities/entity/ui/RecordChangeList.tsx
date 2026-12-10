@@ -52,7 +52,7 @@ function ChangeValue({
     return (
       <span
         className={cn(
-          "max-w-[18rem] truncate",
+          "max-w-[min(18rem,100%)] truncate",
           previous ? "text-muted-foreground" : "font-medium text-foreground",
         )}
         title={text}
@@ -73,7 +73,7 @@ function ChangeValue({
           options={resolveEntityListFieldOptions(field, ctx.entities)}
           value={value}
           showColors
-          className={cn("max-w-[14rem]", previous && "opacity-60")}
+          className={cn("max-w-[min(14rem,100%)]", previous && "opacity-60")}
         />
       );
     }
@@ -88,7 +88,7 @@ function ChangeValue({
   return (
     <span
       className={cn(
-        "max-w-[18rem] truncate",
+        "max-w-[min(18rem,100%)] truncate",
         previous ? "text-muted-foreground" : "font-medium text-foreground",
       )}
       title={text}

@@ -15,7 +15,7 @@ function ChangeText({
   return (
     <span
       className={cn(
-        "max-w-[18rem] truncate",
+        "max-w-[min(18rem,100%)] truncate",
         previous ? "text-muted-foreground" : "font-medium text-foreground",
       )}
       title={value}

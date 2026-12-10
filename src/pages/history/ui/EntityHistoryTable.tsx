@@ -21,7 +21,10 @@ export function EntityHistoryTable({ query }: { query: EntityEventsQuery }) {
     useEntityEvents(query);
   return (
     <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs">
-      <Table className="table-fixed text-[13px]">
+      <Table
+        className="min-w-[820px] table-fixed text-[13px]"
+        containerClassName="overflow-visible"
+      >
         <colgroup>
           <col className="w-36" />
           <col className="w-44" />
@@ -42,7 +45,7 @@ export function EntityHistoryTable({ query }: { query: EntityEventsQuery }) {
           ) : (
             events.map((event) => (
               <TableRow key={event.id} className="border-border/60 align-top">
-                <TableCell className="px-3 py-2 text-muted-foreground tabular-nums">
+                <TableCell className="overflow-hidden px-3 py-2 text-muted-foreground tabular-nums">
                   {formatTimestampDisplay(event.createdAt)}
                 </TableCell>
                 <TableCell className="truncate px-3 py-2">
@@ -52,7 +55,7 @@ export function EntityHistoryTable({ query }: { query: EntityEventsQuery }) {
                 <TableCell className="truncate px-3 py-2 text-muted-foreground">
                   {event.entityName}
                 </TableCell>
-                <TableCell className="px-3 py-2 whitespace-normal">
+                <TableCell className="overflow-hidden px-3 py-2 whitespace-normal">
                   <EntityEventChanges event={event} />
                 </TableCell>
               </TableRow>
