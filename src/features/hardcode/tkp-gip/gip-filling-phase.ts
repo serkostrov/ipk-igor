@@ -204,6 +204,7 @@ registerBeforeAutomationStageSpawnHook(async (args) => {
     },
     authUserId: liveParent?.authUserId ?? null,
     createdBy: liveParent?.createdBy ?? null,
+    createdAt: liveParent?.createdAt ?? null,
     schemaVersion: liveParent?.schemaVersion ?? 1,
   };
 
@@ -255,6 +256,7 @@ registerAfterAutomationTaskCompleteHook(
           values,
           authUserId: null,
           createdBy: null,
+          createdAt: null,
           schemaVersion: 1,
         };
     await maybeEnsureDeptCalculationGipForParent({

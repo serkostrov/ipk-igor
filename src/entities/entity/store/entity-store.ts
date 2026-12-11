@@ -319,6 +319,7 @@ function hasRecentLocalStructureWrites() {
 function sameRecordContent(a: EntityRecord, b: EntityRecord) {
   if (a.authUserId !== b.authUserId) return false;
   if (a.createdBy !== b.createdBy) return false;
+  if (a.createdAt !== b.createdAt) return false;
   if (a.schemaVersion !== b.schemaVersion) return false;
   const keys = Object.keys(a.values);
   if (keys.length !== Object.keys(b.values).length) return false;
@@ -1261,6 +1262,7 @@ export function updateEntity(
       | "views"
       | "defaultView"
       | "labels"
+      | "createdAtSettings"
       | "recordColumns"
       | "recordsDisplay"
       | "tableParentFieldId"
@@ -2014,6 +2016,18 @@ export function setEntityKanbanShowFilters(entityId: string, enabled: boolean) {
     ...entity,
     kanbanShowFilters: enabled,
   }));
+}
+
+export function setEntityCreatedAtSettings(
+  entityId: string,
+  settings: Entity["createdAtSettings"],
+) {
+  mapEntity(entityId, (entity) =>
+    normalizeEntity({
+      ...entity,
+      createdAtSettings: settings,
+    }),
+  );
 }
 
 export function setEntityTableMassSelection(
@@ -3709,6 +3723,7 @@ async function insertRecord(
     values: withDefaults,
     authUserId: null,
     createdBy: currentAuthUserId,
+    createdAt: new Date().toISOString(),
     schemaVersion: normalizeEntitySchemaVersion(entity?.publishedVersion),
   });
 
@@ -3948,9 +3963,10 @@ export function appendEntityRecord(entityId: string, record: EntityRecord) {
         ),
       };
     }
+    // Prepend so unsaved/local creates match fetch order (newest first).
     return {
       ...entity,
-      records: [...entity.records, normalized],
+      records: [normalized, ...entity.records],
     };
   });
   return normalized;

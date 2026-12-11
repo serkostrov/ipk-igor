@@ -3,22 +3,23 @@
  * Prefer columns that exist before the RBAC migration (`created_by`)
  * and schema versioning (`schema_version`). Flags are independent — a DB
  * may have schema_version without created_by (or the reverse).
+ * `created_at` is baseline and always selected.
  */
 
 export const ENTITY_RECORD_SELECT =
-  "id, entity_id, field_values, auth_user_id, created_by, schema_version";
+  "id, entity_id, field_values, auth_user_id, created_by, created_at, schema_version";
 
 /** schema_version without created_by (RBAC migration not applied). */
 export const ENTITY_RECORD_SELECT_NO_CREATED_BY =
-  "id, entity_id, field_values, auth_user_id, schema_version";
+  "id, entity_id, field_values, auth_user_id, created_at, schema_version";
 
 /** With created_by, before schema_version migration. */
 export const ENTITY_RECORD_SELECT_NO_SCHEMA_VERSION =
-  "id, entity_id, field_values, auth_user_id, created_by";
+  "id, entity_id, field_values, auth_user_id, created_by, created_at";
 
 /** Pre-RBAC / pre-versioning schema. */
 export const ENTITY_RECORD_SELECT_LEGACY =
-  "id, entity_id, field_values, auth_user_id";
+  "id, entity_id, field_values, auth_user_id, created_at";
 
 const CAPABILITY_STORAGE_KEY = "ipk.entity_records.column_caps";
 

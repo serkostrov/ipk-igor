@@ -2692,6 +2692,7 @@ export function createEntityDraftRecord(
     values: clean,
     authUserId: null,
     createdBy: null,
+    createdAt: null,
     schemaVersion: 1,
   };
 }

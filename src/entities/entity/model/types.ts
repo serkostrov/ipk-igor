@@ -751,6 +751,8 @@ export type EntityRecord = {
   authUserId: string | null;
   /** Auth user who created the record (`entity_records.created_by`). */
   createdBy: string | null;
+  /** Record creation timestamp (`entity_records.created_at`, ISO). */
+  createdAt: string | null;
   /**
    * Published schema version this record was created on.
    * Never changes when newer versions are published.
@@ -837,6 +839,28 @@ export type EntityLabels = {
   };
 };
 
+/** Default prefix before the creation timestamp on the record page. */
+export const DEFAULT_ENTITY_CREATED_AT_LABEL = "Создано";
+
+/**
+ * Reserved browse-filter key for system creation time
+ * (`entity_records.created_at`, not a schema field).
+ */
+export const ENTITY_CREATED_AT_FILTER_ID = "__createdAt__";
+
+/** Per-entity controls for the system creation timestamp. */
+export type EntityCreatedAtSettings = {
+  /**
+   * Prefix of the stamp on the record page / filter label.
+   * Empty — {@link DEFAULT_ENTITY_CREATED_AT_LABEL}.
+   */
+  label: string;
+  /** Show the stamp at the bottom of the record page. Default on. */
+  showOnRecord: boolean;
+  /** Date-range filter on the entity browse page. Default off. */
+  showInFilters: boolean;
+};
+
 export type Entity = {
   id: string;
   name: string;
@@ -855,6 +879,11 @@ export type Entity = {
   defaultView: EntityBrowseView | null;
   /** Interface captions that differ from the common ones. */
   labels?: EntityLabels | null;
+  /**
+   * System creation timestamp on the record page / browse filters.
+   * Always present after normalize; optional on partial fixtures.
+   */
+  createdAtSettings?: EntityCreatedAtSettings | null;
   fields: EntityField[];
   /** Field shown in the compact header slot (next to title actions on the record page). */
   headerFieldId: string | null;
@@ -2882,6 +2911,42 @@ export function getEntityTimelineRowsLabel(
   entity: Pick<Entity, "labels">,
 ): string {
   return entity.labels?.timelineRows?.trim() || "Записи";
+}
+
+/** Resolve created-at settings with defaults (safe for partial entities). */
+export function resolveEntityCreatedAtSettings(
+  entity: Pick<Entity, "createdAtSettings">,
+): EntityCreatedAtSettings {
+  const raw = entity.createdAtSettings;
+  return {
+    label: typeof raw?.label === "string" ? raw.label.trim() : "",
+    showOnRecord: raw?.showOnRecord !== false,
+    showInFilters: raw?.showInFilters === true,
+  };
+}
+
+/** Prefix for the record-page stamp and the browse filter label. */
+export function getEntityCreatedAtLabel(
+  entity: Pick<Entity, "createdAtSettings">,
+): string {
+  return (
+    resolveEntityCreatedAtSettings(entity).label ||
+    DEFAULT_ENTITY_CREATED_AT_LABEL
+  );
+}
+
+/** Whether the creation stamp is shown on the record page. */
+export function isEntityCreatedAtVisibleOnRecord(
+  entity: Pick<Entity, "createdAtSettings">,
+): boolean {
+  return resolveEntityCreatedAtSettings(entity).showOnRecord;
+}
+
+/** Whether the creation-time filter is shown on the entity browse page. */
+export function isEntityCreatedAtFilterEnabled(
+  entity: Pick<Entity, "createdAtSettings">,
+): boolean {
+  return resolveEntityCreatedAtSettings(entity).showInFilters;
 }
 
 /** Title and description of the entity's record dialog in the given mode. */
