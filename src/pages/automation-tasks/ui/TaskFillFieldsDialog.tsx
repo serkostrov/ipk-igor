@@ -1124,6 +1124,7 @@ function TaskFillFieldsDialogBody({
                               }}
                               field={field}
                               className="text-sm text-foreground"
+                              onOpenRelation={onOpenRecord}
                             />
                           ),
                         }))}
@@ -1132,6 +1133,7 @@ function TaskFillFieldsDialogBody({
                         entityGroups={viewEntityLayout.groups}
                         entityEmpty={viewEntityLayout.empty}
                         ctx={previewContext}
+                        onOpenRelation={onOpenRecord}
                       />
                     ) : null}
 

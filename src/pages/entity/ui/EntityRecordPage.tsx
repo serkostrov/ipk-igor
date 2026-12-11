@@ -1523,6 +1523,13 @@ function EntityRecordContent({
         : withStagePayments;
     return scoped.filter((tab) => {
       if (!isEntityTabVisibleOnRecord(tab)) return false;
+      if (
+        isEntityTabWithLinkedEntity(tab) &&
+        tab.linkedEntityId &&
+        !canEntity(role, tab.linkedEntityId, "read")
+      ) {
+        return false;
+      }
       if (!isRoleConfigurableTab(tab)) return true;
       return canTab(role, entity.id, tab.id, "view");
     });
