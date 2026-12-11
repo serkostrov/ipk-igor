@@ -84,8 +84,10 @@ export {
 } from "./dept-calculations/model/assignee-records";
 export { isDeptCalculationFillTask } from "./dept-calculations/lib/assert-dept-calc-lines";
 export {
+  isDeptCalculationsHardReadOnly,
   isTkpDeptCalcInteractiveFillTask,
   resolveDeptCalcTabEditGrant,
+  roleCanEditDeptCalculations,
   type DeptCalcTabEditGrant,
 } from "./dept-calculations/lib/dept-calc-tab-edit-grant";
 

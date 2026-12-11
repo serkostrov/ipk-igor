@@ -807,7 +807,15 @@ function TaskFillFieldsDialogBody({
     if (!outcome) return "Не выбран результат";
 
     const outcomeAsk = getAutomationOutcomeAskFields(outcome);
-    const missing = outcome.fieldAccess.requiredFieldIds.filter((fieldId) => {
+    const completionRequiredIds = [
+      ...(templateAsk?.requiredFieldIds ?? []),
+      ...outcomeAsk.requiredFieldIds,
+    ];
+    const completionFieldAskOptions = {
+      ...(templateAsk?.fieldAskOptions ?? {}),
+      ...outcomeAsk.fieldAskOptions,
+    };
+    const missing = completionRequiredIds.filter((fieldId) => {
       const field = entity.fields.find((item) => item.id === fieldId);
       if (!field) return false;
       if (!record) return true;
@@ -817,11 +825,11 @@ function TaskFillFieldsDialogBody({
         values: mergedValues,
         recordId: record.id,
         relationGroupsMode:
-          outcomeAsk.fieldAskOptions[fieldId]?.relationGroupsMode ?? "full",
+          completionFieldAskOptions[fieldId]?.relationGroupsMode ?? "full",
       });
     });
     if (missing.length > 0) {
-      const labels = missing.map((fieldId) =>
+      const labels = [...new Set(missing)].map((fieldId) =>
         resolveEntityFieldLabel(entity.fields, fieldId),
       );
       return `Заполните обязательные поля: ${labels.join(", ")}`;
@@ -829,7 +837,17 @@ function TaskFillFieldsDialogBody({
     const relatedError = await validateRelatedAskRequired({
       triggerEntity: entity,
       entities,
-      fieldAccess: outcome.fieldAccess,
+      fieldAccess: {
+        ...outcome.fieldAccess,
+        relatedVisibleFields: [
+          ...(templateAsk?.relatedVisibleFields ?? []),
+          ...outcomeAsk.relatedVisibleFields,
+        ],
+        relatedRequiredIds: [
+          ...(templateAsk?.relatedRequiredIds ?? []),
+          ...outcomeAsk.relatedRequiredIds,
+        ],
+      },
       values: mergedValues,
       triggerRecordId: record?.id ?? task.recordId,
       assigneeUserId: task.assigneeUserId,

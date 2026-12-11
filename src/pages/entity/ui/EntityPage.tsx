@@ -71,8 +71,7 @@ import {
   DdsRegisterView,
   DdsReportView,
   isDeptCalculationsEntity,
-  isTkpDepartmentHeadRole,
-  isTkpDeptCalculationsBrowseOnlyRole,
+  isDeptCalculationsHardReadOnly,
   notifyPaymentCalendarDdsChanged,
   saveDdsCorrection,
   useDdsHiddenRecordIds,
@@ -198,8 +197,7 @@ export function EntityPage({
   const canCreateEntity = useCanEntity(entityId, "create");
   const canInvite = useCanInviteUsers();
   const canOpenEntitySettings = useCanSettingsTab("entities");
-  const deptCalcBrowseReadOnly =
-    isTkpDepartmentHeadRole(role) || isTkpDeptCalculationsBrowseOnlyRole(role);
+  const deptCalcBrowseReadOnly = isDeptCalculationsHardReadOnly(role, entityId);
   const canMutateRecord = useMemo(() => {
     if (!entity) return undefined;
     return (record: EntityRecord) =>
@@ -822,7 +820,7 @@ export function EntityPage({
           }}
           entity={currentEntity}
           record={editingRecord}
-          allowAccountPasswordReset={isUsersEntity}
+          allowAccountPasswordReset={isUsersEntity && canInvite}
           onOpenRelation={onOpenRelation}
           onSubmit={
             isUsersEntity && editingRecord
@@ -833,7 +831,7 @@ export function EntityPage({
                     values,
                   );
                   const password = meta.password?.trim() ?? "";
-                  if (password.length >= 6) {
+                  if (canInvite && password.length >= 6) {
                     await setSystemUserPassword(editingRecord.id, password);
                   }
                 }

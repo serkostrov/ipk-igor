@@ -329,12 +329,14 @@ export function canField(
     if (!field.view) return false;
     return mode === "edit" ? field.edit : true;
   }
-  // Create is on but the field matrix grants edit nowhere (stale «сбросить»
-  // or only view flags) — treat like «Все поля» for writable checks on
-  // missing ids so create dialogs are not empty. Explicit denials above win.
+  // Create-only roles with a stale matrix (no field grants edit) — treat
+  // missing ids like «Все поля» so create dialogs are not empty.
+  // Never apply this when `update` is on: that would reopen view-only fields
+  // (статус, юрлицо, …) for roles that explicitly denied every edit flag.
   if (
     mode === "edit" &&
     access.create &&
+    !access.update &&
     peers.length > 0 &&
     !peers.some((item) => item.edit)
   ) {

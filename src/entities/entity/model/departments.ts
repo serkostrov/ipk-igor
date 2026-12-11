@@ -263,27 +263,16 @@ export function collectUserDepartmentIds(
   return result;
 }
 
-/** Direct «Отдел», a department lookup, or a hop through «Коммерческая группа». */
-function entityHasExplicitDepartmentBinding(
+/**
+ * Direct «Отдел» or a hop through «Коммерческая группа».
+ * An empty structural binding stays empty (no manager escape for orphan leads).
+ */
+function entityHasStructuralDepartmentBinding(
   entity: Entity,
   departmentsEntityId: string,
   entities: readonly Entity[],
 ): boolean {
   if (getDepartmentLinkFields(entity, departmentsEntityId).length > 0) {
-    return true;
-  }
-  if (
-    entity.fields.some(
-      (field) =>
-        field.type === "lookup" &&
-        lookupResolvesToDepartments(
-          entity,
-          field,
-          entities,
-          departmentsEntityId,
-        ),
-    )
-  ) {
     return true;
   }
   for (const field of entity.fields) {
@@ -295,6 +284,24 @@ function entityHasExplicitDepartmentBinding(
     if (entityNameMatches(target, DEPARTMENT_HOP_ENTITY_KEYS)) return true;
   }
   return false;
+}
+
+/** Direct «Отдел», a department lookup, or a hop through «Коммерческая группа». */
+function entityHasExplicitDepartmentBinding(
+  entity: Entity,
+  departmentsEntityId: string,
+  entities: readonly Entity[],
+): boolean {
+  if (
+    entityHasStructuralDepartmentBinding(entity, departmentsEntityId, entities)
+  ) {
+    return true;
+  }
+  return entity.fields.some(
+    (field) =>
+      field.type === "lookup" &&
+      lookupResolvesToDepartments(entity, field, entities, departmentsEntityId),
+  );
 }
 
 /** Whether «Своего отдела» can apply (department field, lookup, or hop). */
@@ -776,10 +783,18 @@ export async function collectRecordDepartmentIds(
     }
   }
 
-  // Fallback: departments of the responsible user — only when the entity
-  // has no department field and no department lookup. Watchers and other
-  // people on the card do not pull the record into their department.
-  if (!explicitOnly && usersEntity) {
+  // Fallback: departments of the responsible user when there is no structural
+  // «Отдел» / «Коммерческая группа» binding. A department *lookup* alone
+  // (e.g. empty «Отдел менеджера» via «Лид») must not block this — otherwise
+  // the manager never sees their own card under department scope.
+  // Structural bindings that resolve stay authoritative; empty structural
+  // bindings stay empty (orphan leads without a group remain hidden).
+  const structuralBinding = entityHasStructuralDepartmentBinding(
+    entity,
+    departmentsEntity.id,
+    entities,
+  );
+  if (!structuralBinding && usersEntity) {
     const responsible = getUserLinkFields(entity).filter((field) => {
       const name = getEntityFieldDisplayName(field)
         .trim()

@@ -36,6 +36,7 @@ import {
   canViewRecordForLegalEntities,
   isAdminRole,
   useCanEntity,
+  useCanInviteUsers,
   canEntity,
   useCurrentRole,
   useDisplayValueContext,
@@ -1387,6 +1388,7 @@ function EntityRecordContent({
     isEntityTimeSessionsTab(tab),
   );
   const canUpdate = useCanEntity(entity.id, "update");
+  const canInvite = useCanInviteUsers();
   const role = useCurrentRole();
   const sessionUser = useSessionUser();
   const authUserId = sessionUser?.id ?? null;
@@ -1396,9 +1398,17 @@ function EntityRecordContent({
     currentUserRecordId,
     isAdmin: isAdminRole(role),
   });
+  const isUsersEntity = entity.systemKey === SYSTEM_ENTITY_KEY_USERS;
+  const allowAccountPasswordReset = isUsersEntity && canInvite;
+  const hasEditableFields = entity.fields.some((field) =>
+    canField(role, entity.id, field.id, "edit"),
+  );
   /** Host «Расчёты отделов» — edit only via lines / inline срок, never card dialog. */
   const canEditRecord =
-    canUpdate && !isDeptCalculationsEntity(entity) && mayEditAsSetter;
+    canUpdate &&
+    !isDeptCalculationsEntity(entity) &&
+    mayEditAsSetter &&
+    (hasEditableFields || allowAccountPasswordReset);
   const canDelete = useCanEntity(entity.id, "delete") && mayEditAsSetter;
   const canCreate = useCanEntity(entity.id, "create");
   const [editOpen, setEditOpen] = useState(false);
@@ -1448,7 +1458,6 @@ function EntityRecordContent({
       ),
     [deniedFieldTabIds, entity, pinnedFieldIds, role, valueContext, record],
   );
-  const isUsersEntity = entity.systemKey === SYSTEM_ENTITY_KEY_USERS;
   const primaryGroups = useMemo(
     () => resolvePrimaryEntityFieldGroups(allLayoutFields, entity.fieldGroups),
     [allLayoutFields, entity.fieldGroups],
@@ -1987,14 +1996,14 @@ function EntityRecordContent({
         onOpenChange={setEditOpen}
         entity={entity}
         record={record}
-        allowAccountPasswordReset={isUsersEntity}
+        allowAccountPasswordReset={allowAccountPasswordReset}
         onOpenRelation={onOpenRelation}
         onSubmit={
           isUsersEntity
             ? async (values, meta) => {
                 await updateEntityRecord(entity.id, record.id, values);
                 const password = meta.password?.trim() ?? "";
-                if (password.length >= 6) {
+                if (allowAccountPasswordReset && password.length >= 6) {
                   await setSystemUserPassword(record.id, password);
                 }
               }
