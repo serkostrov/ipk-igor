@@ -23,6 +23,7 @@ import {
   isTkpAnalysisEntity,
   isTkpDepartmentHeadRole,
   isTkpDeptCalculationsBrowseOnlyRole,
+  roleCanEditDeptCalculations,
   isTkpGipRole,
   isTkpLeadGipRole,
   resolveEditableDeptCalculationRecordIds,
@@ -74,12 +75,22 @@ export function TaskDeptCalculationsReviewPanel({
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
   const currentUserRecordId = useCurrentUserRecordId();
+  const deptEntity = useMemo(
+    () => entities.find((item) => isDeptCalculationsEntity(item)) ?? null,
+    [entities],
+  );
   const restrictToOwnDepartments =
     !forceShowAll && isTkpDepartmentHeadRole(role);
   const browseOnlyDeptCalcs = isTkpDeptCalculationsBrowseOnlyRole(role);
-  const forceLeadGip = !readOnly && isTkpLeadGipRole(role);
+  const aclCanEditDeptCalcs =
+    deptEntity != null && roleCanEditDeptCalculations(role, deptEntity.id);
+  const forceLeadGip =
+    !readOnly && !aclCanEditDeptCalcs && isTkpLeadGipRole(role);
   const forceShowAllDepartments =
-    forceShowAll || isTkpGipRole(role) || browseOnlyDeptCalcs;
+    forceShowAll ||
+    isTkpGipRole(role) ||
+    browseOnlyDeptCalcs ||
+    aclCanEditDeptCalcs;
 
   const softFillParent = useMemo(() => {
     if (!isTkpAnalysisEntity(parentEntity)) return null;
@@ -92,11 +103,6 @@ export function TaskDeptCalculationsReviewPanel({
       (id): id is string => Boolean(id),
     );
   }, [assigneeUserId, currentUserRecordId]);
-
-  const deptEntity = useMemo(
-    () => entities.find((item) => isDeptCalculationsEntity(item)) ?? null,
-    [entities],
-  );
 
   const recordsValue = useAsyncValue(async () => {
     if (!deptEntity || !softFillParent) return EMPTY_RECORDS;
@@ -128,9 +134,9 @@ export function TaskDeptCalculationsReviewPanel({
 
   const editableIdsValue = useAsyncValue(async () => {
     if (!deptEntity || !softFillParent) return new Set<string>();
-    if (readOnly || browseOnlyDeptCalcs) {
-      return new Set<string>();
-    }
+    if (readOnly) return new Set<string>();
+    if (aclCanEditDeptCalcs) return null;
+    if (browseOnlyDeptCalcs) return new Set<string>();
     return resolveEditableDeptCalculationRecordIds({
       entity: deptEntity,
       records,
@@ -142,6 +148,7 @@ export function TaskDeptCalculationsReviewPanel({
       forceLeadGip,
     });
   }, [
+    aclCanEditDeptCalcs,
     assigneeUserId,
     browseOnlyDeptCalcs,
     deptEntity,
@@ -156,9 +163,11 @@ export function TaskDeptCalculationsReviewPanel({
   const editableRecordIds =
     editableIdsValue.status === "ready"
       ? editableIdsValue.value
-      : browseOnlyDeptCalcs || restrictToOwnDepartments
-        ? new Set<string>()
-        : null;
+      : aclCanEditDeptCalcs
+        ? null
+        : browseOnlyDeptCalcs || restrictToOwnDepartments
+          ? new Set<string>()
+          : null;
 
   if (!deptEntity || !softFillParent) return null;
 

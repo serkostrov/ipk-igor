@@ -1,5 +1,6 @@
 import { getEntityRelationTargetId, parseEntityRelationIds } from "./field";
 import { getEntityRecordById } from "./record-queries";
+import { SYSTEM_USERS_ENTITY_ID } from "./system-entities";
 import type { Entity, EntityRecord } from "./types";
 
 const LEGAL_ENTITY_NAMES = ["Юрлица", "Юрлицо", "Юридические лица"] as const;
@@ -37,6 +38,15 @@ function entityById(
   return entities.find((item) => item.id === id);
 }
 
+/**
+ * People catalogs must not define a record’s юрлицо.
+ * Lead → Manager → User.Юрлицо would otherwise leak CIPK/SAPR visibility onto
+ * Riskoff (and every other) leads.
+ */
+function isLegalEntityHopBlocked(targetEntityId: string): boolean {
+  return targetEntityId === SYSTEM_USERS_ENTITY_ID;
+}
+
 /** Direct relation / belonging fields that target the Юрлица entity. */
 export function getLegalEntityLinkFields(
   entity: Pick<Entity, "fields">,
@@ -50,6 +60,7 @@ export function getLegalEntityLinkFields(
 /**
  * Whether this entity can be tied to a юрлицо — directly or via belonging /
  * a short relation hop to an entity that has a direct link.
+ * Never via Users (employer of a person ≠ юрлицо of the record).
  */
 export function entityCanLinkToLegalEntities(
   entity: Entity,
@@ -69,6 +80,7 @@ export function entityCanLinkToLegalEntities(
   for (const field of entity.fields) {
     const targetId = getEntityRelationTargetId(field);
     if (!targetId || targetId === legalEntitiesEntityId) continue;
+    if (isLegalEntityHopBlocked(targetId)) continue;
     // Prefer belonging and single relations — skip multi-user noise.
     if (field.type !== "belonging" && field.type !== "relation") continue;
     if (field.type === "relation" && field.relationMultiple) continue;
@@ -90,7 +102,9 @@ export function entityCanLinkToLegalEntities(
 }
 
 /**
- * Collect юрлицо record ids linked to this record (direct + short hops).
+ * Collect юрлицо record ids linked to this record.
+ * Entities with their own «Юрлицо» field use only that field (empty → none).
+ * Otherwise follow short hops, never through Users.
  */
 export async function collectRecordLegalEntityIds(
   entity: Entity,
@@ -106,17 +120,23 @@ export async function collectRecordLegalEntityIds(
 
   if (entity.id === legalEntitiesEntityId) return [record.id];
 
-  const found = new Set<string>();
-
-  for (const field of getLegalEntityLinkFields(entity, legalEntitiesEntityId)) {
-    for (const id of parseEntityRelationIds(record.values[field.id])) {
-      if (id) found.add(id);
+  const directFields = getLegalEntityLinkFields(entity, legalEntitiesEntityId);
+  if (directFields.length > 0) {
+    const found = new Set<string>();
+    for (const field of directFields) {
+      for (const id of parseEntityRelationIds(record.values[field.id])) {
+        if (id) found.add(id);
+      }
     }
+    return [...found];
   }
+
+  const found = new Set<string>();
 
   for (const field of entity.fields) {
     const targetId = getEntityRelationTargetId(field);
     if (!targetId || targetId === legalEntitiesEntityId) continue;
+    if (isLegalEntityHopBlocked(targetId)) continue;
     if (field.type !== "belonging" && field.type !== "relation") continue;
     if (field.type === "relation" && field.relationMultiple) continue;
     const target = entityById(entities, targetId);

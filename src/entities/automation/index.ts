@@ -165,6 +165,7 @@ export {
   emptyAutomationCanvasLayout,
   emptyAutomationConfig,
   emptyAutomationOutcomeFieldAccess,
+  mergeAutomationFieldAccessForCompletion,
   getStageTaskRelease,
   getStageTransitionPrimaryConditions,
   getStageTransitionPrimaryToOptionId,

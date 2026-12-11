@@ -499,6 +499,7 @@ export {
   isViewerProjectTaskSetter,
   viewerMayEditProjectTaskRecord,
 } from "./model/project-task-edit-policy";
+export { isOwnTabRecordsOnlyPatch } from "./model/tab-records-mutation";
 export {
   findParentVisibilityLinks,
   recordMatchesParentVisibility,

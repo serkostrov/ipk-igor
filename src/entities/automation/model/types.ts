@@ -198,6 +198,79 @@ export function emptyAutomationOutcomeFieldAccess(): AutomationOutcomeFieldAcces
   };
 }
 
+function uniqueIdList(ids: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const id of ids) {
+    const trimmed = id.trim();
+    if (!trimmed || seen.has(trimmed)) continue;
+    seen.add(trimmed);
+    result.push(trimmed);
+  }
+  return result;
+}
+
+function uniqueRelatedAskFields(
+  fields: readonly AutomationAskRelatedField[],
+): AutomationAskRelatedField[] {
+  const seen = new Set<string>();
+  const result: AutomationAskRelatedField[] = [];
+  for (const field of fields) {
+    if (seen.has(field.id)) continue;
+    seen.add(field.id);
+    result.push(field);
+  }
+  return result;
+}
+
+/**
+ * Template («ЗАПОЛНИТЬ») + outcome field access for completion checks.
+ * Required fields on the shared form must block every outcome button, not
+ * only outcomes that re-list them in their own `fieldAccess`.
+ */
+export function mergeAutomationFieldAccessForCompletion(
+  template: AutomationOutcomeFieldAccess | null | undefined,
+  outcome: AutomationOutcomeFieldAccess,
+): AutomationOutcomeFieldAccess {
+  const base = template ?? emptyAutomationOutcomeFieldAccess();
+  const relatedVisibleFields = uniqueRelatedAskFields([
+    ...base.relatedVisibleFields,
+    ...outcome.relatedVisibleFields,
+  ]);
+  const relatedVisibleIds = new Set(
+    relatedVisibleFields.map((item) => item.id),
+  );
+  return {
+    ...outcome,
+    requiredFieldIds: uniqueIdList([
+      ...base.requiredFieldIds,
+      ...outcome.requiredFieldIds,
+    ]),
+    visibleFieldIds: uniqueIdList([
+      ...base.visibleFieldIds,
+      ...outcome.visibleFieldIds,
+    ]),
+    requireAttachment: base.requireAttachment || outcome.requireAttachment,
+    relatedVisibleFields,
+    relatedRequiredIds: uniqueIdList([
+      ...base.relatedRequiredIds,
+      ...outcome.relatedRequiredIds,
+    ]).filter((id) => relatedVisibleIds.has(id)),
+    relatedCommentIds: uniqueIdList([
+      ...base.relatedCommentIds,
+      ...outcome.relatedCommentIds,
+    ]).filter((id) => relatedVisibleIds.has(id)),
+    relatedRecordIds: uniqueIdList([
+      ...base.relatedRecordIds,
+      ...outcome.relatedRecordIds,
+    ]).filter((id) => relatedVisibleIds.has(id)),
+    fieldAskOptions: {
+      ...base.fieldAskOptions,
+      ...outcome.fieldAskOptions,
+    },
+  };
+}
+
 function normalizeRelationGroupsAskMode(
   value: unknown,
 ): AutomationRelationGroupsAskMode | undefined {

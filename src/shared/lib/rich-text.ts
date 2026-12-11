@@ -113,8 +113,9 @@ export function sanitizeRichTextHtml(value: string): string {
 /** Shared prose classes for editor surface and read-only render. */
 export const RICH_TEXT_PROSE_CLASS =
   "rich-text-prose text-sm leading-relaxed break-words " +
-  "[&_p]:my-0 [&_p+p]:mt-2 " +
+  // First-line indent («красная строка») for each paragraph; wrap lines stay flush.
+  "[&_p]:my-0 [&_p]:indent-[1.5em] " +
   "[&_ul]:my-2 [&_ul]:list-disc [&_ul]:pl-5 " +
   "[&_ol]:my-2 [&_ol]:list-decimal [&_ol]:pl-5 " +
-  "[&_li]:my-0.5 [&_li>p]:my-0 " +
+  "[&_li]:my-0.5 [&_li>p]:my-0 [&_li>p]:indent-0 " +
   "[&_strong]:font-semibold [&_b]:font-semibold";

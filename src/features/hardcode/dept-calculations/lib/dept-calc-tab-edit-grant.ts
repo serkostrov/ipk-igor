@@ -1,11 +1,17 @@
 /**
  * Edit grant for «Расчёты отделов» on the TKP record tab.
- * Same rules as the fill automation task: +Строка / edit only while the
- * viewer has a pending «Заполнить разбор…» (dept head) or GIP fill task
- * on this record — never for browse-only roles.
+ *
+ * Priority:
+ * 1. Admin — full edit.
+ * 2. Role matrix `update` on the dept-calc entity — correction mode (no task
+ *    required). Dept heads stay scoped to their departments; GIP / chief /
+ *    browse-class roles with update may edit every visible row (including the
+ *    GIP department).
+ * 3. Pending fill task (dept head or GIP fill) — same as the assignment form.
+ * 4. Otherwise view-only (including name-based browse-only roles).
  */
 
-import { isAdminRole, type Role } from "@/entities/access";
+import { canEntity, isAdminRole, type Role } from "@/entities/access";
 import type { AutomationTask } from "@/entities/automation";
 import {
   resolveEditableDeptCalculationRecordIds,
@@ -16,12 +22,13 @@ import { isTkpGipFillAutomationTask } from "@/features/hardcode/tkp-review/lib/a
 import {
   isTkpDepartmentHeadRole,
   isTkpDeptCalculationsBrowseOnlyRole,
+  isTkpGipRole,
   isTkpLeadGipRole,
 } from "@/features/hardcode/tkp-review/model/visibility";
 import { isDeptCalculationFillTask } from "./assert-dept-calc-lines";
 
 export type DeptCalcTabEditGrant = {
-  /** `null` = every row editable (admin). Empty set = view only. */
+  /** `null` = every row editable (admin / ACL correction). Empty set = view only. */
   editableRecordIds: ReadonlySet<string> | null;
   /**
    * Match task-form line dialog: bypass field ACL so work-templates
@@ -38,6 +45,12 @@ const VIEW_ONLY: DeptCalcTabEditGrant = {
 const ADMIN_FULL: DeptCalcTabEditGrant = {
   editableRecordIds: null,
   taskWriteParity: false,
+};
+
+const ACL_FULL: DeptCalcTabEditGrant = {
+  editableRecordIds: null,
+  // Line dialogs / templates must work like in the fill task.
+  taskWriteParity: true,
 };
 
 /** Interactive fill tasks that own the dept-calc table UX. */
@@ -72,6 +85,31 @@ function taskAssignedToViewer(
 }
 
 /**
+ * True when the role matrix grants write on «Расчёты отделов».
+ * Name-based browse-only defaults must not override an explicit `update`.
+ */
+export function roleCanEditDeptCalculations(
+  role: Role | null | undefined,
+  deptEntityId: string,
+): boolean {
+  return canEntity(role, deptEntityId, "update");
+}
+
+/**
+ * Hard read-only chrome (no +Строка / inline edit) for dept-calc surfaces.
+ * Skipped when the role matrix grants `update`.
+ */
+export function isDeptCalculationsHardReadOnly(
+  role: Role | null | undefined,
+  deptEntityId: string,
+): boolean {
+  if (roleCanEditDeptCalculations(role, deptEntityId)) return false;
+  return (
+    isTkpDepartmentHeadRole(role) || isTkpDeptCalculationsBrowseOnlyRole(role)
+  );
+}
+
+/**
  * Resolve which dept-calc host rows the viewer may edit on the TKP tab.
  * Pass only pending/returned tasks for this TKP record.
  */
@@ -95,6 +133,30 @@ export async function resolveDeptCalcTabEditGrant(options: {
   } = options;
 
   if (isAdminRole(role)) return ADMIN_FULL;
+
+  // Explicit Role Editor «Изменение» — correction without a fill task.
+  // GIP / chief engineer / GD with update may edit every visible row,
+  // including the GIP department («своего в том числе»).
+  if (roleCanEditDeptCalculations(role, deptEntity.id)) {
+    const restrictToOwnDepartments =
+      isTkpDepartmentHeadRole(role) &&
+      !isTkpLeadGipRole(role) &&
+      !isTkpGipRole(role) &&
+      !isTkpDeptCalculationsBrowseOnlyRole(role);
+    if (!restrictToOwnDepartments) return ACL_FULL;
+
+    const editableRecordIds = await resolveEditableDeptCalculationRecordIds({
+      entity: deptEntity,
+      records,
+      entities,
+      assigneeUserIds: viewerUserIds,
+      leadParent,
+      restrictToOwnDepartments: true,
+      forceLeadGip: false,
+    });
+    return { editableRecordIds, taskWriteParity: true };
+  }
+
   if (isTkpDeptCalculationsBrowseOnlyRole(role)) return VIEW_ONLY;
 
   const fillTask = openTasks.find(

@@ -94,6 +94,7 @@ import {
   type EntityRecordSortDirection,
 } from "@/entities/entity";
 import {
+  canField,
   readVisibleEntityRecords,
   useCanEntity,
   useCurrentRole,
@@ -108,8 +109,8 @@ import {
 import { getSessionUser } from "@/entities/session";
 import {
   isDeptCalculationsEntity,
+  isDeptCalculationsHardReadOnly,
   isTkpDepartmentHeadRole,
-  isTkpDeptCalculationsBrowseOnlyRole,
   resolveDdsAmountToneClass,
 } from "@/features/hardcode";
 import {
@@ -339,7 +340,7 @@ function DeptCalculationsEntityTableView({
   const { entities } = useEntityConfig();
   const currentUserRecordId = useCurrentUserRecordId();
   const needsFilter = isTkpDepartmentHeadRole(role);
-  const browseOnly = isTkpDeptCalculationsBrowseOnlyRole(role);
+  const hardReadOnly = isDeptCalculationsHardReadOnly(role, entity.id);
   const filtered = useAsyncValue(() => {
     if (!needsFilter) return Promise.resolve(records);
     const sessionId = getSessionUser()?.id ?? null;
@@ -362,10 +363,9 @@ function DeptCalculationsEntityTableView({
       : EMPTY_DEPT_CALCULATION_RECORDS
     : records;
 
-  // Heads / browse-only roles: read-only here; heads fill in the task.
-  // Admin keeps full edit (`null`). Host-row pencil is never shown.
-  const readOnlyBrowse = needsFilter || browseOnly;
-  const editableRecordIds = readOnlyBrowse ? new Set<string>() : null;
+  // Heads / browse-only defaults: read-only unless Role Editor grants update.
+  // Admin / ACL correction keeps full edit (`null`). Host-row pencil is never shown.
+  const editableRecordIds = hardReadOnly ? new Set<string>() : null;
 
   return (
     <DeptCalculationsView
@@ -1854,10 +1854,28 @@ function EntityTableViewInner({
                                     >
                                       <Switch
                                         checked={raw === "true"}
+                                        disabled={
+                                          !canField(
+                                            role,
+                                            entity.id,
+                                            field.id,
+                                            "edit",
+                                          )
+                                        }
                                         aria-label={getEntityFieldDisplayName(
                                           field,
                                         )}
                                         onCheckedChange={(checked) => {
+                                          if (
+                                            !canField(
+                                              role,
+                                              entity.id,
+                                              field.id,
+                                              "edit",
+                                            )
+                                          ) {
+                                            return;
+                                          }
                                           const values = applyEntityFieldValue(
                                             entity,
                                             record.values,
@@ -1865,7 +1883,7 @@ function EntityTableViewInner({
                                             checked ? "true" : "false",
                                             entities,
                                           );
-                                          updateEntityRecord(
+                                          void updateEntityRecord(
                                             entity.id,
                                             record.id,
                                             values,
@@ -1875,7 +1893,13 @@ function EntityTableViewInner({
                                     </div>
                                   ) : field.type === "list" &&
                                     listPresentation &&
-                                    !listPresentation.listFixed ? (
+                                    !listPresentation.listFixed &&
+                                    canField(
+                                      role,
+                                      entity.id,
+                                      field.id,
+                                      "edit",
+                                    ) ? (
                                     <div
                                       className="w-full min-w-0"
                                       onClick={(event) =>

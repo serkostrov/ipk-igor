@@ -131,8 +131,9 @@ import {
   isDeptCalculationsEntity,
   isTkpAnalysisEntity,
   isTkpDepartmentHeadRole,
-  isTkpDeptCalculationsBrowseOnlyRole,
+  isDeptCalculationsHardReadOnly,
   resolveDeptCalcTabEditGrant,
+  roleCanEditDeptCalculations,
   type DeptCalcTabEditGrant,
   type PlanLinkItem,
   TkpReviewHardcodeSlot,
@@ -2251,9 +2252,21 @@ export function RecordEntityTabPanel({
   const canDelete = canEntity(role, linkedEntity.id, "delete");
   const currentUserRecordId = useCurrentUserRecordId();
   const restrictDeptToOwn = isTkpDepartmentHeadRole(role);
-  const browseOnlyDeptCalcs = isTkpDeptCalculationsBrowseOnlyRole(role);
+  const deptCalcHardReadOnly =
+    isDeptCalculationsEntity(linkedEntity) &&
+    isDeptCalculationsHardReadOnly(role, linkedEntity.id);
+  /**
+   * Host TKP is often view-only for GIP/chief while «Расчёты отделов» may
+   * still allow correction when Role Editor grants linked `update`.
+   */
+  const hostBlocksLinkedEdit =
+    readOnly &&
+    !(
+      isDeptCalculationsEntity(linkedEntity) &&
+      roleCanEditDeptCalculations(role, linkedEntity.id)
+    );
   /** Parent may force read-only (task preview); ACL update gates edit/delete. */
-  const canEditLinked = !readOnly && canUpdate;
+  const canEditLinked = !hostBlocksLinkedEdit && canUpdate;
   const canMutateLinkedRecord = (record: EntityRecord) =>
     canEditLinked &&
     viewerMayEditProjectTaskRecord(linkedEntity, record, {
@@ -2261,17 +2274,17 @@ export function RecordEntityTabPanel({
       currentUserRecordId,
       isAdmin: isAdminRole(role),
     });
-  /** Dept-calc table: approve/browse roles must not add rows even if ACL drifts. */
+  /**
+   * Dept-calc table: name-based browse/head defaults stay add-locked unless
+   * Role Editor grants `update` (correction mode).
+   */
   const canAddLinked =
-    !readOnly &&
+    !hostBlocksLinkedEdit &&
     canCreate &&
     !tab.disableCreate &&
-    !(
-      isDeptCalculationsEntity(linkedEntity) &&
-      (browseOnlyDeptCalcs || restrictDeptToOwn)
-    );
+    !deptCalcHardReadOnly;
   /** View-only chrome when neither create nor update is allowed. */
-  const viewOnlyChrome = readOnly || (!canUpdate && !canCreate);
+  const viewOnlyChrome = hostBlocksLinkedEdit || (!canUpdate && !canCreate);
   const parentLinkFieldId =
     resolveLinkedTabParentLinkFieldId(tab, linkedEntity, parentEntityId) ??
     tab.parentLinkFieldId;
@@ -2644,7 +2657,7 @@ export function RecordEntityTabPanel({
       if (!isDeptCalculationsEntity(linkedEntity)) {
         return { editableRecordIds: null, taskWriteParity: false };
       }
-      if (readOnly) {
+      if (readOnly && !roleCanEditDeptCalculations(role, linkedEntity.id)) {
         return { editableRecordIds: new Set(), taskWriteParity: false };
       }
       const openTasks: AutomationTask[] = await fetchAutomationTasks({
@@ -2777,8 +2790,10 @@ export function RecordEntityTabPanel({
               entity={linkedEntity}
               records={records}
               leadParent={deptCalcLeadParent}
-              editableRecordIds={readOnly ? new Set() : editableDeptRecordIds}
-              taskWriteParity={!readOnly && deptCalcTaskWriteParity}
+              editableRecordIds={
+                hostBlocksLinkedEdit ? new Set() : editableDeptRecordIds
+              }
+              taskWriteParity={!hostBlocksLinkedEdit && deptCalcTaskWriteParity}
             />
           </div>
         ) : (

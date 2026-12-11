@@ -374,6 +374,7 @@ function NoteItem({
   entityId,
   recordId,
   tabId,
+  canManage,
   onSave,
   onRemove,
 }: {
@@ -383,8 +384,10 @@ function NoteItem({
   entityId: string;
   recordId: string;
   tabId: string;
+  /** Author (or moderator) may edit / delete this note. */
+  canManage: boolean;
   onSave: (payload: NoteDraftPayload) => Promise<void>;
-  onRemove: () => void;
+  onRemove: () => Promise<void>;
 }) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [editing, setEditing] = useState(false);
@@ -395,6 +398,7 @@ function NoteItem({
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [removedPaths, setRemovedPaths] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const draft = { text, attachments, links };
   const canSave = noteHasContent(draft) && !busy;
@@ -410,8 +414,9 @@ function NoteItem({
   }
 
   async function save() {
-    if (!canSave) return;
+    if (!canSave || !canManage) return;
     setBusy(true);
+    setError(null);
     try {
       const uploaded = await uploadPendingFiles({
         entityId,
@@ -437,6 +442,25 @@ function NoteItem({
       setPending([]);
       setRemovedPaths([]);
       setEditing(false);
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось сохранить запись",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function remove() {
+    if (!canManage || busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await onRemove();
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось удалить запись",
+      );
     } finally {
       setBusy(false);
     }
@@ -470,7 +494,7 @@ function NoteItem({
                 {entry.editedAt ? " · изменено" : ""}
               </span>
             </p>
-            {editing ? null : (
+            {editing || !canManage ? null : (
               <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover/note:opacity-100 focus-within:opacity-100">
                 <Button
                   type="button"
@@ -485,6 +509,7 @@ function NoteItem({
                     setLinks(entry.links);
                     setPending([]);
                     setRemovedPaths([]);
+                    setError(null);
                     setEditing(true);
                   }}
                 >
@@ -496,7 +521,8 @@ function NoteItem({
                   size="icon-xs"
                   className="text-muted-foreground hover:text-destructive"
                   aria-label="Удалить запись"
-                  onClick={onRemove}
+                  disabled={busy}
+                  onClick={() => void remove()}
                 >
                   <Trash2 className="size-3.5" />
                 </Button>
@@ -543,6 +569,9 @@ function NoteItem({
                   )
                 }
               />
+              {error ? (
+                <p className="text-xs text-destructive">{error}</p>
+              ) : null}
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-0.5">
                   <Button
@@ -617,6 +646,9 @@ function NoteItem({
                 links={entry.links}
                 onOpenAttachment={setViewerId}
               />
+              {error ? (
+                <p className="text-xs text-destructive">{error}</p>
+              ) : null}
             </div>
           )}
         </div>
@@ -704,9 +736,20 @@ export function RecordNotesEditor({
           entityName: entity.name,
         });
       }
+    } catch (err: unknown) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось сохранить запись",
+      );
+      throw err;
     } finally {
       setBusy(false);
     }
+  }
+
+  function canManageEntry(entry: EntityTabRecordEntry) {
+    const viewerId = currentUserRecordId?.trim() ?? "";
+    if (!viewerId) return false;
+    return entry.authorId === viewerId;
   }
 
   async function handleSave() {
@@ -810,8 +853,9 @@ export function RecordNotesEditor({
               recordId={record.id}
               tabId={tab.id}
               authorName={getSystemUserName(entities, entry.authorId)}
+              canManage={canManageEntry(entry)}
               onSave={(payload) => handleEdit(entry.id, payload)}
-              onRemove={() => void handleRemove(entry.id)}
+              onRemove={() => handleRemove(entry.id)}
             />
           ))}
           {rest > 0 ? (

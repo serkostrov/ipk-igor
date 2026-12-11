@@ -32,7 +32,11 @@ import {
   type EntityRecord,
   type EntityValueContext,
 } from "@/entities/entity";
-import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
+import {
+  canField,
+  useCurrentRole,
+  useDisplayValueContext,
+} from "@/entities/access";
 import {
   applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
@@ -591,6 +595,7 @@ export function EntityKanbanView({
     : [];
   async function moveRecord(recordId: string, toColumnId: string) {
     if (!groupField) return;
+    if (!canField(role, entity.id, groupField.id, "edit")) return;
     const record = await getEntityRecordById(entity, recordId);
     if (!record) return;
 
@@ -606,7 +611,6 @@ export function EntityKanbanView({
       return;
     }
     void updateEntityRecord(entity.id, recordId, {
-      ...record.values,
       [groupField.id]: nextValue,
     });
   }
