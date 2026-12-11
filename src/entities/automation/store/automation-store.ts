@@ -11,6 +11,10 @@ import {
   upsertAutomationTemplate,
 } from "../api/automation-config-api";
 import { purgeFieldFromAutomationConfig } from "../lib/purge-field-from-config";
+import type {
+  AutomationImportProcessPlan,
+  AutomationImportSyncMode,
+} from "../lib/automation-bundle";
 import {
   emptyAutomationConfig,
   normalizeAutomationTaskTemplate,
@@ -297,4 +301,107 @@ export async function purgeFieldFromAutomations(
       return rule ? upsertAutomationNotificationRule(rule) : Promise.resolve();
     }),
   ]);
+}
+
+export type ApplyAutomationImportResult = {
+  appliedProcesses: number;
+  appliedScenarios: number;
+  appliedTemplates: number;
+  appliedRules: number;
+  removedTemplates: number;
+};
+
+/**
+ * Persist validated automation import plans to Supabase first (strict FK order),
+ * then refresh the local store from the database.
+ */
+export async function applyAutomationImportPlan(input: {
+  plans: readonly AutomationImportProcessPlan[];
+  syncMode: AutomationImportSyncMode;
+}): Promise<ApplyAutomationImportResult> {
+  const validPlans = input.plans.filter((plan) => !plan.hasErrors);
+  if (validPlans.length === 0) {
+    return {
+      appliedProcesses: 0,
+      appliedScenarios: 0,
+      appliedTemplates: 0,
+      appliedRules: 0,
+      removedTemplates: 0,
+    };
+  }
+
+  const processesToSave = validPlans.map((plan) => plan.process);
+  const scenariosToSave = validPlans.flatMap((plan) => plan.scenarios);
+  const templatesToSave = validPlans.flatMap((plan) => plan.templates);
+  const rulesToSave = validPlans.flatMap((plan) => plan.notificationRules);
+
+  const removedTemplateIds =
+    input.syncMode === "replace"
+      ? [...new Set(validPlans.flatMap((plan) => plan.removedTemplateIds))]
+      : [];
+  const removedRuleIds =
+    input.syncMode === "replace"
+      ? [...new Set(validPlans.flatMap((plan) => plan.removedRuleIds))]
+      : [];
+
+  if (isSupabaseConfigured) {
+    for (const process of processesToSave) {
+      await upsertAutomationProcess(process);
+    }
+    for (const scenario of scenariosToSave) {
+      await upsertAutomationScenario(scenario);
+    }
+    for (const template of templatesToSave) {
+      const normalized = normalizeAutomationTaskTemplate(template);
+      if (normalized) await upsertAutomationTemplate(normalized);
+    }
+    for (const rule of rulesToSave) {
+      await upsertAutomationNotificationRule(rule);
+    }
+    for (const ruleId of removedRuleIds) {
+      await deleteAutomationNotificationRule(ruleId);
+    }
+    for (const templateId of removedTemplateIds) {
+      await deleteAutomationTemplate(templateId);
+    }
+    await reloadAutomationConfig();
+  } else {
+    const mergeById = <T extends { id: string }>(
+      existing: readonly T[],
+      incoming: readonly T[],
+      removedIds: ReadonlySet<string>,
+    ): T[] => {
+      const map = new Map<string, T>();
+      for (const item of existing) {
+        if (!removedIds.has(item.id)) map.set(item.id, item);
+      }
+      for (const item of incoming) {
+        map.set(item.id, item);
+      }
+      return [...map.values()];
+    };
+
+    replaceConfig({
+      processes: mergeById(config.processes, processesToSave, new Set()),
+      scenarios: mergeById(config.scenarios, scenariosToSave, new Set()),
+      templates: mergeById(
+        config.templates,
+        templatesToSave,
+        new Set(removedTemplateIds),
+      ),
+      notificationRules: mergeById(
+        config.notificationRules,
+        rulesToSave,
+        new Set(removedRuleIds),
+      ),
+    });
+  }
+
+  return {
+    appliedProcesses: processesToSave.length,
+    appliedScenarios: scenariosToSave.length,
+    appliedTemplates: templatesToSave.length,
+    appliedRules: rulesToSave.length,
+    removedTemplates: removedTemplateIds.length,
+  };
 }
