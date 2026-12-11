@@ -30,6 +30,7 @@ type EntityRecordRow = {
   field_values: unknown;
   auth_user_id: string | null;
   created_by?: string | null;
+  created_at?: string | null;
 };
 
 function parseFieldValues(value: unknown): Record<string, string> {
@@ -52,6 +53,10 @@ function rowToRecord(row: EntityRecordRow): EntityRecord {
     createdBy:
       typeof row.created_by === "string" && row.created_by.trim().length > 0
         ? row.created_by.trim()
+        : null,
+    createdAt:
+      typeof row.created_at === "string" && row.created_at.trim().length > 0
+        ? row.created_at.trim()
         : null,
     schemaVersion: 1,
   });

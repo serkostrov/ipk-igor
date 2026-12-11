@@ -858,11 +858,16 @@ export function normalizeEntityRecord(record: EntityRecord): EntityRecord {
     typeof record.createdBy === "string" && record.createdBy.trim().length > 0
       ? record.createdBy.trim()
       : null;
+  const createdAt =
+    typeof record.createdAt === "string" && record.createdAt.trim().length > 0
+      ? record.createdAt.trim()
+      : null;
   return {
     id: record.id,
     values,
     authUserId,
     createdBy,
+    createdAt,
     schemaVersion: normalizeEntitySchemaVersion(
       (record as { schemaVersion?: unknown }).schemaVersion,
     ),

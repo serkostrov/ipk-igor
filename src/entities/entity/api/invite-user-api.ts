@@ -24,6 +24,7 @@ type InviteUserResponse = {
   field_values: unknown;
   auth_user_id: string | null;
   created_by?: string | null;
+  created_at?: string | null;
   error?: string;
 };
 
@@ -48,6 +49,10 @@ function toRecord(data: InviteUserResponse): EntityRecord {
       typeof data.created_by === "string" && data.created_by.trim().length > 0
         ? data.created_by.trim()
         : null,
+    createdAt:
+      typeof data.created_at === "string" && data.created_at.trim().length > 0
+        ? data.created_at.trim()
+        : new Date().toISOString(),
     schemaVersion: 1,
   });
 }

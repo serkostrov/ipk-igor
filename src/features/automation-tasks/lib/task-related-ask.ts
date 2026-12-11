@@ -920,6 +920,7 @@ export async function validateRelatedAskRequired(options: {
             values,
             authUserId: null,
             createdBy: null,
+            createdAt: null,
             schemaVersion: 0,
           },
         } as const);

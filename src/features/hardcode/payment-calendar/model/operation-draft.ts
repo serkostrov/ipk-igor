@@ -21,6 +21,7 @@ export function readDdsOperationFromValues(
       values,
       authUserId: null,
       createdBy: null,
+      createdAt: null,
       schemaVersion: 1,
     }) ?? null
   );

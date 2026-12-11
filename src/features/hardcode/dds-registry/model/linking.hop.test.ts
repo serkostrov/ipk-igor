@@ -244,7 +244,14 @@ function catalogRecord(
   id: string,
   values: Record<string, string>,
 ): EntityRecord {
-  return { id, values, authUserId: null, createdBy: null, schemaVersion: 1 };
+  return {
+    id,
+    values,
+    authUserId: null,
+    createdBy: null,
+    createdAt: null,
+    schemaVersion: 1,
+  };
 }
 
 function assert(condition: boolean, message: string) {

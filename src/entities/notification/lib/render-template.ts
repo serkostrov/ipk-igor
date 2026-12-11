@@ -40,6 +40,7 @@ export function renderNotificationTemplate(
           ),
           authUserId: null as string | null,
           createdBy: null as string | null,
+          createdAt: null as string | null,
           schemaVersion: 1,
         }
       : null;
