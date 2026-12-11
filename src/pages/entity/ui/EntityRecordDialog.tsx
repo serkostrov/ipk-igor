@@ -175,6 +175,7 @@ function canSubmitRecord(
   values: Record<string, string>,
   ctx: EntityValueContext,
   recordId: string,
+  requireCreateUpload = true,
 ) {
   const draft = createEntityDraftRecord(values, recordId);
   const fieldsOk = fields.every((field) => {
@@ -210,6 +211,8 @@ function canSubmitRecord(
     return raw.trim().length > 0;
   });
   if (!fieldsOk) return false;
+  // Upload UI / __tab_files__ seeding are create-only — do not gate edit.
+  if (!requireCreateUpload) return true;
   if (!entity.createUpload?.required) return true;
   return !entityFilesUploadTargetBlocks(entity, values, entity.createUpload);
 }
@@ -463,6 +466,7 @@ function EntityRecordForm({
       displayValues,
       valueContext,
       draftRecordId,
+      !isEdit,
     ) &&
     (!needsPassword || password.length >= 6) &&
     (!showPasswordField ||
