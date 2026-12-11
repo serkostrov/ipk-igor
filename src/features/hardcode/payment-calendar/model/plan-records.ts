@@ -57,6 +57,7 @@ export function createPlanRecordFactory(
       values,
       authUserId: null,
       createdBy: null,
+      createdAt: null,
       schemaVersion: 1,
     };
   };

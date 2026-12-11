@@ -4,7 +4,10 @@ import {
   nowTimeHHmm,
   todayIsoDate,
 } from "@/shared/lib/business-days";
-import { formatDateDisplay } from "@/shared/lib/format-date";
+import {
+  formatDateDisplay,
+  formatTimestampDisplay,
+} from "@/shared/lib/format-date";
 import type { EntityCondition, EntityValueKind } from "./condition";
 import { getEntityDeadlineState } from "./deadline";
 import {
@@ -825,6 +828,8 @@ export function isEntityComputedAutoValueEmpty(
       );
     case "relatedTimeHours":
       return getRelatedTimeHoursResult(ctx, entity, record, field) == null;
+    case "createdAt":
+      return !(record.createdAt?.trim() ?? "");
     case "numberSum": {
       const ids = normalizeEntitySumFieldIds(field.sumFieldIds);
       return !ids.some((id) => (record.values[id] ?? "").trim().length > 0);
@@ -1148,6 +1153,7 @@ export function getEntityFieldValueKind(
     case "formula":
       return getEntityFormulaResultType(field) === "date" ? "date" : "number";
     case "datetime":
+    case "createdAt":
       return "date";
     case "period":
       return "date";
@@ -1607,6 +1613,10 @@ export function getRecordFieldFormulaValue(
       return record.values[field.id] === "true";
     case "datetime":
       return coerceEntityDatetimeDate(record.values[field.id]);
+    case "createdAt": {
+      const raw = record.createdAt?.trim() ?? "";
+      return raw || null;
+    }
     case "period": {
       const period = parseEntityPeriod(record.values[field.id]);
       return period ? `${period.start}/${period.end}` : null;
@@ -2225,6 +2235,10 @@ export function formatRecordFieldValue(
       }
       return formatManualNumberDisplay(field, record, field.decimals);
     }
+    case "createdAt": {
+      const raw = record.createdAt?.trim() ?? "";
+      return raw ? formatTimestampDisplay(raw) : "—";
+    }
     case "lookup": {
       const parts = resolveRecordFieldCells(ctx, entity, record, field)
         .map((cell) =>
@@ -2374,6 +2388,12 @@ export function getRecordFieldSortValue(
   record: EntityRecord,
   field: EntityField,
 ): number | string | null {
+  if (field.type === "createdAt") {
+    const raw = record.createdAt?.trim() ?? "";
+    if (!raw) return null;
+    const ms = Date.parse(raw);
+    return Number.isFinite(ms) ? ms : raw;
+  }
   const kind = getEntityFieldValueKind(entity, field, ctx.entities);
   if (kind === "number")
     return getRecordFieldNumber(ctx, entity, record, field);
@@ -2692,6 +2712,7 @@ export function createEntityDraftRecord(
     values: clean,
     authUserId: null,
     createdBy: null,
+    createdAt: null,
     schemaVersion: 1,
   };
 }

@@ -62,6 +62,7 @@ export async function handleNoVolumeAfterComplete(args: {
         values: args.values,
         authUserId: null,
         createdBy: null,
+        createdAt: null,
         schemaVersion: 1 as const,
       };
 

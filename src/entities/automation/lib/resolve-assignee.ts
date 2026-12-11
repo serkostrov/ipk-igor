@@ -302,6 +302,7 @@ async function resolveRelatedFieldUserIds(
       ),
       authUserId: null,
       createdBy: null,
+      createdAt: null,
       schemaVersion: 0,
     };
     const gipIds = await resolveTkpGipAssigneeUserIds({

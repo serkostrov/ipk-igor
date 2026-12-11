@@ -41,6 +41,7 @@ function recordWithNotes(
     },
     authUserId: null,
     createdBy: null,
+    createdAt: null,
     schemaVersion: 1,
   };
 }

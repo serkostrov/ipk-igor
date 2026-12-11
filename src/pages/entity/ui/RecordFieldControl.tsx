@@ -118,6 +118,8 @@ function getComputedSourceCaption(
     }
     case "timeHours":
       return "сумма часов «Учёт времени» и заданий";
+    case "createdAt":
+      return "дата и время создания записи";
     case "relatedTimeHours": {
       const config = field.relatedTimeHours;
       if (config?.source === "tab") {

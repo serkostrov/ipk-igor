@@ -752,6 +752,11 @@ export type EntityRecord = {
   /** Auth user who created the record (`entity_records.created_by`). */
   createdBy: string | null;
   /**
+   * Record creation timestamp (`entity_records.created_at`, ISO).
+   * Used by the computed «Дата и время создания» field type.
+   */
+  createdAt: string | null;
+  /**
    * Published schema version this record was created on.
    * Never changes when newer versions are published.
    */

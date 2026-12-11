@@ -2408,6 +2408,12 @@ function EntityFieldForm({
                     }
                   />
                 ) : null}
+                {type === "createdAt" ? (
+                  <p className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+                    Берётся из момента создания записи в базе. Поле только для
+                    просмотра и сортировки — вручную не задаётся.
+                  </p>
+                ) : null}
                 {type === "timeHours" ? (
                   <TimeHoursFieldSettings
                     entity={currentEntity}

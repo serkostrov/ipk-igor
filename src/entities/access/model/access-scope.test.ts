@@ -126,6 +126,7 @@ function record(
     values,
     authUserId: null,
     createdBy,
+    createdAt: null,
     schemaVersion: 1,
   };
 }
