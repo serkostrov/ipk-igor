@@ -24,6 +24,7 @@ import type {
   EntityFieldGroup,
   EntityFieldType,
   EntityFormulaConfig,
+  EntityCreatedAtSettings,
   EntityLabels,
   EntityListOption,
   EntityLookupConfig,
@@ -152,6 +153,18 @@ export function normalizeEntityLabels(value: unknown): EntityLabels | null {
   if (timelineRows) labels.timelineRows = timelineRows;
   if (record.create || record.edit || record.fields) labels.record = record;
   return Object.keys(labels).length > 0 ? labels : null;
+}
+
+/** System creation-time stamp / filter settings for an entity. */
+export function normalizeEntityCreatedAtSettings(
+  value: unknown,
+): EntityCreatedAtSettings {
+  const raw = isRecord(value) ? value : {};
+  return {
+    label: typeof raw.label === "string" ? raw.label.trim() : "",
+    showOnRecord: raw.showOnRecord !== false,
+    showInFilters: raw.showInFilters === true,
+  };
 }
 
 /** Unique non-empty string ids (order preserved). */
@@ -880,6 +893,8 @@ function parseField(value: unknown): EntityField | null {
   if (typeof value.name !== "string") return null;
 
   const rawType = typeof value.type === "string" ? value.type : "";
+  // Creation time is system record metadata, not a configurable field type.
+  if (rawType === "createdAt") return null;
   const unitSuffix =
     normalizeEntityUnitSuffix(value.unitSuffix) ??
     (rawType === "price" ? "₽" : null);
@@ -1186,6 +1201,9 @@ export function normalizeEntity(
       (entity as { defaultView?: unknown }).defaultView,
     ),
     labels: normalizeEntityLabels((entity as { labels?: unknown }).labels),
+    createdAtSettings: normalizeEntityCreatedAtSettings(
+      (entity as { createdAtSettings?: unknown }).createdAtSettings,
+    ),
     fields: resolvedFields,
     headerFieldId: resolveHeaderFieldId(resolvedFields, entity.headerFieldId),
     kanbanFieldId: resolveKanbanFieldId(resolvedFields, entity.kanbanFieldId),
@@ -1258,6 +1276,9 @@ export function toEntityStructure(entity: Entity) {
     views,
     defaultView: normalizeEntityDefaultView(views, entity.defaultView),
     labels: normalizeEntityLabels(entity.labels),
+    createdAtSettings: normalizeEntityCreatedAtSettings(
+      entity.createdAtSettings,
+    ),
     fields: entity.fields.map((field) => normalizeEntityField(field)),
     headerFieldId: resolveHeaderFieldId(entity.fields, entity.headerFieldId),
     kanbanFieldId: resolveKanbanFieldId(entity.fields, entity.kanbanFieldId),
@@ -1351,6 +1372,9 @@ export function parseEntityConfig(value: unknown): EntityConfig {
           ? item.defaultView
           : null,
         labels: normalizeEntityLabels(item.labels),
+        createdAtSettings: normalizeEntityCreatedAtSettings(
+          item.createdAtSettings,
+        ),
         fields,
         headerFieldId:
           typeof item.headerFieldId === "string" ? item.headerFieldId : null,

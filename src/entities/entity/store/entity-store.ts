@@ -1262,6 +1262,7 @@ export function updateEntity(
       | "views"
       | "defaultView"
       | "labels"
+      | "createdAtSettings"
       | "recordColumns"
       | "recordsDisplay"
       | "tableParentFieldId"
@@ -2015,6 +2016,18 @@ export function setEntityKanbanShowFilters(entityId: string, enabled: boolean) {
     ...entity,
     kanbanShowFilters: enabled,
   }));
+}
+
+export function setEntityCreatedAtSettings(
+  entityId: string,
+  settings: Entity["createdAtSettings"],
+) {
+  mapEntity(entityId, (entity) =>
+    normalizeEntity({
+      ...entity,
+      createdAtSettings: settings,
+    }),
+  );
 }
 
 export function setEntityTableMassSelection(
