@@ -30,15 +30,18 @@ import { cn } from "@/shared/lib/cn";
 import {
   collectBrowseFilterPrerequisiteRecordIds,
   collectDistinctBrowseFilterValueIds,
+  ENTITY_CREATED_AT_FILTER_ID,
   formatEntityFieldFilesSummary,
   formatEntityPeriodDisplay,
   formatRecordFieldValue,
+  getEntityCreatedAtLabel,
   getEntityFieldDisplayName,
   getEntityFieldTabId,
   getEntityRelationTargetId,
   getRecordFieldIds,
   getRecordFieldNumber,
   getRelationRecordOptions,
+  isEntityCreatedAtFilterEnabled,
   isEntityFieldManualInputEnabled,
   isEntityNameField,
   isRoleConfigurableTab,
@@ -66,7 +69,10 @@ import {
   type EntityRecord,
   type EntityValueContext,
 } from "@/entities/entity";
-import { formatDatetimeDisplay } from "@/shared/lib/format-date";
+import {
+  formatDatetimeDisplay,
+  getLocalTimestampParts,
+} from "@/shared/lib/format-date";
 
 /** Fields the role must not see in tables, search, or filters. */
 // eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
@@ -246,6 +252,12 @@ function extractDatePart(value: string) {
   return match?.[1] ?? "";
 }
 
+function extractCreatedAtDatePart(value: string) {
+  const parts = getLocalTimestampParts(value);
+  if (parts?.date) return parts.date;
+  return extractDatePart(value);
+}
+
 // eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
 export function isEntityFilterActive(filter: EntityFieldFilter | undefined) {
   if (!filter) return false;
@@ -256,6 +268,22 @@ export function isEntityFilterActive(filter: EntityFieldFilter | undefined) {
   return filter.from.trim().length > 0 || filter.to.trim().length > 0;
 }
 
+function recordMatchesCreatedAtFilter(
+  record: EntityRecord,
+  filter: EntityFieldFilter | undefined,
+) {
+  if (!filter || filter.kind !== "datetime" || !isEntityFilterActive(filter)) {
+    return true;
+  }
+  const raw = record.createdAt?.trim() ?? "";
+  if (!raw) return false;
+  const date = extractCreatedAtDatePart(raw);
+  if (!date) return false;
+  if (filter.from && date < filter.from) return false;
+  if (filter.to && date > filter.to) return false;
+  return true;
+}
+
 // eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
 export function recordMatchesFilters(
   ctx: EntityValueContext,
@@ -264,7 +292,7 @@ export function recordMatchesFilters(
   fields: EntityField[],
   filters: EntityFiltersState,
 ) {
-  return fields.every((field) => {
+  const fieldsMatch = fields.every((field) => {
     const filter = filters[field.id];
     if (!filter || !isEntityFilterActive(filter)) return true;
 
@@ -326,6 +354,11 @@ export function recordMatchesFilters(
       .toLowerCase()
       .includes(filter.query.trim().toLowerCase());
   });
+  if (!fieldsMatch) return false;
+  return recordMatchesCreatedAtFilter(
+    record,
+    filters[ENTITY_CREATED_AT_FILTER_ID],
+  );
 }
 
 /** Match SelectTrigger `size="sm"` box model (native input UA styles otherwise add height). */
@@ -473,9 +506,16 @@ export function EntityBrowseFilters({
     visibleRelationIds.status === "ready" ? visibleRelationIds.value : null;
 
   const isSidebar = layout === "sidebar";
+  const showCreatedAtFilter = isEntityCreatedAtFilterEnabled(entity);
+  const createdAtFilter = filters[ENTITY_CREATED_AT_FILTER_ID];
+  const createdAtFrom =
+    createdAtFilter?.kind === "datetime" ? createdAtFilter.from : "";
+  const createdAtTo =
+    createdAtFilter?.kind === "datetime" ? createdAtFilter.to : "";
   const hasActive =
     search.trim().length > 0 ||
     Boolean(periodFilter?.from || periodFilter?.to) ||
+    isEntityFilterActive(createdAtFilter) ||
     fields.some((field) => isEntityFilterActive(filters[field.id]));
 
   function setFilter(fieldId: string, value: EntityFieldFilter | null) {
@@ -533,6 +573,22 @@ export function EntityBrowseFilters({
       </div>
 
       {periodFilter ? <DateRangeFilterControl {...periodFilter} /> : null}
+
+      {showCreatedAtFilter ? (
+        <DateRangeFilterControl
+          id={`entity-filter-${ENTITY_CREATED_AT_FILTER_ID}`}
+          label={getEntityCreatedAtLabel(entity)}
+          from={createdAtFrom}
+          to={createdAtTo}
+          onChange={(from, to) =>
+            setFilter(ENTITY_CREATED_AT_FILTER_ID, {
+              kind: "datetime",
+              from,
+              to,
+            })
+          }
+        />
+      ) : null}
 
       {fields.map((field) => {
         const label = getEntityFieldDisplayName(field);
