@@ -1,5 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { Filter, GitBranch, Plus, Save, Trash2, Undo2 } from "lucide-react";
+import {
+  ArrowUpDown,
+  Filter,
+  GitBranch,
+  Plus,
+  Save,
+  Trash2,
+  Undo2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
@@ -67,6 +75,7 @@ import { EntityMenuSelect } from "@/features/manage-entities";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { cn } from "@/shared/lib/cn";
 import { AutomationFlowCanvas } from "./AutomationFlowCanvas";
+import { AutomationImportExportDialog } from "./AutomationImportExportDialog";
 import { ConditionGroupBuilder } from "./ConditionGroupBuilder";
 import {
   FinalStageInspector,
@@ -409,6 +418,7 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
   const [createScenarioBusy, setCreateScenarioBusy] = useState(false);
   const [deleteScenarioTarget, setDeleteScenarioTarget] =
     useState<AutomationScenario | null>(null);
+  const [importExportOpen, setImportExportOpen] = useState(false);
   const canvasLayout = scenario?.canvasLayout ?? EMPTY_CANVAS_LAYOUT;
   const collapsedStageIds = useMemo(
     () => new Set(canvasLayout.collapsedStageIds),
@@ -1767,6 +1777,18 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
           </PopoverContent>
         </Popover>
       ) : null}
+
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="h-9 shrink-0 gap-1.5"
+        title="Импорт и экспорт автоматизаций"
+        onClick={() => setImportExportOpen(true)}
+      >
+        <ArrowUpDown className="size-3.5" aria-hidden />
+        <span className="hidden sm:inline">Импорт / Экспорт</span>
+      </Button>
     </div>
   );
 
@@ -1880,6 +1902,28 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
         }
         confirmLabel="Удалить"
         onConfirm={confirmDeleteScenario}
+      />
+
+      <AutomationImportExportDialog
+        open={importExportOpen}
+        onOpenChange={setImportExportOpen}
+        currentProcessId={process?.id ?? null}
+        hasUnsavedDraft={dirty}
+        onImported={(importedProcess) => {
+          setSelectedTemplateId(null);
+          setInspectStageId(null);
+          setInspectToOptionId(null);
+          setDraft(null);
+          setSaved(null);
+          setUndoStack([]);
+          setSeededScenarioId(null);
+          setScenarioId(null);
+          setEditorEpoch((epoch) => epoch + 1);
+          if (importedProcess) {
+            setStoredEntityId(importedProcess.entityId);
+            setStoredTriggerFieldId(importedProcess.triggerFieldId);
+          }
+        }}
       />
 
       <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
