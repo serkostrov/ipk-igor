@@ -81,8 +81,10 @@ export function isTkpCommercialGroupHeadRole(
 }
 
 /**
- * Approve/browse roles for «Расчёты отделов»: see every department row,
- * never edit / «+ Строка» (unlike project department heads who fill in tasks).
+ * Approve/browse roles for «Расчёты отделов»: by default see every department
+ * row and do not edit (unlike project department heads who fill in tasks).
+ * An explicit Role Editor `update` on the dept-calc entity overrides this
+ * (see `roleCanEditDeptCalculations` / `resolveDeptCalcTabEditGrant`).
  */
 export function isTkpDeptCalculationsBrowseOnlyRole(
   role: Role | null | undefined,

@@ -73,6 +73,7 @@ import {
 } from "./upload-target";
 import {
   emptyAutomationOutcomeFieldAccess,
+  mergeAutomationFieldAccessForCompletion,
   isAutomationSilentTaskKind,
   normalizeAutomationOutcomeFieldAccess,
   relatedAskValueKey,
@@ -692,12 +693,16 @@ export async function completeAutomationTask(
     assigneeUserId: task.assigneeUserId,
   });
 
-  // Required fields from outcome form + optional requireFields action.
+  // Template («ЗАПОЛНИТЬ») + outcome required fields + requireFields action.
+  const completionAccess = mergeAutomationFieldAccessForCompletion(
+    task.config.fieldAccess,
+    outcome.fieldAccess,
+  );
   const requireAction = outcome.actions.find(
     (action) => action.kind === "requireFields",
   );
   const requiredIds = [
-    ...outcome.fieldAccess.requiredFieldIds,
+    ...completionAccess.requiredFieldIds,
     ...(requireAction && requireAction.kind === "requireFields"
       ? requireAction.fieldIds
       : []),
@@ -709,6 +714,13 @@ export async function completeAutomationTask(
     if (isEntityComputedFieldType(field.type)) return false;
     const raw = valuesForForm[fieldId] ?? "";
     if (field.type === "boolean") return false;
+    if (field.type === "relationGroups") {
+      return !isEntityRelationGroupsFilled(
+        raw,
+        "full",
+        field.relationGroups?.levels.length ?? 2,
+      );
+    }
     return !raw.trim();
   });
   if (missingRequired.length > 0) {
@@ -721,7 +733,7 @@ export async function completeAutomationTask(
     const missingRelated = await validateRelatedRequiredFields(
       entity,
       entities,
-      outcome.fieldAccess,
+      completionAccess,
       valuesForForm,
       task.recordId,
       task.assigneeUserId,

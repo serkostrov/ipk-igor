@@ -12,6 +12,7 @@ import {
   setEntityRecordMutationGuard,
   syncUsersRoleOptions,
   updateEntityRecord,
+  isOwnTabRecordsOnlyPatch,
   viewerMayEditProjectTaskRecord,
 } from "@/entities/entity";
 import { fetchRolesConfig, saveRolesConfig } from "../api/roles-config-api";
@@ -22,6 +23,7 @@ import {
 } from "../lib/parse-roles-config";
 import {
   canEntity,
+  canField,
   canViewRecordForDataScope,
   canViewRecordForLegalEntities,
   isAdminRole,
@@ -76,8 +78,31 @@ function installRecordMutationGuard() {
     ) {
       return false;
     }
-    if (!canViewRecordForLegalEntities(currentRole, entity, record, entities)) {
+    if (
+      !(await canViewRecordForLegalEntities(
+        currentRole,
+        entity,
+        record,
+        entities,
+      ))
+    ) {
       return false;
+    }
+    if (action === "update" && context?.patch) {
+      for (const [fieldId, nextValue] of Object.entries(context.patch)) {
+        if (fieldId.startsWith("__")) continue;
+        if (!entity.fields.some((field) => field.id === fieldId)) continue;
+        const previous = record.values[fieldId] ?? "";
+        if (previous === (nextValue ?? "")) continue;
+        if (!canField(currentRole, entityId, fieldId, "edit")) return false;
+      }
+      // Comments are stored on the parent card; authors may change only their
+      // own `__tab_records__` entries without full card edit (постановщик).
+      if (
+        isOwnTabRecordsOnlyPatch(record, context.patch, currentUserRecordId)
+      ) {
+        return true;
+      }
     }
     if (action === "update" || action === "delete") {
       return viewerMayEditProjectTaskRecord(entity, record, {

@@ -28,6 +28,7 @@ import {
   isTkpDeptCalculationsBrowseOnlyRole,
   isTkpGipRole,
   isTkpLeadGipRole,
+  roleCanEditDeptCalculations,
   resolveDeptCalculationsHostFields,
   resolveEditableDeptCalculationRecordIds,
   TkpGipExecutionDurationAsk,
@@ -239,12 +240,8 @@ export function TaskRelatedAskFields({
   const gipFillTaskParity = Boolean(pinGipExecutionDuration);
   const restrictToOwnDepartments =
     !gipFillTaskParity && isTkpDepartmentHeadRole(role);
-  /** Chief / GD / commercial head: every dept visible, none editable. */
+  /** Chief / GD / commercial head: every dept visible; edit only with ACL update. */
   const browseOnlyDeptCalcs = isTkpDeptCalculationsBrowseOnlyRole(role);
-  /** Lead GIP (or GIP-fill assignee) may edit «ГИП» rows. */
-  const forceLeadGip = gipFillTaskParity || isTkpLeadGipRole(role);
-  const forceShowAllDepartments =
-    gipFillTaskParity || isTkpGipRole(role) || browseOnlyDeptCalcs;
   const viewerUserIds = useMemo(() => {
     const sessionId = getSessionUser()?.id ?? null;
     return [assigneeUserId, currentUserRecordId, sessionId].filter(
@@ -268,6 +265,17 @@ export function TaskRelatedAskFields({
     () => collectDeptCalcAskBundle(groups, entities),
     [groups, entities],
   );
+  const aclCanEditDeptCalcs =
+    deptBundle != null &&
+    roleCanEditDeptCalculations(role, deptBundle.entity.id);
+  /** Lead GIP (or GIP-fill assignee) may edit «ГИП» rows — unless ACL grants full correction. */
+  const forceLeadGip =
+    !aclCanEditDeptCalcs && (gipFillTaskParity || isTkpLeadGipRole(role));
+  const forceShowAllDepartments =
+    gipFillTaskParity ||
+    isTkpGipRole(role) ||
+    browseOnlyDeptCalcs ||
+    aclCanEditDeptCalcs;
 
   const deptTableRecordsValue = useAsyncValue(async () => {
     if (!deptBundle) return EMPTY_DEPT_RECORDS;
@@ -312,7 +320,9 @@ export function TaskRelatedAskFields({
 
   const editableDeptRecordIdsValue = useAsyncValue(async () => {
     if (!deptBundle) return null;
-    // Browse-only roles: every department is visible, none editable.
+    // Role matrix update → full correction (all visible rows).
+    if (aclCanEditDeptCalcs) return null;
+    // Browse-only roles without update: visible, not editable.
     if (browseOnlyDeptCalcs) return new Set<string>();
     const live =
       entities.find((item) => item.id === deptBundle.entity.id) ??
@@ -328,6 +338,7 @@ export function TaskRelatedAskFields({
       forceLeadGip,
     });
   }, [
+    aclCanEditDeptCalcs,
     assigneeUserId,
     browseOnlyDeptCalcs,
     deptBundle,
@@ -342,9 +353,11 @@ export function TaskRelatedAskFields({
     editableDeptRecordIdsValue.status === "ready"
       ? editableDeptRecordIdsValue.value
       : // Avoid flashing full-edit controls while the async set resolves.
-        browseOnlyDeptCalcs || restrictToOwnDepartments
-        ? new Set<string>()
-        : null;
+        aclCanEditDeptCalcs
+        ? null
+        : browseOnlyDeptCalcs || restrictToOwnDepartments
+          ? new Set<string>()
+          : null;
 
   const flatGroups = useMemo(() => {
     if (!deptBundle) return displayGroups;

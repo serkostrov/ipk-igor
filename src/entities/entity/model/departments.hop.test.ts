@@ -407,6 +407,69 @@ async function main() {
     "a watcher must not pull the record into their department when a department lookup exists",
   );
 
+  // Empty department lookup (e.g. wired through an empty «Лид») must not hide
+  // the card from the manager whose department matches the viewer.
+  const unboundRequests = entity({
+    id: "entity-unbound-requests",
+    name: "Заявки без отдела",
+    fields: [
+      field({
+        id: "field-unbound-manager",
+        name: "Менеджер",
+        type: "relation",
+        relationEntityId: SYSTEM_USERS_ENTITY_ID,
+      }),
+      field({
+        id: "field-unbound-lead",
+        name: "Лид",
+        type: "relation",
+        relationEntityId: "entity-leads",
+      }),
+      field({
+        id: "field-unbound-dept",
+        name: "Отдел менеджера",
+        type: "lookup",
+        lookup: {
+          relationFieldId: "field-unbound-lead",
+          viaFieldId: "field-named-manager",
+          targetFieldId: "field-user-dept",
+        },
+      }),
+    ],
+    records: [
+      record("unbound-1", {
+        "field-unbound-manager": "user-manager",
+        "field-unbound-lead": "",
+      }),
+    ],
+  });
+  const unboundEntities = [...entitiesList, unboundRequests];
+  const unboundIds = await collectRecordDepartmentIds(
+    unboundRequests,
+    unboundRequests.records[0]!,
+    departments,
+    unboundEntities,
+  );
+  assert(
+    [...unboundIds].sort().join(",") === "dept-a",
+    `empty dept lookup should fall back to manager dept, got: ${unboundIds.join(",") || "(empty)"}`,
+  );
+  assert(
+    await recordMatchesDepartmentScope(
+      unboundRequests,
+      unboundRequests.records[0]!,
+      ["dept-a"],
+      departments,
+      unboundEntities,
+      {
+        authUserId: null,
+        currentUserRecordId: "user-viewer",
+        valueContext: getEntityValueContext(unboundEntities),
+      },
+    ),
+    "viewer in the manager department sees the unbound card",
+  );
+
   // «Отдел менеджера»: manager → user.«Отдел» → department.«Название» (text).
   // The department id is the catalog row, not an id parsed from the name.
   const namedLeads = entity({
