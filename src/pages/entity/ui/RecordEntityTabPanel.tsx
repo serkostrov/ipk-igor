@@ -64,7 +64,6 @@ import {
   getEntityRecordById,
   getEntityRecordsByIds,
   getEntityRecordTitle,
-  getEntityRelationTargetId,
   getEntityTableDisplayColumnNumber,
   getEntityTableFields,
   isEntityFieldGroupTitleHidden,
@@ -87,12 +86,11 @@ import {
   removeEntityRecord,
   resolveEntityListFieldOptions,
   resolveEntityListFieldPresentation,
-  resolveEntityLookupTarget,
   resolveEntityTableDisplayColumnField,
   resolveEntityTableNestedTarget,
   resolveEntityTableParentField,
   resolveEntityTableSubgroupField,
-  resolveRelationRecordLabel,
+  resolveRecordValueOpenTargets,
   RecordValue,
   serializeEntityRelationIds,
   filterDeptCalculationRecordsForAssignee,
@@ -166,10 +164,11 @@ import {
 import {
   applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
+  entityTabBrowseFilterStorageKeys,
   getEntityBrowseFilterFields,
   recordMatchesFilters,
   recordMatchesSearch,
-  type EntityFiltersState,
+  usePersistedEntityBrowseFilters,
 } from "./EntityBrowseFilters";
 import { EntityTableColumnResizeHandle } from "./EntityTableColumnResizeHandle";
 import { DeptCalculationsView } from "./DeptCalculationsView";
@@ -1628,67 +1627,6 @@ function fieldColSpanOf(value: number | string | undefined) {
   );
 }
 
-function resolveCardFieldOpenTargets(
-  entity: Entity,
-  record: EntityRecord,
-  field: EntityField,
-  entities: Entity[],
-  display: string,
-): Array<{ entityId: string; recordId: string; label: string }> {
-  if (field.type === "relation") {
-    const targetId = getEntityRelationTargetId(field);
-    if (!targetId) return [];
-    const target = entities.find((item) => item.id === targetId) ?? null;
-    const ids = parseEntityRelationIds(record.values[field.id] ?? "");
-    if (ids.length === 0) return [];
-    if (ids.length === 1) {
-      return [
-        {
-          entityId: targetId,
-          recordId: ids[0]!,
-          label: display === "—" ? "Без названия" : display,
-        },
-      ];
-    }
-    return ids.map((recordId) => ({
-      entityId: targetId,
-      recordId,
-      label: resolveRelationRecordLabel(target, recordId) ?? "Без названия",
-    }));
-  }
-
-  if (field.type === "lookup" && field.lookup) {
-    const lookupTarget = resolveEntityLookupTarget(entity, field, entities);
-    if (!lookupTarget) return [];
-    const bridge = entity.fields.find(
-      (item) => item.id === field.lookup!.relationFieldId,
-    );
-    if (bridge?.type !== "relation") return [];
-    const targetId = getEntityRelationTargetId(bridge);
-    if (!targetId) return [];
-    const ids = parseEntityRelationIds(record.values[bridge.id] ?? "");
-    if (ids.length === 0) return [];
-    if (ids.length === 1) {
-      return [
-        {
-          entityId: targetId,
-          recordId: ids[0]!,
-          label: display === "—" ? "Без названия" : display,
-        },
-      ];
-    }
-    return ids.map((recordId) => ({
-      entityId: targetId,
-      recordId,
-      label:
-        resolveRelationRecordLabel(lookupTarget.entity, recordId) ??
-        "Без названия",
-    }));
-  }
-
-  return [];
-}
-
 function RecordCardFieldValue({
   entity,
   record,
@@ -1713,7 +1651,7 @@ function RecordCardFieldValue({
       : null;
   const openTargets =
     onOpenRelation && !empty
-      ? resolveCardFieldOpenTargets(entity, record, field, entities, display)
+      ? resolveRecordValueOpenTargets(entity, record, field, entities, display)
       : [];
 
   return (
@@ -2498,8 +2436,14 @@ export function RecordEntityTabPanel({
   );
   const canOpenEntitySettings = useCanSettingsTab("entities");
   const [columnResizeMode, setColumnResizeMode] = useState(false);
-  const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<EntityFiltersState>({});
+  const { search, setSearch, filters, setFilters } =
+    usePersistedEntityBrowseFilters(
+      entityTabBrowseFilterStorageKeys({
+        linkedEntityId: linkedEntity.id,
+        tabId: tab.id,
+        parentRecordId,
+      }),
+    );
   const filterPrefs = useEntityBrowseFilterPrefs(linkedEntity.id);
   const linkedValueContext = useDisplayValueContext(linkedEntity);
 

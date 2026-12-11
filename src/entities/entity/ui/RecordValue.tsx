@@ -1,5 +1,7 @@
 import { cn } from "@/shared/lib/cn";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
+import { RecordLink } from "@/shared/ui/app-location-link";
+import { resolveRecordValueOpenTargets } from "../lib/record-value-open-targets";
 import { getEntityDeadlineState } from "../model/deadline";
 import {
   formatRecordFieldValue,
@@ -26,6 +28,8 @@ import { RelationGroupsRecordValue } from "./RelationGroupsRecordValue";
 /**
  * Read-only display of a field value: progress bars, deadline chips and
  * computed values (formula / rollup / lookup / dependencies).
+ * When `onOpenRelation` is set, relation / belonging / bridged lookup values
+ * become links to the related record.
  */
 export function RecordValue({
   ctx,
@@ -33,12 +37,14 @@ export function RecordValue({
   record,
   field,
   className,
+  onOpenRelation,
 }: {
   ctx: EntityValueContext;
   entity: Entity;
   record: EntityRecord;
   field: EntityField;
   className?: string;
+  onOpenRelation?: (entityId: string, recordId: string) => void;
 }) {
   if (field.numberDisplay === "progress" && !isEntityFormulaDateField(field)) {
     return (
@@ -104,6 +110,62 @@ export function RecordValue({
         : richTextToPlainText(record.values[field.id] ?? "")
       : formatted;
   const empty = text === "—" || text.trim().length === 0;
+
+  if (
+    onOpenRelation &&
+    !empty &&
+    !multiline &&
+    !(field.type === "datetime" && field.deadline)
+  ) {
+    const openTargets = resolveRecordValueOpenTargets(
+      entity,
+      record,
+      field,
+      ctx.entities ?? [],
+      text,
+    );
+    if (openTargets.length > 0) {
+      // `className` from callers often includes `text-foreground` — keep
+      // accent last so openable relations stay visually distinct.
+      const linkClass = cn(
+        "text-sm font-medium underline-offset-2 hover:underline",
+        className,
+        "text-primary",
+      );
+      if (openTargets.length === 1) {
+        const target = openTargets[0]!;
+        return (
+          <RecordLink
+            entityId={target.entityId}
+            recordId={target.recordId}
+            onNavigate={() => onOpenRelation(target.entityId, target.recordId)}
+            className={cn("block truncate", linkClass)}
+            title={`Открыть «${target.label}»`}
+          >
+            {target.label}
+          </RecordLink>
+        );
+      }
+      return (
+        <div className={cn("flex flex-wrap gap-x-2 gap-y-1", className)}>
+          {openTargets.map((target) => (
+            <RecordLink
+              key={`${target.entityId}:${target.recordId}`}
+              entityId={target.entityId}
+              recordId={target.recordId}
+              onNavigate={() =>
+                onOpenRelation(target.entityId, target.recordId)
+              }
+              className={cn("truncate", linkClass)}
+              title={`Открыть «${target.label}»`}
+            >
+              {target.label}
+            </RecordLink>
+          ))}
+        </div>
+      );
+    }
+  }
 
   if (field.type === "datetime" && field.deadline) {
     const state = getEntityDeadlineState(

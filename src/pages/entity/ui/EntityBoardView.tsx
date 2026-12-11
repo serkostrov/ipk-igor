@@ -30,11 +30,13 @@ import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
   applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
+  entityBrowseFilterStorageKeys,
   getEntityBrowseFilterFields,
   isEntityFilterActive,
   recordMatchesFilters,
   recordMatchesSearch,
   roleHiddenFieldIds,
+  usePersistedEntityBrowseFilters,
   type EntityFiltersState,
 } from "./EntityBrowseFilters";
 import { EntityTableView } from "./EntityTableView";
@@ -491,8 +493,8 @@ export function EntityBoardView({
   const layout = entity.pageLayout;
   const valueContext = useDisplayValueContext(entity);
   const { entities } = useEntityConfig();
-  const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<EntityFiltersState>({});
+  const { search, setSearch, filters, setFilters } =
+    usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
   const [drillRow, setDrillRow] = useState<EntityAggregateRow | null>(null);
 
   const hiddenFieldIds = useMemo(

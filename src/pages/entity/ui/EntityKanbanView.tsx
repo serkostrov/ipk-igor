@@ -40,11 +40,12 @@ import {
 import {
   applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
+  entityBrowseFilterStorageKeys,
   getEntityBrowseFilterFields,
   recordMatchesFilters,
   recordMatchesSearch,
   roleHiddenFieldIds,
-  type EntityFiltersState,
+  usePersistedEntityBrowseFilters,
 } from "./EntityBrowseFilters";
 import { useKanbanColumnSummary } from "./use-kanban-column-summary";
 import { useRecordListChange } from "./use-record-list-change";
@@ -531,8 +532,8 @@ export function EntityKanbanView({
     groupFields.find((field) => field.id === activeFieldId) ?? null;
   const showFilters = entity.kanbanShowFilters !== false;
 
-  const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<EntityFiltersState>({});
+  const { search, setSearch, filters, setFilters } =
+    usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dropColumnId, setDropColumnId] = useState<string | null>(null);
 

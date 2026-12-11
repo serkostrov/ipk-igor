@@ -40,11 +40,12 @@ import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
   applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
+  entityBrowseFilterStorageKeys,
   getEntityBrowseFilterFields,
   recordMatchesFilters,
   recordMatchesSearch,
   roleHiddenFieldIds,
-  type EntityFiltersState,
+  usePersistedEntityBrowseFilters,
 } from "./EntityBrowseFilters";
 import { TimelineGroupRecordsDialog } from "./TimelineGroupRecordsDialog";
 
@@ -195,8 +196,8 @@ export function EntityTimelineView({
   const scrollRef = useRef<HTMLDivElement>(null);
   const didScrollToToday = useRef(false);
   const listWidth = LIST_WIDTH;
-  const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<EntityFiltersState>({});
+  const { search, setSearch, filters, setFilters } =
+    usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
   const [browse, setBrowse] = useState<{
     recordIds: string[];
     title: string;

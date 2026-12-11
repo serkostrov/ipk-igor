@@ -531,14 +531,46 @@ function getEntityAccessList(role: Role, entities: Entity[]): EntityAccess[] {
   if (role.permissions.entities === "*") {
     return entities.map((entity) => createFullEntityAccess(entity.id));
   }
-  const byId = new Map(
+  const stored = new Map(
     role.permissions.entities.map((item) => [item.entityId, item]),
   );
-  return entities.map((entity) =>
-    normalizeEntityAccess(
-      byId.get(entity.id) ?? createEmptyEntityAccess(entity.id),
-    ),
-  );
+  const byId = new Map(entities.map((entity) => [entity.id, entity]));
+  const cache = new Map<string, EntityAccess>();
+
+  function resolve(entityId: string, stack: Set<string>): EntityAccess {
+    const cached = cache.get(entityId);
+    if (cached) return cached;
+    const entity = byId.get(entityId);
+    const parentId = entity?.parentEntityId?.trim() || "";
+    if (parentId && entity && isEntitySubEntity(entity)) {
+      if (stack.has(entityId)) {
+        const empty = createEmptyEntityAccess(entityId);
+        cache.set(entityId, empty);
+        return empty;
+      }
+      stack.add(entityId);
+      const parentAccess = resolve(parentId, stack);
+      const childDirect = stored.get(entityId);
+      const access = normalizeEntityAccess({
+        ...parentAccess,
+        entityId,
+        fields: childDirect?.fields ?? "*",
+        tabs: childDirect?.tabs ?? "*",
+        scope: parentAccess.scope,
+        scopeFilter: parentAccess.scopeFilter,
+        ownFieldIds: parentAccess.ownFieldIds,
+      });
+      cache.set(entityId, access);
+      return access;
+    }
+    const access = normalizeEntityAccess(
+      stored.get(entityId) ?? createEmptyEntityAccess(entityId),
+    );
+    cache.set(entityId, access);
+    return access;
+  }
+
+  return entities.map((entity) => resolve(entity.id, new Set()));
 }
 
 /** Same grouping as EntityMenuSelect: menu tree + leftovers «Вне меню». */
@@ -558,9 +590,42 @@ function leftoverEntitySortRank(entity: Entity): number {
   return 0;
 }
 
+function ownedChildEntities(
+  parentId: string,
+  entities: readonly Entity[],
+): Entity[] {
+  return entities
+    .filter((entity) => entity.parentEntityId === parentId)
+    .slice()
+    .sort((left, right) =>
+      (left.name.trim() || left.id).localeCompare(
+        right.name.trim() || right.id,
+        "ru",
+      ),
+    );
+}
+
+/** Nest owned tab children under the parent so «Подзадачи» sit with «Задачи». */
+function appendOwnedEntityRows(
+  parent: Entity,
+  entities: readonly Entity[],
+  seen: Set<string>,
+  depth: number,
+): EntityAccessTableRow[] {
+  const rows: EntityAccessTableRow[] = [];
+  for (const child of ownedChildEntities(parent.id, entities)) {
+    if (seen.has(child.id)) continue;
+    seen.add(child.id);
+    rows.push({ type: "entity", entity: child, depth });
+    rows.push(...appendOwnedEntityRows(child, entities, seen, depth + 1));
+  }
+  return rows;
+}
+
 function resolveMenuEntityRows(
   nodes: MenuEntityTreeNode[],
   byId: Map<string, Entity>,
+  entities: readonly Entity[],
   seen: Set<string>,
   depth: number,
 ): EntityAccessTableRow[] {
@@ -569,17 +634,29 @@ function resolveMenuEntityRows(
     if (node.type === "entity") {
       const entity = byId.get(node.entityId);
       if (!entity || seen.has(entity.id)) {
-        rows.push(...resolveMenuEntityRows(node.children, byId, seen, depth));
+        rows.push(
+          ...resolveMenuEntityRows(node.children, byId, entities, seen, depth),
+        );
         continue;
       }
       seen.add(entity.id);
       rows.push({ type: "entity", entity, depth });
-      rows.push(...resolveMenuEntityRows(node.children, byId, seen, depth + 1));
+      rows.push(...appendOwnedEntityRows(entity, entities, seen, depth + 1));
+      rows.push(
+        ...resolveMenuEntityRows(
+          node.children,
+          byId,
+          entities,
+          seen,
+          depth + 1,
+        ),
+      );
       continue;
     }
     const children = resolveMenuEntityRows(
       node.children,
       byId,
+      entities,
       seen,
       depth + 1,
     );
@@ -599,6 +676,7 @@ function buildEntityAccessTableRows(
   const rows = resolveMenuEntityRows(
     getMenuEntityTree(menuEntries),
     byId,
+    entities,
     seen,
     0,
   );
@@ -619,11 +697,21 @@ function buildEntityAccessTableRows(
       id: "outside-menu",
       title: "Без пункта меню",
       description:
-        "Сущности без пункта в боковом меню: системные, вложенные во вкладку и служебные (в том числе учёт времени). Это не сессии входа. Права на них действуют так же.",
+        "Сущности без пункта в боковом меню: системные и служебные (в том числе учёт времени). Вложенные во вкладку сущности показываются под родителем в списке выше — их CRUD совпадает с родителем.",
       depth: 0,
     });
     for (const entity of leftovers) {
+      if (seen.has(entity.id)) continue;
+      // Skip owned children here — they are nested under a leftover parent below.
+      if (
+        entity.parentEntityId &&
+        leftovers.some((item) => item.id === entity.parentEntityId)
+      ) {
+        continue;
+      }
+      seen.add(entity.id);
       rows.push({ type: "entity", entity, depth: 1 });
+      rows.push(...appendOwnedEntityRows(entity, entities, seen, 2));
     }
   }
   return rows;
@@ -810,10 +898,13 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
     // Keep the sidebar checklist in sync with entity read: entity pages use
     // the entity id as the menu item id. Without this, admins could grant
     // read while the «Разделы» tick stayed off (and vice versa).
+    // Owned tab children are not menu items — never add their ids to the menu.
+    const targetEntity = entities.find((item) => item.id === entityId);
     const menuPatch: Partial<Role["permissions"]> = {};
     if (
       typeof patch.read === "boolean" &&
-      role.permissions.menuItemIds !== "*"
+      role.permissions.menuItemIds !== "*" &&
+      !(targetEntity && isEntitySubEntity(targetEntity))
     ) {
       const nextMenu = new Set(role.permissions.menuItemIds);
       if (patch.read) nextMenu.add(entityId);
@@ -828,10 +919,21 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
       patchPerms({ entities: list, ...menuPatch });
       return;
     }
-    const list = entityAccessList.map((item) =>
-      item.entityId === entityId ? merge(item) : item,
-    );
-    patchPerms({ entities: list, ...menuPatch });
+    // Sparse update: do not materialize every entity as an empty deny row —
+    // that froze owned children (подзадачи) as unreadable after any role edit.
+    const stored =
+      role.permissions.entities === "*"
+        ? entities.map((entity) => createFullEntityAccess(entity.id))
+        : role.permissions.entities.map((item) => ({ ...item }));
+    const idx = stored.findIndex((item) => item.entityId === entityId);
+    const base =
+      idx >= 0
+        ? normalizeEntityAccess(stored[idx]!)
+        : createEmptyEntityAccess(entityId);
+    const next = merge(base);
+    if (idx >= 0) stored[idx] = next;
+    else stored.push(next);
+    patchPerms({ entities: stored, ...menuPatch });
   };
 
   const setFieldAccess = (
@@ -1305,6 +1407,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                         (item) => item.id === row.entity.parentEntityId,
                       )
                     : null;
+                  const ownedChild = isEntitySubEntity(row.entity);
                   const visibilityParentNames = [
                     ...new Set(
                       findParentVisibilityLinks(row.entity, entities)
@@ -1336,6 +1439,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                                 {parent ? (
                                   <span className="rounded border border-border/80 px-1 py-px">
                                     Вкладка: {parent.name.trim() || "родитель"}
+                                    {" · CRUD как у родителя"}
                                   </span>
                                 ) : null}
                                 {visibilityParentNames.length > 0 ? (
@@ -1354,8 +1458,17 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                             <PermissionCell key={action}>
                               <Switch
                                 checked={access[action]}
-                                disabled={action !== "read" && !access.read}
+                                disabled={
+                                  ownedChild ||
+                                  (action !== "read" && !access.read)
+                                }
+                                title={
+                                  ownedChild
+                                    ? `Права совпадают с «${parent?.name.trim() || "родителем"}»`
+                                    : undefined
+                                }
                                 onCheckedChange={(checked) => {
+                                  if (ownedChild) return;
                                   if (action === "read" && !checked) {
                                     updateEntityAccess(row.entity.id, {
                                       read: false,
@@ -1376,7 +1489,9 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                         <PermissionCell>
                           <Select
                             value={access.scope}
+                            disabled={ownedChild}
                             onValueChange={(value) => {
+                              if (ownedChild) return;
                               if (
                                 value == null ||
                                 !isDataScope(String(value))
@@ -1393,7 +1508,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                               <SelectValue>
                                 {DATA_SCOPE_LABELS[access.scope]}
                               </SelectValue>
-                            </SelectTrigger>
+                            </SelectTrigger>{" "}
                             <SelectContent>
                               <SelectItem value="all">
                                 {DATA_SCOPE_LABELS.all}

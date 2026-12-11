@@ -669,6 +669,10 @@ export { ProgressValue } from "./ui/ProgressValue";
 export { RecordValue } from "./ui/RecordValue";
 export { RecordFileValue } from "./ui/RecordFileValue";
 export { RelationGroupsRecordValue } from "./ui/RelationGroupsRecordValue";
+export {
+  resolveRecordValueOpenTargets,
+  type RecordValueOpenTarget,
+} from "./lib/record-value-open-targets";
 export { ConditionBuilder } from "./ui/ConditionBuilder";
 export { RecordChangeList } from "./ui/RecordChangeList";
 export { SchemaChangeList } from "./ui/SchemaChangeList";

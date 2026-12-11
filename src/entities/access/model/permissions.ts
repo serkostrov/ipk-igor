@@ -21,6 +21,7 @@ import {
   getEntityValueContext,
   getSystemUsersEntity,
   getEntityRecordById,
+  isEntitySubEntity,
   isTkpAnalysisEntity,
   isTkpLeadChiefUser,
   isTkpLeadManagerUser,
@@ -57,9 +58,16 @@ export function isAdminRole(role: Role | null | undefined): boolean {
   return role.id === ROLE_ADMIN_ID;
 }
 
+/**
+ * Owned tab children (`parentEntityId`) share entity-level CRUD / scope with
+ * the parent. Without this, granting «Задачи» left «Подзадачи» unreadable and
+ * deep-links bounced to the first sidebar page (often Лента). Field / tab
+ * matrices stay per-child when explicitly stored.
+ */
 export function getEntityAccess(
   permissions: RolePermissions,
   entityId: string,
+  entities: readonly Entity[] = getEntityConfig().entities,
 ): EntityAccess | null {
   if (permissions.entities === "*") {
     return {
@@ -73,6 +81,27 @@ export function getEntityAccess(
       tabs: "*",
     };
   }
+
+  const entity = entities.find((item) => item.id === entityId) ?? null;
+  const parentId = entity?.parentEntityId?.trim() || "";
+  if (parentId && entity && isEntitySubEntity(entity)) {
+    const parentAccess = getEntityAccess(permissions, parentId, entities);
+    if (!parentAccess) return null;
+    const childDirect =
+      permissions.entities.find((item) => item.entityId === entityId) ?? null;
+    return normalizeEntityAccess({
+      ...parentAccess,
+      entityId,
+      fields: childDirect?.fields ?? "*",
+      tabs: childDirect?.tabs ?? "*",
+      // Scope stays with the parent — child rows inherit visibility hops via
+      // parentEntityId, not a separate data-scope matrix.
+      scope: parentAccess.scope,
+      scopeFilter: parentAccess.scopeFilter,
+      ownFieldIds: parentAccess.ownFieldIds,
+    });
+  }
+
   const access =
     permissions.entities.find((item) => item.entityId === entityId) ?? null;
   return access ? normalizeEntityAccess(access) : null;
@@ -82,10 +111,15 @@ export function canEntity(
   role: Role | null | undefined,
   entityId: string,
   action: EntityAction,
+  entities?: readonly Entity[],
 ): boolean {
   if (!role) return false;
   if (isAdminRole(role)) return true;
-  const access = getEntityAccess(role.permissions, entityId);
+  const access = getEntityAccess(
+    role.permissions,
+    entityId,
+    entities ?? getEntityConfig().entities,
+  );
   if (!access || !access.read) return false;
   return access[action] === true;
 }
