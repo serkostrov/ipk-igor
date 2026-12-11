@@ -490,6 +490,11 @@ function EntityRecordForm({
     if (!isEdit && !isEntityFieldVisibleOnCreate(field)) {
       return null;
     }
+    // Header is pinned outside the body list — still honor field ACL
+    // (Users «Статус» as header must not reopen when edit is denied).
+    if (!bypassCatalogAcl && !canField(role, entity.id, field.id, "edit")) {
+      return null;
+    }
     if (
       !isEntityFieldVisibleByConditions(
         valueContext,
@@ -501,13 +506,24 @@ function EntityRecordForm({
       return null;
     }
     return field;
-  }, [entity, hiddenFieldIds, isEdit, valueContext, draftRecord]);
+  }, [
+    bypassCatalogAcl,
+    draftRecord,
+    entity,
+    hiddenFieldIds,
+    isEdit,
+    role,
+    valueContext,
+  ]);
   const pinnedFields = useMemo(() => {
     // Create form is a flat list — «Название» follows «При создании» order.
     if (!isEdit) return [];
     const fields: EntityField[] = [];
     if (nameField) fields.push(nameField);
-    if (headerField) fields.push(headerField);
+    // Avoid duplicating name when it is also the header field.
+    if (headerField && headerField.id !== nameField?.id) {
+      fields.push(headerField);
+    }
     return fields;
   }, [isEdit, nameField, headerField]);
   const pinnedIds = useMemo(
@@ -696,6 +712,14 @@ function EntityRecordForm({
             {!bypassCatalogAcl && !canEntity(role, entity.id, "create")
               ? "Нет права на создание записей этой сущности. Выдайте роли действие «Создавать»."
               : "Нет доступных полей для создания. Проверьте права роли на поля этой сущности (раздел «Поля») или включите «Все поля»."}
+          </p>
+        ) : null}
+        {isEdit &&
+        visibleFields.length === 0 &&
+        !showPasswordField &&
+        !usesPlanLinks ? (
+          <p className="rounded-lg border border-border bg-muted/30 px-3 py-3 text-sm text-muted-foreground">
+            Нет полей, доступных для изменения по правам роли.
           </p>
         ) : null}
 
