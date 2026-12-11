@@ -1182,7 +1182,11 @@ function EntityTableViewInner({
                     direction && "text-foreground",
                   )}
                   onClick={() =>
-                    setSort(getNextEntityRecordSort(sort, sortFieldId))
+                    setSort(
+                      getNextEntityRecordSort(sort, sortFieldId, {
+                        preferDescFirst: column.fields[0]?.type === "createdAt",
+                      }),
+                    )
                   }
                 >
                   <span className="truncate">{column.label}</span>

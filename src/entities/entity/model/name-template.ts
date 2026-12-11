@@ -99,6 +99,7 @@ export function resolveEntityNameAutofill(
     values,
     authUserId: null,
     createdBy: null,
+    createdAt: null,
     schemaVersion: 1,
   };
   return entityNameValueHasTemplate(template)

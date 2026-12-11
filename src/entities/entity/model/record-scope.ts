@@ -60,12 +60,19 @@ export function parseEntityRecordSort(value: unknown): EntityRecordSort | null {
   return { fieldId, direction: raw.direction };
 }
 
-/** Header click cycle: ascending → descending → off. */
+/** Header click cycle: ascending → descending → off (or desc-first). */
 export function getNextEntityRecordSort(
   current: EntityRecordSort | null,
   fieldId: string,
+  options?: { preferDescFirst?: boolean },
 ): EntityRecordSort | null {
-  if (current?.fieldId !== fieldId) return { fieldId, direction: "asc" };
+  const preferDesc = options?.preferDescFirst === true;
+  if (current?.fieldId !== fieldId) {
+    return { fieldId, direction: preferDesc ? "desc" : "asc" };
+  }
+  if (preferDesc) {
+    return current.direction === "desc" ? { fieldId, direction: "asc" } : null;
+  }
   return current.direction === "asc" ? { fieldId, direction: "desc" } : null;
 }
 

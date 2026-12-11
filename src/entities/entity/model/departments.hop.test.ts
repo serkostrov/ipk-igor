@@ -100,6 +100,7 @@ function record(id: string, values: Record<string, string>): EntityRecord {
     values,
     authUserId: null,
     createdBy: null,
+    createdAt: null,
     schemaVersion: 1,
   };
 }

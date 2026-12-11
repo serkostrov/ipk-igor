@@ -440,6 +440,7 @@ async function validateRelatedRequiredFields(
       values,
       authUserId: null,
       createdBy: null,
+      createdAt: null,
       schemaVersion: 0,
     } satisfies EntityRecord,
   };
