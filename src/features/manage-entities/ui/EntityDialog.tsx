@@ -1,5 +1,6 @@
 import { useState } from "react";
 import {
+  CalendarClock,
   ChartGantt,
   Check,
   ChevronRight,
@@ -41,6 +42,7 @@ import {
   type EntityBrowseView,
   type EntityView,
 } from "@/entities/entity";
+import { EntityCreatedAtSettingsDialog } from "./EntityCreatedAtSettingsDialog";
 import { EntityKanbanSettingsDialog } from "./EntityKanbanSettingsDialog";
 import { EntityLabelsDialog } from "./EntityLabelsDialog";
 import { EntityTableSettingsDialog } from "./EntityTableSettingsDialog";
@@ -92,6 +94,7 @@ function EntityForm({
   onSubmit,
   onOpenViewSettings,
   onOpenLabels,
+  onOpenCreatedAt,
 }: {
   entity?: Entity | null;
   sourceEntities: Entity[];
@@ -100,6 +103,7 @@ function EntityForm({
   onSubmit: (data: EntityFormData) => void;
   onOpenViewSettings: (view: ViewSettingsKind) => void;
   onOpenLabels: () => void;
+  onOpenCreatedAt: () => void;
 }) {
   const isEdit = Boolean(entity);
   const [sourceEntityId, setSourceEntityId] = useState<string | null>(null);
@@ -395,30 +399,56 @@ function EntityForm({
           </div>
 
           {canConfigureViews ? (
-            <button
-              type="button"
-              className="flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:bg-muted/40"
-              onClick={onOpenLabels}
-            >
-              <span
-                className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
-                aria-hidden
+            <>
+              <button
+                type="button"
+                className="flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:bg-muted/40"
+                onClick={onOpenLabels}
               >
-                <Type className="size-3.5" />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium leading-none">
-                  Подписи в интерфейсе
+                <span
+                  className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
+                  aria-hidden
+                >
+                  <Type className="size-3.5" />
                 </span>
-                <span className="mt-1 block truncate text-[11px] leading-none text-muted-foreground">
-                  Названия вкладок и окна записи
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium leading-none">
+                    Подписи в интерфейсе
+                  </span>
+                  <span className="mt-1 block truncate text-[11px] leading-none text-muted-foreground">
+                    Названия вкладок и окна записи
+                  </span>
                 </span>
-              </span>
-              <ChevronRight
-                className="size-4 shrink-0 text-muted-foreground"
-                aria-hidden
-              />
-            </button>
+                <ChevronRight
+                  className="size-4 shrink-0 text-muted-foreground"
+                  aria-hidden
+                />
+              </button>
+              <button
+                type="button"
+                className="flex items-center gap-2.5 rounded-lg border border-border bg-background px-3 py-2.5 text-left transition-colors hover:bg-muted/40"
+                onClick={onOpenCreatedAt}
+              >
+                <span
+                  className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground"
+                  aria-hidden
+                >
+                  <CalendarClock className="size-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium leading-none">
+                    Дата и время создания
+                  </span>
+                  <span className="mt-1 block truncate text-[11px] leading-none text-muted-foreground">
+                    Подпись на карточке и фильтр в списке
+                  </span>
+                </span>
+                <ChevronRight
+                  className="size-4 shrink-0 text-muted-foreground"
+                  aria-hidden
+                />
+              </button>
+            </>
           ) : null}
         </div>
       </div>
@@ -465,6 +495,7 @@ export function EntityDialog({
     null,
   );
   const [labelsOpen, setLabelsOpen] = useState(false);
+  const [createdAtOpen, setCreatedAtOpen] = useState(false);
 
   return (
     <>
@@ -474,6 +505,7 @@ export function EntityDialog({
           if (!next) {
             setViewSettings(null);
             setLabelsOpen(false);
+            setCreatedAtOpen(false);
           }
           onOpenChange(next);
         }}
@@ -489,6 +521,7 @@ export function EntityDialog({
               onSubmit={onSubmit}
               onOpenViewSettings={setViewSettings}
               onOpenLabels={() => setLabelsOpen(true)}
+              onOpenCreatedAt={() => setCreatedAtOpen(true)}
             />
           ) : null}
         </DialogContent>
@@ -506,6 +539,11 @@ export function EntityDialog({
           <EntityLabelsDialog
             open={labelsOpen}
             onOpenChange={setLabelsOpen}
+            entity={liveEntity}
+          />
+          <EntityCreatedAtSettingsDialog
+            open={createdAtOpen}
+            onOpenChange={setCreatedAtOpen}
             entity={liveEntity}
           />
           <EntityKanbanSettingsDialog

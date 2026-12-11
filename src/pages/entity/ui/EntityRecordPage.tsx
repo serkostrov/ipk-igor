@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { RecordLink } from "@/shared/ui/app-location-link";
+import { RecordCreatedAtMeta } from "./RecordCreatedAtMeta";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
 import { useEnsureAutomationTimeHours } from "./use-automation-time-hours";
 import {
@@ -1988,6 +1989,7 @@ function EntityRecordContent({
               );
             })}
           </Tabs>
+          <RecordCreatedAtMeta entity={entity} createdAt={record.createdAt} />
         </div>
       </div>
 

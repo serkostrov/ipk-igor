@@ -136,7 +136,6 @@ const COMPUTED_DEFAULT_TYPES = new Set<EntityFieldType>([
   "numberSum",
   "timeHours",
   "relatedTimeHours",
-  "createdAt",
 ]);
 
 /** Lists need saved options; relations need a target entity. */

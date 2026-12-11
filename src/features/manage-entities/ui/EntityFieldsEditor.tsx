@@ -119,6 +119,7 @@ import {
   EntityFieldsOverviewButton,
   EntityFieldsOverviewDialog,
 } from "./EntityFieldsOverviewDialog";
+import { EntityCreatedAtSettingsDialog } from "./EntityCreatedAtSettingsDialog";
 import { EntitySubEntitySettingsDialog } from "./EntitySubEntitySettingsDialog";
 import { EntityFilesTabFoldersEditor } from "./EntityFilesTabFoldersEditor";
 import { EntityTabDialog } from "./EntityTabDialog";
@@ -3252,6 +3253,7 @@ export function EntityFieldsEditor({
     queueMicrotask(() => setDialog({ mode: "create" }));
   }, [createFieldRequestId, readOnly]);
   const [timeTrackingOpen, setTimeTrackingOpen] = useState(false);
+  const [createdAtSettingsOpen, setCreatedAtSettingsOpen] = useState(false);
   const [listSettingsFieldId, setListSettingsFieldId] = useState<string | null>(
     null,
   );
@@ -5182,11 +5184,36 @@ export function EntityFieldsEditor({
                     </span>
                   </button>
                 )}
+
+                <div className="flex items-center justify-center gap-1 px-0.5 pt-1">
+                  <span className="text-sm text-muted-foreground">
+                    Дата и время создания
+                  </span>
+                  {readOnly ? null : (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="text-muted-foreground hover:text-foreground"
+                      aria-label="Настроить дату и время создания"
+                      title="Настроить"
+                      onClick={() => setCreatedAtSettingsOpen(true)}
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
+                  )}
+                </div>
               </div>
             )}
           </div>
         </Tabs>
       </LayoutGroup>
+
+      <EntityCreatedAtSettingsDialog
+        open={createdAtSettingsOpen}
+        onOpenChange={setCreatedAtSettingsOpen}
+        entity={entity}
+      />
 
       <EntityFieldDialog
         open={dialog.mode !== "closed"}

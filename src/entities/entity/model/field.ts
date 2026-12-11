@@ -40,12 +40,7 @@ export type EntityFieldType =
    * Sum of «Учёт времени» hours across records linked via a relation /
    * belonging field on this entity (forward link, unlike rollup).
    */
-  | "relatedTimeHours"
-  /**
-   * Record creation datetime from `entity_records.created_at`
-   * (not stored in `field_values`).
-   */
-  | "createdAt";
+  | "relatedTimeHours";
 
 /**
  * Fraction digits for number / numberSum / formula / rollup / timeHours /
@@ -85,7 +80,6 @@ export const ENTITY_FIELD_TYPE_OPTIONS: Array<{
     value: "relatedTimeHours",
     label: "Сумма учёта времени связанных",
   },
-  { value: "createdAt", label: "Дата и время создания" },
 ];
 
 /** Type picker sections in field settings. */
@@ -116,14 +110,7 @@ export const ENTITY_FIELD_TYPE_GROUPS: Array<{
   },
   {
     label: "Вычисляемые",
-    types: [
-      "formula",
-      "rollup",
-      "lookup",
-      "timeHours",
-      "relatedTimeHours",
-      "createdAt",
-    ],
+    types: ["formula", "rollup", "lookup", "timeHours", "relatedTimeHours"],
   },
 ];
 
@@ -154,15 +141,12 @@ export function isEntityComputedFieldType(type: EntityFieldType) {
     type === "rollup" ||
     type === "lookup" ||
     type === "timeHours" ||
-    type === "relatedTimeHours" ||
-    type === "createdAt"
+    type === "relatedTimeHours"
   );
 }
 
 /** Computed types that may offer a manual fallback when auto is empty. */
 export function canEntityFieldAllowManualInput(type: EntityFieldType) {
-  // Creation time is always from the DB row — never a manual override.
-  if (type === "createdAt") return false;
   return isEntityComputedFieldType(type);
 }
 
@@ -189,8 +173,7 @@ export function canEntityFieldToggleShowOnCreate(type: EntityFieldType) {
     type === "rollup" ||
     type === "numberSum" ||
     type === "timeHours" ||
-    type === "relatedTimeHours" ||
-    type === "createdAt"
+    type === "relatedTimeHours"
   ) {
     return false;
   }
