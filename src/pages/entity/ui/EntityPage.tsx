@@ -40,6 +40,7 @@ import {
 } from "@/entities/entity";
 import {
   ROLE_EMPLOYEE_ID,
+  canField,
   isAdminRole,
   useCanEntity,
   useCanInviteUsers,
@@ -195,6 +196,7 @@ export function EntityPage({
   const currentUserRecordId = getCurrentUserRecordId();
   const canReadEntity = useCanEntity(entityId, "read");
   const canCreateEntity = useCanEntity(entityId, "create");
+  const canUpdateEntity = useCanEntity(entityId, "update");
   const canInvite = useCanInviteUsers();
   const canOpenEntitySettings = useCanSettingsTab("entities");
   const deptCalcBrowseReadOnly = isDeptCalculationsHardReadOnly(role, entityId);
@@ -352,6 +354,16 @@ export function EntityPage({
         : browseViews[0];
   const isUsersEntity = currentEntity.systemKey === SYSTEM_ENTITY_KEY_USERS;
   const canOpenRecord = currentEntity.fields.length > 0;
+  const hasEditableFields = currentEntity.fields.some((field) =>
+    canField(role, currentEntity.id, field.id, "edit"),
+  );
+  const allowUsersPasswordReset = isUsersEntity && canInvite;
+  /** Pencil / quick-edit dialog — requires entity update + something to edit. */
+  const canEditRecords =
+    canOpenRecord &&
+    canUpdateEntity &&
+    !deptCalcBrowseReadOnly &&
+    (hasEditableFields || allowUsersPasswordReset);
   // The DDS operations entity (bound in the DDS settings) shows the register
   // instead of the generic table and the DDS report instead of the timeline.
   const showDdsRegister = ddsRegisterBound && activeView === "table";
@@ -416,6 +428,7 @@ export function EntityPage({
   /** Full record page (kanban / timeline / row). Internal entities use a dialog. */
   function openRecordLocal(record: EntityRecord) {
     if (isInternal) {
+      if (!canEditRecords) return;
       setCreateOpen(false);
       setEditingRecord(record);
       return;
@@ -424,8 +437,9 @@ export function EntityPage({
     openRecord(currentEntity.id, record.id);
   }
 
-  /** Pencil — always quick-edit dialog (setter-only on «Задачи»). */
+  /** Pencil — quick-edit dialog when the role may update the record. */
   function editRecordLocal(record: EntityRecord) {
+    if (!canEditRecords) return;
     if (canMutateRecord && !canMutateRecord(record)) return;
     setCreateOpen(false);
     setEditingRecord(record);
@@ -589,7 +603,7 @@ export function EntityPage({
         return (
           <DdsRegisterView
             entity={currentEntity}
-            onEditRecord={canOpenRecord ? editRecordById : undefined}
+            onEditRecord={canEditRecords ? editRecordById : undefined}
             onCorrectRecord={canOpenRecord ? correctRecordById : undefined}
           />
         );
@@ -612,7 +626,7 @@ export function EntityPage({
         columnResizeMode,
         hiddenColumnIds: columnPrefs.hiddenColumnIds,
         hiddenFilterFieldIds: filterPrefs.hiddenFilterFieldIds,
-        onEditRecord: canOpenRecord ? editRecordLocal : undefined,
+        onEditRecord: canEditRecords ? editRecordLocal : undefined,
         canMutateRecord,
         onOpenRecord: canOpenRecord ? openRecordLocal : undefined,
         onOpenRelation,
@@ -651,7 +665,13 @@ export function EntityPage({
           records={viewRecords}
           scale={timelineScale}
           hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
-          onOpenRecord={canOpenRecord ? editRecordLocal : undefined}
+          onOpenRecord={
+            canEditRecords
+              ? editRecordLocal
+              : canOpenRecord
+                ? openRecordLocal
+                : undefined
+          }
           onConfigure={() => setTimelineSettingsOpen(true)}
         />
       );
@@ -809,7 +829,7 @@ export function EntityPage({
           }
         />
       ) : null}
-      {canOpenRecord ? (
+      {canEditRecords ? (
         <EntityRecordDialog
           open={editingRecord != null}
           onOpenChange={(open) => {
@@ -820,7 +840,7 @@ export function EntityPage({
           }}
           entity={currentEntity}
           record={editingRecord}
-          allowAccountPasswordReset={isUsersEntity && canInvite}
+          allowAccountPasswordReset={allowUsersPasswordReset}
           onOpenRelation={onOpenRelation}
           onSubmit={
             isUsersEntity && editingRecord
@@ -831,7 +851,7 @@ export function EntityPage({
                     values,
                   );
                   const password = meta.password?.trim() ?? "";
-                  if (canInvite && password.length >= 6) {
+                  if (allowUsersPasswordReset && password.length >= 6) {
                     await setSystemUserPassword(editingRecord.id, password);
                   }
                 }
