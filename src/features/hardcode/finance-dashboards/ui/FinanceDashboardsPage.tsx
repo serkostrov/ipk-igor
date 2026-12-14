@@ -1,14 +1,16 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useEntityConfig } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
+import { ReportCellRecordsDialog } from "@/pages/entity/ui/ReportCellRecordsDialog";
 import { DdsMultiFilterSelect } from "../../dds/ui/DdsFilterSelect";
 import { useDdsDashboard } from "../lib/use-dds-dashboard";
 import { useOpiuDashboard } from "../lib/use-opiu-dashboard";
-import { validateDdsSettings } from "../api/dds-settings-api";
+import { loadDdsSettings, validateDdsSettings } from "../api/dds-settings-api";
 import {
   financeDashboardQuickYears,
   financeDashboardYearRange,
@@ -20,7 +22,12 @@ import {
   monthStartIso,
   savePersistedFinanceDashboardSearch,
 } from "../model/period";
-import type { DashboardBalanceView, FinanceDashboardTab } from "../model/types";
+import type {
+  DashboardBalanceView,
+  FinanceDashboardStructureItem,
+  FinanceDashboardTab,
+} from "../model/types";
+import { formatDateDisplay } from "@/shared/lib/format-date";
 import { DdsDashboardContent } from "./dds/DdsDashboardContent";
 import { LusDashboardStub } from "./lus/LusDashboardStub";
 import { OpiuDashboardContent } from "./opiu/OpiuDashboardContent";
@@ -158,6 +165,22 @@ export function FinanceDashboardsPage() {
     selectedProjectIds,
     balanceView,
   });
+
+  // The operations entity behind the dashboard: the drill-down dialog loads
+  // its records by ids and opens the record card from the list.
+  const { entities } = useEntityConfig();
+  const ddsSetup = useAsyncValue(() => loadDdsSettings(), []);
+  const ddsEntity = useMemo(() => {
+    if (ddsSetup.status !== "ready") return null;
+    const entityId = ddsSetup.value?.operations?.entityId;
+    return entityId
+      ? (entities.find((entity) => entity.id === entityId) ?? null)
+      : null;
+  }, [entities, ddsSetup]);
+  const [selectedStructureItem, setSelectedStructureItem] = useState<{
+    item: FinanceDashboardStructureItem;
+    side: "receipts" | "outflows";
+  } | null>(null);
 
   const visibleDdsWallets = useMemo(() => {
     if (selectedLegalIds.length === 0) return dds.wallets;
@@ -367,6 +390,9 @@ export function FinanceDashboardsPage() {
                 }
                 isPeriodValid={isPeriodValid}
                 missingEntities={ddsMissing}
+                onSelectStructureItem={(item, side) =>
+                  setSelectedStructureItem({ item, side })
+                }
               />
             )}
           </TabsContent>
@@ -410,6 +436,27 @@ export function FinanceDashboardsPage() {
           </TabsContent>
         </div>
       </Tabs>
+
+      {ddsEntity ? (
+        <ReportCellRecordsDialog
+          entity={ddsEntity}
+          cell={
+            selectedStructureItem
+              ? {
+                  recordIds: selectedStructureItem.item.recordIds,
+                  title: `${
+                    selectedStructureItem.side === "receipts"
+                      ? "Структура прихода"
+                      : "Структура расхода"
+                  } — ${selectedStructureItem.item.name}`,
+                  cellLabel: `${formatDateDisplay(dateFrom)} — ${formatDateDisplay(dateTo)}`,
+                  negativeIds: selectedStructureItem.item.negativeIds,
+                }
+              : null
+          }
+          onClose={() => setSelectedStructureItem(null)}
+        />
+      ) : null}
     </div>
   );
 }

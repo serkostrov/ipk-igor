@@ -33,6 +33,7 @@ import { sampleCashGapPointsForChart } from "../../model/dds-calculations";
 import type {
   DashboardBalanceView,
   FinanceDashboardData,
+  FinanceDashboardStructureItem,
 } from "../../model/types";
 import { FinanceChartFrame } from "../FinanceChartFrame";
 import { ChartSection, DashboardState, MetricCard } from "../shared";
@@ -43,6 +44,11 @@ type DdsDashboardContentProps = {
   onBalanceViewChange: (view: DashboardBalanceView) => void;
   isPeriodValid: boolean;
   missingEntities: string[];
+  /** A structure sum is clicked: drill down into its operations. */
+  onSelectStructureItem?: (
+    item: FinanceDashboardStructureItem,
+    side: "receipts" | "outflows",
+  ) => void;
 };
 
 export function DdsDashboardContent({
@@ -51,6 +57,7 @@ export function DdsDashboardContent({
   onBalanceViewChange,
   isPeriodValid,
   missingEntities,
+  onSelectStructureItem,
 }: DdsDashboardContentProps) {
   if (!isPeriodValid) {
     return (
@@ -253,11 +260,21 @@ export function DdsDashboardContent({
           title="Структура прихода"
           items={data.receiptsStructure}
           empty="Нет приходов за период."
+          onSelectItem={
+            onSelectStructureItem
+              ? (item) => onSelectStructureItem(item, "receipts")
+              : undefined
+          }
         />
         <StructurePie
           title="Структура расхода"
           items={data.outflowsStructure}
           empty="Нет расходов за период."
+          onSelectItem={
+            onSelectStructureItem
+              ? (item) => onSelectStructureItem(item, "outflows")
+              : undefined
+          }
         />
       </div>
 
@@ -390,10 +407,12 @@ function StructurePie({
   title,
   items,
   empty,
+  onSelectItem,
 }: {
   title: string;
   items: FinanceDashboardData["receiptsStructure"];
   empty: string;
+  onSelectItem?: (item: FinanceDashboardStructureItem) => void;
 }) {
   return (
     <ChartSection title={title}>
@@ -411,9 +430,17 @@ function StructurePie({
                   innerRadius={42}
                   outerRadius={72}
                   paddingAngle={2}
+                  onClick={(_, index) => onSelectItem?.(items[index]!)}
+                  className={
+                    onSelectItem ? "cursor-pointer outline-none" : undefined
+                  }
                 >
                   {items.map((item) => (
-                    <Cell key={item.id} fill={item.color} />
+                    <Cell
+                      key={item.id}
+                      fill={item.color}
+                      className={onSelectItem ? "cursor-pointer" : undefined}
+                    />
                   ))}
                 </Pie>
                 <Tooltip formatter={(value) => formatMoney(Number(value))} />
@@ -421,23 +448,41 @@ function StructurePie({
             )}
           </FinanceChartFrame>
           <ul className="max-h-[200px] space-y-1.5 overflow-auto text-sm">
-            {items.slice(0, 8).map((item) => (
-              <li
-                key={item.id}
-                className="flex items-center justify-between gap-2"
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span
-                    className="size-2.5 shrink-0 rounded-full"
-                    style={{ background: item.color }}
-                  />
-                  <span className="truncate">{item.name}</span>
-                </span>
-                <span className="shrink-0 tabular-nums text-muted-foreground">
-                  {formatPercent(item.percent)}
-                </span>
-              </li>
-            ))}
+            {items.slice(0, 8).map((item) => {
+              const row = (
+                <>
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="size-2.5 shrink-0 rounded-full"
+                      style={{ background: item.color }}
+                    />
+                    <span className="truncate">{item.name}</span>
+                  </span>
+                  <span className="shrink-0 tabular-nums text-muted-foreground">
+                    {formatMoney(item.amount)}
+                    {" · "}
+                    {formatPercent(item.percent)}
+                  </span>
+                </>
+              );
+              return (
+                <li key={item.id}>
+                  {onSelectItem ? (
+                    <button
+                      type="button"
+                      className="flex w-full items-center justify-between gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-muted/60"
+                      onClick={() => onSelectItem(item)}
+                    >
+                      {row}
+                    </button>
+                  ) : (
+                    <span className="flex items-center justify-between gap-2">
+                      {row}
+                    </span>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         </div>
       )}
