@@ -2,9 +2,12 @@ import {
   getEntityDisplayName,
   getEntityFieldDisplayName,
   getEntityRelationTargetId,
+  getEntityTabFilesValueKey,
   isEntityFilesTab,
   isEntityTabWithLinkedEntity,
+  resolveEntityFieldSource,
   resolveEntityListFieldOptions,
+  resolveEntityLookupTarget,
   type Entity,
   type EntityField,
   type EntityFieldType,
@@ -58,6 +61,7 @@ import {
   type AutomationViewEntityField,
 } from "../model/types";
 import {
+  AUTOMATION_UPLOAD_TARGET_PREFIX,
   getAutomationUploadTarget,
   setAutomationUploadTarget,
 } from "./upload-target";
@@ -177,9 +181,52 @@ const DYNAMIC_VALUE_TOKENS = new Set<string>([
 ]);
 
 const TOKEN_RE = /\{\{([^{}]+)\}\}/g;
+const TAB_FILES_VALUE_PREFIX = "__tab_files__:";
+const CANVAS_STAGE_NODE_PREFIXES = ["stage:", "trigger:", "end:"] as const;
+
+function parseTabFilesValueKey(value: string): string | null {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith(TAB_FILES_VALUE_PREFIX)) return null;
+  const tabId = trimmed.slice(TAB_FILES_VALUE_PREFIX.length).trim();
+  return tabId || null;
+}
 
 function normalizeLabel(value: string | undefined | null): string {
   return (value ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+}
+
+/**
+ * Effective scenario diff kind for the chosen sync mode.
+ * In `replace` mode, deletions turn an otherwise `unchanged` scenario into `update`.
+ */
+export function effectiveScenarioImportKind(
+  diff: AutomationImportScenarioDiff,
+  syncMode: AutomationImportSyncMode,
+): AutomationImportDiffKind {
+  if (diff.kind !== "unchanged" || syncMode !== "replace") return diff.kind;
+  const hasDeletes =
+    diff.templates.some((t) => t.kind === "delete") ||
+    diff.ruleChanges.deleted > 0;
+  return hasDeletes ? "update" : "unchanged";
+}
+
+/**
+ * Effective process diff kind for the chosen sync mode.
+ * In `replace` mode, template/rule removals mark the process as `update`.
+ */
+export function effectiveProcessImportKind(
+  plan: AutomationImportProcessPlan,
+  syncMode: AutomationImportSyncMode,
+): AutomationImportDiffKind {
+  if (plan.kind !== "unchanged" || syncMode !== "replace") return plan.kind;
+  if (plan.removedTemplateIds.length > 0 || plan.removedRuleIds.length > 0) {
+    return "update";
+  }
+  return plan.scenarioDiffs.some(
+    (sc) => effectiveScenarioImportKind(sc, syncMode) !== "unchanged",
+  )
+    ? "update"
+    : "unchanged";
 }
 
 function buildEntityMeta(
@@ -192,8 +239,20 @@ function buildEntityMeta(
       name: getEntityFieldDisplayName(field),
       type: field.type,
     };
-    if (field.type === "list") {
-      const options = resolveEntityListFieldOptions(field, entities);
+    const resolvedListField =
+      field.type === "list"
+        ? field
+        : field.type === "lookup"
+          ? (() => {
+              const source = resolveEntityFieldSource(entity, field, entities);
+              return source?.field.type === "list" ? source.field : null;
+            })()
+          : null;
+    if (resolvedListField) {
+      const options = resolveEntityListFieldOptions(
+        resolvedListField,
+        entities,
+      );
       if (options.length > 0) {
         const listOptions: Record<string, { name: string }> = {};
         for (const opt of options) {
@@ -253,7 +312,15 @@ function collectReferencedMeta(input: {
     for (const field of entity.fields) {
       const relTarget = getEntityRelationTargetId(field);
       if (relTarget) entityIds.add(relTarget);
-      if (field.type === "relationGroups") {
+      if (field.type === "lookup") {
+        const lookupTarget = resolveEntityLookupTarget(
+          entity,
+          field,
+          input.entities,
+        );
+        if (lookupTarget) entityIds.add(lookupTarget.entity.id);
+      }
+      if (field.type === "relationGroups" || field.type === "lookup") {
         const l0 = automationBridgeTargetEntityId(
           field,
           input.entities,
@@ -284,22 +351,64 @@ function collectReferencedMeta(input: {
     }
   };
 
-  const inspectAssignee = (resolver: AutomationAssigneeResolver) => {
+  const followRelationPath = (
+    startEntityId: string | undefined,
+    relationFieldId: string,
+    via: readonly string[] | undefined,
+    depths: ReadonlyArray<number | undefined> | undefined,
+  ) => {
+    let currentId = startEntityId?.trim() ?? "";
+    if (!currentId) return;
+    addEntityAndLinked(currentId);
+    const hops = [relationFieldId, ...(via ?? [])].filter((h) => h.trim());
+    for (let idx = 0; idx < hops.length; idx += 1) {
+      const host = input.entities.find((item) => item.id === currentId);
+      if (!host) break;
+      const hopField = host.fields.find((f) => f.id === hops[idx]);
+      if (!hopField) break;
+      const nextId = automationBridgeTargetEntityId(
+        hopField,
+        input.entities,
+        depths?.[idx],
+        host,
+      );
+      if (!nextId) break;
+      addEntityAndLinked(nextId);
+      currentId = nextId;
+    }
+  };
+
+  const inspectAssignee = (
+    resolver: AutomationAssigneeResolver,
+    hostEntityId: string | undefined,
+  ) => {
     if (resolver.type === "conditional") {
       for (const branch of resolver.branches) {
-        inspectAssignee(branch.resolver);
+        inspectAssignee(branch.resolver, hostEntityId);
       }
-      inspectAssignee(resolver.elseResolver);
+      inspectAssignee(resolver.elseResolver, hostEntityId);
       return;
     }
     if (resolver.type === "role" && resolver.roleId) {
       roleIds.add(resolver.roleId);
-    } else if (resolver.type === "relatedField" && resolver.linkedChild) {
-      addEntityAndLinked(resolver.linkedChild.entityId);
+    } else if (resolver.type === "relatedField") {
+      const startId = resolver.linkedChild?.entityId || hostEntityId;
+      if (resolver.linkedChild) {
+        addEntityAndLinked(resolver.linkedChild.entityId);
+      }
+      followRelationPath(
+        startId,
+        resolver.relationFieldId,
+        resolver.via,
+        resolver.relationGroupsDepths,
+      );
     }
   };
 
-  const inspectAction = (action: AutomationAction) => {
+  const inspectAction = (
+    action: AutomationAction,
+    hostEntityId: string | undefined,
+  ) => {
     switch (action.kind) {
       case "viewField":
         for (const ef of action.entityFields ?? []) {
@@ -325,29 +434,40 @@ function collectReferencedMeta(input: {
         }
         break;
       case "notify":
-        inspectAssignee(action.recipient);
+        inspectAssignee(action.recipient, hostEntityId);
         break;
       default:
         break;
     }
   };
 
+  const processEntityById = new Map<string, string>();
   for (const process of input.processes) {
     processIds.add(process.id);
+    processEntityById.set(process.id, process.entityId);
     addEntityAndLinked(process.entityId);
   }
 
+  const scenarioEntityById = new Map<string, string>();
+  for (const scenario of input.scenarios) {
+    const eid = processEntityById.get(scenario.processId);
+    if (eid) scenarioEntityById.set(scenario.id, eid);
+  }
+
+  const templateEntityById = new Map<string, string>();
   for (const template of input.templates) {
-    inspectAssignee(template.assignee);
-    inspectAssignee(template.watchers);
-    for (const action of template.actions) inspectAction(action);
+    const hostEntityId = scenarioEntityById.get(template.scenarioId);
+    if (hostEntityId) templateEntityById.set(template.id, hostEntityId);
+    inspectAssignee(template.assignee, hostEntityId);
+    inspectAssignee(template.watchers, hostEntityId);
+    for (const action of template.actions) inspectAction(action, hostEntityId);
     for (const outcome of template.outcomes) {
-      for (const action of outcome.actions) inspectAction(action);
+      for (const action of outcome.actions) inspectAction(action, hostEntityId);
     }
   }
 
   for (const rule of input.notificationRules) {
-    inspectAssignee(rule.recipients);
+    inspectAssignee(rule.recipients, templateEntityById.get(rule.templateId));
   }
 
   const entitiesMeta: Record<string, AutomationBundleEntityMeta> = {};
@@ -866,6 +986,19 @@ function tabLabelHint(
   return name ? `«${name}» (${sourceTabId})` : sourceTabId;
 }
 
+function folderLabelHint(
+  ctx: MapperContext,
+  sourceEntityId: string,
+  sourceTabId: string,
+  sourceFolderId: string,
+): string {
+  const name =
+    ctx.meta.entities[sourceEntityId]?.tabs?.[sourceTabId]?.defaultFolders?.[
+      sourceFolderId
+    ]?.name;
+  return name ? `«${name}» (${sourceFolderId})` : sourceFolderId;
+}
+
 function entityLabelHint(ctx: MapperContext, sourceEntityId: string): string {
   const name = ctx.meta.entities[sourceEntityId]?.name;
   return name ? `«${name}» (${sourceEntityId})` : sourceEntityId;
@@ -926,7 +1059,11 @@ function remapTokenString(
   if (!text || !text.includes("{{")) return text;
   return text.replace(TOKEN_RE, (fullMatch, rawInner: string) => {
     const inner = rawInner.trim();
-    if (!inner || fullMatch.trim() === AUTOMATION_VALUE_CREATED)
+    if (
+      !inner ||
+      inner === "created" ||
+      fullMatch.trim() === AUTOMATION_VALUE_CREATED
+    )
       return fullMatch;
 
     const dotIdx = inner.indexOf(".");
@@ -1020,6 +1157,23 @@ function remapConditionRule(
   rule: AutomationConditionRule,
   scope: string,
 ): AutomationConditionRule {
+  const filesTabId = parseTabFilesValueKey(rule.fieldId);
+  if (filesTabId) {
+    const { tab } = resolveTab(ctx, sourceEntityId, targetEntity, filesTabId);
+    if (!tab && targetEntity) {
+      pushIssue(
+        ctx,
+        "warning",
+        scope,
+        `Вкладка файлов ${tabLabelHint(ctx, sourceEntityId, filesTabId)} не найдена в сущности «${getEntityDisplayName(targetEntity)}».`,
+      );
+    }
+    return {
+      ...rule,
+      fieldId: getEntityTabFilesValueKey(tab?.id ?? filesTabId),
+    };
+  }
+
   const { id: mappedFieldId, field } = remapFieldId(
     ctx,
     sourceEntityId,
@@ -1032,7 +1186,21 @@ function remapConditionRule(
     fieldId: mappedFieldId,
   };
 
-  if (field?.type === "list") {
+  const resolvedListField =
+    field?.type === "list"
+      ? field
+      : field?.type === "lookup" && targetEntity
+        ? (() => {
+            const source = resolveEntityFieldSource(
+              targetEntity,
+              field,
+              ctx.entities,
+            );
+            return source?.field.type === "list" ? source.field : null;
+          })()
+        : null;
+
+  if (resolvedListField && field) {
     if (rule.operator === "fieldTransition" && rule.value) {
       try {
         const parsed = JSON.parse(rule.value) as { from?: string; to?: string };
@@ -1042,7 +1210,7 @@ function remapConditionRule(
             ctx,
             sourceEntityId,
             rule.fieldId,
-            field,
+            resolvedListField,
             parsed.from,
           );
           if (!res.found) {
@@ -1060,7 +1228,7 @@ function remapConditionRule(
             ctx,
             sourceEntityId,
             rule.fieldId,
-            field,
+            resolvedListField,
             parsed.to,
           );
           if (!res.found) {
@@ -1082,7 +1250,7 @@ function remapConditionRule(
         ctx,
         sourceEntityId,
         rule.fieldId,
-        field,
+        resolvedListField,
         rule.value,
       );
       if (!res.found) {
@@ -1102,7 +1270,7 @@ function remapConditionRule(
           ctx,
           sourceEntityId,
           rule.fieldId,
-          field,
+          resolvedListField,
           optId,
         );
         if (!res.found) {
@@ -1201,6 +1369,14 @@ function remapAssigneeLeaf(
           targetEntity,
           resolver.linkedChild.tabId,
         );
+        if (!tab && targetEntity) {
+          pushIssue(
+            ctx,
+            "warning",
+            scope,
+            `Связанная вкладка ${tabLabelHint(ctx, sourceEntityId, resolver.linkedChild.tabId)} не найдена.`,
+          );
+        }
         const { entity: childEntity } = resolveEntity(
           ctx,
           resolver.linkedChild.entityId,
@@ -1696,6 +1872,14 @@ function remapAction(
             tab,
             folderId,
           );
+          if (!res.found && tab) {
+            pushIssue(
+              ctx,
+              "warning",
+              scope,
+              `Папка ${folderLabelHint(ctx, sourceEntityId, srcTabId, folderId)} не найдена во вкладке «${tab.name}».`,
+            );
+          }
           return res.id;
         });
       }
@@ -1758,6 +1942,14 @@ function remapAction(
             targetEntity,
             item.linkedTabId,
           );
+          if (!tab && targetEntity) {
+            pushIssue(
+              ctx,
+              "warning",
+              scope,
+              `Связанная вкладка ${tabLabelHint(ctx, sourceEntityId, item.linkedTabId)} не найдена.`,
+            );
+          }
           return { linkedTabId: tab?.id ?? item.linkedTabId };
         }
         if (item.relationFieldId) {
@@ -1925,6 +2117,14 @@ function remapAction(
             resolvedEnterField.field,
             action.enterOptionId,
           );
+          if (!optRes.found) {
+            pushIssue(
+              ctx,
+              "warning",
+              scope,
+              `Стадия ${optionLabelHint(ctx, procRef.sourceEntityId, action.enterFieldId, action.enterOptionId)} не найдена в поле «${getEntityFieldDisplayName(resolvedEnterField.field)}».`,
+            );
+          }
           enterOptionId = optRes.id;
         }
       }
@@ -2051,20 +2251,49 @@ function remapMaterials(
       `Вкладка файлов ${tabLabelHint(ctx, sourceEntityId, target.filesTabId)} для вложения не найдена.`,
     );
   }
-  const mappedFolder = target.folderId
-    ? resolveFolder(
+  let mappedFolder = "";
+  if (target.folderId) {
+    const folderRes = resolveFolder(
+      ctx,
+      sourceEntityId,
+      target.filesTabId,
+      tab,
+      target.folderId,
+    );
+    if (!folderRes.found && tab) {
+      pushIssue(
         ctx,
-        sourceEntityId,
-        target.filesTabId,
-        tab,
-        target.folderId,
-      ).id
-    : "";
-  return setAutomationUploadTarget([...materials], {
+        "warning",
+        scope,
+        `Папка ${folderLabelHint(ctx, sourceEntityId, target.filesTabId, target.folderId)} не найдена во вкладке «${tab.name}».`,
+      );
+    }
+    mappedFolder = folderRes.id;
+  }
+
+  const encoded = setAutomationUploadTarget([], {
     filesTabId: tab?.id ?? target.filesTabId,
     folderId: mappedFolder,
     required: target.required,
-  });
+  })[0];
+  if (!encoded) return list;
+
+  // Replace uploadTarget token in place so array ordering (e.g. alongside
+  // requireTimeTracking) does not drift and cause false update diffs.
+  let replaced = false;
+  const result: string[] = [];
+  for (const item of list) {
+    if (item.startsWith(AUTOMATION_UPLOAD_TARGET_PREFIX)) {
+      if (!replaced) {
+        result.push(encoded);
+        replaced = true;
+      }
+    } else {
+      result.push(item);
+    }
+  }
+  if (!replaced) result.push(encoded);
+  return result;
 }
 
 function remapOutcome(
@@ -2224,9 +2453,10 @@ function remapCanvasLayout(
 
   const positions: AutomationCanvasLayout["positions"] = {};
   for (const [nodeId, pos] of Object.entries(layout.positions)) {
-    if (nodeId.startsWith("stage:")) {
-      const stageId = nodeId.slice("stage:".length);
-      positions[`stage:${mapStageQuiet(stageId)}`] = { ...pos };
+    const prefix = CANVAS_STAGE_NODE_PREFIXES.find((p) => nodeId.startsWith(p));
+    if (prefix) {
+      const stageId = nodeId.slice(prefix.length);
+      positions[`${prefix}${mapStageQuiet(stageId)}`] = { ...pos };
     } else {
       positions[templateIdMap.get(nodeId) ?? nodeId] = { ...pos };
     }
@@ -2244,8 +2474,40 @@ function stripScenarioTimestamps(scenario: AutomationScenario) {
   return rest;
 }
 
+function canonicalizeForCompare(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map(canonicalizeForCompare);
+  }
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    const sorted: Record<string, unknown> = {};
+    for (const [k, v] of entries) {
+      sorted[k] = canonicalizeForCompare(v);
+    }
+    return sorted;
+  }
+  return value;
+}
+
 function equalWithoutVolatile(a: unknown, b: unknown): boolean {
-  return JSON.stringify(a) === JSON.stringify(b);
+  return (
+    JSON.stringify(canonicalizeForCompare(a)) ===
+    JSON.stringify(canonicalizeForCompare(b))
+  );
+}
+
+function createProbeContext(ctx: MapperContext): MapperContext {
+  return {
+    meta: ctx.meta,
+    entities: ctx.entities,
+    roles: ctx.roles,
+    existingConfig: ctx.existingConfig,
+    processIdMap: ctx.processIdMap,
+    issues: [],
+    remappedByNameCount: 0,
+  };
 }
 
 /**
@@ -2258,16 +2520,33 @@ export function planAutomationImport(input: {
   existingConfig: AutomationConfig;
   entities: Entity[];
   roles: readonly AutomationBundleRoleRef[];
+  /**
+   * Optional subset of source process IDs that will actually be imported.
+   * Excluded processes are omitted from cross-process `startProcess` remapping.
+   */
+  includedSourceProcessIds?: ReadonlySet<string>;
 }): AutomationImportPlan {
-  const { bundle, existingConfig, entities, roles } = input;
+  const { bundle, existingConfig, entities, roles, includedSourceProcessIds } =
+    input;
 
   // Pass 1: determine target process IDs for all processes in the bundle so
-  // cross-process `startProcess` actions can remap cleanly.
+  // cross-process `startProcess` actions can remap cleanly without colliding
+  // when multiple processes share the same (entityId, triggerFieldId) pair.
   const processIdMap = new Map<string, string>();
   const matchedExistingProcessBySource = new Map<
     string,
     AutomationProcess | null
   >();
+  const targetProcessIdBySource = new Map<string, string>();
+  const usedExistingProcessIds = new Set<string>();
+
+  type ResolvedProcProbe = {
+    srcProc: AutomationProcess;
+    targetEntity: Entity | null;
+    targetTriggerField: EntityField | null;
+    valid: boolean;
+  };
+  const probes: ResolvedProcProbe[] = [];
 
   for (const srcProc of bundle.processes) {
     const probeCtx: MapperContext = {
@@ -2286,17 +2565,43 @@ export function planAutomationImport(input: {
       targetEntity,
       srcProc.triggerFieldId,
     );
+    const valid = Boolean(targetEntity && targetTriggerField?.type === "list");
+    probes.push({ srcProc, targetEntity, targetTriggerField, valid });
 
-    let existingMatch =
-      existingConfig.processes.find((item) => item.id === srcProc.id) ?? null;
+    const exact =
+      existingConfig.processes.find(
+        (item) =>
+          !usedExistingProcessIds.has(item.id) && item.id === srcProc.id,
+      ) ?? null;
+    if (exact) {
+      usedExistingProcessIds.add(exact.id);
+      matchedExistingProcessBySource.set(srcProc.id, exact);
+    }
+  }
+
+  for (const { srcProc, targetEntity, targetTriggerField, valid } of probes) {
+    let existingMatch = matchedExistingProcessBySource.get(srcProc.id) ?? null;
     if (!existingMatch && targetEntity && targetTriggerField) {
       const candidates = existingConfig.processes.filter(
         (item) =>
+          !usedExistingProcessIds.has(item.id) &&
           item.entityId === targetEntity.id &&
           item.triggerFieldId === targetTriggerField.id,
       );
+      const srcName = normalizeLabel(srcProc.name);
       existingMatch =
-        candidates.find((item) => item.enabled) ?? candidates[0] ?? null;
+        candidates.find(
+          (item) =>
+            item.enabled === srcProc.enabled &&
+            normalizeLabel(item.name) === srcName,
+        ) ??
+        candidates.find((item) => item.enabled === srcProc.enabled) ??
+        candidates.find((item) => item.enabled) ??
+        candidates[0] ??
+        null;
+      if (existingMatch) {
+        usedExistingProcessIds.add(existingMatch.id);
+      }
     }
 
     matchedExistingProcessBySource.set(srcProc.id, existingMatch);
@@ -2305,7 +2610,13 @@ export function planAutomationImport(input: {
       : existingConfig.processes.some((item) => item.id === srcProc.id)
         ? createAutomationProcessId()
         : srcProc.id;
-    processIdMap.set(srcProc.id, targetId);
+    targetProcessIdBySource.set(srcProc.id, targetId);
+
+    const included =
+      !includedSourceProcessIds || includedSourceProcessIds.has(srcProc.id);
+    if (valid && included) {
+      processIdMap.set(srcProc.id, targetId);
+    }
   }
 
   const processPlans: AutomationImportProcessPlan[] = [];
@@ -2357,7 +2668,8 @@ export function planAutomationImport(input: {
 
     const existingProcess =
       matchedExistingProcessBySource.get(srcProc.id) ?? null;
-    const targetProcessId = processIdMap.get(srcProc.id) ?? srcProc.id;
+    const targetProcessId =
+      targetProcessIdBySource.get(srcProc.id) ?? srcProc.id;
 
     const mappedProcess: AutomationProcess = {
       ...structuredClone(srcProc),
@@ -2434,20 +2746,28 @@ export function planAutomationImport(input: {
       const usedExistingTemplateIds = new Set<string>();
 
       for (const srcTpl of srcTemplates) {
+        const probe = createProbeContext(ctx);
         const mappedStageOptId = resolveListOption(
-          ctx,
+          probe,
           srcProc.entityId,
           srcProc.triggerFieldId,
           targetTriggerField,
           srcTpl.triggerOptionId,
         ).id;
+        const mappedNameForMatch = remapTokenString(
+          probe,
+          srcProc.entityId,
+          targetEntity,
+          srcTpl.name,
+          "",
+        );
         let existingTpl =
           existingScenarioTemplates.find(
             (item) =>
               !usedExistingTemplateIds.has(item.id) && item.id === srcTpl.id,
           ) ?? null;
         if (!existingTpl) {
-          const tplName = normalizeLabel(srcTpl.name);
+          const tplName = normalizeLabel(mappedNameForMatch);
           existingTpl =
             existingScenarioTemplates.find(
               (item) =>
@@ -2483,6 +2803,13 @@ export function planAutomationImport(input: {
           ...structuredClone(srcTpl),
           id: targetTplId,
           scenarioId: targetScenarioId,
+          name: remapTokenString(
+            ctx,
+            srcProc.entityId,
+            targetEntity,
+            srcTpl.name,
+            tplScope,
+          ),
           triggerOptionId: remapStageOption(
             ctx,
             srcProc.entityId,
@@ -2585,6 +2912,13 @@ export function planAutomationImport(input: {
 
         for (const srcRule of srcTplRules) {
           const ruleScope = `Уведомление (${tplScope})`;
+          const mappedMessageForMatch = remapTokenString(
+            createProbeContext(ctx),
+            srcProc.entityId,
+            targetEntity,
+            srcRule.messageTemplate,
+            "",
+          );
           let existingRule =
             existingTplRules.find(
               (item) => !usedRuleIds.has(item.id) && item.id === srcRule.id,
@@ -2595,7 +2929,7 @@ export function planAutomationImport(input: {
                 (item) =>
                   !usedRuleIds.has(item.id) &&
                   item.event === srcRule.event &&
-                  item.messageTemplate === srcRule.messageTemplate,
+                  item.messageTemplate === mappedMessageForMatch,
               ) ?? null;
           }
           if (existingRule) usedRuleIds.add(existingRule.id);

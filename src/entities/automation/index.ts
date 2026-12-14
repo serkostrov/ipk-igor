@@ -141,6 +141,8 @@ export {
 export {
   AUTOMATION_BUNDLE_KIND,
   AUTOMATION_BUNDLE_VERSION,
+  effectiveProcessImportKind,
+  effectiveScenarioImportKind,
   exportAutomationBundle,
   parseAutomationBundle,
   planAutomationImport,
