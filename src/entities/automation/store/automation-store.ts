@@ -1,5 +1,6 @@
 import { isSupabaseConfigured } from "@/shared/api/supabase";
 import {
+  applyAutomationImportRpc,
   deleteAutomationNotificationRule,
   deleteAutomationProcess,
   deleteAutomationScenario,
@@ -308,11 +309,13 @@ export type ApplyAutomationImportResult = {
   appliedScenarios: number;
   appliedTemplates: number;
   appliedRules: number;
-  removedTemplates: number;
+  deletedTemplates: number;
+  disabledTemplates: number;
+  deletedRules: number;
 };
 
 /**
- * Persist validated automation import plans to Supabase first (strict FK order),
+ * Persist validated automation import plans atomically via SQL RPC,
  * then refresh the local store from the database.
  */
 export async function applyAutomationImportPlan(input: {
@@ -326,13 +329,18 @@ export async function applyAutomationImportPlan(input: {
       appliedScenarios: 0,
       appliedTemplates: 0,
       appliedRules: 0,
-      removedTemplates: 0,
+      deletedTemplates: 0,
+      disabledTemplates: 0,
+      deletedRules: 0,
     };
   }
 
   const processesToSave = validPlans.map((plan) => plan.process);
   const scenariosToSave = validPlans.flatMap((plan) => plan.scenarios);
-  const templatesToSave = validPlans.flatMap((plan) => plan.templates);
+  const templatesToSave = validPlans
+    .flatMap((plan) => plan.templates)
+    .map((template) => normalizeAutomationTaskTemplate(template))
+    .filter((template): template is AutomationTaskTemplate => template != null);
   const rulesToSave = validPlans.flatMap((plan) => plan.notificationRules);
 
   const removedTemplateIds =
@@ -345,63 +353,59 @@ export async function applyAutomationImportPlan(input: {
       : [];
 
   if (isSupabaseConfigured) {
-    for (const process of processesToSave) {
-      await upsertAutomationProcess(process);
+    try {
+      const rpcResult = await applyAutomationImportRpc({
+        syncMode: input.syncMode,
+        processes: processesToSave,
+        scenarios: scenariosToSave,
+        templates: templatesToSave,
+        notificationRules: rulesToSave,
+        removedTemplateIds,
+        removedRuleIds,
+      });
+      return rpcResult;
+    } finally {
+      await reloadAutomationConfig();
     }
-    for (const scenario of scenariosToSave) {
-      await upsertAutomationScenario(scenario);
-    }
-    for (const template of templatesToSave) {
-      const normalized = normalizeAutomationTaskTemplate(template);
-      if (normalized) await upsertAutomationTemplate(normalized);
-    }
-    for (const rule of rulesToSave) {
-      await upsertAutomationNotificationRule(rule);
-    }
-    for (const ruleId of removedRuleIds) {
-      await deleteAutomationNotificationRule(ruleId);
-    }
-    for (const templateId of removedTemplateIds) {
-      await deleteAutomationTemplate(templateId);
-    }
-    await reloadAutomationConfig();
-  } else {
-    const mergeById = <T extends { id: string }>(
-      existing: readonly T[],
-      incoming: readonly T[],
-      removedIds: ReadonlySet<string>,
-    ): T[] => {
-      const map = new Map<string, T>();
-      for (const item of existing) {
-        if (!removedIds.has(item.id)) map.set(item.id, item);
-      }
-      for (const item of incoming) {
-        map.set(item.id, item);
-      }
-      return [...map.values()];
-    };
-
-    replaceConfig({
-      processes: mergeById(config.processes, processesToSave, new Set()),
-      scenarios: mergeById(config.scenarios, scenariosToSave, new Set()),
-      templates: mergeById(
-        config.templates,
-        templatesToSave,
-        new Set(removedTemplateIds),
-      ),
-      notificationRules: mergeById(
-        config.notificationRules,
-        rulesToSave,
-        new Set(removedRuleIds),
-      ),
-    });
   }
+
+  const mergeById = <T extends { id: string }>(
+    existing: readonly T[],
+    incoming: readonly T[],
+    removedIds: ReadonlySet<string>,
+  ): T[] => {
+    const map = new Map<string, T>();
+    for (const item of existing) {
+      if (!removedIds.has(item.id)) map.set(item.id, item);
+    }
+    for (const item of incoming) {
+      map.set(item.id, item);
+    }
+    return [...map.values()];
+  };
+
+  replaceConfig({
+    processes: mergeById(config.processes, processesToSave, new Set()),
+    scenarios: mergeById(config.scenarios, scenariosToSave, new Set()),
+    templates: mergeById(
+      config.templates,
+      templatesToSave,
+      new Set(removedTemplateIds),
+    ),
+    notificationRules: mergeById(
+      config.notificationRules,
+      rulesToSave,
+      new Set(removedRuleIds),
+    ),
+  });
 
   return {
     appliedProcesses: processesToSave.length,
     appliedScenarios: scenariosToSave.length,
     appliedTemplates: templatesToSave.length,
     appliedRules: rulesToSave.length,
-    removedTemplates: removedTemplateIds.length,
+    deletedTemplates: removedTemplateIds.length,
+    disabledTemplates: 0,
+    deletedRules: removedRuleIds.length,
   };
 }

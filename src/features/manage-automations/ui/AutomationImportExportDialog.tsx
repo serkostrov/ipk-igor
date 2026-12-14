@@ -14,6 +14,8 @@ import { toast } from "sonner";
 import { useRoles } from "@/entities/access";
 import {
   applyAutomationImportPlan,
+  effectiveProcessImportKind,
+  effectiveScenarioImportKind,
   exportAutomationBundle,
   parseAutomationBundle,
   planAutomationImport,
@@ -90,6 +92,14 @@ function downloadJsonFile(filename: string, content: string) {
   URL.revokeObjectURL(url);
 }
 
+function slugifyFilenamePart(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-zа-яё0-9]+/gi, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 48);
+}
+
 function summarizeProcessDiff(
   plan: AutomationImportProcessPlan,
   syncMode: AutomationImportSyncMode,
@@ -99,15 +109,22 @@ function summarizeProcessDiff(
   let tplCreate = 0;
   let tplUpdate = 0;
   let tplDelete = 0;
+  let rulesCreate = 0;
+  let rulesUpdate = 0;
+  let rulesDelete = 0;
 
   for (const sc of plan.scenarioDiffs) {
-    if (sc.kind === "create") scenCreate += 1;
-    else if (sc.kind === "update") scenUpdate += 1;
+    const scKind = effectiveScenarioImportKind(sc, syncMode);
+    if (scKind === "create") scenCreate += 1;
+    else if (scKind === "update") scenUpdate += 1;
     for (const tpl of sc.templates) {
       if (tpl.kind === "create") tplCreate += 1;
       else if (tpl.kind === "update") tplUpdate += 1;
       else if (tpl.kind === "delete") tplDelete += 1;
     }
+    rulesCreate += sc.ruleChanges.created;
+    rulesUpdate += sc.ruleChanges.updated;
+    rulesDelete += sc.ruleChanges.deleted;
   }
 
   const parts: string[] = [];
@@ -116,7 +133,12 @@ function summarizeProcessDiff(
   if (tplCreate > 0) parts.push(`задач +${tplCreate}`);
   if (tplUpdate > 0) parts.push(`задач ~${tplUpdate}`);
   if (syncMode === "replace" && tplDelete > 0) {
-    parts.push(`удалится задач: ${tplDelete}`);
+    parts.push(`уберётся задач: ${tplDelete}`);
+  }
+  if (rulesCreate > 0) parts.push(`увед. +${rulesCreate}`);
+  if (rulesUpdate > 0) parts.push(`увед. ~${rulesUpdate}`);
+  if (syncMode === "replace" && rulesDelete > 0) {
+    parts.push(`удалится увед.: ${rulesDelete}`);
   }
   return parts.length > 0 ? parts.join(" · ") : "Отличий от стенда нет";
 }
@@ -132,6 +154,7 @@ export function AutomationImportExportDialog({
   const { entities } = useEntityConfig();
   const roles = useRoles();
 
+  const [prevOpen, setPrevOpen] = useState(open);
   const [tab, setTab] = useState<"export" | "import">("export");
 
   // --- Export state ---
@@ -140,6 +163,14 @@ export function AutomationImportExportDialog({
     currentProcessId ? [currentProcessId] : [],
   );
   const [copiedJson, setCopiedJson] = useState(false);
+
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setSelectedExportIds(currentProcessId ? [currentProcessId] : []);
+      setCopiedJson(false);
+    }
+  }
 
   // --- Import state ---
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -240,8 +271,9 @@ export function AutomationImportExportDialog({
       existingConfig: config,
       entities,
       roles,
+      includedSourceProcessIds: new Set(selectedImportIds),
     });
-  }, [parsedBundle, config, entities, roles]);
+  }, [parsedBundle, config, entities, roles, selectedImportIds]);
 
   function handleOpenChange(nextOpen: boolean) {
     if (importing) return;
@@ -267,9 +299,15 @@ export function AutomationImportExportDialog({
       roles,
     });
     const date = todayIsoDate();
+    const singleSlug =
+      bundle.processes.length === 1
+        ? slugifyFilenamePart(bundle.processes[0]!.name)
+        : "";
     const filename =
       bundle.processes.length === 1
-        ? `automation-${date}.json`
+        ? singleSlug
+          ? `automation-${singleSlug}-${date}.json`
+          : `automation-${date}.json`
         : `automations-${bundle.processes.length}-${date}.json`;
     return { filename, json: JSON.stringify(bundle, null, 2) };
   }
@@ -353,6 +391,14 @@ export function AutomationImportExportDialog({
     );
   }, [importPlan, selectedImportIds]);
 
+  const totalReplaceTemplateRemovals = useMemo(() => {
+    if (syncMode !== "replace") return 0;
+    return chosenImportPlans.reduce(
+      (sum, plan) => sum + plan.removedTemplateIds.length,
+      0,
+    );
+  }, [chosenImportPlans, syncMode]);
+
   async function handleApplyImport() {
     if (chosenImportPlans.length === 0) return;
     setImporting(true);
@@ -361,12 +407,22 @@ export function AutomationImportExportDialog({
         plans: chosenImportPlans,
         syncMode,
       });
-      const removedNote =
-        result.removedTemplates > 0
-          ? `, удалено старых задач: ${result.removedTemplates}`
-          : "";
+      const extraParts: string[] = [];
+      if (result.deletedTemplates > 0) {
+        extraParts.push(`удалено задач: ${result.deletedTemplates}`);
+      }
+      if (result.disabledTemplates > 0) {
+        extraParts.push(
+          `отключено старых задач с историей: ${result.disabledTemplates}`,
+        );
+      }
+      if (result.deletedRules > 0) {
+        extraParts.push(`удалено увед.: ${result.deletedRules}`);
+      }
+      const extraNote =
+        extraParts.length > 0 ? ` (${extraParts.join(", ")})` : "";
       toast.success(
-        `Импортировано: процессов ${result.appliedProcesses}, сценариев ${result.appliedScenarios}, задач ${result.appliedTemplates}${removedNote}`,
+        `Импортировано: процессов ${result.appliedProcesses}, сценариев ${result.appliedScenarios}, задач ${result.appliedTemplates}${extraNote}`,
       );
       const firstProcess = chosenImportPlans[0]?.process ?? null;
       resetImportState();
@@ -711,19 +767,39 @@ export function AutomationImportExportDialog({
                   </Alert>
                 ) : null}
 
+                {totalReplaceTemplateRemovals > 0 ? (
+                  <Alert variant="warning" icon={AlertTriangle}>
+                    Точная синхронизация затронет лишние шаблоны (
+                    {totalReplaceTemplateRemovals}): шаблоны без созданных задач
+                    будут удалены, а шаблоны с историей задач — безопасно
+                    отключены (без потери задач и учёта времени).
+                  </Alert>
+                ) : null}
+
                 <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border bg-card">
                   <ul className="divide-y divide-border/70">
                     {importPlan.processes.map((plan) => {
                       const checked = selectedImportIds.includes(
                         plan.sourceProcessId,
                       );
+                      const effectiveProcKind = effectiveProcessImportKind(
+                        plan,
+                        syncMode,
+                      );
                       const badge = plan.hasErrors
                         ? DIFF_BADGE_STYLE.error
-                        : DIFF_BADGE_STYLE[plan.kind];
+                        : DIFF_BADGE_STYLE[effectiveProcKind];
                       const diffText = summarizeProcessDiff(plan, syncMode);
                       const hasDetails =
                         plan.issues.length > 0 ||
-                        plan.scenarioDiffs.some((s) => s.templates.length > 0);
+                        plan.scenarioDiffs.some(
+                          (s) =>
+                            s.templates.length > 0 ||
+                            s.ruleChanges.created > 0 ||
+                            s.ruleChanges.updated > 0 ||
+                            (syncMode === "replace" &&
+                              s.ruleChanges.deleted > 0),
+                        );
                       return (
                         <li key={plan.sourceProcessId} className="px-3 py-2.5">
                           <div className="flex items-start gap-3">
@@ -791,48 +867,83 @@ export function AutomationImportExportDialog({
                                         {issue.message}
                                       </p>
                                     ))}
-                                    {plan.scenarioDiffs.map((sc) => (
-                                      <div key={sc.id} className="space-y-0.5">
-                                        <p className="font-medium text-foreground">
-                                          Сценарий «{sc.name}» (
-                                          {DIFF_BADGE_STYLE[
-                                            sc.kind
-                                          ].label.toLowerCase()}
-                                          )
-                                        </p>
-                                        <ul className="space-y-0.5 pl-3 text-muted-foreground">
-                                          {sc.templates.map((tpl) => {
-                                            if (
-                                              tpl.kind === "delete" &&
-                                              syncMode !== "replace"
-                                            ) {
-                                              return null;
-                                            }
-                                            const mark =
-                                              tpl.kind === "create"
-                                                ? "+"
-                                                : tpl.kind === "update"
-                                                  ? "~"
-                                                  : tpl.kind === "delete"
-                                                    ? "−"
-                                                    : "=";
-                                            const tone =
-                                              tpl.kind === "create"
-                                                ? "text-emerald-700 dark:text-emerald-300"
-                                                : tpl.kind === "update"
-                                                  ? "text-blue-700 dark:text-blue-300"
-                                                  : tpl.kind === "delete"
-                                                    ? "text-destructive"
-                                                    : "text-muted-foreground";
-                                            return (
-                                              <li key={tpl.id} className={tone}>
-                                                {mark} {tpl.name}
-                                              </li>
-                                            );
-                                          })}
-                                        </ul>
-                                      </div>
-                                    ))}
+                                    {plan.scenarioDiffs.map((sc) => {
+                                      const scKind =
+                                        effectiveScenarioImportKind(
+                                          sc,
+                                          syncMode,
+                                        );
+                                      const ruleSummary: string[] = [];
+                                      if (sc.ruleChanges.created > 0) {
+                                        ruleSummary.push(
+                                          `+${sc.ruleChanges.created}`,
+                                        );
+                                      }
+                                      if (sc.ruleChanges.updated > 0) {
+                                        ruleSummary.push(
+                                          `~${sc.ruleChanges.updated}`,
+                                        );
+                                      }
+                                      if (
+                                        syncMode === "replace" &&
+                                        sc.ruleChanges.deleted > 0
+                                      ) {
+                                        ruleSummary.push(
+                                          `−${sc.ruleChanges.deleted}`,
+                                        );
+                                      }
+                                      return (
+                                        <div
+                                          key={sc.id}
+                                          className="space-y-0.5"
+                                        >
+                                          <p className="font-medium text-foreground">
+                                            Сценарий «{sc.name}» (
+                                            {DIFF_BADGE_STYLE[
+                                              scKind
+                                            ].label.toLowerCase()}
+                                            )
+                                            {ruleSummary.length > 0
+                                              ? ` · уведомления: ${ruleSummary.join(" / ")}`
+                                              : ""}
+                                          </p>
+                                          <ul className="space-y-0.5 pl-3 text-muted-foreground">
+                                            {sc.templates.map((tpl) => {
+                                              if (
+                                                tpl.kind === "delete" &&
+                                                syncMode !== "replace"
+                                              ) {
+                                                return null;
+                                              }
+                                              const mark =
+                                                tpl.kind === "create"
+                                                  ? "+"
+                                                  : tpl.kind === "update"
+                                                    ? "~"
+                                                    : tpl.kind === "delete"
+                                                      ? "−"
+                                                      : "=";
+                                              const tone =
+                                                tpl.kind === "create"
+                                                  ? "text-emerald-700 dark:text-emerald-300"
+                                                  : tpl.kind === "update"
+                                                    ? "text-blue-700 dark:text-blue-300"
+                                                    : tpl.kind === "delete"
+                                                      ? "text-destructive"
+                                                      : "text-muted-foreground";
+                                              return (
+                                                <li
+                                                  key={tpl.id}
+                                                  className={tone}
+                                                >
+                                                  {mark} {tpl.name}
+                                                </li>
+                                              );
+                                            })}
+                                          </ul>
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 </details>
                               ) : null}

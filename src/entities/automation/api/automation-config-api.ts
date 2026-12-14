@@ -236,6 +236,57 @@ export async function deleteAutomationNotificationRule(
   if (error) throw error;
 }
 
+export type ApplyAutomationImportRpcPayload = {
+  syncMode: "merge" | "replace";
+  processes: AutomationProcess[];
+  scenarios: AutomationScenario[];
+  templates: AutomationTaskTemplate[];
+  notificationRules: AutomationNotificationRule[];
+  removedTemplateIds: string[];
+  removedRuleIds: string[];
+};
+
+export type ApplyAutomationImportRpcResult = {
+  appliedProcesses: number;
+  appliedScenarios: number;
+  appliedTemplates: number;
+  appliedRules: number;
+  deletedTemplates: number;
+  disabledTemplates: number;
+  deletedRules: number;
+};
+
+/**
+ * Apply an automation import plan inside a single Postgres transaction via RPC.
+ * Handles default-scenario switching safely and disables (never cascade-deletes)
+ * removed templates that still have automation_tasks history.
+ */
+export async function applyAutomationImportRpc(
+  payload: ApplyAutomationImportRpcPayload,
+): Promise<ApplyAutomationImportRpcResult> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("apply_automation_import", {
+    p_payload: payload,
+  });
+  if (error) throw error;
+  const raw = (data && typeof data === "object" ? data : {}) as Record<
+    string,
+    unknown
+  >;
+  const asCount = (value: unknown, fallback: number) =>
+    typeof value === "number" && Number.isFinite(value) ? value : fallback;
+
+  return {
+    appliedProcesses: asCount(raw.appliedProcesses, payload.processes.length),
+    appliedScenarios: asCount(raw.appliedScenarios, payload.scenarios.length),
+    appliedTemplates: asCount(raw.appliedTemplates, payload.templates.length),
+    appliedRules: asCount(raw.appliedRules, payload.notificationRules.length),
+    deletedTemplates: asCount(raw.deletedTemplates, 0),
+    disabledTemplates: asCount(raw.disabledTemplates, 0),
+    deletedRules: asCount(raw.deletedRules, 0),
+  };
+}
+
 /** Replace full config (used for bulk save from builder). */
 export async function saveAutomationConfig(
   config: AutomationConfig,
