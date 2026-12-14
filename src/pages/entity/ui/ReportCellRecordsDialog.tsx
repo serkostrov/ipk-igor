@@ -24,9 +24,10 @@ export type ReportCellRecords = {
   /** The row of the cell. */
   title: string;
   cellLabel: string;
-  /** Records the figure counts with a minus — shown negative. */
-  negativeIds: readonly string[];
-};
+} & (
+  | { negativeIds: readonly string[]; amounts?: never }
+  | { amounts: ReadonlyMap<string, number>; negativeIds?: never }
+);
 
 /**
  * The records behind a report cell in the compact timeline list: loaded by
@@ -64,7 +65,14 @@ export function ReportCellRecordsDialog({
   );
   if (recordsValue.status === "error") throw recordsValue.error;
 
+  const amounts = cell?.amounts;
   const formatAmount = useMemo(() => {
+    if (amounts) {
+      return (record: EntityRecord) => {
+        const amount = amounts.get(record.id);
+        return amount == null ? "" : formatEntityDecimalTotal(amount);
+      };
+    }
     if (!labelField || negative.size === 0) return undefined;
     const amountText = (record: EntityRecord) =>
       formatRecordFieldValue(valueContext, entity, record, labelField);
@@ -85,7 +93,7 @@ export function ReportCellRecordsDialog({
       );
       return unit.length > 0 ? `${text} ${unit}` : text;
     };
-  }, [entity, labelField, negative, valueContext]);
+  }, [amounts, entity, labelField, negative, valueContext]);
 
   return (
     <TimelineGroupRecordsDialog

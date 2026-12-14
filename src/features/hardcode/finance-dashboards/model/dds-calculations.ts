@@ -101,9 +101,6 @@ function entryAmountDelta(
   return 0;
 }
 
-const entryDeltaPositive = (delta: number) => delta > 0;
-const entryDeltaNegative = (delta: number) => delta < 0;
-
 function categoryMatchesBalanceView(
   category: DashboardCategory | null | undefined,
   view: DashboardBalanceView | undefined,
@@ -359,7 +356,7 @@ export function buildFinanceDashboardData(
   const buildStructure = (
     map: Map<string, number>,
     palette: readonly string[],
-    countsAgainst: (delta: number) => boolean,
+    direction: 1 | -1,
   ): FinanceDashboardStructureItem[] => {
     const total = Array.from(map.values()).reduce(
       (sum, amount) => sum + amount,
@@ -368,8 +365,6 @@ export function buildFinanceDashboardData(
     return Array.from(map.entries())
       .sort((a, b) => b[1] - a[1])
       .map(([categoryId, amount], index) => {
-        // The figure is the net of the root's operations; the ones counted
-        // against it are shown with a minus in the drill-down list.
         const rootEntries = entriesByRoot.get(categoryId) ?? [];
         return {
           id: categoryId,
@@ -377,10 +372,10 @@ export function buildFinanceDashboardData(
           amount,
           percent: total > 0 ? (amount / total) * 100 : 0,
           color: palette[index % palette.length]!,
-          recordIds: rootEntries.map((entry) => entry.id),
-          negativeIds: rootEntries
-            .filter((entry) => countsAgainst(entry.delta))
-            .map((entry) => entry.id),
+          operations: rootEntries.map(({ id, delta }) => ({
+            id,
+            amount: delta * direction,
+          })),
         };
       });
   };
@@ -686,12 +681,12 @@ export function buildFinanceDashboardData(
     receiptsStructure: buildStructure(
       receiptsByRoot,
       RECEIPT_STRUCTURE_COLORS,
-      entryDeltaNegative,
+      1,
     ),
     outflowsStructure: buildStructure(
       outflowsByRoot,
       OUTFLOW_STRUCTURE_COLORS,
-      entryDeltaPositive,
+      -1,
     ),
     dailyCashGap,
     forecast: {

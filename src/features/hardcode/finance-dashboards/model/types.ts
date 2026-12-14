@@ -17,10 +17,8 @@ export type FinanceDashboardStructureItem = {
   amount: number;
   percent: number;
   color: string;
-  /** The operations the figure is netted from. */
-  recordIds: string[];
-  /** Operations the figure counts with a minus — shown negative. */
-  negativeIds: string[];
+  /** Operation amounts with the same signs as in the structure total. */
+  operations: { id: string; amount: number }[];
 };
 
 export type FinanceDashboardCashGapPoint = {

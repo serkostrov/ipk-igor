@@ -6,7 +6,10 @@ import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
-import { ReportCellRecordsDialog } from "@/pages/entity/ui/ReportCellRecordsDialog";
+import {
+  ReportCellRecordsDialog,
+  type ReportCellRecords,
+} from "@/pages/entity/ui/ReportCellRecordsDialog";
 import { DdsMultiFilterSelect } from "../../dds/ui/DdsFilterSelect";
 import { useDdsDashboard } from "../lib/use-dds-dashboard";
 import { useOpiuDashboard } from "../lib/use-opiu-dashboard";
@@ -181,6 +184,24 @@ export function FinanceDashboardsPage() {
     item: FinanceDashboardStructureItem;
     side: "receipts" | "outflows";
   } | null>(null);
+  const structureCell = useMemo<ReportCellRecords | null>(() => {
+    if (!selectedStructureItem) return null;
+    const amounts = new Map(
+      selectedStructureItem.item.operations.map(
+        ({ id, amount }) => [id, amount] as const,
+      ),
+    );
+    return {
+      recordIds: Array.from(amounts.keys()),
+      title: `${
+        selectedStructureItem.side === "receipts"
+          ? "Структура прихода"
+          : "Структура расхода"
+      } — ${selectedStructureItem.item.name}`,
+      cellLabel: `${formatDateDisplay(dateFrom)} — ${formatDateDisplay(dateTo)}`,
+      amounts,
+    };
+  }, [selectedStructureItem, dateFrom, dateTo]);
 
   const visibleDdsWallets = useMemo(() => {
     if (selectedLegalIds.length === 0) return dds.wallets;
@@ -440,20 +461,7 @@ export function FinanceDashboardsPage() {
       {ddsEntity ? (
         <ReportCellRecordsDialog
           entity={ddsEntity}
-          cell={
-            selectedStructureItem
-              ? {
-                  recordIds: selectedStructureItem.item.recordIds,
-                  title: `${
-                    selectedStructureItem.side === "receipts"
-                      ? "Структура прихода"
-                      : "Структура расхода"
-                  } — ${selectedStructureItem.item.name}`,
-                  cellLabel: `${formatDateDisplay(dateFrom)} — ${formatDateDisplay(dateTo)}`,
-                  negativeIds: selectedStructureItem.item.negativeIds,
-                }
-              : null
-          }
+          cell={structureCell}
           onClose={() => setSelectedStructureItem(null)}
         />
       ) : null}
