@@ -1,6 +1,7 @@
 import {
   AUTOMATION_TASKS_ITEM_ID,
   CHATS_ITEM_ID,
+  MAIL_ITEM_ID,
   FEED_ITEM_ID,
   HISTORY_ITEM_ID,
   NOTIFICATIONS_ITEM_ID,
@@ -209,12 +210,7 @@ export async function canViewRecordForLegalEntitiesAllowingOwn(
   >,
 ): Promise<boolean> {
   if (
-    await canViewRecordForLegalEntities(
-      role,
-      entity,
-      record,
-      options.entities,
-    )
+    await canViewRecordForLegalEntities(role, entity, record, options.entities)
   ) {
     return true;
   }
@@ -960,6 +956,12 @@ export function canAccessMessenger(role: Role | null | undefined): boolean {
   return role.permissions.canAccessMessenger;
 }
 
+export function canAccessMail(role: Role | null | undefined): boolean {
+  if (!role) return false;
+  if (isAdminRole(role)) return true;
+  return role.permissions.canAccessMail;
+}
+
 export function canAccessNewsFeed(role: Role | null | undefined): boolean {
   if (!role) return false;
   if (isAdminRole(role)) return true;
@@ -992,6 +994,8 @@ export function systemMenuItemAllowed(
       return canAccessNotifications(role);
     case CHATS_ITEM_ID:
       return canAccessMessenger(role);
+    case MAIL_ITEM_ID:
+      return canAccessMail(role);
     case FEED_ITEM_ID:
       return canAccessNewsFeed(role);
     default:

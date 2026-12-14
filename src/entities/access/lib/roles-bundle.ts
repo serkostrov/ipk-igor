@@ -953,6 +953,7 @@ function summarizeRoleChanges(existing: Role | null, mapped: Role): string[] {
       mapped.permissions.canAccessNotifications ||
     existing.permissions.canAccessMessenger !==
       mapped.permissions.canAccessMessenger ||
+    existing.permissions.canAccessMail !== mapped.permissions.canAccessMail ||
     existing.permissions.canAccessNewsFeed !==
       mapped.permissions.canAccessNewsFeed ||
     existing.permissions.canCreateNewsPosts !==

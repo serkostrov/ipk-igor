@@ -190,6 +190,9 @@ export const NOTIFICATIONS_ITEM_ID = "notifications";
 /** System page «Чаты». */
 export const CHATS_ITEM_ID = "chats";
 
+/** System page «Почта». */
+export const MAIL_ITEM_ID = "mail";
+
 /** System page «Лента». */
 export const FEED_ITEM_ID = "feed";
 
@@ -354,6 +357,7 @@ export function isSystemMenuItem(id: string) {
     id === AUTOMATION_TASKS_ITEM_ID ||
     id === NOTIFICATIONS_ITEM_ID ||
     id === CHATS_ITEM_ID ||
+    id === MAIL_ITEM_ID ||
     id === FEED_ITEM_ID ||
     id === OPIU_ITEM_ID ||
     id === FINANCE_DASHBOARDS_ITEM_ID ||

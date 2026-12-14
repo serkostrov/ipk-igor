@@ -155,6 +155,7 @@ function parsePermissions(value: unknown): RolePermissions {
     automationTasksScope,
     canAccessNotifications: value.canAccessNotifications !== false,
     canAccessMessenger: value.canAccessMessenger !== false,
+    canAccessMail: value.canAccessMail !== false,
     canAccessNewsFeed: value.canAccessNewsFeed !== false,
     canCreateNewsPosts: value.canCreateNewsPosts === true,
     legalEntityIds: parseLegalEntityIds(value.legalEntityIds),
