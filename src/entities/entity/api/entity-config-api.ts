@@ -191,6 +191,72 @@ export async function saveEntityStructure(entity: Entity): Promise<void> {
   throw error;
 }
 
+export type ApplyEntitiesImportRpcItem = {
+  id: string;
+  definition: ReturnType<typeof toEntityStructure>;
+  publishMessage?: string;
+};
+
+export type ApplyEntitiesImportRpcResult = {
+  createdEntities: number;
+  updatedEntities: number;
+  unchangedEntities: number;
+  totalApplied: number;
+  entities: Array<{
+    id: string;
+    publishedVersion: number;
+    kind: "create" | "update" | "unchanged";
+  }>;
+};
+
+/**
+ * Apply an entities structure import plan atomically via SQL RPC
+ * (`apply_entities_import`). Never touches `entity_records` and records
+ * published snapshots in `entity_schema_versions`.
+ */
+export async function applyEntitiesImportRpc(payload: {
+  entities: ApplyEntitiesImportRpcItem[];
+  actorId?: string | null;
+}): Promise<ApplyEntitiesImportRpcResult> {
+  if (!isSupabaseConfigured || !supabase) {
+    throw new Error("Supabase is not configured");
+  }
+
+  const { data, error } = await supabase.rpc("apply_entities_import", {
+    p_payload: payload,
+  });
+  if (error) throw error;
+
+  const raw = (data && typeof data === "object" ? data : {}) as Record<
+    string,
+    unknown
+  >;
+  const asCount = (value: unknown, fallback: number) =>
+    typeof value === "number" && Number.isFinite(value) ? value : fallback;
+  const rawEntities = Array.isArray(raw.entities) ? raw.entities : [];
+  const entities = rawEntities
+    .filter((item): item is Record<string, unknown> =>
+      Boolean(item && typeof item === "object"),
+    )
+    .map((item) => ({
+      id: typeof item.id === "string" ? item.id : "",
+      publishedVersion: normalizeEntitySchemaVersion(item.publishedVersion),
+      kind:
+        item.kind === "create" || item.kind === "update"
+          ? (item.kind as "create" | "update")
+          : ("unchanged" as const),
+    }))
+    .filter((item) => item.id.length > 0);
+
+  return {
+    createdEntities: asCount(raw.createdEntities, 0),
+    updatedEntities: asCount(raw.updatedEntities, 0),
+    unchangedEntities: asCount(raw.unchangedEntities, 0),
+    totalApplied: asCount(raw.totalApplied, 0),
+    entities,
+  };
+}
+
 /** Subscribe to structure changes in `entities` (fields, list options, …). */
 export function subscribeEntityStructureChanges(handlers: {
   onUpsert: (entity: Entity) => void;

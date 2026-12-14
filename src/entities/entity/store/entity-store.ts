@@ -14,11 +14,13 @@ import {
   purgeFieldFromNotificationRules,
 } from "@/entities/notification/store/notification-store";
 import {
+  applyEntitiesImportRpc,
   fetchEntityConfig,
   saveEntityConfig,
   saveEntityStructure,
   subscribeEntityStructureChanges,
 } from "../api/entity-config-api";
+import type { EntityImportItemPlan } from "../lib/entity-bundle";
 import {
   deleteEntityRecordCascade,
   deleteEntityRecordsByEntityId,
@@ -4243,4 +4245,139 @@ export async function removeEntityRecord(
   } else {
     setLocalConfig({ entities });
   }
+}
+
+export type ApplyEntitiesImportResult = {
+  createdEntities: number;
+  updatedEntities: number;
+  unchangedEntities: number;
+  totalApplied: number;
+};
+
+/**
+ * Persist validated entity structure import plans atomically via SQL RPC
+ * (`apply_entities_import`), then update local structures while keeping
+ * live in-memory records intact (zero reads of `entity_records`).
+ */
+export async function applyEntitiesImportPlan(input: {
+  plans: readonly EntityImportItemPlan[];
+  publishMessage?: string;
+}): Promise<ApplyEntitiesImportResult> {
+  const validPlans = input.plans.filter((plan) => !plan.hasErrors);
+  if (validPlans.length === 0) {
+    return {
+      createdEntities: 0,
+      updatedEntities: 0,
+      unchangedEntities: 0,
+      totalApplied: 0,
+    };
+  }
+
+  const versionById = new Map<string, number>();
+  let result: ApplyEntitiesImportResult;
+
+  if (isSupabaseConfigured) {
+    const rpcResult = await applyEntitiesImportRpc({
+      entities: validPlans.map((plan) => ({
+        id: plan.targetEntityId,
+        definition: plan.definition,
+        ...(input.publishMessage
+          ? { publishMessage: input.publishMessage }
+          : {}),
+      })),
+      actorId: currentAuthUserId,
+    });
+    for (const item of rpcResult.entities) {
+      versionById.set(item.id, item.publishedVersion);
+    }
+    markLocalStructureWrite(validPlans.map((plan) => plan.targetEntityId));
+    result = {
+      createdEntities: rpcResult.createdEntities,
+      updatedEntities: rpcResult.updatedEntities,
+      unchangedEntities: rpcResult.unchangedEntities,
+      totalApplied: rpcResult.totalApplied,
+    };
+  } else {
+    let created = 0;
+    let updated = 0;
+    let unchanged = 0;
+    for (const plan of validPlans) {
+      const existing = config.entities.find(
+        (item) => item.id === plan.targetEntityId,
+      );
+      if (!existing) {
+        created += 1;
+        versionById.set(plan.targetEntityId, 1);
+      } else if (plan.kind === "unchanged") {
+        unchanged += 1;
+        versionById.set(
+          plan.targetEntityId,
+          normalizeEntitySchemaVersion(existing.publishedVersion),
+        );
+      } else {
+        updated += 1;
+        versionById.set(
+          plan.targetEntityId,
+          normalizeEntitySchemaVersion(existing.publishedVersion) + 1,
+        );
+      }
+    }
+    result = {
+      createdEntities: created,
+      updatedEntities: updated,
+      unchangedEntities: unchanged,
+      totalApplied: created + updated,
+    };
+  }
+
+  // Drop active schema edit draft if any — imported DB state is now authoritative.
+  schemaEditSession = null;
+
+  const planByTargetId = new Map(
+    validPlans.map((plan) => [plan.targetEntityId, plan]),
+  );
+  const seen = new Set<string>();
+  const nextEntities: Entity[] = [];
+
+  for (const existing of config.entities) {
+    const plan = planByTargetId.get(existing.id);
+    if (!plan) {
+      nextEntities.push(existing);
+      seen.add(existing.id);
+      continue;
+    }
+    schemaVersionCache.delete(existing.id);
+    schemaVersionListCache.delete(existing.id);
+    nextEntities.push(
+      normalizeEntity({
+        ...plan.definition,
+        id: existing.id,
+        records: existing.records,
+        publishedVersion:
+          versionById.get(existing.id) ?? existing.publishedVersion,
+      }),
+    );
+    seen.add(existing.id);
+  }
+
+  for (const plan of validPlans) {
+    if (seen.has(plan.targetEntityId)) continue;
+    schemaVersionCache.delete(plan.targetEntityId);
+    schemaVersionListCache.delete(plan.targetEntityId);
+    nextEntities.push(
+      normalizeEntity({
+        ...plan.definition,
+        id: plan.targetEntityId,
+        records: [],
+        publishedVersion: versionById.get(plan.targetEntityId) ?? 1,
+      }),
+    );
+    seen.add(plan.targetEntityId);
+  }
+
+  config = { entities: nextEntities };
+  syncEntityMenuItems(menuLabels(config.entities));
+  notify();
+
+  return result;
 }

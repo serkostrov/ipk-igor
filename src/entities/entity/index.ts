@@ -931,7 +931,32 @@ export {
   setEntityRecordValuesLocal,
   updateEntityRecord,
   updateEntityTab,
+  applyEntitiesImportPlan,
+  type ApplyEntitiesImportResult,
 } from "./store/entity-store";
+export {
+  ENTITY_BUNDLE_KIND,
+  ENTITY_BUNDLE_VERSION,
+  exportEntitiesBundle,
+  parseEntitiesBundle,
+  planEntitiesImport,
+  type EntityBundleEntityMeta,
+  type EntityBundleFieldMeta,
+  type EntityBundleListSourceMeta,
+  type EntityBundleMeta,
+  type EntityBundleRoleRef,
+  type EntityBundleTabMeta,
+  type EntityExportBundle,
+  type EntityImportDiffKind,
+  type EntityImportFieldDiff,
+  type EntityImportIssue,
+  type EntityImportIssueSeverity,
+  type EntityImportItemPlan,
+  type EntityImportPlan,
+  type EntityImportSyncMode,
+  type EntityStructurePayload,
+  type ParseEntityBundleResult,
+} from "./lib/entity-bundle";
 export type { EntitySchemaVersion } from "./api/entity-schema-versions-api";
 export {
   describeEntitySchemaChanges,
@@ -970,7 +995,12 @@ export {
   useTkpGipLeadContext,
   type TkpGipLeadContext,
 } from "./lib/use-tkp-gip-extras";
-export { parseEntityStructureRow } from "./api/entity-config-api";
+export {
+  applyEntitiesImportRpc,
+  parseEntityStructureRow,
+  type ApplyEntitiesImportRpcItem,
+  type ApplyEntitiesImportRpcResult,
+} from "./api/entity-config-api";
 
 export {
   createTimelineOptionGroup,
