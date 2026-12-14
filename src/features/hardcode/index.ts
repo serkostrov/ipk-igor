@@ -312,6 +312,7 @@ export {
   type TkpApprovalStep,
 } from "./tkp-review/lib/tkp-approval-progress";
 export { resolveTkpDocumentFilesTarget } from "./tkp-review/lib/resolve-tkp-files-target";
+export { useEnsureTkpFinanceIndicators } from "./tkp-review/lib/use-ensure-tkp-finance-indicators";
 export {
   countTkpRevisionFilesById,
   deleteTkpRevisionFile,

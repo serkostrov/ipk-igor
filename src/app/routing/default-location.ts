@@ -77,7 +77,9 @@ export function isLocationAllowed(
  * First page in sidebar order that this role can open.
  * Groups are skipped. Internal entities are skipped and their visible
  * children take their place — the same tree the sidebar renders.
- * Falls back to settings when the menu has nothing this role can open.
+ * Settings is never the landing page when any other page is available
+ * (even if «Настройки» is first in the menu).
+ * Falls back to settings only when the menu has nothing else to open.
  */
 export function firstVisibleMenuLocation(options: {
   role: Role | null | undefined;
@@ -95,6 +97,8 @@ export function firstVisibleMenuLocation(options: {
     isMenuItemHidden(role, itemId, internalIds),
   );
 
+  let settingsFallback: AppLocation | null = null;
+
   for (const item of flattenMenuEntriesToItems(visible)) {
     const location = menuIdToLocation(item.id);
     if (
@@ -105,8 +109,12 @@ export function firstVisibleMenuLocation(options: {
       continue;
     }
     if (!isLocationAllowed(location, role)) continue;
+    if (location.type === "settings" || item.id === SETTINGS_ITEM_ID) {
+      settingsFallback ??= { type: "settings" };
+      continue;
+    }
     return location;
   }
 
-  return { type: "settings" };
+  return settingsFallback ?? { type: "settings" };
 }

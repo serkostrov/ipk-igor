@@ -146,8 +146,8 @@ assertSame(
     entities,
     entityStatus: "ready",
   }),
-  { type: "settings" },
-  "when settings is the first visible page, it stays the landing page",
+  { type: "history" },
+  "settings is skipped as landing when other pages exist",
 );
 
 assertSame(
@@ -158,7 +158,20 @@ assertSame(
     entityStatus: "ready",
   }),
   { type: "history" },
-  "a role without settings opens the next visible page",
+  "employee also skips settings as landing",
+);
+
+assertSame(
+  firstVisibleMenuLocation({
+    role: createAdminRole(),
+    entries: [
+      { type: "item", id: "settings", label: "Настройки", icon: "settings" },
+    ],
+    entities,
+    entityStatus: "ready",
+  }),
+  { type: "settings" },
+  "settings remains the fallback when nothing else is available",
 );
 
 const nobody = firstVisibleMenuLocation({

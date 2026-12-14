@@ -12,8 +12,10 @@ import { toast } from "sonner";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, useCurrentRole } from "@/entities/access";
 import {
+  applyEntityFieldValue,
   applyRelationAutofill,
   canRelationAutofill,
+  collectRelationAutofillMappings,
   createEntityDraftRecord,
   asEntityDaysCountField,
   DaysCountControl,
@@ -659,35 +661,83 @@ export function RecordFieldControl({
     const stringValues = Object.fromEntries(
       Object.entries(values).map(([key, entry]) => [key, entry ?? ""]),
     );
+    const hasAutofillMappings =
+      collectRelationAutofillMappings(entity, field).length > 0;
     const showAutofill =
       onApplyValues != null &&
       !relationParentEmpty &&
       canRelationAutofill(entity, field, stringValues);
 
+    async function fillFromRelated(
+      valuesForAutofill: Record<string, string>,
+    ): Promise<Record<string, string> | null> {
+      if (!onApplyValues || !belongingTarget) return null;
+      const relatedId = getRelationAutofillSourceRecordId(
+        field,
+        valuesForAutofill,
+      );
+      if (!relatedId) return null;
+      const relatedRecord = await getEntityRecordById(
+        belongingTarget,
+        relatedId,
+      );
+      if (!relatedRecord) return null;
+      return applyRelationAutofill({
+        entity,
+        field,
+        values: valuesForAutofill,
+        entities,
+        relatedRecord,
+      });
+    }
+
     async function handleRelationAutofill() {
       if (!onApplyValues || !belongingTarget || autofillBusy) return;
-      const relatedId = getRelationAutofillSourceRecordId(field, stringValues);
-      if (!relatedId) return;
       setAutofillBusy(true);
       try {
-        const relatedRecord = await getEntityRecordById(
-          belongingTarget,
-          relatedId,
-        );
-        if (!relatedRecord) {
+        const next = await fillFromRelated(stringValues);
+        if (!next) {
           toast.error("Не удалось загрузить связанную запись");
           return;
         }
-        const next = applyRelationAutofill({
-          entity,
-          field,
-          values: stringValues,
-          entities,
-          relatedRecord,
-        });
         onApplyValues(next);
       } catch {
         toast.error("Не удалось автозаполнить из связи");
+      } finally {
+        setAutofillBusy(false);
+      }
+    }
+
+    async function handleRelationChange(nextValue: string) {
+      // No batch writer / no mappings — plain single-field update.
+      if (!onApplyValues || !hasAutofillMappings || relationParentEmpty) {
+        onChange(nextValue);
+        return;
+      }
+
+      const base = applyEntityFieldValue(
+        entity,
+        stringValues,
+        field.id,
+        nextValue,
+        entities,
+      );
+      const relatedId = getRelationAutofillSourceRecordId(field, base);
+      if (!relatedId || !belongingTarget) {
+        onChange(nextValue);
+        return;
+      }
+
+      setAutofillBusy(true);
+      try {
+        const filled = await fillFromRelated(base);
+        if (!filled) {
+          onChange(nextValue);
+          return;
+        }
+        onApplyValues(filled);
+      } catch {
+        onChange(nextValue);
       } finally {
         setAutofillBusy(false);
       }
@@ -745,7 +795,9 @@ export function RecordFieldControl({
                   ? "Без родителя"
                   : "Не выбран"
             }
-            onChange={onChange}
+            onChange={(nextValue) => {
+              void handleRelationChange(nextValue);
+            }}
             onOpenOption={
               onOpenRelation && belongingTarget
                 ? (optionId) => onOpenRelation(belongingTarget.id, optionId)

@@ -132,6 +132,7 @@ import {
   resolveTkpReviewCostVisibility,
   StagePaymentsHardcodeSlot,
   TkpReviewHardcodeSlot,
+  useEnsureTkpFinanceIndicators,
   withDealCardHardcodeTabs,
   withProjectGanttHardcodeTab,
   withStagePaymentsHardcodeTab,
@@ -1374,6 +1375,7 @@ function EntityRecordContent({
   const valueContext = useDisplayValueContext(entity);
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
   useEnsureAutomationTimeHours(entity, [record.id]);
+  useEnsureTkpFinanceIndicators(entity, record);
   const pendingTasksResult = useAsyncValue(
     () =>
       fetchAutomationTasks({
