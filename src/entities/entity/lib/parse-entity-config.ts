@@ -687,6 +687,7 @@ export function normalizeEntityField(field: EntityField): EntityField {
       isEntityComputedFieldType(type) && field.allowManualInput === true
         ? true
         : undefined,
+    autoNumber: type === "text" && field.autoNumber === true ? true : undefined,
     dependencies:
       type === "dependencies"
         ? normalizeDependenciesConfig(field.dependencies)

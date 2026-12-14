@@ -29,10 +29,10 @@ import {
   type DdsLevel,
 } from "@/entities/access";
 import {
-  addEntityRecord,
   appendEntityRecord,
   getCurrentUserRecordId,
   getEntityRecordById,
+  isEntityAutoNumberField,
   normalizeEntityDecimalInput,
   removeEntityRecordsLocal,
   type Entity,
@@ -277,12 +277,18 @@ export type DdsRegisterViewProps = {
    * save stands in for the record instead of overwriting it.
    */
   onCorrectRecord?: (recordId: string) => void;
+  /**
+   * Open the create dialog prefilled with a copy of an operation: nothing is
+   * saved until the dialog is.
+   */
+  onCopyRecord?: (values: Record<string, string>) => void;
 };
 
 export function DdsRegisterView({
   entity,
   onEditRecord,
   onCorrectRecord,
+  onCopyRecord,
 }: DdsRegisterViewProps) {
   const [persisted, setPersisted] =
     useLocalStorageState<PersistedRegistryState>(
@@ -435,17 +441,21 @@ export function DdsRegisterView({
   );
 
   const copyRecord = async (recordId: string) => {
+    if (!onCopyRecord) return;
     try {
       const record = await getEntityRecordById(entity, recordId);
       if (!record) {
         toast.error("Операция не найдена");
         return;
       }
-      // A copy is a working operation: it never starts in the archive.
+      // A copy is a working operation: it never starts in the archive, and
+      // the database gives it its own number on save.
       const values = { ...record.values };
       if (operationFields?.archived) delete values[operationFields.archived];
-      await addEntityRecord(entity.id, values);
-      toast.success("Копия операции создана");
+      for (const field of entity.fields) {
+        if (isEntityAutoNumberField(field)) delete values[field.id];
+      }
+      onCopyRecord(values);
     } catch (error) {
       notifyError("Не удалось скопировать операцию", error);
     }
@@ -717,7 +727,7 @@ export function DdsRegisterView({
       }
       if (splitAction) actions.push(splitAction);
       // A correction is not copied: it goes only by cancelling it.
-      if (!row.isCorrection) {
+      if (!row.isCorrection && onCopyRecord) {
         actions.push({
           icon: Copy,
           label: "Копировать",

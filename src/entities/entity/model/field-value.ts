@@ -36,6 +36,7 @@ import {
   collectRelationGroupsLeafIds,
   getRelationGroupsLeafEntityId,
   getRelationGroupsLevelEntityId,
+  isEntityAutoNumberField,
   isEntityRelationGroupsConfigReady,
   parseEntityRelationGroups,
   coerceEntityDatetimeDate,
@@ -3731,14 +3732,17 @@ export function applyEntityFilesTabDefaults(
   return next;
 }
 
-/** Values for «Дублировать»: fields only (no files), name marked as a copy. */
+/**
+ * Values for «Дублировать»: fields only (no files, no record number — the
+ * database gives the copy its own), name marked as a copy.
+ */
 export function getEntityRecordCopyValues(
   entity: Pick<Entity, "fields" | "nameTemplate">,
   record: EntityRecord,
 ): Record<string, string> {
   const values: Record<string, string> = {};
   for (const field of entity.fields) {
-    if (field.type === "file") continue;
+    if (field.type === "file" || isEntityAutoNumberField(field)) continue;
     if (
       isEntityComputedFieldType(field.type) &&
       !isEntityFieldManualInputEnabled(field)
