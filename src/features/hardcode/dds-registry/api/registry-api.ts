@@ -49,6 +49,8 @@ type RpcCatalogs = Partial<DdsRegistryCatalogs>;
 type RpcRegistryPage = {
   rows?: DdsRegistryRow[];
   total?: number;
+  prevRecordId?: string | null;
+  nextRecordId?: string | null;
   totals?: RpcTotals;
   catalogs?: RpcCatalogs;
   meta?: { hasOperations?: boolean; columns?: RpcColumns };
@@ -220,6 +222,8 @@ export async function fetchDdsRegistryPage(
   return {
     rows: res?.rows ?? [],
     total: res?.total ?? 0,
+    prevRecordId: res?.prevRecordId ?? null,
+    nextRecordId: res?.nextRecordId ?? null,
     totals: normalizeTotals(res?.totals),
     catalogs: normalizeCatalogs(res?.catalogs),
     columns: normalizeColumns(res?.meta?.columns),
@@ -797,6 +801,26 @@ export async function deleteDdsArchive(
     p_record_id: recordId,
   });
   return deletedRecords(data);
+}
+
+/**
+ * Move one register line (both legs for a transfer) between two optional
+ * neighbor lines in the global manual order (`dds_operation_order`).
+ */
+export async function moveDdsOperation(
+  viewer: DdsRegistryViewer,
+  input: {
+    recordId: string;
+    beforeId: string | null;
+    afterId: string | null;
+  },
+): Promise<void> {
+  await callLinkingRpc<unknown>("dds_move_operation", {
+    p_viewer: { userId: viewer.userId },
+    p_record_id: input.recordId,
+    p_before_id: input.beforeId,
+    p_after_id: input.afterId,
+  });
 }
 
 /**

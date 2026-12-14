@@ -14,10 +14,17 @@ import {
   useEffect,
   useRef,
   useState,
+  type DragEvent as ReactDragEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronDown,
+  ChevronRight,
+  GripVertical,
+} from "lucide-react";
 import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
@@ -61,7 +68,14 @@ const DETAIL_CELL_CLASS = "px-2 py-1.5 text-xs";
 /** The cell padding the lead of a date starts from. */
 const CELL_PAD = 8;
 const MIN_COLUMN_WIDTH_PX = 56;
+const REORDER_COLUMN_WIDTH_PX = 56;
 const COLUMN_WIDTHS_STORAGE_KEY = "dds-registry:column-widths:v1";
+
+export type DdsMoveLineInput = {
+  recordId: string;
+  beforeId: string | null;
+  afterId: string | null;
+};
 
 function parseColumnWidths(value: unknown): Record<string, number> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
@@ -94,6 +108,11 @@ export function DdsRegisterTable({
   /** Last clicked line/record key to highlight (SCRUM-104). */
   selectedKey,
   onSelect,
+  /** Move a line in the global manual order (SCRUM-105). */
+  onMoveLine,
+  prevRecordId = null,
+  nextRecordId = null,
+  moving = false,
   /** The menu of a record — of a listed line and of one in the details alike. */
   rowActions,
 }: {
@@ -106,16 +125,26 @@ export function DdsRegisterTable({
   onToggle: (key: string) => void;
   selectedKey?: string | null;
   onSelect?: (key: string) => void;
+  onMoveLine?: (input: DdsMoveLineInput) => void;
+  prevRecordId?: string | null;
+  nextRecordId?: string | null;
+  moving?: boolean;
   rowActions: (row: DdsRegistryRow) => readonly DdsRowAction[];
 }) {
   const layout = ddsRegisterLayout(columns);
-  const span = layout.columns.length;
+  const canReorder = Boolean(onMoveLine);
+  const span = layout.columns.length + (canReorder ? 1 : 0);
   const tableRef = useRef<HTMLTableElement>(null);
   const [storedWidths, setStoredWidths] = useLocalStorageState<
     Record<string, number>
   >(COLUMN_WIDTHS_STORAGE_KEY, parseColumnWidths, {});
   const [resizingKey, setResizingKey] = useState<string | null>(null);
   const [liveWidth, setLiveWidth] = useState<number | null>(null);
+  const [draggedKey, setDraggedKey] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    key: string;
+    position: "before" | "after";
+  } | null>(null);
 
   useEffect(() => {
     if (!resizingKey) return;
@@ -173,6 +202,76 @@ export function DdsRegisterTable({
     setStoredWidths(next);
   }
 
+  function moveByStep(index: number, delta: -1 | 1) {
+    if (!onMoveLine || moving) return;
+    const line = lines[index];
+    if (!line) return;
+    if (delta === -1) {
+      if (index <= 0) return;
+      onMoveLine({
+        recordId: line.row.id,
+        beforeId: index >= 2 ? lines[index - 2].row.id : prevRecordId,
+        afterId: lines[index - 1].row.id,
+      });
+      return;
+    }
+    if (index >= lines.length - 1) return;
+    onMoveLine({
+      recordId: line.row.id,
+      beforeId: lines[index + 1].row.id,
+      afterId:
+        index + 2 < lines.length ? lines[index + 2].row.id : nextRecordId,
+    });
+  }
+
+  function commitDrop(
+    sourceKey: string,
+    targetKey: string,
+    position: "before" | "after",
+  ) {
+    if (!onMoveLine || moving || sourceKey === targetKey) return;
+    const fromIdx = lines.findIndex((item) => item.key === sourceKey);
+    const toIdx = lines.findIndex((item) => item.key === targetKey);
+    if (fromIdx < 0 || toIdx < 0) return;
+
+    const remaining = lines.filter((_, idx) => idx !== fromIdx);
+    const targetInRemaining = remaining.findIndex(
+      (item) => item.key === targetKey,
+    );
+    if (targetInRemaining < 0) return;
+    const insertPos =
+      position === "before" ? targetInRemaining : targetInRemaining + 1;
+    if (insertPos === fromIdx) return;
+
+    const beforeId =
+      insertPos > 0 ? remaining[insertPos - 1].row.id : prevRecordId;
+    const afterId =
+      insertPos < remaining.length ? remaining[insertPos].row.id : nextRecordId;
+
+    onMoveLine({
+      recordId: lines[fromIdx].row.id,
+      beforeId,
+      afterId,
+    });
+  }
+
+  function handleDragOverRow(
+    lineKey: string,
+    event: ReactDragEvent<HTMLTableRowElement>,
+  ) {
+    if (!draggedKey || draggedKey === lineKey || moving) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "move";
+    const rect = event.currentTarget.getBoundingClientRect();
+    const position: "before" | "after" =
+      event.clientY < rect.top + rect.height / 2 ? "before" : "after";
+    setDropTarget((prev) =>
+      prev?.key === lineKey && prev.position === position
+        ? prev
+        : { key: lineKey, position },
+    );
+  }
+
   const resolvedColumns = layout.columns.map((column) => {
     const customWidth =
       resizingKey === column.key && liveWidth != null
@@ -197,9 +296,17 @@ export function DdsRegisterTable({
       ref={tableRef}
       className="table-fixed"
       containerClassName="overflow-visible"
-      style={{ minWidth: layout.minWidth + extraMinWidth }}
+      style={{
+        minWidth:
+          layout.minWidth +
+          extraMinWidth +
+          (canReorder ? REORDER_COLUMN_WIDTH_PX : 0),
+      }}
     >
       <colgroup>
+        {canReorder ? (
+          <col style={{ width: `${REORDER_COLUMN_WIDTH_PX}px` }} />
+        ) : null}
         {resolvedColumns.map((column) => (
           <col
             key={column.key}
@@ -209,6 +316,11 @@ export function DdsRegisterTable({
       </colgroup>
       <TableHeader className="sticky top-0 z-10">
         <TableRow className="border-0 hover:bg-transparent">
+          {canReorder ? (
+            <TableHead className={cn(HEAD_CLASS, "px-1 text-center")}>
+              <span className="sr-only">Порядок</span>
+            </TableHead>
+          ) : null}
           {resolvedColumns.map((column) => (
             <TableHead key={column.key} className={HEAD_CLASS}>
               {column.key === "actions" ? (
@@ -253,21 +365,109 @@ export function DdsRegisterTable({
             </TableCell>
           </TableRow>
         ) : (
-          lines.map((line) => {
+          lines.map((line, index) => {
             const expandable = ddsLineExpandable(line);
             const open = expandable && expanded.has(line.key);
             const selected = selectedKey === line.key;
+            const isDragging = draggedKey === line.key;
+            const isDropBefore =
+              dropTarget?.key === line.key && dropTarget.position === "before";
+            const isDropAfter =
+              dropTarget?.key === line.key && dropTarget.position === "after";
             return (
               <Fragment key={line.key}>
                 <TableRow
                   onClick={() => onSelect?.(line.key)}
                   data-selected={selected ? "true" : undefined}
+                  onDragOver={
+                    canReorder
+                      ? (event) => handleDragOverRow(line.key, event)
+                      : undefined
+                  }
+                  onDrop={
+                    canReorder
+                      ? (event) => {
+                          event.preventDefault();
+                          const sourceKey =
+                            draggedKey ??
+                            event.dataTransfer.getData("text/plain");
+                          const position =
+                            dropTarget?.key === line.key
+                              ? dropTarget.position
+                              : "before";
+                          setDraggedKey(null);
+                          setDropTarget(null);
+                          if (sourceKey) {
+                            commitDrop(sourceKey, line.key, position);
+                          }
+                        }
+                      : undefined
+                  }
                   className={cn(
-                    "cursor-pointer",
+                    "group cursor-pointer",
                     line.row.isArchived && "opacity-60",
                     selected && SELECTED_ROW_CLASS,
+                    isDragging && "opacity-40",
+                    isDropBefore && "shadow-[inset_0_2px_0_0_var(--primary)]",
+                    isDropAfter && "shadow-[inset_0_-2px_0_0_var(--primary)]",
                   )}
                 >
+                  {canReorder ? (
+                    <TableCell
+                      className="px-1 py-1 text-muted-foreground"
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <div className="flex items-center gap-0.5">
+                        <span
+                          draggable={!moving}
+                          onDragStart={(event) => {
+                            if (moving) {
+                              event.preventDefault();
+                              return;
+                            }
+                            setDraggedKey(line.key);
+                            event.dataTransfer.effectAllowed = "move";
+                            event.dataTransfer.setData("text/plain", line.key);
+                          }}
+                          onDragEnd={() => {
+                            setDraggedKey(null);
+                            setDropTarget(null);
+                          }}
+                          title="Перетащите строку для изменения порядка"
+                          className={cn(
+                            "flex size-5 items-center justify-center rounded-sm text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground",
+                            moving
+                              ? "cursor-wait opacity-40"
+                              : "cursor-grab active:cursor-grabbing",
+                          )}
+                        >
+                          <GripVertical className="size-3.5" aria-hidden />
+                        </span>
+                        <div className="flex flex-col">
+                          <button
+                            type="button"
+                            disabled={moving || index === 0}
+                            aria-label="Переместить строку выше"
+                            title="Выше"
+                            onClick={() => moveByStep(index, -1)}
+                            className="flex size-3.5 items-center justify-center rounded-[2px] text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
+                          >
+                            <ArrowUp className="size-2.5" aria-hidden />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={moving || index === lines.length - 1}
+                            aria-label="Переместить строку ниже"
+                            title="Ниже"
+                            onClick={() => moveByStep(index, 1)}
+                            className="flex size-3.5 items-center justify-center rounded-[2px] text-muted-foreground/70 transition-colors hover:bg-muted hover:text-foreground disabled:pointer-events-none disabled:opacity-25"
+                          >
+                            <ArrowDown className="size-2.5" aria-hidden />
+                          </button>
+                        </div>
+                      </div>
+                    </TableCell>
+                  ) : null}
                   <RegistryRowCells
                     line={line}
                     columns={columns}
@@ -287,6 +487,7 @@ export function DdsRegisterTable({
                     line={line}
                     columns={columns}
                     span={span}
+                    canReorder={canReorder}
                     selectedKey={selectedKey}
                     onSelect={onSelect}
                     rowActions={rowActions}
@@ -347,6 +548,7 @@ function LineDetails({
   line,
   columns,
   span,
+  canReorder,
   selectedKey,
   onSelect,
   rowActions,
@@ -356,6 +558,7 @@ function LineDetails({
   columns: DdsRegistryColumns;
   /** How many columns the table shows: a note runs through all of them. */
   span: number;
+  canReorder: boolean;
   selectedKey?: string | null;
   onSelect?: (key: string) => void;
   rowActions: (row: DdsRegistryRow) => readonly DdsRowAction[];
@@ -410,6 +613,7 @@ function LineDetails({
           node.row.isArchived && "opacity-60",
         )}
       >
+        {canReorder ? <TableCell className="px-1 py-1" /> : null}
         <RegistryRowCells
           line={{ key: node.row.id, row: node.row, legs: null }}
           columns={columns}

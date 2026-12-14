@@ -267,6 +267,10 @@ export type DdsRegistryCatalogs = {
 export type DdsRegistryPage = {
   rows: DdsRegistryRow[];
   total: number;
+  /** Lead record id immediately before this page (for reordering at page top). */
+  prevRecordId: string | null;
+  /** Lead record id immediately after this page (for reordering at page bottom). */
+  nextRecordId: string | null;
   totals: DdsRegistryTotals;
   catalogs: DdsRegistryCatalogs;
   columns: DdsRegistryColumns;
@@ -287,6 +291,8 @@ export const EMPTY_DDS_REGISTRY_CATALOGS: DdsRegistryCatalogs = {
 export const EMPTY_DDS_REGISTRY_PAGE: DdsRegistryPage = {
   rows: [],
   total: 0,
+  prevRecordId: null,
+  nextRecordId: null,
   totals: { income: 0, expense: 0, net: 0 },
   catalogs: EMPTY_DDS_REGISTRY_CATALOGS,
   columns: NO_DDS_REGISTRY_COLUMNS,

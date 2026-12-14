@@ -68,6 +68,7 @@ import {
   deleteDdsCorrection,
   deleteDdsSplit,
   fetchDdsRegistryExport,
+  moveDdsOperation,
   saveDdsArchive,
 } from "../api/registry-api";
 import { useDdsRegistry } from "../lib/use-dds-registry";
@@ -91,7 +92,7 @@ import {
   type DdsRegistryTotals,
 } from "../model/types";
 import { downloadDdsRegistryWorkbook } from "./registry-export";
-import { DdsRegisterTable } from "./DdsRegisterTable";
+import { DdsRegisterTable, type DdsMoveLineInput } from "./DdsRegisterTable";
 import type { DdsRowAction } from "./RegistryRowCells";
 import { CorrectionCompareDialog } from "./CorrectionCompareDialog";
 import { SplitDialog } from "./SplitDialog";
@@ -301,6 +302,7 @@ export function DdsRegisterView({
   });
   const [page, setPage] = useState(1);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [moving, setMoving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingRemoval | null>(
     null,
@@ -537,6 +539,18 @@ export function DdsRegisterView({
     else if (kind === "uncorrect")
       await cancelCorrection(row.correctionId ?? row.id);
     else await unsplit(rowSplitSourceId(row));
+  };
+
+  const handleMoveLine = async (input: DdsMoveLineInput) => {
+    setMoving(true);
+    try {
+      await moveDdsOperation({ userId: getCurrentUserRecordId() }, input);
+      registry.reload();
+    } catch (error) {
+      notifyError("Не удалось изменить порядок операций", error);
+    } finally {
+      setMoving(false);
+    }
   };
 
   const runExport = async () => {
@@ -1018,6 +1032,12 @@ export function DdsRegisterView({
           onToggle={toggleLine}
           selectedKey={selectedKey}
           onSelect={setSelectedKey}
+          onMoveLine={
+            canUpdate ? (input) => void handleMoveLine(input) : undefined
+          }
+          prevRecordId={registry.prevRecordId}
+          nextRecordId={registry.nextRecordId}
+          moving={moving}
           rowActions={rowActions}
         />
       </div>
