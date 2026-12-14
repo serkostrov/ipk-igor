@@ -68,6 +68,7 @@ import {
   NOTIFICATIONS_ITEM_ID,
   SETTINGS_ITEM_ID,
   flattenMenuGroupItems,
+  flattenMenuSubtreeItems,
   getMenuEntityTree,
   getMenuIcon,
   isEntityLinkedMenuItem,
@@ -177,19 +178,8 @@ function ToggleRow({
 }
 
 function collectMenuItems(entries: MenuEntry[]): MenuItem[] {
-  const items: MenuItem[] = [];
-  for (const entry of entries) {
-    if (entry.type === "item") {
-      items.push({
-        id: entry.id,
-        label: entry.label,
-        icon: entry.icon,
-      });
-      continue;
-    }
-    items.push(...flattenMenuGroupItems(entry));
-  }
-  return items;
+  // Includes nested items under entity-as-folder parents (e.g. Задачи → Подзадачи).
+  return flattenMenuSubtreeItems(entries);
 }
 
 type MenuAccessViewMode = "tree" | "flat";
@@ -226,7 +216,19 @@ function buildMenuAccessRows(
   const rows: MenuAccessRow[] = [];
   for (const entry of entries) {
     if (entry.type === "item") {
-      rows.push({ type: "item", item: entry, depth });
+      rows.push({
+        type: "item",
+        item: {
+          id: entry.id,
+          label: entry.label,
+          icon: entry.icon,
+        },
+        depth,
+      });
+      // Entity-as-folder: same nesting as MenuSettings / sidebar.
+      if (entry.entries?.length) {
+        rows.push(...buildMenuAccessRows(entry.entries, depth + 1, "tree"));
+      }
       continue;
     }
     const itemIds = flattenMenuGroupItems(entry).map((item) => item.id);
