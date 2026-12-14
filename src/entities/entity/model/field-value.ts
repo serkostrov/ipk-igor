@@ -5,6 +5,7 @@ import {
   todayIsoDate,
 } from "@/shared/lib/business-days";
 import { formatDateDisplay } from "@/shared/lib/format-date";
+import { PreciseDecimal } from "@/shared/lib/precise-decimal";
 import type { EntityCondition, EntityValueKind } from "./condition";
 import { getEntityDeadlineState } from "./deadline";
 import {
@@ -839,8 +840,14 @@ function formatNumberForSoftFill(
   decimals: EntityNumberDecimals | undefined,
 ): string {
   const digits = normalizeEntityNumberDecimals(decimals);
-  const factor = 10 ** digits;
-  const rounded = Math.round((value + Number.EPSILON) * factor) / factor;
+  let rounded: number;
+  try {
+    rounded = PreciseDecimal.from(value).toRoundedNumber(digits);
+  } catch {
+    const factor = 10 ** digits;
+    rounded = Math.round((value + Number.EPSILON) * factor) / factor;
+  }
+  if (Object.is(rounded, -0)) rounded = 0;
   if (digits === 0) return String(Math.trunc(rounded));
   const fixed = rounded.toFixed(digits);
   return fixed.replace(".", ",").replace(/,?0+$/, "").replace(/,$/, "") || "0";
@@ -935,7 +942,13 @@ export function computeAllowManualFormulaSoftFill(input: {
     if (value != null) working[key] = value;
   }
 
-  for (let round = 0; round < 12; round += 1) {
+  // Keep full floating precision during fixed-point iterations so cyclic
+  // formulas (e.g. VAT 22%: net = gross - vat, vat = net * 0.22) converge to
+  // the exact mathematical solution (`gross * 0.22 / 1.22`) instead of
+  // oscillating by ±0.01 due to premature per-round rounding.
+  const numericSolutions = new Map<string, number>();
+
+  for (let round = 0; round < 60; round += 1) {
     let changed = false;
     const roundCtx = getEntityPreviewValueContext(input.ctx);
     for (const field of manualFormulaFields) {
@@ -976,9 +989,14 @@ export function computeAllowManualFormulaSoftFill(input: {
       ) {
         continue;
       }
-      const next = formatNumberForSoftFill(numeric, field.formula?.decimals);
-      if ((working[field.id] ?? "") === next) continue;
-      working[field.id] = next;
+      const prevNumeric = numericSolutions.get(field.id);
+      if (prevNumeric != null && Math.abs(prevNumeric - numeric) <= 1e-11) {
+        continue;
+      }
+      numericSolutions.set(field.id, numeric);
+      // Plain decimal string (no scientific notation) so parseEntityDecimal
+      // always reads full intermediate precision cleanly.
+      working[field.id] = numeric.toFixed(12);
       changed = true;
     }
     for (const field of dateFormulaFields) {
@@ -995,12 +1013,50 @@ export function computeAllowManualFormulaSoftFill(input: {
   }
 
   const soft: Record<string, string> = {};
+  const finalWorking: Record<string, string> = { ...working };
   for (const field of manualFormulaFields) {
     if (userLocked.has(field.id)) continue;
+    const solved = numericSolutions.get(field.id);
+    if (solved != null) {
+      const formatted = formatNumberForSoftFill(
+        solved,
+        field.formula?.decimals,
+      );
+      soft[field.id] = formatted;
+      finalWorking[field.id] = formatted;
+      continue;
+    }
     const next = (working[field.id] ?? "").trim();
     if (!next) continue;
     soft[field.id] = next;
+    finalWorking[field.id] = next;
   }
+
+  // Reconcile half-cent rounding ties: if a non-anchor manual formula directly
+  // references the locked anchor (e.g. `net = gross - vat` when both exact
+  // halves end in `.xx5`), re-evaluate it once from the rounded siblings so
+  // `net + vat === gross` to the last kopeck.
+  if (anchorLocked && anchorId && numericSolutions.size > 1) {
+    const reconcileCtx = getEntityPreviewValueContext(input.ctx);
+    const finalDraft = createEntityDraftRecord(finalWorking, input.recordId);
+    for (const field of manualFormulaFields) {
+      if (userLocked.has(field.id)) continue;
+      if (!numericSolutions.has(field.id)) continue;
+      const expr = field.formula?.expression ?? "";
+      if (!expr.includes(`{{${anchorId}}}`)) continue;
+      const raw = getFormulaResult(
+        reconcileCtx,
+        input.entity,
+        finalDraft,
+        field,
+      );
+      if (typeof raw !== "number" || !Number.isFinite(raw)) continue;
+      const reconciled = formatNumberForSoftFill(raw, field.formula?.decimals);
+      soft[field.id] = reconciled;
+      finalWorking[field.id] = reconciled;
+    }
+  }
+
   for (const field of dateFormulaFields) {
     const next = (working[field.id] ?? "").trim();
     if (!next) continue;
