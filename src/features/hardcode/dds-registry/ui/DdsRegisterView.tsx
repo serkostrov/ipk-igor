@@ -958,7 +958,7 @@ export function DdsRegisterView({
               label="Поиск"
               active={searchDraft.length > 0}
               onClear={() => setSearchDraft("")}
-              className="min-w-[14rem] flex-1"
+              className="min-w-[9rem] flex-1"
             >
               <Search
                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -966,7 +966,7 @@ export function DdsRegisterView({
               />
               <Input
                 value={searchDraft}
-                placeholder="Поиск: название, статья, контрагент, кошелёк, сумма…"
+                placeholder="Поиск по операциям…"
                 aria-label="Поиск по операциям"
                 onChange={(event) => setSearchDraft(event.target.value)}
                 className={cn(
@@ -977,7 +977,7 @@ export function DdsRegisterView({
               />
             </ClearableFilter>
             <TotalsStrip totals={registry.totals} />
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               {columns.archive ? (
                 <ToggleFilter
                   label="Архив"
@@ -988,7 +988,7 @@ export function DdsRegisterView({
                 />
               ) : null}
               <ToggleFilter
-                label="Показать исходники"
+                label="Исходники"
                 checked={criteria.includeReplacedSources}
                 onChange={(includeReplacedSources) =>
                   patchCriteria({ includeReplacedSources })
@@ -996,7 +996,7 @@ export function DdsRegisterView({
               />
               {canUpdate ? (
                 <ToggleFilter
-                  label="Изменить порядок"
+                  label="Порядок"
                   checked={reorderMode}
                   onChange={setReorderMode}
                 />
@@ -1124,7 +1124,7 @@ function ToggleFilter({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+    <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
       <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
       {label}
     </label>
@@ -1147,9 +1147,9 @@ function TotalsStrip({ totals }: { totals: DdsRegistryTotals }) {
     { label: "Сальдо", value: formatMoney(totals.net), tone: "" },
   ];
   return (
-    <dl className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border border-border bg-card shadow-xs sm:w-fit sm:min-w-[26rem]">
+    <dl className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border border-border bg-card shadow-xs sm:w-fit sm:min-w-[20rem]">
       {cells.map((cell) => (
-        <div key={cell.label} className="px-3 py-1.5">
+        <div key={cell.label} className="px-2.5 py-1.5">
           <dt className="text-[11px] text-muted-foreground">{cell.label}</dt>
           <dd className={cn("text-sm font-semibold tabular-nums", cell.tone)}>
             {cell.value}
