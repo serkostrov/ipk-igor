@@ -33,7 +33,7 @@ import {
   canEntity,
   canField,
   canViewRecordForDataScope,
-  canViewRecordForLegalEntities,
+  canViewRecordForLegalEntitiesAllowingOwn,
   isAdminRole,
 } from "../model/permissions";
 import {
@@ -87,11 +87,11 @@ function installRecordMutationGuard() {
       return false;
     }
     if (
-      !(await canViewRecordForLegalEntities(
+      !(await canViewRecordForLegalEntitiesAllowingOwn(
         currentRole,
         entity,
         record,
-        entities,
+        scopeOptions,
       ))
     ) {
       return false;
