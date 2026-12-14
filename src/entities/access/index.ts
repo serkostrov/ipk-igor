@@ -88,12 +88,38 @@ export {
   toRolesDocument,
 } from "./lib/parse-roles-config";
 export {
+  ROLES_BUNDLE_KIND,
+  ROLES_BUNDLE_VERSION,
+  exportRolesBundle,
+  parseRolesBundle,
+  planRolesImport,
+  type ParseRolesBundleResult,
+  type RemovedRolePreview,
+  type RoleImportItemPlan,
+  type RolesBundleEntityMeta,
+  type RolesBundleFieldMeta,
+  type RolesBundleMenuItemMeta,
+  type RolesBundleMeta,
+  type RolesBundleTabMeta,
+  type RolesExportBundle,
+  type RolesImportDiffKind,
+  type RolesImportIssue,
+  type RolesImportIssueSeverity,
+  type RolesImportPlan,
+  type RolesImportSyncMode,
+} from "./lib/roles-bundle";
+export {
   ROLES_DOCUMENT_KEY,
+  applyRolesImportRpc,
   fetchRolesConfig,
   saveRolesConfig,
 } from "./api/roles-config-api";
-export type { AccessStatus } from "./store/access-store";
+export type {
+  AccessStatus,
+  ApplyRolesImportResult,
+} from "./store/access-store";
 export {
+  applyRolesImportPlan,
   cloneRole,
   getAccessError,
   getAccessStatus,

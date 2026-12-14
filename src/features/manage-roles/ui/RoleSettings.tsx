@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react";
-import { Pencil, Plus, Shield, Trash2 } from "lucide-react";
+import { ArrowUpDown, Pencil, Plus, Shield, Trash2 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import {
@@ -15,6 +15,7 @@ import {
 import { useEntityConfig } from "@/entities/entity";
 import { backfillRoleAccessMatrices } from "../lib/backfill-role-access";
 import { RoleEditor } from "./RoleEditor";
+import { RoleImportExportDialog } from "./RoleImportExportDialog";
 
 type ViewState =
   { mode: "list" } | { mode: "edit"; draft: Role; isNew: boolean };
@@ -32,6 +33,7 @@ export function RoleSettings({ leading }: { leading?: ReactNode }) {
   const [view, setView] = useState<ViewState>({ mode: "list" });
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
   const [pendingDelete, setPendingDelete] = useState<Role | null>(null);
+  const [importExportOpen, setImportExportOpen] = useState(false);
   const savingRef = useRef(false);
   const editedDuringSaveRef = useRef(false);
 
@@ -156,7 +158,17 @@ export function RoleSettings({ leading }: { leading?: ReactNode }) {
         <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {leading}
         </div>
-        <div className="relative z-10 shrink-0 bg-background pl-2">
+        <div className="relative z-10 flex shrink-0 items-center gap-2 bg-background pl-2">
+          <Button
+            type="button"
+            size="icon"
+            variant="outline"
+            aria-label="Импорт и экспорт ролей"
+            title="Импорт / экспорт ролей (JSON)"
+            onClick={() => setImportExportOpen(true)}
+          >
+            <ArrowUpDown className="size-4" aria-hidden />
+          </Button>
           <Button
             type="button"
             size="icon"
@@ -233,6 +245,11 @@ export function RoleSettings({ leading }: { leading?: ReactNode }) {
           })}
         </ul>
       )}
+
+      <RoleImportExportDialog
+        open={importExportOpen}
+        onOpenChange={setImportExportOpen}
+      />
 
       <ConfirmDialog
         open={pendingDelete != null}
