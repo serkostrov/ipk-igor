@@ -1533,7 +1533,10 @@ function resolveFormulaNumber(
   const value = getFormulaResult(ctx, entity, record, field);
   if (typeof value === "boolean") return value ? 1 : 0;
   if (typeof value === "number") {
-    if (value === 0 && isFormulaAutoSourceEmpty(ctx, entity, record, field)) {
+    // Empty operands coerce to 0 in evaluateFormula — e.g. amount − blank cost
+    // becomes the full amount. Treat incomplete sources as empty unless a
+    // manual override is stored on the formula field itself.
+    if (isFormulaAutoSourceEmpty(ctx, entity, record, field)) {
       return readStoredNumberRaw(field, record);
     }
     return value;

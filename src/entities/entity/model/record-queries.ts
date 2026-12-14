@@ -42,8 +42,18 @@ export async function getEntityRecordsByIds(
   entity: Entity,
   recordIds: readonly string[],
 ): Promise<EntityRecord[]> {
-  const ids = new Set(recordIds);
-  return entity.records.filter((record) => ids.has(record.id));
+  const unique = [
+    ...new Set(recordIds.map((id) => id.trim()).filter((id) => id.length > 0)),
+  ];
+  if (unique.length === 0) return [];
+  // Tab discovery may have just fetched these into the store — re-read live
+  // rows instead of trusting a stale React `entity.records` snapshot.
+  await primeEntityRecordsByIds(unique);
+  const { getEntityConfig } = await import("../store/entity-store");
+  const live =
+    getEntityConfig().entities.find((item) => item.id === entity.id) ?? entity;
+  const ids = new Set(unique);
+  return live.records.filter((record) => ids.has(record.id));
 }
 
 export async function getEntityRecordsByRelation(
@@ -65,6 +75,11 @@ const linkedFieldLookupCache = new Map<
   { at: number; promise: Promise<EntityRecord[]> }
 >();
 const LINKED_FIELD_LOOKUP_TTL_MS = 2_500;
+
+/** Drop cached child-by-parent lookups after local writes. */
+export function clearLinkedFieldLookupCache() {
+  linkedFieldLookupCache.clear();
+}
 
 /**
  * Records whose `fieldId` links `recordId`, from the page cache and the

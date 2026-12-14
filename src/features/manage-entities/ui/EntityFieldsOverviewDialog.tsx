@@ -43,6 +43,7 @@ import {
   isEntityNameField,
   isEntityOverviewTab,
   isSystemEntityField,
+  normalizeAutofillFromConfig,
   PRIMARY_ENTITY_FIELD_GROUP,
   reorderEntityFields,
   resolveEntityFieldGroups,
@@ -462,6 +463,7 @@ function OverviewFieldRow({
   onDragOver?: (event: ReactDragEvent<HTMLElement>) => void;
   onDrop?: (event: ReactDragEvent<HTMLElement>) => void;
 }) {
+  const { entities } = useEntityConfig();
   const name = getEntityFieldDisplayName(field);
   const headerField = getEntityHeaderField(entity);
   const isHeader = headerField?.id === field.id;
@@ -471,6 +473,28 @@ function OverviewFieldRow({
   const onCreate = isEntityFieldVisibleOnCreate(field);
   const toggleLocked = field.required || isEntityNameField(field);
   const toggleEnabled = canToggleShowOnCreate(field);
+  const autofill = normalizeAutofillFromConfig(field.autofillFrom);
+  const autofillMeta = (() => {
+    if (!autofill) return null;
+    const bridge = entity.fields.find(
+      (item) => item.id === autofill.relationFieldId,
+    );
+    const relatedId = bridge ? getEntityRelationTargetId(bridge) : null;
+    const related = relatedId
+      ? (entities.find((item) => item.id === relatedId) ?? null)
+      : null;
+    const source = related?.fields.find(
+      (item) => item.id === autofill.sourceFieldId,
+    );
+    if (!related || !source) return null;
+    const relatedName =
+      related.namePlural.trim() || related.name.trim() || "сущность";
+    const sourceName = getEntityFieldDisplayName(source);
+    return {
+      short: `из ${relatedName}`,
+      title: `Автозаполнение из «${sourceName}» сущности «${relatedName}»`,
+    };
+  })();
 
   const meta = (
     <div className="min-w-0 flex-1">
@@ -489,6 +513,19 @@ function OverviewFieldRow({
       </div>
       <div className="mt-0.5 flex min-w-0 items-center gap-1.5">
         <FieldTypeMeta field={field} entityId={entity.id} />
+        {autofillMeta ? (
+          <>
+            <span className="text-muted-foreground/40" aria-hidden>
+              ·
+            </span>
+            <span
+              className="truncate text-[11px] text-muted-foreground/80"
+              title={autofillMeta.title}
+            >
+              {autofillMeta.short}
+            </span>
+          </>
+        ) : null}
         {showTab && !isOverview && !isHeader ? (
           <>
             <span className="text-muted-foreground/40" aria-hidden>

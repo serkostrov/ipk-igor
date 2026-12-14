@@ -39,6 +39,7 @@ function mapRow(row: TkpPriceRevisionRow): TkpPriceRevisionSummary {
     manualTotalBeforeVat: row.manual_total_before_vat,
     retroAmount: row.retro_amount,
     calculation: row.calculation_snapshot,
+    gipCalculation: row.gip_calculation_snapshot,
   };
 }
 

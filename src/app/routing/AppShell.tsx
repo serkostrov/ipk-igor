@@ -116,10 +116,12 @@ export function AppShell() {
 
   const accessResolved = useMemo((): AppLocation => {
     if (location.type === "home") {
-      const canChoose = catalogReady && (!waitingForRole || bootstrapped);
-      // Bootstrap gave up before the menu or the role arrived — open settings
-      // rather than leave `/` on the loading screen.
-      if (!canChoose) return bootstrapped ? { type: "settings" } : location;
+      // Wait for the role before picking a landing page — otherwise
+      // `firstVisibleMenuLocation(null)` falls through to settings (and the
+      // settings page may restore the last tab, often Codex).
+      if (!catalogReady || waitingForRole) {
+        return location;
+      }
       return firstVisibleMenuLocation({
         role,
         entries: menuConfig.entries,
@@ -127,7 +129,7 @@ export function AppShell() {
         entityStatus,
       });
     }
-    if (!catalogReady) return resolved;
+    if (!catalogReady || waitingForRole) return resolved;
     if (isLocationAllowed(resolved, role)) return resolved;
     return firstVisibleMenuLocation({
       role,
@@ -138,7 +140,6 @@ export function AppShell() {
   }, [
     catalogReady,
     waitingForRole,
-    bootstrapped,
     location,
     resolved,
     role,

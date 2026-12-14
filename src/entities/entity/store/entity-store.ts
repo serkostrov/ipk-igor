@@ -64,7 +64,11 @@ import {
   applyEntityFilesTabDefaults,
   collectLookupSoftFillPatchesFromRelated,
 } from "../model/field-value";
-import { getEntityRecordById, getEntityRecords } from "../model/record-queries";
+import {
+  clearLinkedFieldLookupCache,
+  getEntityRecordById,
+  getEntityRecords,
+} from "../model/record-queries";
 import {
   getEntityTimelineSetup,
   scheduleEntityTimeline,
@@ -277,6 +281,8 @@ function notify() {
 
 function markLocalRecordWrite(recordId: string) {
   localRecordWrites.set(recordId, Date.now());
+  // Newly linked children must appear on parent tabs without waiting for TTL.
+  clearLinkedFieldLookupCache();
 }
 
 function isRecentLocalWrite(recordId: string) {

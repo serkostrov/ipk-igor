@@ -253,6 +253,7 @@ export {
   resolvePrimaryEntityFieldGroups,
   resolveRelationRecordLabel,
   isEntityRelationRecordGhost,
+  serializeEntityDecimal,
   serializeEntityFieldFileValue,
   serializeEntityListOtherValue,
   serializeEntityListValueIds,
@@ -509,8 +510,10 @@ export {
 export { isOwnTabRecordsOnlyPatch } from "./model/tab-records-mutation";
 export {
   findParentVisibilityLinks,
+  listChildLinkFieldsToParent,
   recordMatchesParentVisibility,
   resolveEntityTabParentLinkFieldId,
+  resolveEntityTabParentLinkFieldIds,
   type ParentVisibilityLink,
 } from "./model/parent-visibility";
 export {
@@ -940,6 +943,7 @@ export {
   resolveEntityForRecord,
 } from "./model/schema-version";
 export {
+  clearLinkedFieldLookupCache,
   getFirstEntityRecord,
   getEntityRecords,
   getEntityOwningRecord,

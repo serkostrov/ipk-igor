@@ -10,6 +10,8 @@ import {
   isDeptCalculationsEntity,
   isEntityTabWithLinkedEntity,
   parseEntityRelationIds,
+  resolveEntityTabParentLinkFieldId,
+  resolveEntityTabParentLinkFieldIds,
   SYSTEM_USERS_ENTITY_ID,
   type Entity,
   type EntityField,
@@ -99,14 +101,7 @@ export function resolveLinkedTabParentLinkFieldId(
   linkedEntity: Entity,
   parentEntityId: string,
 ): string | null {
-  const configured = tab.parentLinkFieldId?.trim() || null;
-  if (configured) return configured;
-  const inferred = linkedEntity.fields.find(
-    (field) =>
-      (field.type === "relation" || field.type === "belonging") &&
-      getEntityRelationTargetId(field) === parentEntityId,
-  );
-  return inferred?.id ?? null;
+  return resolveEntityTabParentLinkFieldId(tab, linkedEntity, parentEntityId);
 }
 
 /** Child record ids for a linked-entity tab on the parent record. */
@@ -117,37 +112,44 @@ export async function collectLinkedTabRecordIds(options: {
   parentRecordId: string;
 }): Promise<string[]> {
   const { tab, linkedEntity, parentEntityId, parentRecordId } = options;
-  const parentLinkFieldId = resolveLinkedTabParentLinkFieldId(
+  const linkFieldIds = resolveEntityTabParentLinkFieldIds(
     tab,
     linkedEntity,
     parentEntityId,
   );
-  if (!parentLinkFieldId) return [];
+  if (linkFieldIds.length === 0) return [];
 
+  const preferredLinkFieldId = linkFieldIds[0]!;
   const isSelfRef = linkedEntity.id === parentEntityId;
   const parentRecord = isSelfRef
     ? ((await getEntityRecordById(linkedEntity, parentRecordId)) ?? null)
     : null;
   const outgoingIds = parseEntityRelationIds(
-    parentRecord?.values[parentLinkFieldId],
+    parentRecord?.values[preferredLinkFieldId],
   );
 
-  const linked = await getEntityRecordsLinkedByField(
-    linkedEntity,
-    parentLinkFieldId,
-    parentRecordId,
-  );
-  const ids = linked
-    .filter((record) => record.id !== parentRecordId)
-    .map((record) => record.id);
-  if (!isSelfRef || outgoingIds.length === 0) return ids;
-
-  const seen = new Set(ids);
-  for (const id of outgoingIds) {
-    if (!id || id === parentRecordId || seen.has(id)) continue;
+  const ids: string[] = [];
+  const seen = new Set<string>();
+  const push = (id: string) => {
+    if (!id || id === parentRecordId || seen.has(id)) return;
     seen.add(id);
     ids.push(id);
+  };
+
+  // Union every child→parent link field so hidden tab-links and user-facing
+  // twins both surface the row (сквозное отображение).
+  for (const linkFieldId of linkFieldIds) {
+    for (const record of await getEntityRecordsLinkedByField(
+      linkedEntity,
+      linkFieldId,
+      parentRecordId,
+    )) {
+      push(record.id);
+    }
   }
+
+  if (!isSelfRef || outgoingIds.length === 0) return ids;
+  for (const id of outgoingIds) push(id);
   return ids;
 }
 

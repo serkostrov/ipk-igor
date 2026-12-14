@@ -77,6 +77,7 @@ export {
   parseEntityListValueIds,
   parseEntityRelationIds,
   resolveEntitySumFieldIds,
+  serializeEntityDecimal,
   serializeEntityFieldFileValue,
   serializeEntityListOtherValue,
   serializeEntityListValueIds,
@@ -562,7 +563,7 @@ export type EntityField = {
   relationAutofill?: EntityRelationAutofillConfig;
   /**
    * This field is filled from a related record when the user clicks
-   * «Автозаполнить» on `autofillFrom.relationFieldId`.
+   * Auto-applied when `autofillFrom.relationFieldId` changes (and via button).
    */
   autofillFrom?: EntityFieldAutofillFrom;
   /** `datetime` fields: overdue / due-soon highlighting. */
