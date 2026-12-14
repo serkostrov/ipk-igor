@@ -53,6 +53,7 @@ export {
   canViewAutomationTask,
   canViewRecordForDataScope,
   canViewRecordForLegalEntities,
+  canViewRecordForLegalEntitiesAllowingOwn,
   ddsLevel,
   explicitTabEdit,
   explicitTabView,

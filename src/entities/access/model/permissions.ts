@@ -154,24 +154,6 @@ export function roleLegalEntityIds(
   return role.permissions.legalEntityIds ?? [];
 }
 
-/** Whether a record is visible under the role's юрлицо restriction. */
-export async function canViewRecordForLegalEntities(
-  role: Role | null | undefined,
-  entity: Entity,
-  record: EntityRecord,
-  entities: readonly Entity[],
-): Promise<boolean> {
-  const allowed = roleLegalEntityIds(role);
-  if (allowed.length === 0) return true;
-  return recordMatchesLegalEntityScope(
-    entity,
-    record,
-    allowed,
-    findLegalEntitiesEntity(entities),
-    entities,
-  );
-}
-
 type RecordDataScopeOptions = {
   entities: readonly Entity[];
   authUserId: string | null;
@@ -192,6 +174,59 @@ type RecordDataScopeOptions = {
    */
   tkpIdsViaDeptCalc?: ReadonlySet<string>;
 };
+
+/** Whether a record is visible under the role's юрлицо restriction. */
+export async function canViewRecordForLegalEntities(
+  role: Role | null | undefined,
+  entity: Entity,
+  record: EntityRecord,
+  entities: readonly Entity[],
+): Promise<boolean> {
+  const allowed = roleLegalEntityIds(role);
+  if (allowed.length === 0) return true;
+  return recordMatchesLegalEntityScope(
+    entity,
+    record,
+    allowed,
+    findLegalEntitiesEntity(entities),
+    entities,
+  );
+}
+
+/**
+ * Catalog / card юрлицо gate.
+ * Personal «Только свои» match bypasses the company allow-list — same idea as
+ * automation assignees always seeing their queue even when the linked record’s
+ * компания-заказчик is outside the role’s юрлица.
+ */
+export async function canViewRecordForLegalEntitiesAllowingOwn(
+  role: Role | null | undefined,
+  entity: Entity,
+  record: EntityRecord,
+  options: Pick<
+    RecordDataScopeOptions,
+    "entities" | "authUserId" | "currentUserRecordId" | "valueContext"
+  >,
+): Promise<boolean> {
+  if (
+    await canViewRecordForLegalEntities(
+      role,
+      entity,
+      record,
+      options.entities,
+    )
+  ) {
+    return true;
+  }
+  if (!role || isAdminRole(role)) return true;
+  if (entityScope(role, entity.id) !== "own") return false;
+  return recordMatchesOwnScope(entity, record, {
+    authUserId: options.authUserId,
+    currentUserRecordId: options.currentUserRecordId,
+    entities: options.entities,
+    valueContext: options.valueContext,
+  });
+}
 
 /** Direct entity scope only (no parent inheritance). */
 export async function matchesRecordDataScopeDirect(
@@ -883,12 +918,12 @@ export async function filterVisibleEntityRecords(
       if (!(await canViewRecordForDataScope(role, entity, record, scoped))) {
         return false;
       }
-      return canViewRecordForLegalEntities(
-        role,
-        entity,
-        record,
-        scoped.entities,
-      );
+      return canViewRecordForLegalEntitiesAllowingOwn(role, entity, record, {
+        entities: scoped.entities,
+        authUserId: scoped.authUserId,
+        currentUserRecordId: scoped.currentUserRecordId,
+        valueContext: scoped.valueContext,
+      });
     }),
   );
   return records.filter((_, index) => visible[index]);

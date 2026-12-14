@@ -34,7 +34,7 @@ import {
   canField,
   canTab,
   canViewRecordForDataScope,
-  canViewRecordForLegalEntities,
+  canViewRecordForLegalEntitiesAllowingOwn,
   isAdminRole,
   useCanEntity,
   useCanInviteUsers,
@@ -1319,7 +1319,12 @@ export function EntityRecordPage(props: EntityRecordPageProps) {
           currentUserRecordId,
           valueContext,
         }),
-        canViewRecordForLegalEntities(role, entity, record, entities),
+        canViewRecordForLegalEntitiesAllowingOwn(role, entity, record, {
+          entities,
+          authUserId,
+          currentUserRecordId,
+          valueContext,
+        }),
       ]),
     [
       role,
