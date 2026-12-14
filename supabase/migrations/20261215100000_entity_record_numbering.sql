@@ -109,6 +109,12 @@ declare
   v_next_version int;
   v_count bigint;
 begin
+  -- Numbering existing records is not a user's edit: the automation and
+  -- notification triggers skip writes marked like the automation executor's
+  -- own (so no «recordUpdated» process fires per record). Transaction-local:
+  -- reset at commit.
+  perform set_config('automation.execution_depth', '1', true);
+
   for v_target in select * from jsonb_array_elements(v_targets)
   loop
     v_entity_id := nullif(btrim(coalesce(v_target ->> 'entityId', '')), '');
