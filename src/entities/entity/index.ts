@@ -341,6 +341,7 @@ export {
   formatEntityDependencyLag,
   getEntityFieldOptions,
   isEntityComputedFieldType,
+  isEntityAutoNumberField,
   canEntityFieldAllowManualInput,
   isEntityFieldManualInputEnabled,
   isEntityRelationLikeFieldType,

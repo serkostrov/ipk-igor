@@ -40,6 +40,7 @@ import {
   reconcileEntityScheduleValues,
   resolveEntityScheduleFields,
   isEntityComputedAutoValueEmpty,
+  isEntityAutoNumberField,
   isEntityComputedFieldType,
   isEntityFieldManualInputEnabled,
   isEntityFieldVisibleByConditions,
@@ -281,6 +282,8 @@ function EntityRecordForm({
     () =>
       entity.fields.filter((field) => {
         if (hiddenFieldIds?.has(field.id)) return false;
+        // The database gives and keeps the number: never a form input.
+        if (isEntityAutoNumberField(field)) return false;
         if (bypassCatalogAcl) return !isEntityComputedFieldType(field.type);
         if (isEdit) {
           return canField(role, entity.id, field.id, "edit");
@@ -560,6 +563,12 @@ function EntityRecordForm({
     entity,
     isEdit ? "edit" : "create",
   );
+  const recordNumber = record
+    ? entity.fields
+        .filter(isEntityAutoNumberField)
+        .map((field) => record.values[field.id]?.trim())
+        .find(Boolean)
+    : undefined;
 
   function setValue(fieldId: string, value: string) {
     const changedField = entity.fields.find((field) => field.id === fieldId);
@@ -670,7 +679,12 @@ function EntityRecordForm({
   return (
     <>
       <DialogHeader>
-        <DialogTitle>{titleOverride ?? dialogTexts.title}</DialogTitle>
+        <DialogTitle>
+          {titleOverride ??
+            (recordNumber
+              ? `${dialogTexts.title} · ${recordNumber}`
+              : dialogTexts.title)}
+        </DialogTitle>
         {titleOverride ? null : (
           <DialogDescription>
             {needsPassword
