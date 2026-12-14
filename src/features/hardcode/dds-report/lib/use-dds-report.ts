@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Entity } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
+import { notifyError } from "@/shared/lib/notify";
 import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import {
   ddsReportViewer,
@@ -133,6 +134,9 @@ const NO_MOVEMENT_OPTIONS: DdsReportMovementOptions = {
   expense: null,
 };
 
+/** Everyone reads the same report: one toast per failed attempt. */
+let reportedError: unknown;
+
 export type UseDdsReportResult = {
   scale: DdsReportScale;
   setScale: (scale: DdsReportScale) => void;
@@ -150,6 +154,8 @@ export type UseDdsReportResult = {
   rows: DdsReportRow[];
   catalogs: DdsReportCatalogs;
   loading: boolean;
+  /** The read of the report or the catalogs failed: the view shows it. */
+  error: unknown;
   reload: () => void;
   isCollapsed: (row: DdsReportRow) => boolean;
   toggleRow: (key: string) => void;
@@ -211,8 +217,18 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
     return { catalogs, report };
   }, [entity, version, walletKey, legalKey, periodInput]);
   const settingsValue = useAsyncValue(loadDdsSettings, []);
-  if (dataValue.status === "error") throw dataValue.error;
-  if (settingsValue.status === "error") throw settingsValue.error;
+
+  // A failed read stays on the page as an alert instead of falling out of
+  // React (there is no error boundary above the view). Every attempt is
+  // announced once — the «Подробнее» holds the technical error.
+  useEffect(() => {
+    if (dataValue.status !== "error" || reportedError === dataValue.error) {
+      return;
+    }
+    reportedError = dataValue.error;
+    notifyError("Не удалось загрузить отчёт ДДС", dataValue.error);
+  }, [dataValue]);
+  const error = dataValue.status === "error" ? dataValue.error : null;
 
   const report: DdsReportData =
     dataValue.status === "ready" ? dataValue.value.report : EMPTY_DDS_REPORT;
@@ -220,7 +236,7 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
     dataValue.status === "ready"
       ? dataValue.value.catalogs
       : EMPTY_DDS_REPORT_CATALOGS;
-  const loading = dataValue.status !== "ready";
+  const loading = dataValue.status === "loading";
 
   const settings =
     settingsValue.status === "ready" ? settingsValue.value : null;
@@ -278,6 +294,7 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
     rows,
     catalogs,
     loading,
+    error,
     reload: () => setVersion((current) => current + 1),
     isCollapsed: (row) =>
       state.toggled.includes(row.key) ? !row.collapsed : row.collapsed,

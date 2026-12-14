@@ -11,6 +11,7 @@ import {
   type Entity,
 } from "@/entities/entity";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { Loader } from "@/shared/ui/loader";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
@@ -108,6 +109,7 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
     rows,
     catalogs,
     loading,
+    error,
     hasRange,
     filter,
     windowExtended,
@@ -386,8 +388,27 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
       </div>
 
       {/* Until the first read lands the report is not drawn: the reading is,
-          instead of an empty grid under a summary of dashes. */}
-      {loading ? (
+          instead of an empty grid under a summary of dashes. A failed read
+          stays as an alert with a retry — the page itself keeps working. */}
+      {error != null ? (
+        <div className="flex min-h-0 flex-1 flex-col justify-center overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+          <div className="flex flex-col items-center gap-3 p-6">
+            <Alert title="Не удалось загрузить отчёт ДДС.">
+              Попробуйте ещё раз — если ошибка повторяется, загляните в
+              «Подробнее» в уведомлении.
+            </Alert>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={report.reload}
+            >
+              <RefreshCw className="size-3.5" />
+              Повторить
+            </Button>
+          </div>
+        </div>
+      ) : loading ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
           <Loader block label="Загрузка отчёта…" />
         </div>
