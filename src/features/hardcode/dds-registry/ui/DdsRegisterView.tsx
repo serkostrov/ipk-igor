@@ -302,6 +302,7 @@ export function DdsRegisterView({
   });
   const [page, setPage] = useState(1);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
   const [moving, setMoving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingRemoval | null>(
@@ -993,6 +994,13 @@ export function DdsRegisterView({
                   patchCriteria({ includeReplacedSources })
                 }
               />
+              {canUpdate ? (
+                <ToggleFilter
+                  label="Изменить порядок"
+                  checked={reorderMode}
+                  onChange={setReorderMode}
+                />
+              ) : null}
             </div>
             <div className="ml-auto flex items-center gap-2">
               {columns.transfers && canCreate ? (
@@ -1033,7 +1041,9 @@ export function DdsRegisterView({
           selectedKey={selectedKey}
           onSelect={setSelectedKey}
           onMoveLine={
-            canUpdate ? (input) => void handleMoveLine(input) : undefined
+            canUpdate && reorderMode
+              ? (input) => void handleMoveLine(input)
+              : undefined
           }
           prevRecordId={registry.prevRecordId}
           nextRecordId={registry.nextRecordId}

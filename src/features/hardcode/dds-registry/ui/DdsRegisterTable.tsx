@@ -94,7 +94,7 @@ function parseColumnWidths(value: unknown): Record<string, number> | null {
 
 /** What stands before the date of a record `depth` levels into the details. */
 function leadWidth(depth: number): number {
-  return DATE_LEAD.expander + depth * DATE_LEAD.indentStep;
+  return (depth + 1) * DATE_LEAD.indentStep;
 }
 
 export function DdsRegisterTable({
@@ -272,15 +272,26 @@ export function DdsRegisterTable({
     );
   }
 
+  const totalBaseMinWidth =
+    layout.minWidth + (canReorder ? REORDER_COLUMN_WIDTH_PX : 0);
+
   const resolvedColumns = layout.columns.map((column) => {
     const customWidth =
       resizingKey === column.key && liveWidth != null
         ? liveWidth
         : storedWidths[column.key];
+    let widthStyle: string | undefined;
+    if (customWidth != null) {
+      widthStyle = `${customWidth}px`;
+    } else if (column.width?.endsWith("%") && canReorder) {
+      const pct = Number.parseFloat(column.width);
+      widthStyle = `${((pct * layout.minWidth) / totalBaseMinWidth).toFixed(2)}%`;
+    } else {
+      widthStyle = column.width ?? undefined;
+    }
     return {
       ...column,
-      widthStyle:
-        customWidth != null ? `${customWidth}px` : (column.width ?? undefined),
+      widthStyle,
       customPx: customWidth ?? null,
     };
   });
@@ -297,10 +308,7 @@ export function DdsRegisterTable({
       className="table-fixed"
       containerClassName="overflow-visible"
       style={{
-        minWidth:
-          layout.minWidth +
-          extraMinWidth +
-          (canReorder ? REORDER_COLUMN_WIDTH_PX : 0),
+        minWidth: totalBaseMinWidth + extraMinWidth,
       }}
     >
       <colgroup>
@@ -471,7 +479,7 @@ export function DdsRegisterTable({
                   <RegistryRowCells
                     line={line}
                     columns={columns}
-                    leading={
+                    dateAction={
                       <LineExpander
                         expandable={expandable}
                         open={open}
@@ -503,8 +511,8 @@ export function DdsRegisterTable({
 }
 
 /**
- * The chevron of a line; a line without details keeps its place, so every
- * date starts at the same point.
+ * The chevron of an expandable line, rendered immediately after the date so
+ * every date stays aligned flush to the left edge of the column.
  */
 function LineExpander({
   expandable,
@@ -515,9 +523,7 @@ function LineExpander({
   open: boolean;
   onToggle: () => void;
 }) {
-  if (!expandable) {
-    return <span className="size-5 shrink-0" aria-hidden />;
-  }
+  if (!expandable) return null;
   return (
     <Button
       type="button"
@@ -526,7 +532,10 @@ function LineExpander({
       className="size-5 shrink-0 text-muted-foreground"
       aria-expanded={open}
       aria-label={open ? "Свернуть детали" : "Развернуть детали"}
-      onClick={onToggle}
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
     >
       {open ? (
         <ChevronDown className="size-3.5" aria-hidden />
