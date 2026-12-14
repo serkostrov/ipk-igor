@@ -136,6 +136,8 @@ export async function fetchMessagesPage(
     .from("messenger_messages")
     .select("*")
     .eq("chat_id", chatId)
+    // Deleted for everyone: the message disappears from the thread entirely.
+    .is("deleted_at", null)
     .order("created_at", { ascending: false })
     .limit(limit + 1);
   if (options?.before) {
@@ -438,6 +440,14 @@ export async function editMessage(
 export async function softDeleteMessage(messageId: string): Promise<void> {
   const client = requireClient();
   const { error } = await client.rpc("messenger_soft_delete_message", {
+    p_message_id: messageId,
+  });
+  if (error) throw error;
+}
+
+export async function hideMessage(messageId: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("messenger_hide_message", {
     p_message_id: messageId,
   });
   if (error) throw error;
