@@ -67,6 +67,7 @@ export {
   getMessengerStatus,
   getShowArchivedChats,
   getUnreadMessengerChatCount,
+  hideMessengerMessage,
   leaveMessengerChat,
   loadOlderMessengerMessages,
   markActiveChatRead,

@@ -9,6 +9,7 @@ import {
   fetchMessagesPage,
   findChatForRecord,
   getOrCreateDirectChat,
+  hideMessage as hideMessageApi,
   leaveChat as leaveChatApi,
   markChatRead as markChatReadApi,
   pinMessage as pinMessageApi,
@@ -402,6 +403,13 @@ export async function editMessengerMessage(messageId: string, body: string) {
 
 export async function deleteMessengerMessage(messageId: string) {
   await softDeleteMessageApi(messageId);
+  await reloadActiveMessages({ silent: true });
+  await reloadMessengerChats();
+}
+
+/** Hides the message only for the current user ("delete for me"). */
+export async function hideMessengerMessage(messageId: string) {
+  await hideMessageApi(messageId);
   await reloadActiveMessages({ silent: true });
   await reloadMessengerChats();
 }
