@@ -312,12 +312,25 @@ export function buildDdsReportRows(input: {
     direction.ids[posting.idx] = posting.ids;
   }
 
+  // Built-in VAT rows («Поступление НДС» / «Выбытие НДС») and any unmapped
+  // roots belong in Operating activity — never in a separate «Прочая деятельность» block.
+  const nonTechnicalActivities = catalogs.activities.filter(
+    (activity) => !activity.isTechnical,
+  );
+  const operatingActivity =
+    nonTechnicalActivities.find((activity) =>
+      activity.name.trim().toLowerCase().includes("операцион"),
+    ) ??
+    nonTechnicalActivities[0] ??
+    null;
+  const operatingActivityId = operatingActivity?.id ?? null;
+
   // The rows the server sums up without an article of the catalog behind.
   const roots = buildArticleTree(catalogs.articles);
   const extra = (id: string, name: string): ArticleNode => ({
     id,
     name,
-    activityId: null,
+    activityId: operatingActivityId,
     movements: [],
     sort: null,
     children: [],
@@ -437,10 +450,18 @@ export function buildDdsReportRows(input: {
   }
 
   // A technical activity gets no block of its own.
+  // Any roots without a known activity fold into Operating activity so
+  // «Прочая деятельность» never appears as a separate section.
+  const unmappedRoots = roots.filter(
+    (node) => node.activityId == null || !activityName.has(node.activityId),
+  );
   const blocks: { label: string; roots: ArticleNode[] }[] = [];
   for (const activity of catalogs.activities) {
     if (activity.isTechnical) continue;
     const blockRoots = roots.filter((node) => node.activityId === activity.id);
+    if (activity.id === operatingActivityId && unmappedRoots.length > 0) {
+      blockRoots.push(...unmappedRoots);
+    }
     if (blockRoots.length > 0) {
       const name = activity.name.trim();
       blocks.push({
@@ -449,11 +470,8 @@ export function buildDdsReportRows(input: {
       });
     }
   }
-  const other = roots.filter(
-    (node) => node.activityId == null || !activityName.has(node.activityId),
-  );
-  if (other.length > 0) {
-    blocks.push({ label: "Прочая деятельность", roots: other });
+  if (blocks.length === 0 && unmappedRoots.length > 0) {
+    blocks.push({ label: "Операционная деятельность", roots: unmappedRoots });
   }
 
   const rows: DdsReportRow[] = [];

@@ -465,4 +465,58 @@ assert(allOpen.length === ALL_ROWS.length, "nothing collapsed — every row");
   );
 }
 
+// --- SCRUM-124: synthetic VAT rows belong to Operating activity, never «Прочая деятельность»
+{
+  const vatRows = buildDdsReportRows({
+    report: {
+      ...REPORT,
+      articles: [
+        ...REPORT.articles,
+        {
+          articleId: "vat:receipt",
+          movement: "Поступление",
+          idx: NOV,
+          amount: 22,
+          ids: ["o-vat-in"],
+        },
+        {
+          articleId: "vat:outflow",
+          movement: "Выбытие",
+          idx: NOV,
+          amount: 11,
+          ids: ["o-vat-out"],
+        },
+      ],
+    },
+    catalogs: CATALOGS,
+    columns: COLUMNS,
+    scale: "month",
+    movementOptions: { income: "in", expense: "out" },
+  });
+  assert(
+    !vatRows.some((item) => item.label === "Прочая деятельность"),
+    "«Прочая деятельность» block must never appear",
+  );
+  const opIdx = vatRows.findIndex(
+    (item) => item.key === "act:Операционная деятельность",
+  );
+  const invIdx = vatRows.findIndex(
+    (item) => item.key === "act:Инвестиционная деятельность",
+  );
+  const vatInIdx = vatRows.findIndex(
+    (item) => item.key === "art:vat:receipt:Поступление",
+  );
+  const vatOutIdx = vatRows.findIndex(
+    (item) => item.key === "art:vat:outflow:Выбытие",
+  );
+  assert(
+    opIdx >= 0 && vatInIdx > opIdx && vatOutIdx > opIdx,
+    "VAT rows are placed inside Operating activity",
+  );
+  assert(
+    invIdx < 0 || (vatInIdx < invIdx && vatOutIdx < invIdx),
+    "VAT rows stay before next activity block",
+  );
+}
+
 console.log("rows.hop.test.ts: ok");
