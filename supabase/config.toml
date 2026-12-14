@@ -1,2 +1,5 @@
 [functions.codex-mcp]
 verify_jwt = false
+
+[functions.mail-sync]
+verify_jwt = false

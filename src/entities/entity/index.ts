@@ -558,6 +558,7 @@ export {
 } from "./api/invite-user-api";
 export { ensureCurrentUserProfile } from "./api/ensure-user-profile-api";
 export {
+  fetchEntityRecordsByFieldContains,
   fetchEntityRecordsForEntity,
   parseEntityRecordRow,
 } from "./api/entity-records-api";

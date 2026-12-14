@@ -26,6 +26,7 @@ function makeBasePermissions(
     automationTasksScope: "own",
     canAccessNotifications: true,
     canAccessMessenger: true,
+    canAccessMail: true,
     canAccessNewsFeed: true,
     canCreateNewsPosts: false,
     legalEntityIds: [],
@@ -256,6 +257,28 @@ const menuEntries: MenuEntry[] = [
   assert(parseRoleSnapshot(null) === null, "null snapshot");
   assert(parseRoleSnapshot({}) === null, "empty object snapshot");
   assert(parseRoleSnapshot("bad") === null, "string snapshot");
+}
+
+// 4) Mail access flag is labeled in history diffs
+{
+  const before = normalizeRole({
+    id: "r-mail",
+    name: "Менеджер",
+    description: "",
+    isSystem: false,
+    permissions: makeBasePermissions({ canAccessMail: true }),
+  });
+  const after = normalizeRole({
+    id: "r-mail",
+    name: "Менеджер",
+    description: "",
+    isSystem: false,
+    permissions: makeBasePermissions({ canAccessMail: false }),
+  });
+  const diffs = describeRoleChanges(before, after, { entities, menuEntries });
+  const mail = diffs.find((item) => item.key === "flag:canAccessMail");
+  assert(mail?.label === "Почта", "mail flag label");
+  assert(mail?.before === "Да" && mail?.after === "Нет", "mail flag values");
 }
 
 console.log("role-changes.test.ts: ALL PASSED");

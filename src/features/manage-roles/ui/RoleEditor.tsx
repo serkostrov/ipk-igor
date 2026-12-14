@@ -63,6 +63,7 @@ import { hardcodeRoleTabs } from "@/features/hardcode/role-tabs";
 import {
   AUTOMATION_TASKS_ITEM_ID,
   CHATS_ITEM_ID,
+  MAIL_ITEM_ID,
   FEED_ITEM_ID,
   HISTORY_ITEM_ID,
   NOTIFICATIONS_ITEM_ID,
@@ -478,6 +479,7 @@ function menuSelectionPatch(
     else if (id === NOTIFICATIONS_ITEM_ID) {
       patch.canAccessNotifications = checked;
     } else if (id === CHATS_ITEM_ID) patch.canAccessMessenger = checked;
+    else if (id === MAIL_ITEM_ID) patch.canAccessMail = checked;
     else if (id === HISTORY_ITEM_ID) patch.canAccessHistory = checked;
     else if (id === AUTOMATION_TASKS_ITEM_ID) {
       patch.canAccessAutomationTasks = checked;
@@ -1237,6 +1239,19 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                 patchPermissions(
                   roleRef.current,
                   menuSelectionPatch(roleRef.current, [CHATS_ITEM_ID], checked),
+                ),
+              )
+            }
+          />
+          <ToggleRow
+            label="Почта"
+            description="Раздел «Почта» в меню — личные ящики IMAP/SMTP"
+            checked={systemSectionOn(role, MAIL_ITEM_ID)}
+            onCheckedChange={(checked) =>
+              onChange(
+                patchPermissions(
+                  roleRef.current,
+                  menuSelectionPatch(roleRef.current, [MAIL_ITEM_ID], checked),
                 ),
               )
             }
