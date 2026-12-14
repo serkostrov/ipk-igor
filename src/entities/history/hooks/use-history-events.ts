@@ -1,9 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { fetchEntityRecordEvents, fetchEntityEvents } from "../api/history-api";
+import {
+  fetchEntityRecordEvents,
+  fetchEntityEvents,
+  fetchRoleEvents,
+} from "../api/history-api";
 import type {
   EntityEventsQuery,
   EntityRecordEventsQuery,
   HistoryLabels,
+  RoleEventsQuery,
 } from "../model/types";
 
 const PAGE_SIZE = 50;
@@ -13,8 +18,10 @@ const EMPTY_LABELS: HistoryLabels = {};
 
 export type EntityRecordEventsStatus = "loading" | "ready" | "error";
 
+type PagedQuery = EntityRecordEventsQuery & { roleId?: string };
+
 type EventsState<T> = {
-  query: EntityRecordEventsQuery;
+  query: PagedQuery;
   reloadToken: unknown;
   events: T[];
   hasMore: boolean;
@@ -34,16 +41,16 @@ function errorText(error: unknown) {
 }
 
 function usePagedEvents<T>(
-  { recordId, entityId, actorId, from, to }: EntityRecordEventsQuery,
+  { recordId, entityId, roleId, actorId, from, to }: PagedQuery,
   fetchPage: (
-    query: EntityRecordEventsQuery,
+    query: PagedQuery,
     page: { offset: number; limit: number },
   ) => Promise<{ events: T[]; hasMore: boolean; labels?: HistoryLabels }>,
   reloadToken: unknown = null,
 ) {
   const query = useMemo(
-    () => ({ recordId, entityId, actorId, from, to }),
-    [recordId, entityId, actorId, from, to],
+    () => ({ recordId, entityId, roleId, actorId, from, to }),
+    [recordId, entityId, roleId, actorId, from, to],
   );
   const [state, setState] = useState<EventsState<T> | null>(null);
   const [loadingPage, setLoadingPage] = useState<EventsState<T> | null>(null);
@@ -134,4 +141,8 @@ export function useEntityRecordEvents(
 
 export function useEntityEvents(query: EntityEventsQuery) {
   return usePagedEvents(query, fetchEntityEvents);
+}
+
+export function useRoleEvents(query: RoleEventsQuery) {
+  return usePagedEvents(query, fetchRoleEvents);
 }

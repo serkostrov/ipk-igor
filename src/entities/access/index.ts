@@ -89,6 +89,11 @@ export {
   toRolesDocument,
 } from "./lib/parse-roles-config";
 export {
+  describeRoleChanges,
+  parseRoleSnapshot,
+  type RoleChangesContext,
+} from "./lib/role-changes";
+export {
   ROLES_BUNDLE_KIND,
   ROLES_BUNDLE_VERSION,
   exportRolesBundle,

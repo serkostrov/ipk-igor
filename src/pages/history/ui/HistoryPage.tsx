@@ -4,6 +4,7 @@ import {
   canEntity,
   readVisibleEntityRecords,
   useCurrentRole,
+  useRoles,
 } from "@/entities/access";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { X } from "lucide-react";
@@ -31,6 +32,7 @@ import {
 } from "@/entities/entity";
 import { RecordHistoryTable } from "./RecordHistoryTable";
 import { EntityHistoryTable } from "./EntityHistoryTable";
+import { RoleHistoryTable } from "./RoleHistoryTable";
 
 const ALL = "__all__";
 
@@ -88,11 +90,13 @@ export function HistoryPage({
   const { entities } = useEntityConfig();
   const valueContext = useEntityValueContext();
   const role = useCurrentRole();
+  const roles = useRoles();
   const today = todayIsoDate();
   const [from, setFrom] = useState(() => addCalendarDays(today, -30));
   const [to, setTo] = useState(today);
   const [userRecordId, setUserRecordId] = useState("");
   const [entityId, setEntityId] = useState("");
+  const [roleId, setRoleId] = useState("");
   const kind: HistoryPathTab = tab ?? "record";
   const [recordId, setRecordId] = useState("");
 
@@ -130,13 +134,16 @@ export function HistoryPage({
   if (userOptions.status === "error") throw userOptions.error;
   if (recordOptions.status === "error") throw recordOptions.error;
   const query = { from, to, actorId, entityId: entityId || undefined };
-  const hasFilters = Boolean(userRecordId || entityId || recordId);
+  const roleQuery = { from, to, actorId, roleId: roleId || undefined };
+  const hasFilters = Boolean(
+    userRecordId || (kind === "role" ? roleId : entityId || recordId),
+  );
 
   return (
     <Tabs
       value={kind}
       onValueChange={(next) => {
-        if (next === "entity" || next === "record") {
+        if (next === "entity" || next === "record" || next === "role") {
           onSelectTab?.(next);
           setRecordId("");
         }
@@ -148,7 +155,7 @@ export function HistoryPage({
           История изменений
         </h1>
         <p className="text-sm text-muted-foreground">
-          Кто, когда и что поменял в записях и сущностях.
+          Кто, когда и что поменял в записях, сущностях и ролях.
         </p>
       </div>
 
@@ -156,6 +163,7 @@ export function HistoryPage({
         <TabsList aria-label="История изменений">
           <TabsTrigger value="record">Записи</TabsTrigger>
           <TabsTrigger value="entity">Сущности</TabsTrigger>
+          <TabsTrigger value="role">Роли</TabsTrigger>
         </TabsList>
         <div className="flex items-center gap-1.5">
           <DatePicker
@@ -182,17 +190,31 @@ export function HistoryPage({
           options={userOptions.status === "ready" ? userOptions.value : []}
           onChange={setUserRecordId}
         />
-        <FilterSelect
-          label="Сущность"
-          value={entityId}
-          options={readableEntities
-            .map((item) => ({ id: item.id, label: getEntityDisplayName(item) }))
-            .sort((a, b) => a.label.localeCompare(b.label, "ru"))}
-          onChange={(next) => {
-            setEntityId(next);
-            setRecordId("");
-          }}
-        />
+        {kind === "role" ? (
+          <FilterSelect
+            label="Роль"
+            value={roleId}
+            options={roles
+              .map((item) => ({ id: item.id, label: item.name }))
+              .sort((a, b) => a.label.localeCompare(b.label, "ru"))}
+            onChange={setRoleId}
+          />
+        ) : (
+          <FilterSelect
+            label="Сущность"
+            value={entityId}
+            options={readableEntities
+              .map((item) => ({
+                id: item.id,
+                label: getEntityDisplayName(item),
+              }))
+              .sort((a, b) => a.label.localeCompare(b.label, "ru"))}
+            onChange={(next) => {
+              setEntityId(next);
+              setRecordId("");
+            }}
+          />
+        )}
         {entity && kind === "record" ? (
           <RelationSelect
             options={
@@ -217,6 +239,7 @@ export function HistoryPage({
               setUserRecordId("");
               setEntityId("");
               setRecordId("");
+              setRoleId("");
             }}
           >
             <X />
@@ -231,8 +254,10 @@ export function HistoryPage({
             query={{ ...query, recordId: recordId || undefined }}
             onOpenRecord={onOpenRecord}
           />
-        ) : (
+        ) : kind === "entity" ? (
           <EntityHistoryTable query={query} />
+        ) : (
+          <RoleHistoryTable query={roleQuery} />
         )}
       </TabsContent>
     </Tabs>

@@ -42,8 +42,8 @@ export function isEntityBrowsePathView(
   return value === "table" || value === "kanban" || value === "timeline";
 }
 
-/** History page tabs. `record` lives at `/history`, `entity` at `/history/entity`. */
-export type HistoryPathTab = "record" | "entity";
+/** History page tabs. `record` lives at `/history`, `entity` at `/history/entity`, `role` at `/history/role`. */
+export type HistoryPathTab = "record" | "entity" | "role";
 
 export type AppLocation =
   | { type: "home" }
@@ -90,7 +90,11 @@ export function toPath(location: AppLocation): string {
         : base;
     }
     case "history":
-      return location.tab === "entity" ? "/history/entity" : "/history";
+      return location.tab === "entity"
+        ? "/history/entity"
+        : location.tab === "role"
+          ? "/history/role"
+          : "/history";
     case "tasks":
       return "/tasks";
     case "task":
@@ -138,6 +142,7 @@ export function parsePath(pathname: string): AppLocation | null {
   if (path === "/settings") return { type: "settings" };
   if (path === "/history") return { type: "history" };
   if (path === "/history/entity") return { type: "history", tab: "entity" };
+  if (path === "/history/role") return { type: "history", tab: "role" };
   if (path === "/tasks") return { type: "tasks" };
   if (path === "/notifications") return { type: "notifications" };
   if (path === "/feed") return { type: "feed" };

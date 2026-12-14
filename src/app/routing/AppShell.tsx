@@ -345,7 +345,7 @@ export function AppShell() {
             onSelectTab={(tab) =>
               replace({
                 type: "history",
-                ...(tab === "entity" ? { tab: "entity" } : {}),
+                ...(tab === "entity" || tab === "role" ? { tab } : {}),
               })
             }
             onOpenRecord={handleOpenRecord}
