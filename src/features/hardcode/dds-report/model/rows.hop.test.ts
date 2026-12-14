@@ -88,6 +88,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: null,
       activityId: "act-op",
       movements: ["in"],
+      sort: null,
       isTransfer: false,
     },
     {
@@ -96,6 +97,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: ARTICLE.root,
       activityId: "act-op",
       movements: ["in"],
+      sort: null,
       isTransfer: false,
     },
     {
@@ -104,6 +106,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: ARTICLE.child,
       activityId: "act-op",
       movements: ["in"],
+      sort: null,
       isTransfer: false,
     },
     {
@@ -112,6 +115,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: null,
       activityId: "act-op",
       movements: ["out"],
+      sort: null,
       isTransfer: false,
     },
     {
@@ -120,6 +124,7 @@ const CATALOGS: DdsReportCatalogs = {
       parentId: null,
       activityId: "act-tech",
       movements: ["in", "out"],
+      sort: null,
       isTransfer: true,
     },
   ],
@@ -392,5 +397,126 @@ assert(
 );
 const allOpen = visibleDdsReportRows(ALL_ROWS, () => false);
 assert(allOpen.length === ALL_ROWS.length, "nothing collapsed — every row");
+
+// --- the article rows follow «Сортировка»: smaller first, by name inside,
+// --- the articles without a value last
+{
+  const sortCatalogs: DdsReportCatalogs = {
+    ...CATALOGS,
+    activities: [{ id: "act-op", name: "Операционная", isTechnical: false }],
+    articles: [
+      {
+        id: "s-beta",
+        name: "Бета",
+        parentId: null,
+        activityId: "act-op",
+        movements: ["in"],
+        sort: 2,
+        isTransfer: false,
+      },
+      {
+        id: "s-alpha",
+        name: "Альфа",
+        parentId: null,
+        activityId: "act-op",
+        movements: ["in"],
+        sort: 1,
+        isTransfer: false,
+      },
+      {
+        id: "s-mu",
+        name: "Мю",
+        parentId: null,
+        activityId: "act-op",
+        movements: ["in"],
+        sort: 1,
+        isTransfer: false,
+      },
+      {
+        id: "s-zeta",
+        name: "Зета",
+        parentId: null,
+        activityId: "act-op",
+        movements: ["in"],
+        sort: null,
+        isTransfer: false,
+      },
+    ],
+  };
+  const sortRows = buildDdsReportRows({
+    report: { ...REPORT, articles: [] },
+    catalogs: sortCatalogs,
+    columns: COLUMNS,
+    scale: "month",
+    movementOptions: { income: "in", expense: "out" },
+  });
+  const order = ["s-alpha", "s-mu", "s-beta", "s-zeta"].map((id) =>
+    sortRows.findIndex((item) => item.key === `art:${id}:Поступление`),
+  );
+  assert(
+    order.every((index) => index >= 0),
+    `every sorted article row exists: ${JSON.stringify(order)}`,
+  );
+  assert(
+    order.every(
+      (index, position) => position === 0 || index > order[position - 1]!,
+    ),
+    `articles go by «Сортировка», name inside, no value last: ${JSON.stringify(order)}`,
+  );
+}
+
+// --- SCRUM-124: synthetic VAT rows belong to Operating activity, never «Прочая деятельность»
+{
+  const vatRows = buildDdsReportRows({
+    report: {
+      ...REPORT,
+      articles: [
+        ...REPORT.articles,
+        {
+          articleId: "vat:receipt",
+          movement: "Поступление",
+          idx: NOV,
+          amount: 22,
+          ids: ["o-vat-in"],
+        },
+        {
+          articleId: "vat:outflow",
+          movement: "Выбытие",
+          idx: NOV,
+          amount: 11,
+          ids: ["o-vat-out"],
+        },
+      ],
+    },
+    catalogs: CATALOGS,
+    columns: COLUMNS,
+    scale: "month",
+    movementOptions: { income: "in", expense: "out" },
+  });
+  assert(
+    !vatRows.some((item) => item.label === "Прочая деятельность"),
+    "«Прочая деятельность» block must never appear",
+  );
+  const opIdx = vatRows.findIndex(
+    (item) => item.key === "act:Операционная деятельность",
+  );
+  const invIdx = vatRows.findIndex(
+    (item) => item.key === "act:Инвестиционная деятельность",
+  );
+  const vatInIdx = vatRows.findIndex(
+    (item) => item.key === "art:vat:receipt:Поступление",
+  );
+  const vatOutIdx = vatRows.findIndex(
+    (item) => item.key === "art:vat:outflow:Выбытие",
+  );
+  assert(
+    opIdx >= 0 && vatInIdx > opIdx && vatOutIdx > opIdx,
+    "VAT rows are placed inside Operating activity",
+  );
+  assert(
+    invIdx < 0 || (vatInIdx < invIdx && vatOutIdx < invIdx),
+    "VAT rows stay before next activity block",
+  );
+}
 
 console.log("rows.hop.test.ts: ok");

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  ArrowUpDown,
   Check,
   EyeOff,
   History,
@@ -38,6 +39,7 @@ import {
 import { getEntityLinkedMenuItemIds, useMenuConfig } from "@/entities/menu";
 import { EntityDialog } from "./EntityDialog";
 import { EntityFieldsEditor } from "./EntityFieldsEditor";
+import { EntityImportExportDialog } from "./EntityImportExportDialog";
 import { EntityMenuSelect } from "./EntityMenuSelect";
 import {
   EntityPublishedVersionBadge,
@@ -289,6 +291,7 @@ export function EntitySettings({
   const schemaEdit = useSchemaEditSession();
   const [dialog, setDialog] = useState<DialogState>({ mode: "closed" });
   const [versionsOpen, setVersionsOpen] = useState(false);
+  const [importExportOpen, setImportExportOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<Entity | null>(null);
   const [discardConfirm, setDiscardConfirm] = useState(false);
   const [pendingSwitchEntityId, setPendingSwitchEntityId] = useState<
@@ -398,6 +401,17 @@ export function EntitySettings({
         type="button"
         size="icon"
         variant="outline"
+        aria-label="Импорт и экспорт сущностей"
+        title="Импорт / экспорт сущностей (JSON)"
+        onClick={() => setImportExportOpen(true)}
+      >
+        <ArrowUpDown className="size-4" aria-hidden />
+      </Button>
+
+      <Button
+        type="button"
+        size="icon"
+        variant="outline"
         aria-label="История версий схемы"
         title="Версии схемы"
         disabled={!selected}
@@ -454,6 +468,18 @@ export function EntitySettings({
           {toolbar}
         </div>
       </div>
+
+      <EntityImportExportDialog
+        open={importExportOpen}
+        onOpenChange={setImportExportOpen}
+        currentEntityId={selected?.id ?? null}
+        hasUnsavedDraft={dirty}
+        onImported={(firstEntityId) => {
+          if (firstEntityId) {
+            onSelectedEntityIdChange?.(firstEntityId);
+          }
+        }}
+      />
 
       {selected ? (
         <EntityPage
@@ -545,6 +571,18 @@ export function EntitySettings({
               views: data.views,
               defaultView: data.defaultView,
             });
+          }
+        }}
+      />
+
+      <EntityImportExportDialog
+        open={importExportOpen}
+        onOpenChange={setImportExportOpen}
+        currentEntityId={selected?.id ?? null}
+        hasUnsavedDraft={dirty}
+        onImported={(firstEntityId) => {
+          if (firstEntityId) {
+            onSelectedEntityIdChange?.(firstEntityId);
           }
         }}
       />

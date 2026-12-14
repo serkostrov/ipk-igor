@@ -47,6 +47,10 @@ export async function fetchDdsReportCatalogs(
       parentId: article.parentId ?? null,
       activityId: article.activityId ?? null,
       movements: article.movements ?? [],
+      sort:
+        typeof article.sort === "number" && Number.isFinite(article.sort)
+          ? article.sort
+          : null,
       isTransfer: article.isTransfer === true,
     })),
   };
@@ -55,7 +59,7 @@ export async function fetchDdsReportCatalogs(
 /** The report of neighbouring periods, oldest first. */
 export async function fetchDdsReport(
   viewer: DdsReportViewer,
-  filter: Pick<DdsReportFilter, "walletId" | "legalId">,
+  filter: Pick<DdsReportFilter, "walletIds" | "legalIds">,
   periods: readonly DdsReportPeriodInput[],
 ): Promise<DdsReportData> {
   if (!isSupabaseConfigured || !supabase || periods.length === 0) {
@@ -64,8 +68,8 @@ export async function fetchDdsReport(
   const { data, error } = await supabase.rpc("dds_report", {
     p_viewer: { userId: viewer.userId },
     p_filter: {
-      walletId: filter.walletId,
-      legalId: filter.legalId,
+      walletIds: filter.walletIds,
+      legalIds: filter.legalIds,
     },
     p_periods: periods.map((period) => ({
       from: period.from,

@@ -89,7 +89,7 @@ export const DEAL_CALCULATION_ROWS: DealCalculationRow[] = [
       side === "fact"
         ? ["В факте не учитываются — см. «Внешние подрядчики»"]
         : manualOr(ctx.manual.tkpContractors, [
-            "Пока не подтягивается из расчёта ГИПа — введите вручную",
+            "Поле сделки «Подрядчики по ТКП (план)» — при отсутствии 0",
           ]),
   },
   {
@@ -101,7 +101,7 @@ export const DEAL_CALCULATION_ROWS: DealCalculationRow[] = [
       side === "fact"
         ? ["Оплаченные заявки со статьёй «Расходы по проекту»"]
         : manualOr(ctx.manual.tkpExpenses, [
-            "Расходы отделов по ТКП — пока вводятся вручную",
+            "Поле сделки «Расходы отделов по ТКП (план)» — при отсутствии 0",
           ]),
   },
   {
@@ -113,7 +113,7 @@ export const DEAL_CALCULATION_ROWS: DealCalculationRow[] = [
       side === "fact"
         ? ["Оплаченные заявки со статьёй командировок по проекту"]
         : manualOr(ctx.manual.tkpTrips, [
-            "Командировки по ТКП — пока вводятся вручную",
+            "Поле сделки «Командировки по ТКП (план)» — при отсутствии 0",
           ]),
   },
   {

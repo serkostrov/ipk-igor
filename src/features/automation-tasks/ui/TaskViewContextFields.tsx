@@ -6,6 +6,7 @@ import {
   type EntityValueContext,
 } from "@/entities/entity";
 import type { ViewEntityEmpty, ViewEntityGroup } from "@/entities/automation";
+import { RecordLink } from "@/shared/ui/app-location-link";
 import type {
   RelatedAskEmptyRelation,
   RelatedAskGroup,
@@ -24,6 +25,7 @@ type TaskViewContextFieldsProps = {
   entityGroups: ViewEntityGroup[];
   entityEmpty: ViewEntityEmpty[];
   ctx: EntityValueContext;
+  onOpenRelation?: (entityId: string, recordId: string) => void;
 };
 
 export function TaskViewContextFields({
@@ -33,6 +35,7 @@ export function TaskViewContextFields({
   entityGroups,
   entityEmpty,
   ctx,
+  onOpenRelation,
 }: TaskViewContextFieldsProps) {
   const hasTrigger = triggerViewFields.length > 0;
   const hasRelated = relatedGroups.length > 0 || relatedEmpty.length > 0;
@@ -91,9 +94,26 @@ export function TaskViewContextFields({
                   {showTitle ? (
                     <>
                       <span className="text-muted-foreground/50"> · </span>
-                      <span className="text-foreground">
-                        {group.relatedRecordTitle}
-                      </span>
+                      {onOpenRelation ? (
+                        <RecordLink
+                          entityId={group.relatedEntity.id}
+                          recordId={group.relatedRecordId}
+                          onNavigate={() =>
+                            onOpenRelation(
+                              group.relatedEntity.id,
+                              group.relatedRecordId,
+                            )
+                          }
+                          className="font-medium text-primary underline-offset-2 hover:underline"
+                          title={`Открыть «${group.relatedRecordTitle}»`}
+                        >
+                          {group.relatedRecordTitle}
+                        </RecordLink>
+                      ) : (
+                        <span className="text-foreground">
+                          {group.relatedRecordTitle}
+                        </span>
+                      )}
                     </>
                   ) : null}
                 </p>
@@ -114,6 +134,7 @@ export function TaskViewContextFields({
                         record={relatedRecord}
                         field={row.field}
                         className="text-sm text-foreground"
+                        onOpenRelation={onOpenRelation}
                       />
                     </div>
                   );
@@ -155,9 +176,23 @@ export function TaskViewContextFields({
                   {showTitle ? (
                     <>
                       <span className="text-muted-foreground/50"> · </span>
-                      <span className="text-foreground">
-                        {group.recordTitle}
-                      </span>
+                      {onOpenRelation ? (
+                        <RecordLink
+                          entityId={group.entity.id}
+                          recordId={group.record.id}
+                          onNavigate={() =>
+                            onOpenRelation(group.entity.id, group.record.id)
+                          }
+                          className="font-medium text-primary underline-offset-2 hover:underline"
+                          title={`Открыть «${group.recordTitle}»`}
+                        >
+                          {group.recordTitle}
+                        </RecordLink>
+                      ) : (
+                        <span className="text-foreground">
+                          {group.recordTitle}
+                        </span>
+                      )}
                     </>
                   ) : null}
                 </p>
@@ -175,6 +210,7 @@ export function TaskViewContextFields({
                       record={group.record}
                       field={row.field}
                       className="text-sm text-foreground"
+                      onOpenRelation={onOpenRelation}
                     />
                   </div>
                 ))}

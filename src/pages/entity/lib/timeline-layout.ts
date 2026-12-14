@@ -17,6 +17,7 @@ import {
   getEntityRecords,
   getEntityTimelineDates,
   getRecordFieldIds,
+  getRecordFieldNumber,
   getTimelineRowTargetEntity,
   parseEntityTableParentId,
   resolveEntityTableParentField,
@@ -175,6 +176,26 @@ async function levelValueIds(
   return getRecordFieldIds(ctx, target, related, level.field);
 }
 
+function compareTimelineRowGroups(
+  a: Pick<TimelineGroup, "optionId" | "label">,
+  b: Pick<TimelineGroup, "optionId" | "label">,
+  rowSortById: ReadonlyMap<string, number> | null,
+): number {
+  if (a.optionId === "__none__") return b.optionId === "__none__" ? 0 : 1;
+  if (b.optionId === "__none__") return -1;
+  if (!rowSortById) return 0;
+  const sa = rowSortById.get(a.optionId);
+  const sb = rowSortById.get(b.optionId);
+  if (sa != null && sb != null) {
+    if (sa !== sb) return sa - sb;
+  } else if (sa != null) {
+    return -1;
+  } else if (sb != null) {
+    return 1;
+  }
+  return a.label.localeCompare(b.label, "ru");
+}
+
 async function nestItems(
   ctx: EntityValueContext,
   setup: EntityTimelineSetup,
@@ -185,6 +206,7 @@ async function nestItems(
   target: Entity | null,
   readRowIds: (record: EntityRecord) => string[],
   ancestors: AncestorConstraint[],
+  rowSortById: ReadonlyMap<string, number> | null,
 ): Promise<TimelineGroup[]> {
   const [level, ...rest] = levels;
   if (!level) {
@@ -245,7 +267,13 @@ async function nestItems(
   }
 
   const ordered = [...groups.values()].sort((a, b) =>
-    a.optionId === "__none__" ? 1 : b.optionId === "__none__" ? -1 : 0,
+    level.kind === "row"
+      ? compareTimelineRowGroups(a, b, rowSortById)
+      : a.optionId === "__none__"
+        ? 1
+        : b.optionId === "__none__"
+          ? -1
+          : 0,
   );
 
   if (rest.length === 0) {
@@ -257,6 +285,7 @@ async function nestItems(
           depth,
           path,
           ancestors,
+          rowSortById,
         )
       : ordered;
   }
@@ -285,6 +314,7 @@ async function nestItems(
           target,
           readRowIds,
           nextAncestors,
+          rowSortById,
         ),
       };
     }),
@@ -302,6 +332,7 @@ async function nestTimelineRowGroupsByTableParent(
   depth: number,
   path: string,
   ancestors: AncestorConstraint[],
+  rowSortById: ReadonlyMap<string, number> | null,
 ): Promise<TimelineGroup[]> {
   if (!target) return groups;
   const parentField = resolveEntityTableParentField(target);
@@ -369,6 +400,11 @@ async function nestTimelineRowGroupsByTableParent(
       (id) => !withIds.some((group) => group.optionId === id),
     ),
   ];
+  if (rowSortById) {
+    order.sort((a, b) =>
+      compareTimelineRowGroups(byId.get(a)!, byId.get(b)!, rowSortById),
+    );
+  }
   const idSet = new Set(byId.keys());
 
   function mergeItems(items: TimelineItem[]) {
@@ -421,6 +457,7 @@ export async function buildTimelineGroups(
   setup: EntityTimelineSetup,
   records: readonly EntityRecord[],
   rowIdsByRecord?: ReadonlyMap<string, string[]>,
+  options?: { rowSortFieldId?: string | null },
 ): Promise<TimelineGroup[]> {
   const items = records
     .map((record) => {
@@ -454,6 +491,21 @@ export async function buildTimelineGroups(
   }
 
   const target = getTimelineRowTargetEntity(entity, groupField, ctx.entities);
+  let rowSortById: Map<string, number> | null = null;
+  if (target && options?.rowSortFieldId) {
+    const sortField = target.fields.find(
+      (field) => field.id === options.rowSortFieldId,
+    );
+    if (sortField) {
+      rowSortById = new Map();
+      for (const record of await getEntityRecords(target)) {
+        const value = getRecordFieldNumber(ctx, target, record, sortField);
+        if (value != null && Number.isFinite(value)) {
+          rowSortById.set(record.id, value);
+        }
+      }
+    }
+  }
   const levels = buildLevels(ctx, entity, setup);
   return nestItems(
     ctx,
@@ -467,6 +519,7 @@ export async function buildTimelineGroups(
       rowIdsByRecord?.get(record.id) ??
       getRecordFieldIds(ctx, entity, record, groupField),
     [],
+    rowSortById,
   );
 }
 

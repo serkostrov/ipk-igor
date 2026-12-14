@@ -21,6 +21,7 @@ const MONTHS_SHORT = [
 ] as const;
 
 const SCALE_LABELS = {
+  day: "По дням",
   week: "По неделям",
   month: "По месяцам",
   year: "По годам",
@@ -28,6 +29,7 @@ const SCALE_LABELS = {
 
 /** Noun of the scale for the balance headers: «…на начало недели». */
 const SCALE_NOUN: Record<DdsReportScale, string> = {
+  day: "дня",
   week: "недели",
   month: "месяца",
   year: "года",
@@ -38,6 +40,7 @@ const WINDOW: Record<
   DdsReportScale,
   { before: number; after: number; step: number }
 > = {
+  day: { before: 14, after: 42, step: 14 },
   week: { before: 12, after: 24, step: 12 },
   month: { before: 6, after: 24, step: 6 },
   year: { before: 2, after: 5, step: 2 },
@@ -76,8 +79,8 @@ export type DdsReportPeriod = {
   to: string;
   label: string;
   /**
-   * Label of the totals column that follows the period (the month in the week
-   * mode, the year in the month mode); null when none follows.
+   * Label of the totals column that follows the period (the month in the day
+   * and week modes, the year in the month mode); null when none follows.
    */
   groupLabel: string | null;
 };
@@ -150,6 +153,31 @@ export function buildDdsReportPeriods(
 ): DdsReportPeriod[] {
   const today = todayIsoDate();
   const periods: DdsReportPeriod[] = [];
+
+  if (scale === "day") {
+    const anchor = toDayNumber(range?.from ?? today) ?? 0;
+    const first = range ? anchor : anchor - window.before;
+    const last = range
+      ? (toDayNumber(range.to) ?? 0)
+      : anchor + window.after - 1;
+    for (let day = first; day <= last; day += 1) {
+      const from = fromDayNumber(day);
+      const shownFrom = range ? clip(from, range.from, "max") : from;
+      const shownTo = range ? clip(from, range.to, "min") : from;
+      periods.push({
+        key: `d-${from}`,
+        from: shownFrom,
+        to: shownTo,
+        label: rangeLabel(shownFrom, shownTo),
+        // The day that closes its month is followed by the month's totals.
+        groupLabel:
+          !range && addDays(from, 1).slice(0, 7) !== from.slice(0, 7)
+            ? `Итого ${monthTitle(from)}`
+            : null,
+      });
+    }
+    return periods;
+  }
 
   if (scale === "week") {
     const monday = toDayNumber(mondayOf(range?.from ?? today)) ?? 0;

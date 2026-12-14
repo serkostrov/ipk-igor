@@ -1254,7 +1254,7 @@ function TaskWorkspaceBody({
                 entityId={task.entityId}
                 recordId={task.recordId}
                 onNavigate={() => onOpenRecord(task.entityId, task.recordId)}
-                className="truncate font-medium text-foreground underline-offset-2 hover:underline"
+                className="truncate font-medium text-primary underline-offset-2 hover:underline"
               >
                 {title}
               </RecordLink>
@@ -1418,6 +1418,7 @@ function TaskWorkspaceBody({
                           record={{ ...record, values: mergedValues }}
                           field={field}
                           className="text-sm text-foreground"
+                          onOpenRelation={onOpenRecord}
                         />
                       ),
                     }))}
@@ -1426,6 +1427,7 @@ function TaskWorkspaceBody({
                     entityGroups={viewEntityLayout.groups}
                     entityEmpty={viewEntityLayout.empty}
                     ctx={previewContext}
+                    onOpenRelation={onOpenRecord}
                   />
                 ) : null}
 

@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { Entity } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
+import { notifyError } from "@/shared/lib/notify";
 import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import {
   ddsReportViewer,
@@ -51,17 +52,31 @@ function defaultState(): DdsReportState {
   return {
     scale: "month",
     windows: {
+      day: ddsReportDefaultWindow("day"),
       week: ddsReportDefaultWindow("week"),
       month: ddsReportDefaultWindow("month"),
       year: ddsReportDefaultWindow("year"),
     },
-    filter: { dateFrom: null, dateTo: null, walletId: null, legalId: null },
+    filter: { dateFrom: null, dateTo: null, walletIds: [], legalIds: [] },
     toggled: [],
   };
 }
 
-function optionalText(value: unknown): string | null {
-  return typeof value === "string" && value.trim() ? value : null;
+function parseIds(arrayValue: unknown, legacySingle: unknown): string[] {
+  if (Array.isArray(arrayValue)) {
+    return [
+      ...new Set(
+        arrayValue.filter(
+          (item): item is string =>
+            typeof item === "string" && item.trim() !== "",
+        ),
+      ),
+    ];
+  }
+  if (typeof legacySingle === "string" && legacySingle.trim() !== "") {
+    return [legacySingle.trim()];
+  }
+  return [];
 }
 
 function parseState(value: unknown): DdsReportState | null {
@@ -92,9 +107,7 @@ function parseState(value: unknown): DdsReportState | null {
     }
   }
 
-  const filter = (stored.filter ?? {}) as Partial<
-    Record<keyof DdsReportFilter, unknown>
-  >;
+  const filter = (stored.filter ?? {}) as Record<string, unknown>;
   const date = (value: unknown) =>
     typeof value === "string" && ISO_DATE.test(value) ? value : null;
   const dateFrom = date(filter.dateFrom);
@@ -107,8 +120,8 @@ function parseState(value: unknown): DdsReportState | null {
       // A range needs both ends in order.
       dateFrom: dateFrom && dateTo && dateFrom <= dateTo ? dateFrom : null,
       dateTo: dateFrom && dateTo && dateFrom <= dateTo ? dateTo : null,
-      walletId: optionalText(filter.walletId),
-      legalId: optionalText(filter.legalId),
+      walletIds: parseIds(filter.walletIds, filter.walletId),
+      legalIds: parseIds(filter.legalIds, filter.legalId),
     },
     toggled: Array.isArray(stored.toggled)
       ? stored.toggled.filter((key): key is string => typeof key === "string")
@@ -120,6 +133,9 @@ const NO_MOVEMENT_OPTIONS: DdsReportMovementOptions = {
   income: null,
   expense: null,
 };
+
+/** Everyone reads the same report: one toast per failed attempt. */
+let reportedError: unknown;
 
 export type UseDdsReportResult = {
   scale: DdsReportScale;
@@ -138,6 +154,8 @@ export type UseDdsReportResult = {
   rows: DdsReportRow[];
   catalogs: DdsReportCatalogs;
   loading: boolean;
+  /** The read of the report or the catalogs failed: the view shows it. */
+  error: unknown;
   reload: () => void;
   isCollapsed: (row: DdsReportRow) => boolean;
   toggleRow: (key: string) => void;
@@ -160,7 +178,9 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
   const [version, setVersion] = useState(0);
 
   const { scale, filter } = state;
-  const { dateFrom, dateTo, walletId, legalId } = filter;
+  const { dateFrom, dateTo, walletIds, legalIds } = filter;
+  const walletKey = JSON.stringify(walletIds);
+  const legalKey = JSON.stringify(legalIds);
   const hasRange = dateFrom != null && dateTo != null;
   const range = useMemo(
     () => (dateFrom && dateTo ? { from: dateFrom, to: dateTo } : null),
@@ -185,13 +205,30 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
     const viewer = ddsReportViewer();
     const [catalogs, report] = await Promise.all([
       fetchDdsReportCatalogs(viewer),
-      fetchDdsReport(viewer, { walletId, legalId }, periodInput),
+      fetchDdsReport(
+        viewer,
+        {
+          walletIds: JSON.parse(walletKey) as string[],
+          legalIds: JSON.parse(legalKey) as string[],
+        },
+        periodInput,
+      ),
     ]);
     return { catalogs, report };
-  }, [entity, version, walletId, legalId, periodInput]);
+  }, [entity, version, walletKey, legalKey, periodInput]);
   const settingsValue = useAsyncValue(loadDdsSettings, []);
-  if (dataValue.status === "error") throw dataValue.error;
-  if (settingsValue.status === "error") throw settingsValue.error;
+
+  // A failed read stays on the page as an alert instead of falling out of
+  // React (there is no error boundary above the view). Every attempt is
+  // announced once — the «Подробнее» holds the technical error.
+  useEffect(() => {
+    if (dataValue.status !== "error" || reportedError === dataValue.error) {
+      return;
+    }
+    reportedError = dataValue.error;
+    notifyError("Не удалось загрузить отчёт ДДС", dataValue.error);
+  }, [dataValue]);
+  const error = dataValue.status === "error" ? dataValue.error : null;
 
   const report: DdsReportData =
     dataValue.status === "ready" ? dataValue.value.report : EMPTY_DDS_REPORT;
@@ -199,7 +236,7 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
     dataValue.status === "ready"
       ? dataValue.value.catalogs
       : EMPTY_DDS_REPORT_CATALOGS;
-  const loading = dataValue.status !== "ready";
+  const loading = dataValue.status === "loading";
 
   const settings =
     settingsValue.status === "ready" ? settingsValue.value : null;
@@ -257,6 +294,7 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
     rows,
     catalogs,
     loading,
+    error,
     reload: () => setVersion((current) => current + 1),
     isCollapsed: (row) =>
       state.toggled.includes(row.key) ? !row.collapsed : row.collapsed,

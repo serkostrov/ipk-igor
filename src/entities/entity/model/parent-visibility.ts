@@ -15,23 +15,73 @@ export type ParentVisibilityLink = {
   childLinkFieldId: string;
 };
 
+/** Child relation/belonging fields that point at `parentEntityId`. */
+export function listChildLinkFieldsToParent(
+  linkedEntity: Entity,
+  parentEntityId: string,
+): EntityField[] {
+  const parentId = parentEntityId.trim();
+  if (!parentId) return [];
+  return linkedEntity.fields.filter(
+    (field) =>
+      (field.type === "relation" || field.type === "belonging") &&
+      getEntityRelationTargetId(field) === parentId,
+  );
+}
+
+function isUserFacingLinkField(field: EntityField): boolean {
+  return field.showOnRecord !== false || field.showOnCreate !== false;
+}
+
 /**
- * Parent-link field on the linked entity for an entity tab.
- * Same rule as `resolveLinkedTabParentLinkFieldId` (entity layer — no automation import).
+ * Preferred parent-link field for an entity tab (create preset / write).
+ * Ignores a configured id that does not target the host; prefers a visible
+ * field when several point at the same parent (tab-link + user-facing twin).
  */
 export function resolveEntityTabParentLinkFieldId(
   tab: Pick<EntityTab, "parentLinkFieldId">,
   linkedEntity: Entity,
   parentEntityId: string,
 ): string | null {
+  const targeting = listChildLinkFieldsToParent(linkedEntity, parentEntityId);
+  if (targeting.length === 0) return null;
+
   const configured = tab.parentLinkFieldId?.trim() || null;
-  if (configured) return configured;
-  const inferred = linkedEntity.fields.find(
-    (field) =>
-      (field.type === "relation" || field.type === "belonging") &&
-      getEntityRelationTargetId(field) === parentEntityId,
+  const configuredField = configured
+    ? targeting.find((field) => field.id === configured)
+    : null;
+  const visible = targeting.find(isUserFacingLinkField) ?? null;
+
+  // Configured visible field wins; hidden tab-link yields to its visible twin.
+  if (configuredField && isUserFacingLinkField(configuredField)) {
+    return configuredField.id;
+  }
+  if (visible) return visible.id;
+  return configuredField?.id ?? targeting[0]?.id ?? null;
+}
+
+/**
+ * All child→parent link fields for сквозное tab discovery (union of matches).
+ * Preferred field first so create/link presets stay stable.
+ */
+export function resolveEntityTabParentLinkFieldIds(
+  tab: Pick<EntityTab, "parentLinkFieldId">,
+  linkedEntity: Entity,
+  parentEntityId: string,
+): string[] {
+  const targeting = listChildLinkFieldsToParent(linkedEntity, parentEntityId);
+  if (targeting.length === 0) return [];
+  const preferred = resolveEntityTabParentLinkFieldId(
+    tab,
+    linkedEntity,
+    parentEntityId,
   );
-  return inferred?.id ?? null;
+  const ids: string[] = [];
+  if (preferred) ids.push(preferred);
+  for (const field of targeting) {
+    if (!ids.includes(field.id)) ids.push(field.id);
+  }
+  return ids;
 }
 
 function inferChildLinkToParent(

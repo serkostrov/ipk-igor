@@ -40,27 +40,14 @@ type DdsRegisterColumn = {
    * one keeps its share, the rest is what the others leave.
    */
   size: "fixed" | "fluid" | "rest";
-  align?: "right";
 };
 
 /** In the order the table shows them; the cells follow the same order. */
 const REGISTER_COLUMNS: readonly DdsRegisterColumn[] = [
   { key: "date", header: "Дата", min: DATE_COLUMN_WIDTH, size: "fixed" },
-  {
-    key: "amountWithVat",
-    header: "Сумма с НДС",
-    min: 104,
-    size: "fixed",
-    align: "right",
-  },
-  { key: "vat", header: "НДС", min: 88, size: "fixed", align: "right" },
-  {
-    key: "amountWithoutVat",
-    header: "Без НДС",
-    min: 92,
-    size: "fixed",
-    align: "right",
-  },
+  { key: "amountWithVat", header: "Сумма с НДС", min: 104, size: "fixed" },
+  { key: "vat", header: "НДС", min: 88, size: "fixed" },
+  { key: "amountWithoutVat", header: "Без НДС", min: 92, size: "fixed" },
   { key: "legalEntity", header: "Юрлицо", min: 124, size: "fluid" },
   { key: "wallet", header: "Кошелёк", min: 128, size: "fluid" },
   { key: "safe", header: "Сейф", when: "safe", min: 116, size: "fluid" },
@@ -86,7 +73,6 @@ const REGISTER_COLUMNS: readonly DdsRegisterColumn[] = [
     when: "rbpMonths",
     min: 84,
     size: "fixed",
-    align: "right",
   },
   { key: "movement", header: "Тип", min: 96, size: "fixed" },
   {
@@ -111,7 +97,6 @@ const REGISTER_COLUMNS: readonly DdsRegisterColumn[] = [
 export type DdsRegisterColumnLayout = {
   key: string;
   header: string;
-  align: "left" | "right";
   /** A CSS width; null — the column takes what the others leave. */
   width: string | null;
 };
@@ -139,7 +124,6 @@ export function ddsRegisterLayout(
     columns: shown.map((column) => ({
       key: column.key,
       header: column.header,
-      align: column.align ?? "left",
       // A fluid column keeps its share of the table: `min` wide at the
       // minimum, wider above it.
       width:

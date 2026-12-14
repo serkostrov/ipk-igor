@@ -11,6 +11,7 @@ import {
   type Entity,
 } from "@/entities/entity";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { Loader } from "@/shared/ui/loader";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
@@ -25,7 +26,7 @@ import {
   DDS_EXPENSE_AMOUNT_CLASS,
   DDS_INCOME_AMOUNT_CLASS,
 } from "../../dds/amount-tone";
-import { DDS_FILTER_ALL, DdsFilterSelect } from "../../dds/ui/DdsFilterSelect";
+import { DdsMultiFilterSelect } from "../../dds/ui/DdsFilterSelect";
 import { useDdsReport } from "../lib/use-dds-report";
 import {
   ddsReportScaleLabel,
@@ -40,6 +41,7 @@ const LABEL_WIDTH = 260;
 
 /** Minimum width of a period column by scale. */
 const COLUMN_WIDTH: Record<DdsReportScale, number> = {
+  day: 56,
   week: 110,
   month: 130,
   year: 150,
@@ -107,6 +109,7 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
     rows,
     catalogs,
     loading,
+    error,
     hasRange,
     filter,
     windowExtended,
@@ -266,6 +269,15 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
     );
   }
 
+  const visibleWallets = useMemo(() => {
+    if (filter.legalIds.length === 0) return catalogs.wallets;
+    const legalSet = new Set(filter.legalIds);
+    return catalogs.wallets.filter(
+      (wallet) =>
+        wallet.legalEntityId != null && legalSet.has(wallet.legalEntityId),
+    );
+  }, [catalogs.wallets, filter.legalIds]);
+
   const periodValue =
     filter.dateFrom && filter.dateTo
       ? { start: filter.dateFrom, end: filter.dateTo }
@@ -351,25 +363,17 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
               )}
             />
           </ClearableFilter>
-          <DdsFilterSelect
+          <DdsMultiFilterSelect
             label="Юрлицо"
-            value={filter.legalId ?? DDS_FILTER_ALL}
+            values={filter.legalIds}
             options={catalogs.legalEntities}
-            onChange={(legalId) =>
-              report.patchFilter({
-                legalId: legalId === DDS_FILTER_ALL ? null : legalId,
-              })
-            }
+            onChange={(legalIds) => report.patchFilter({ legalIds })}
           />
-          <DdsFilterSelect
+          <DdsMultiFilterSelect
             label="Кошелек"
-            value={filter.walletId ?? DDS_FILTER_ALL}
-            options={catalogs.wallets}
-            onChange={(walletId) =>
-              report.patchFilter({
-                walletId: walletId === DDS_FILTER_ALL ? null : walletId,
-              })
-            }
+            values={filter.walletIds}
+            options={visibleWallets}
+            onChange={(walletIds) => report.patchFilter({ walletIds })}
           />
           <Button
             type="button"
@@ -384,8 +388,27 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
       </div>
 
       {/* Until the first read lands the report is not drawn: the reading is,
-          instead of an empty grid under a summary of dashes. */}
-      {loading ? (
+          instead of an empty grid under a summary of dashes. A failed read
+          stays as an alert with a retry — the page itself keeps working. */}
+      {error != null ? (
+        <div className="flex min-h-0 flex-1 flex-col justify-center overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+          <div className="flex flex-col items-center gap-3 p-6">
+            <Alert title="Не удалось загрузить отчёт ДДС.">
+              Попробуйте ещё раз — если ошибка повторяется, загляните в
+              «Подробнее» в уведомлении.
+            </Alert>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={report.reload}
+            >
+              <RefreshCw className="size-3.5" />
+              Повторить
+            </Button>
+          </div>
+        </div>
+      ) : loading ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
           <Loader block label="Загрузка отчёта…" />
         </div>

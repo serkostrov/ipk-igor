@@ -33,10 +33,12 @@ import {
   appendEntityRecord,
   getCurrentUserRecordId,
   getEntityRecordById,
+  normalizeEntityDecimalInput,
   removeEntityRecordsLocal,
   type Entity,
 } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
@@ -56,7 +58,7 @@ import {
   DDS_EXPENSE_AMOUNT_CLASS,
   DDS_INCOME_AMOUNT_CLASS,
 } from "../../dds/amount-tone";
-import { DDS_FILTER_ALL, DdsFilterSelect } from "../../dds/ui/DdsFilterSelect";
+import { DdsMultiFilterSelect } from "../../dds/ui/DdsFilterSelect";
 import { DdsWalletSummaryTable } from "../../dds/wallet-summary/ui";
 import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import { notifyPaymentCalendarDdsChanged } from "../../payment-calendar";
@@ -66,6 +68,7 @@ import {
   deleteDdsCorrection,
   deleteDdsSplit,
   fetchDdsRegistryExport,
+  moveDdsOperation,
   saveDdsArchive,
 } from "../api/registry-api";
 import { useDdsRegistry } from "../lib/use-dds-registry";
@@ -89,19 +92,90 @@ import {
   type DdsRegistryTotals,
 } from "../model/types";
 import { downloadDdsRegistryWorkbook } from "./registry-export";
-import { DdsRegisterTable } from "./DdsRegisterTable";
+import { DdsRegisterTable, type DdsMoveLineInput } from "./DdsRegisterTable";
 import type { DdsRowAction } from "./RegistryRowCells";
 import { CorrectionCompareDialog } from "./CorrectionCompareDialog";
 import { SplitDialog } from "./SplitDialog";
 import { TransferDialog } from "./TransferDialog";
 
-/** The «Все» choice of the filter selects. */
-const ALL = DDS_FILTER_ALL;
 const PAGE_SIZES = [25, 50, 100, 200] as const;
+const REGISTRY_STATE_STORAGE_KEY = "dds-registry:state:v1";
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 /** A filter fills its cell of the filters panel. */
 const FILTER_CLASS = "w-full";
 /** Search is answered by the server — wait for a pause in typing first. */
 const SEARCH_DEBOUNCE_MS = 300;
+
+type PersistedRegistryState = {
+  criteria: DdsRegistryFilter;
+  search: string;
+  pageSize: number;
+};
+
+function defaultPersistedState(): PersistedRegistryState {
+  return {
+    criteria: blankDdsRegistryFilter(),
+    search: "",
+    pageSize: 50,
+  };
+}
+
+function parseStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.filter(
+        (item): item is string =>
+          typeof item === "string" && item.trim() !== "",
+      ),
+    ),
+  ];
+}
+
+function parsePersistedRegistryState(
+  value: unknown,
+): PersistedRegistryState | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<Record<keyof PersistedRegistryState, unknown>>;
+  const rawCriteria = (raw.criteria ?? {}) as Partial<
+    Record<keyof DdsRegistryFilter, unknown>
+  >;
+  const parseDate = (input: unknown) =>
+    typeof input === "string" && ISO_DATE.test(input) ? input : null;
+  const parseText = (input: unknown) =>
+    typeof input === "string" && input.trim() !== "" ? input.trim() : null;
+  const rawMovements = parseStringArray(rawCriteria.movements).filter(
+    (item): item is "Поступление" | "Выбытие" =>
+      item === "Поступление" || item === "Выбытие",
+  );
+  const pageSize =
+    typeof raw.pageSize === "number" &&
+    (PAGE_SIZES as readonly number[]).includes(raw.pageSize)
+      ? raw.pageSize
+      : 50;
+
+  return {
+    criteria: {
+      dateFrom: parseDate(rawCriteria.dateFrom),
+      dateTo: parseDate(rawCriteria.dateTo),
+      walletIds: parseStringArray(rawCriteria.walletIds),
+      articleIds: parseStringArray(rawCriteria.articleIds),
+      legalIds: parseStringArray(rawCriteria.legalIds),
+      projectIds: parseStringArray(rawCriteria.projectIds),
+      movements: rawMovements,
+      statusIds: parseStringArray(rawCriteria.statusIds),
+      safeIds: parseStringArray(rawCriteria.safeIds),
+      counterpartyIds: parseStringArray(rawCriteria.counterpartyIds),
+      amountWithVatFrom: parseText(rawCriteria.amountWithVatFrom),
+      amountWithVatTo: parseText(rawCriteria.amountWithVatTo),
+      search: null,
+      includeArchived: rawCriteria.includeArchived === true,
+      includeReplacedSources: rawCriteria.includeReplacedSources === true,
+    },
+    search: typeof raw.search === "string" ? raw.search : "",
+    pageSize,
+  };
+}
 
 /** What the removal confirmation is about. */
 type PendingRemoval =
@@ -173,14 +247,14 @@ function rowSplitSourceId(row: DdsRegistryRow): string {
   return row.isSplitSource ? row.id : (row.splitSourceId ?? row.id);
 }
 
-type SelectFilterKey =
-  | "movement"
-  | "walletId"
-  | "safeId"
-  | "articleId"
-  | "legalId"
-  | "projectId"
-  | "statusId";
+type MultiFilterKey =
+  | "walletIds"
+  | "safeIds"
+  | "articleIds"
+  | "legalIds"
+  | "counterpartyIds"
+  | "projectIds"
+  | "statusIds";
 
 const MOVEMENT_OPTIONS: DdsRegistryOption[] = [
   { id: "Поступление", name: "Поступление" },
@@ -210,13 +284,26 @@ export function DdsRegisterView({
   onEditRecord,
   onCorrectRecord,
 }: DdsRegisterViewProps) {
-  const [criteria, setCriteria] = useState<DdsRegistryFilter>(
-    blankDdsRegistryFilter,
-  );
-  const [searchDraft, setSearchDraft] = useState("");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [persisted, setPersisted] =
+    useLocalStorageState<PersistedRegistryState>(
+      REGISTRY_STATE_STORAGE_KEY,
+      parsePersistedRegistryState,
+      defaultPersistedState(),
+    );
+  const criteria = persisted.criteria;
+  const searchQuery = persisted.search;
+  const pageSize = persisted.pageSize;
+
+  const [searchDraft, setSearchDraft] = useState(persisted.search);
+  /** The typed-but-not-applied range of «Сумма с НДС». */
+  const [amountDraft, setAmountDraft] = useState({
+    from: persisted.criteria.amountWithVatFrom ?? "",
+    to: persisted.criteria.amountWithVatTo ?? "",
+  });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(50);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [reorderMode, setReorderMode] = useState(false);
+  const [moving, setMoving] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingRemoval | null>(
     null,
@@ -251,20 +338,51 @@ export function DdsRegisterView({
 
   // Any filter change resets to the first page.
   const patchCriteria = (patch: Partial<DdsRegistryFilter>) => {
-    setCriteria((prev) => ({ ...prev, ...patch }));
+    setPersisted((prev) => ({
+      ...prev,
+      criteria: { ...prev.criteria, ...patch },
+    }));
     setPage(1);
   };
-  const onSelect = (key: SelectFilterKey) => (next: string) =>
-    patchCriteria({ [key]: next === ALL ? null : next });
+  const onMultiSelect = (key: MultiFilterKey) => (next: string[]) =>
+    patchCriteria({ [key]: next });
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
       const next = searchDraft.trim();
-      setSearchQuery((prev) => (prev === next ? prev : next));
-      setPage(1);
+      setPersisted((prev) => {
+        if (prev.search === next) return prev;
+        setPage(1);
+        return { ...prev, search: next };
+      });
     }, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(handle);
-  }, [searchDraft]);
+  }, [searchDraft, setPersisted]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      const from = amountDraft.from || null;
+      const to = amountDraft.to || null;
+      setPersisted((prev) => {
+        if (
+          prev.criteria.amountWithVatFrom === from &&
+          prev.criteria.amountWithVatTo === to
+        ) {
+          return prev;
+        }
+        setPage(1);
+        return {
+          ...prev,
+          criteria: {
+            ...prev.criteria,
+            amountWithVatFrom: from,
+            amountWithVatTo: to,
+          },
+        };
+      });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(handle);
+  }, [amountDraft, setPersisted]);
 
   const filter = useMemo<DdsRegistryFilter>(
     () => ({ ...criteria, search: searchQuery || null }),
@@ -283,14 +401,22 @@ export function DdsRegisterView({
   const splitArticles = catalogs.articles.filter(
     (article) => !article.isTransfer,
   );
-  // The safes of the chosen wallet; all of them when no wallet is chosen.
-  const safesForFilter = useMemo(
-    () =>
-      criteria.walletId
-        ? catalogs.safes.filter((safe) => safe.walletId === criteria.walletId)
-        : catalogs.safes,
-    [catalogs.safes, criteria.walletId],
-  );
+  const walletsForFilter = useMemo(() => {
+    if (criteria.legalIds.length === 0) return catalogs.wallets;
+    const legalSet = new Set(criteria.legalIds);
+    return catalogs.wallets.filter(
+      (wallet) =>
+        wallet.legalEntityId != null && legalSet.has(wallet.legalEntityId),
+    );
+  }, [catalogs.wallets, criteria.legalIds]);
+  // The safes of the chosen wallets; all of them when no wallet is chosen.
+  const safesForFilter = useMemo(() => {
+    if (criteria.walletIds.length === 0) return catalogs.safes;
+    const walletSet = new Set(criteria.walletIds);
+    return catalogs.safes.filter(
+      (safe) => safe.walletId != null && walletSet.has(safe.walletId),
+    );
+  }, [catalogs.safes, criteria.walletIds]);
   const canSplit = canCreate && canUpdate && splitArticles.length > 0;
   // A split is made from a level above the record's own; a role without a
   // level splits any.
@@ -298,8 +424,8 @@ export function DdsRegisterView({
     canSplit && ddsCanReplace(viewerLevel, row);
   const walletBalances = useDdsWalletBalances({
     entity,
-    walletId: criteria.walletId,
-    legalId: criteria.legalId,
+    walletIds: criteria.walletIds,
+    legalIds: criteria.legalIds,
     dateFrom: criteria.dateFrom,
     dateTo: criteria.dateTo,
   });
@@ -414,6 +540,18 @@ export function DdsRegisterView({
     else if (kind === "uncorrect")
       await cancelCorrection(row.correctionId ?? row.id);
     else await unsplit(rowSplitSourceId(row));
+  };
+
+  const handleMoveLine = async (input: DdsMoveLineInput) => {
+    setMoving(true);
+    try {
+      await moveDdsOperation({ userId: getCurrentUserRecordId() }, input);
+      registry.reload();
+    } catch (error) {
+      notifyError("Не удалось изменить порядок операций", error);
+    } finally {
+      setMoving(false);
+    }
   };
 
   const runExport = async () => {
@@ -686,63 +824,128 @@ export function DdsRegisterView({
                     className={cn("h-8", periodValue && filterClearPadClass)}
                   />
                 </ClearableFilter>
-                <DdsFilterSelect
+                <ClearableFilter
+                  label="Сумма с НДС"
+                  active={
+                    amountDraft.from.length > 0 || amountDraft.to.length > 0
+                  }
+                  onClear={() => setAmountDraft({ from: "", to: "" })}
+                >
+                  <div
+                    className={cn(
+                      "flex items-center gap-1",
+                      (amountDraft.from.length > 0 ||
+                        amountDraft.to.length > 0) &&
+                        filterClearPadClass,
+                    )}
+                  >
+                    <Input
+                      value={amountDraft.from}
+                      inputMode="decimal"
+                      placeholder="от"
+                      aria-label="Сумма с НДС от"
+                      className={cn(filterControlClass, "px-2")}
+                      onChange={(event) =>
+                        setAmountDraft((draft) => ({
+                          ...draft,
+                          from: normalizeEntityDecimalInput(event.target.value),
+                        }))
+                      }
+                    />
+                    <span
+                      aria-hidden
+                      className="shrink-0 text-muted-foreground"
+                    >
+                      —
+                    </span>
+                    <Input
+                      value={amountDraft.to}
+                      inputMode="decimal"
+                      placeholder="до"
+                      aria-label="Сумма с НДС до"
+                      className={cn(filterControlClass, "px-2")}
+                      onChange={(event) =>
+                        setAmountDraft((draft) => ({
+                          ...draft,
+                          to: normalizeEntityDecimalInput(event.target.value),
+                        }))
+                      }
+                    />
+                  </div>
+                </ClearableFilter>
+                <DdsMultiFilterSelect
                   className={FILTER_CLASS}
                   label="Движение"
-                  value={criteria.movement ?? ALL}
+                  values={criteria.movements}
                   options={MOVEMENT_OPTIONS}
-                  onChange={onSelect("movement")}
+                  onChange={(next) =>
+                    patchCriteria({
+                      movements: next.filter(
+                        (item): item is "Поступление" | "Выбытие" =>
+                          item === "Поступление" || item === "Выбытие",
+                      ),
+                    })
+                  }
                 />
                 {catalogs.wallets.length > 0 ? (
-                  <DdsFilterSelect
+                  <DdsMultiFilterSelect
                     className={FILTER_CLASS}
                     label="Кошелёк"
-                    value={criteria.walletId ?? ALL}
-                    options={catalogs.wallets}
-                    onChange={onSelect("walletId")}
+                    values={criteria.walletIds}
+                    options={walletsForFilter}
+                    onChange={onMultiSelect("walletIds")}
                   />
                 ) : null}
                 {columns.safe && safesForFilter.length > 0 ? (
-                  <DdsFilterSelect
+                  <DdsMultiFilterSelect
                     className={FILTER_CLASS}
                     label="Сейф"
-                    value={criteria.safeId ?? ALL}
+                    values={criteria.safeIds}
                     options={safesForFilter}
-                    onChange={onSelect("safeId")}
+                    onChange={onMultiSelect("safeIds")}
                   />
                 ) : null}
-                <DdsFilterSelect
+                <DdsMultiFilterSelect
                   className={FILTER_CLASS}
                   label="Статья"
-                  value={criteria.articleId ?? ALL}
+                  values={criteria.articleIds}
                   options={catalogs.articles}
-                  onChange={onSelect("articleId")}
+                  onChange={onMultiSelect("articleIds")}
                 />
                 {catalogs.legalEntities.length > 1 ? (
-                  <DdsFilterSelect
+                  <DdsMultiFilterSelect
                     className={FILTER_CLASS}
                     label="Юрлицо"
-                    value={criteria.legalId ?? ALL}
+                    values={criteria.legalIds}
                     options={catalogs.legalEntities}
-                    onChange={onSelect("legalId")}
+                    onChange={onMultiSelect("legalIds")}
+                  />
+                ) : null}
+                {columns.counterparty && catalogs.counterparties.length > 0 ? (
+                  <DdsMultiFilterSelect
+                    className={FILTER_CLASS}
+                    label="Контрагент"
+                    values={criteria.counterpartyIds}
+                    options={catalogs.counterparties}
+                    onChange={onMultiSelect("counterpartyIds")}
                   />
                 ) : null}
                 {columns.project && catalogs.projects.length > 0 ? (
-                  <DdsFilterSelect
+                  <DdsMultiFilterSelect
                     className={FILTER_CLASS}
                     label="Проект"
-                    value={criteria.projectId ?? ALL}
+                    values={criteria.projectIds}
                     options={catalogs.projects}
-                    onChange={onSelect("projectId")}
+                    onChange={onMultiSelect("projectIds")}
                   />
                 ) : null}
                 {catalogs.statuses.length > 0 ? (
-                  <DdsFilterSelect
+                  <DdsMultiFilterSelect
                     className={FILTER_CLASS}
                     label="Статус"
-                    value={criteria.statusId ?? ALL}
+                    values={criteria.statusIds}
                     options={catalogs.statuses}
-                    onChange={onSelect("statusId")}
+                    onChange={onMultiSelect("statusIds")}
                   />
                 ) : null}
               </div>
@@ -755,7 +958,7 @@ export function DdsRegisterView({
               label="Поиск"
               active={searchDraft.length > 0}
               onClear={() => setSearchDraft("")}
-              className="min-w-[14rem] flex-1"
+              className="min-w-[9rem] flex-1"
             >
               <Search
                 className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
@@ -763,7 +966,7 @@ export function DdsRegisterView({
               />
               <Input
                 value={searchDraft}
-                placeholder="Поиск: название, статья, контрагент, кошелёк, сумма…"
+                placeholder="Поиск по операциям…"
                 aria-label="Поиск по операциям"
                 onChange={(event) => setSearchDraft(event.target.value)}
                 className={cn(
@@ -774,7 +977,7 @@ export function DdsRegisterView({
               />
             </ClearableFilter>
             <TotalsStrip totals={registry.totals} />
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               {columns.archive ? (
                 <ToggleFilter
                   label="Архив"
@@ -785,12 +988,19 @@ export function DdsRegisterView({
                 />
               ) : null}
               <ToggleFilter
-                label="Показать исходники"
+                label="Исходники"
                 checked={criteria.includeReplacedSources}
                 onChange={(includeReplacedSources) =>
                   patchCriteria({ includeReplacedSources })
                 }
               />
+              {canUpdate ? (
+                <ToggleFilter
+                  label="Порядок"
+                  checked={reorderMode}
+                  onChange={setReorderMode}
+                />
+              ) : null}
             </div>
             <div className="ml-auto flex items-center gap-2">
               {columns.transfers && canCreate ? (
@@ -828,6 +1038,16 @@ export function DdsRegisterView({
           loading={registry.loading}
           expanded={expanded}
           onToggle={toggleLine}
+          selectedKey={selectedKey}
+          onSelect={setSelectedKey}
+          onMoveLine={
+            canUpdate && reorderMode
+              ? (input) => void handleMoveLine(input)
+              : undefined
+          }
+          prevRecordId={registry.prevRecordId}
+          nextRecordId={registry.nextRecordId}
+          moving={moving}
           rowActions={rowActions}
         />
       </div>
@@ -884,7 +1104,7 @@ export function DdsRegisterView({
           total={registry.total}
           onPageChange={setPage}
           onPageSizeChange={(size) => {
-            setPageSize(size);
+            setPersisted((prev) => ({ ...prev, pageSize: size }));
             setPage(1);
           }}
         />
@@ -904,7 +1124,7 @@ function ToggleFilter({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+    <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
       <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
       {label}
     </label>
@@ -927,9 +1147,9 @@ function TotalsStrip({ totals }: { totals: DdsRegistryTotals }) {
     { label: "Сальдо", value: formatMoney(totals.net), tone: "" },
   ];
   return (
-    <dl className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border border-border bg-card shadow-xs sm:w-fit sm:min-w-[26rem]">
+    <dl className="grid grid-cols-3 divide-x divide-border overflow-hidden rounded-lg border border-border bg-card shadow-xs sm:w-fit sm:min-w-[20rem]">
       {cells.map((cell) => (
-        <div key={cell.label} className="px-3 py-1.5">
+        <div key={cell.label} className="px-2.5 py-1.5">
           <dt className="text-[11px] text-muted-foreground">{cell.label}</dt>
           <dd className={cn("text-sm font-semibold tabular-nums", cell.tone)}>
             {cell.value}

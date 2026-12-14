@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
 import { fetchDdsRegistryPage } from "../api/registry-api";
@@ -25,11 +26,14 @@ export type UseDdsRegistryInput = {
 export type UseDdsRegistryResult = {
   rows: DdsRegistryRow[];
   total: number;
+  prevRecordId: string | null;
+  nextRecordId: string | null;
   totals: DdsRegistryTotals;
   catalogs: DdsRegistryCatalogs;
   columns: DdsRegistryColumns;
   hasOperations: boolean;
   loading: boolean;
+  reload: () => void;
 };
 
 const ZERO_TOTALS: DdsRegistryTotals = { income: 0, expense: 0, net: 0 };
@@ -44,17 +48,20 @@ export function useDdsRegistry(
   input: UseDdsRegistryInput,
 ): UseDdsRegistryResult {
   const { entity, filter, page, pageSize } = input;
+  const [reloadTick, setReloadTick] = useState(0);
+  const reload = useCallback(() => setReloadTick((tick) => tick + 1), []);
 
   const query = useAsyncValue(async () => {
-    // `entity` is only the change signal (see UseDdsRegistryInput.entity).
+    // `entity` and `reloadTick` are change signals.
     void entity;
+    void reloadTick;
     return fetchDdsRegistryPage(
       { userId: getCurrentUserRecordId() },
       filter,
       Math.max(0, (page - 1) * pageSize),
       pageSize,
     );
-  }, [filter, page, pageSize, entity]);
+  }, [filter, page, pageSize, entity, reloadTick]);
   if (query.status === "error") throw query.error;
 
   const ready = query.status === "ready" ? query.value : null;
@@ -62,10 +69,13 @@ export function useDdsRegistry(
   return {
     rows: ready?.rows ?? [],
     total: ready?.total ?? 0,
+    prevRecordId: ready?.prevRecordId ?? null,
+    nextRecordId: ready?.nextRecordId ?? null,
     totals: ready?.totals ?? ZERO_TOTALS,
     catalogs: ready?.catalogs ?? EMPTY_DDS_REGISTRY_CATALOGS,
     columns: ready?.columns ?? NO_DDS_REGISTRY_COLUMNS,
     hasOperations: ready?.hasOperations ?? false,
     loading: query.status !== "ready",
+    reload,
   };
 }

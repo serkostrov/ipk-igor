@@ -79,13 +79,16 @@ export function RegistryRowCells({
   line,
   columns,
   leading,
+  dateAction,
   note,
   actions,
 }: {
   line: DdsRegistryLine;
   columns: DdsRegistryColumns;
-  /** Before the date: the expander of a listed line, or the place it takes. */
+  /** Before the date: indent of a record inside opened details. */
   leading?: ReactNode;
+  /** Immediately after the date: expander toggle for a line with details. */
+  dateAction?: ReactNode;
   /** A note on a record of the details («исходник», «часть 1»). */
   note?: ReactNode;
   actions: readonly DdsRowAction[];
@@ -115,6 +118,7 @@ export function RegistryRowCells({
           {/* The marks fold under the date: they never widen the column. */}
           <span className="flex min-w-0 flex-wrap items-center gap-x-1 gap-y-0.5">
             {entryDateLabel(row.entryDate)}
+            {dateAction}
             {note}
             {row.isArchived ? <span className={BADGE_CLASS}>архив</span> : null}
             {row.isReplaced ? (
@@ -139,16 +143,16 @@ export function RegistryRowCells({
       <TableCell
         className={cn(
           CELL_CLASS,
-          "text-right tabular-nums",
+          "tabular-nums",
           !transfer && amountToneClass(row.movement),
         )}
       >
         {moneyCell(row.amountWithVat)}
       </TableCell>
-      <TableCell className={cn(CELL_CLASS, "text-right tabular-nums")}>
+      <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
         {moneyCell(row.vat)}
       </TableCell>
-      <TableCell className={cn(CELL_CLASS, "text-right tabular-nums")}>
+      <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
         {moneyCell(row.amountWithoutVat)}
       </TableCell>
       <TableCell
@@ -216,7 +220,7 @@ export function RegistryRowCells({
         </TableCell>
       ) : null}
       {columns.rbpMonths ? (
-        <TableCell className={cn(CELL_CLASS, "text-right tabular-nums")}>
+        <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
           {row.rbpMonths ?? "—"}
         </TableCell>
       ) : null}

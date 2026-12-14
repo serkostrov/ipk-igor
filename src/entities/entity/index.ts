@@ -103,6 +103,7 @@ export {
   getEntityFieldGroupName,
   getEntityFieldTabId,
   entityFieldInputType,
+  formatEntityDecimalInputValue,
   formatEntityDecimalTotal,
   formatEntityNumberDisplay,
   formatEntityNumberSumDisplay,
@@ -253,6 +254,7 @@ export {
   resolvePrimaryEntityFieldGroups,
   resolveRelationRecordLabel,
   isEntityRelationRecordGhost,
+  serializeEntityDecimal,
   serializeEntityFieldFileValue,
   serializeEntityListOtherValue,
   serializeEntityListValueIds,
@@ -509,8 +511,10 @@ export {
 export { isOwnTabRecordsOnlyPatch } from "./model/tab-records-mutation";
 export {
   findParentVisibilityLinks,
+  listChildLinkFieldsToParent,
   recordMatchesParentVisibility,
   resolveEntityTabParentLinkFieldId,
+  resolveEntityTabParentLinkFieldIds,
   type ParentVisibilityLink,
 } from "./model/parent-visibility";
 export {
@@ -669,6 +673,10 @@ export { ProgressValue } from "./ui/ProgressValue";
 export { RecordValue } from "./ui/RecordValue";
 export { RecordFileValue } from "./ui/RecordFileValue";
 export { RelationGroupsRecordValue } from "./ui/RelationGroupsRecordValue";
+export {
+  resolveRecordValueOpenTargets,
+  type RecordValueOpenTarget,
+} from "./lib/record-value-open-targets";
 export { ConditionBuilder } from "./ui/ConditionBuilder";
 export { RecordChangeList } from "./ui/RecordChangeList";
 export { SchemaChangeList } from "./ui/SchemaChangeList";
@@ -924,7 +932,32 @@ export {
   setEntityRecordValuesLocal,
   updateEntityRecord,
   updateEntityTab,
+  applyEntitiesImportPlan,
+  type ApplyEntitiesImportResult,
 } from "./store/entity-store";
+export {
+  ENTITY_BUNDLE_KIND,
+  ENTITY_BUNDLE_VERSION,
+  exportEntitiesBundle,
+  parseEntitiesBundle,
+  planEntitiesImport,
+  type EntityBundleEntityMeta,
+  type EntityBundleFieldMeta,
+  type EntityBundleListSourceMeta,
+  type EntityBundleMeta,
+  type EntityBundleRoleRef,
+  type EntityBundleTabMeta,
+  type EntityExportBundle,
+  type EntityImportDiffKind,
+  type EntityImportFieldDiff,
+  type EntityImportIssue,
+  type EntityImportIssueSeverity,
+  type EntityImportItemPlan,
+  type EntityImportPlan,
+  type EntityImportSyncMode,
+  type EntityStructurePayload,
+  type ParseEntityBundleResult,
+} from "./lib/entity-bundle";
 export type { EntitySchemaVersion } from "./api/entity-schema-versions-api";
 export {
   describeEntitySchemaChanges,
@@ -936,6 +969,7 @@ export {
   resolveEntityForRecord,
 } from "./model/schema-version";
 export {
+  clearLinkedFieldLookupCache,
   getFirstEntityRecord,
   getEntityRecords,
   getEntityOwningRecord,
@@ -962,7 +996,12 @@ export {
   useTkpGipLeadContext,
   type TkpGipLeadContext,
 } from "./lib/use-tkp-gip-extras";
-export { parseEntityStructureRow } from "./api/entity-config-api";
+export {
+  applyEntitiesImportRpc,
+  parseEntityStructureRow,
+  type ApplyEntitiesImportRpcItem,
+  type ApplyEntitiesImportRpcResult,
+} from "./api/entity-config-api";
 
 export {
   createTimelineOptionGroup,

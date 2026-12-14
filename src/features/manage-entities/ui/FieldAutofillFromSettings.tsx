@@ -114,7 +114,7 @@ export function FieldAutofillFromSettings({
     <div className="flex flex-col gap-2">
       <SettingLabel
         title="Автозаполнение"
-        description="Сначала сущность, потом поле — из него подставится значение по кнопке у связи"
+        description="Сначала сущность, потом поле — значение подставится при выборе связи и по кнопке у неё"
       />
       <SettingSelect
         id="entity-field-autofill-from-entity"

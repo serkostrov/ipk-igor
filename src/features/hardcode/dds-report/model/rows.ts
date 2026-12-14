@@ -78,6 +78,8 @@ type ArticleNode = {
   activityId: string | null;
   /** Options of the article «Тип движения». */
   movements: string[];
+  /** The article's «Сортировка» value; null — the article names none. */
+  sort: number | null;
   children: ArticleNode[];
 };
 
@@ -234,7 +236,25 @@ function byName(left: { name: string }, right: { name: string }): number {
   return left.name.localeCompare(right.name, "ru");
 }
 
-/** The article catalog as a tree, siblings by name. */
+/**
+ * Siblings by the article's «Сортировка» value — smaller first; the articles
+ * without a value follow the sorted ones, by name inside both groups.
+ */
+function bySort(
+  left: { name: string; sort: number | null },
+  right: { name: string; sort: number | null },
+): number {
+  if (left.sort != null && right.sort != null) {
+    return left.sort !== right.sort
+      ? left.sort - right.sort
+      : byName(left, right);
+  }
+  if (left.sort != null) return -1;
+  if (right.sort != null) return 1;
+  return byName(left, right);
+}
+
+/** The article catalog as a tree, siblings by «Сортировка» then by name. */
 function buildArticleTree(
   articles: readonly DdsReportArticle[],
 ): ArticleNode[] {
@@ -246,6 +266,7 @@ function buildArticleTree(
       name: article.name,
       activityId: article.activityId,
       movements: article.movements,
+      sort: article.sort,
       children: [],
     });
     parentOf.set(article.id, article.parentId);
@@ -257,8 +278,8 @@ function buildArticleTree(
     if (parentNode) parentNode.children.push(node);
     else roots.push(node);
   }
-  roots.sort(byName);
-  for (const node of nodes.values()) node.children.sort(byName);
+  roots.sort(bySort);
+  for (const node of nodes.values()) node.children.sort(bySort);
   return roots;
 }
 
@@ -291,13 +312,27 @@ export function buildDdsReportRows(input: {
     direction.ids[posting.idx] = posting.ids;
   }
 
+  // Built-in VAT rows («Поступление НДС» / «Выбытие НДС») and any unmapped
+  // roots belong in Operating activity — never in a separate «Прочая деятельность» block.
+  const nonTechnicalActivities = catalogs.activities.filter(
+    (activity) => !activity.isTechnical,
+  );
+  const operatingActivity =
+    nonTechnicalActivities.find((activity) =>
+      activity.name.trim().toLowerCase().includes("операцион"),
+    ) ??
+    nonTechnicalActivities[0] ??
+    null;
+  const operatingActivityId = operatingActivity?.id ?? null;
+
   // The rows the server sums up without an article of the catalog behind.
   const roots = buildArticleTree(catalogs.articles);
   const extra = (id: string, name: string): ArticleNode => ({
     id,
     name,
-    activityId: null,
+    activityId: operatingActivityId,
     movements: [],
+    sort: null,
     children: [],
   });
   if (report.vat.receiptArticleId === VAT_RECEIPT && own.has(VAT_RECEIPT)) {
@@ -415,10 +450,18 @@ export function buildDdsReportRows(input: {
   }
 
   // A technical activity gets no block of its own.
+  // Any roots without a known activity fold into Operating activity so
+  // «Прочая деятельность» never appears as a separate section.
+  const unmappedRoots = roots.filter(
+    (node) => node.activityId == null || !activityName.has(node.activityId),
+  );
   const blocks: { label: string; roots: ArticleNode[] }[] = [];
   for (const activity of catalogs.activities) {
     if (activity.isTechnical) continue;
     const blockRoots = roots.filter((node) => node.activityId === activity.id);
+    if (activity.id === operatingActivityId && unmappedRoots.length > 0) {
+      blockRoots.push(...unmappedRoots);
+    }
     if (blockRoots.length > 0) {
       const name = activity.name.trim();
       blocks.push({
@@ -427,11 +470,8 @@ export function buildDdsReportRows(input: {
       });
     }
   }
-  const other = roots.filter(
-    (node) => node.activityId == null || !activityName.has(node.activityId),
-  );
-  if (other.length > 0) {
-    blocks.push({ label: "Прочая деятельность", roots: other });
+  if (blocks.length === 0 && unmappedRoots.length > 0) {
+    blocks.push({ label: "Операционная деятельность", roots: unmappedRoots });
   }
 
   const rows: DdsReportRow[] = [];

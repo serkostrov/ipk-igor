@@ -56,6 +56,7 @@ import {
   getEntityTableDisplayColumns,
   getEntityTabLinkFieldIds,
   groupEntityFields,
+  normalizeAutofillFromConfig,
   isEntityFieldsHostTab,
   isEntityAutomationTasksTab,
   isEntityFilesTab,
@@ -1536,6 +1537,31 @@ function FieldCardMeta({
         ? null
         : typeLabel;
 
+  const autofill = normalizeAutofillFromConfig(field.autofillFrom);
+  const autofillMeta = (() => {
+    if (!autofill || !entityId) return null;
+    const host = entities.find((item) => item.id === entityId);
+    if (!host) return null;
+    const bridge = host.fields.find(
+      (item) => item.id === autofill.relationFieldId,
+    );
+    const relatedId = bridge ? getEntityRelationTargetId(bridge) : null;
+    const related = relatedId
+      ? (entities.find((item) => item.id === relatedId) ?? null)
+      : null;
+    const source = related?.fields.find(
+      (item) => item.id === autofill.sourceFieldId,
+    );
+    if (!related || !source) return null;
+    const relatedName =
+      related.namePlural.trim() || related.name.trim() || "сущность";
+    const sourceName = getEntityFieldDisplayName(source);
+    return {
+      short: `из ${relatedName}`,
+      title: `Автозаполнение из «${sourceName}» сущности «${relatedName}»`,
+    };
+  })();
+
   const statusBadges = (
     <>
       {field.required ? (
@@ -1557,6 +1583,20 @@ function FieldCardMeta({
     </>
   );
 
+  const autofillSuffix = autofillMeta ? (
+    <>
+      <span className="shrink-0 text-muted-foreground/40" aria-hidden>
+        ·
+      </span>
+      <span
+        className="truncate text-xs text-muted-foreground"
+        title={autofillMeta.title}
+      >
+        {autofillMeta.short}
+      </span>
+    </>
+  ) : null;
+
   return (
     <div className="min-w-0 flex-1">
       {nameDuplicatesGroup ? null : (
@@ -1575,35 +1615,50 @@ function FieldCardMeta({
       >
         {nameDuplicatesGroup ? statusBadges : null}
         {field.type === "relation" ? (
-          <FieldLinkBadge
-            kind={isTabLink ? "tab" : "relation"}
-            label={relationTargetLabel ?? "Сущность не выбрана"}
-            title={
-              isTabLink
-                ? `Создано для связи вкладки с «${relationTargetLabel ?? "сущностью"}» — нельзя удалить или сменить цель`
-                : relationTargetLabel
-                  ? `Поле связи с «${relationTargetLabel}»`
-                  : "Выберите сущность для связи"
-            }
-          />
+          <>
+            <FieldLinkBadge
+              kind={isTabLink ? "tab" : "relation"}
+              label={relationTargetLabel ?? "Сущность не выбрана"}
+              title={
+                isTabLink
+                  ? `Создано для связи вкладки с «${relationTargetLabel ?? "сущностью"}» — нельзя удалить или сменить цель`
+                  : relationTargetLabel
+                    ? `Поле связи с «${relationTargetLabel}»`
+                    : "Выберите сущность для связи"
+              }
+            />
+            {autofillSuffix}
+          </>
         ) : field.type === "relationGroups" ? (
-          <FieldLinkBadge
-            kind="relation"
-            label={relationGroupsMeta ?? typeLabel}
-            title={
-              relationGroupsMeta
-                ? `Наборы связей: ${relationGroupsMeta}`
-                : "Настройте сущности строк и вложенных"
-            }
-          />
+          <>
+            <FieldLinkBadge
+              kind="relation"
+              label={relationGroupsMeta ?? typeLabel}
+              title={
+                relationGroupsMeta
+                  ? `Наборы связей: ${relationGroupsMeta}`
+                  : "Настройте сущности строк и вложенных"
+              }
+            />
+            {autofillSuffix}
+          </>
         ) : listFromEntity ? (
-          <FieldLinkBadge
-            kind="list"
-            label={listFromEntity}
-            title={`Список из поля «${getEntityFieldDisplayName(listSource!.field)}» сущности «${getEntityPathLabel(listSource!.entity.id, entities)}»${listFixedHint ? ` (${listFixedHint})` : ""}`}
-          />
+          <>
+            <FieldLinkBadge
+              kind="list"
+              label={listFromEntity}
+              title={`Список из поля «${getEntityFieldDisplayName(listSource!.field)}» сущности «${getEntityPathLabel(listSource!.entity.id, entities)}»${listFixedHint ? ` (${listFixedHint})` : ""}`}
+            />
+            {autofillSuffix}
+          </>
         ) : (
-          <p className="truncate text-xs text-muted-foreground">{plainMeta}</p>
+          <p
+            className="truncate text-xs text-muted-foreground"
+            title={autofillMeta?.title}
+          >
+            {plainMeta}
+            {autofillMeta ? ` · ${autofillMeta.short}` : null}
+          </p>
         )}
       </div>
     </div>

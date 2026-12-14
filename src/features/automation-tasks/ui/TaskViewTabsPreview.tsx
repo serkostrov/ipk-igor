@@ -969,10 +969,12 @@ function FieldsPreview({
   entity,
   record,
   tab,
+  onOpenRecord,
 }: {
   entity: Entity;
   record: EntityRecord;
   tab: EntityTab;
+  onOpenRecord?: (entityId: string, recordId: string) => void;
 }) {
   const valueContext = useEntityValueContext();
   const groups = useMemo(() => {
@@ -1030,6 +1032,7 @@ function FieldsPreview({
                   record={record}
                   field={field}
                   className="text-sm text-foreground"
+                  onOpenRelation={onOpenRecord}
                 />
               </div>
             ))}
@@ -1261,7 +1264,14 @@ function TabPreviewBody({
       />
     );
   }
-  return <FieldsPreview entity={entity} record={record} tab={tab} />;
+  return (
+    <FieldsPreview
+      entity={entity}
+      record={record}
+      tab={tab}
+      onOpenRecord={onOpenRecord}
+    />
+  );
 }
 
 /**

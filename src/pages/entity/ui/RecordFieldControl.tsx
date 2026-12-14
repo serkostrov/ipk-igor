@@ -7,13 +7,15 @@ import { Switch } from "@/shared/ui/switch";
 import { RichTextEditor } from "@/shared/ui/rich-text-editor";
 import { TimePicker } from "@/shared/ui/time-picker";
 import { Loader2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, useCurrentRole } from "@/entities/access";
 import {
+  applyEntityFieldValue,
   applyRelationAutofill,
   canRelationAutofill,
+  collectRelationAutofillMappings,
   createEntityDraftRecord,
   asEntityDaysCountField,
   DaysCountControl,
@@ -48,6 +50,7 @@ import {
   useTkpGipExtrasResolver,
   useTkpGipLeadContext,
   entityNumberInputPlaceholder,
+  formatEntityDecimalInputValue,
   getEntityFieldFractionDigits,
   normalizeEntityDecimalInput,
   normalizeEntityPhoneValue,
@@ -67,12 +70,106 @@ import {
 } from "@/entities/entity";
 import { extractIsoDate } from "@/shared/lib/business-days";
 import { TemplateFieldInput } from "@/features/manage-automations/ui/TemplateFieldInput";
+import {
+  applyPaymentRequestRelationCascade,
+  isPaymentRequestRelationCascadeField,
+} from "@/features/hardcode/payment-requests/model/relation-cascade";
 import { joinDatetime, splitDatetime } from "@/shared/lib/format-date";
 import { DependenciesFieldControl } from "./DependenciesFieldControl";
 import { FileFieldControl } from "./FileFieldControl";
 
 /** Stable loading fallback for the async host-record values. */
 const EMPTY_HOST_VALUES: Record<string, string> = {};
+
+function FormattedNumberInput({
+  id,
+  value,
+  decimals,
+  unit,
+  unitPadCh,
+  placeholder,
+  maxValue,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  decimals: number;
+  unit: string | null;
+  unitPadCh: number;
+  placeholder: string;
+  maxValue: number | null;
+  onChange: (value: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+
+  const displayValue = formatEntityDecimalInputValue(value, decimals, {
+    padDecimals: !focused && Boolean(unit) && decimals > 0,
+  });
+
+  return (
+    <div className="relative">
+      <Input
+        ref={inputRef}
+        id={id}
+        type="text"
+        inputMode="decimal"
+        value={displayValue}
+        placeholder={placeholder}
+        style={unit ? { paddingRight: `${unitPadCh}ch` } : undefined}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(event) => {
+          const el = event.currentTarget;
+          const rawNext = event.target.value;
+          const caret = el.selectionStart ?? rawNext.length;
+          // Count non-space characters left of the caret to keep caret stable across space re-grouping.
+          const nonSpacesBefore = rawNext
+            .slice(0, caret)
+            .replace(/\s/g, "").length;
+
+          const clamped = clampNumberInputToRestrictionMax(
+            normalizeEntityDecimalInput(rawNext, decimals),
+            maxValue,
+            decimals,
+          );
+          onChange(clamped);
+
+          const formattedNext = formatEntityDecimalInputValue(
+            clamped,
+            decimals,
+          );
+          let seen = 0;
+          let nextCaret = formattedNext.length;
+          for (let i = 0; i < formattedNext.length; i += 1) {
+            if (seen >= nonSpacesBefore) {
+              nextCaret = i;
+              break;
+            }
+            if (formattedNext[i] !== " ") seen += 1;
+          }
+          requestAnimationFrame(() => {
+            if (
+              inputRef.current &&
+              document.activeElement === inputRef.current
+            ) {
+              inputRef.current.setSelectionRange(nextCaret, nextCaret);
+            }
+          });
+        }}
+      />
+      {unit ? (
+        <span
+          className="pointer-events-none absolute top-1/2 right-3 max-w-[45%] -translate-y-1/2 truncate text-sm text-muted-foreground"
+          title={unit}
+          aria-hidden
+        >
+          {unit}
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * Where a computed value comes from — shown next to the field title.
@@ -659,35 +756,101 @@ export function RecordFieldControl({
     const stringValues = Object.fromEntries(
       Object.entries(values).map(([key, entry]) => [key, entry ?? ""]),
     );
+    const hasAutofillMappings =
+      collectRelationAutofillMappings(entity, field).length > 0;
+    const needsRelationCascade = isPaymentRequestRelationCascadeField(
+      entity,
+      field,
+    );
     const showAutofill =
       onApplyValues != null &&
       !relationParentEmpty &&
       canRelationAutofill(entity, field, stringValues);
 
-    async function handleRelationAutofill() {
-      if (!onApplyValues || !belongingTarget || autofillBusy) return;
-      const relatedId = getRelationAutofillSourceRecordId(field, stringValues);
-      if (!relatedId) return;
-      setAutofillBusy(true);
-      try {
-        const relatedRecord = await getEntityRecordById(
-          belongingTarget,
-          relatedId,
-        );
-        if (!relatedRecord) {
-          toast.error("Не удалось загрузить связанную запись");
-          return;
-        }
-        const next = applyRelationAutofill({
+    async function fillFromRelated(
+      valuesForAutofill: Record<string, string>,
+    ): Promise<Record<string, string> | null> {
+      if (!onApplyValues || !belongingTarget) return null;
+      const relatedId = getRelationAutofillSourceRecordId(
+        field,
+        valuesForAutofill,
+      );
+      if (!relatedId) return null;
+      const relatedRecord = await getEntityRecordById(
+        belongingTarget,
+        relatedId,
+      );
+      if (!relatedRecord) return null;
+      return applyRelationAutofill({
+        entity,
+        field,
+        values: valuesForAutofill,
+        entities,
+        relatedRecord,
+      });
+    }
+
+    async function fillRelatedChain(
+      valuesForAutofill: Record<string, string>,
+    ): Promise<Record<string, string>> {
+      let next = valuesForAutofill;
+      if (hasAutofillMappings && belongingTarget) {
+        const autofilled = await fillFromRelated(next);
+        if (autofilled) next = autofilled;
+      }
+      if (needsRelationCascade) {
+        next = await applyPaymentRequestRelationCascade({
           entity,
           field,
-          values: stringValues,
+          values: next,
           entities,
-          relatedRecord,
         });
+      }
+      return next;
+    }
+
+    async function handleRelationAutofill() {
+      if (!onApplyValues || !belongingTarget || autofillBusy) return;
+      setAutofillBusy(true);
+      try {
+        const next = await fillRelatedChain(stringValues);
         onApplyValues(next);
       } catch {
         toast.error("Не удалось автозаполнить из связи");
+      } finally {
+        setAutofillBusy(false);
+      }
+    }
+
+    async function handleRelationChange(nextValue: string) {
+      // No batch writer / nothing to cascade — plain single-field update.
+      if (
+        !onApplyValues ||
+        relationParentEmpty ||
+        (!hasAutofillMappings && !needsRelationCascade)
+      ) {
+        onChange(nextValue);
+        return;
+      }
+
+      const base = applyEntityFieldValue(
+        entity,
+        stringValues,
+        field.id,
+        nextValue,
+        entities,
+      );
+      const relatedId = getRelationAutofillSourceRecordId(field, base);
+      if (!relatedId) {
+        onChange(nextValue);
+        return;
+      }
+
+      setAutofillBusy(true);
+      try {
+        onApplyValues(await fillRelatedChain(base));
+      } catch {
+        onChange(nextValue);
       } finally {
         setAutofillBusy(false);
       }
@@ -745,7 +908,9 @@ export function RecordFieldControl({
                   ? "Без родителя"
                   : "Не выбран"
             }
-            onChange={onChange}
+            onChange={(nextValue) => {
+              void handleRelationChange(nextValue);
+            }}
             onOpenOption={
               onOpenRelation && belongingTarget
                 ? (optionId) => onOpenRelation(belongingTarget.id, optionId)
@@ -995,38 +1160,20 @@ export function RecordFieldControl({
     return (
       <div className="flex flex-col gap-2">
         {labelNode}
-        <div className="relative">
-          <Input
-            id={id}
-            type="text"
-            inputMode="decimal"
-            value={value}
-            placeholder={
-              emptyNumberPlaceholder
-                ? hint
-                : hint || entityNumberInputPlaceholder(field.decimals)
-            }
-            style={unit ? { paddingRight: `${unitPadCh}ch` } : undefined}
-            onChange={(event) =>
-              onChange(
-                clampNumberInputToRestrictionMax(
-                  normalizeEntityDecimalInput(event.target.value, decimals),
-                  maxValue,
-                  decimals,
-                ),
-              )
-            }
-          />
-          {unit ? (
-            <span
-              className="pointer-events-none absolute top-1/2 right-3 max-w-[45%] -translate-y-1/2 truncate text-sm text-muted-foreground"
-              title={unit}
-              aria-hidden
-            >
-              {unit}
-            </span>
-          ) : null}
-        </div>
+        <FormattedNumberInput
+          id={id}
+          value={value}
+          decimals={decimals}
+          unit={unit}
+          unitPadCh={unitPadCh}
+          placeholder={
+            emptyNumberPlaceholder
+              ? hint
+              : hint || entityNumberInputPlaceholder(field.decimals)
+          }
+          maxValue={maxValue}
+          onChange={onChange}
+        />
       </div>
     );
   }

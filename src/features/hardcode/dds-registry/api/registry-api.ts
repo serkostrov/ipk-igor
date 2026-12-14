@@ -49,6 +49,8 @@ type RpcCatalogs = Partial<DdsRegistryCatalogs>;
 type RpcRegistryPage = {
   rows?: DdsRegistryRow[];
   total?: number;
+  prevRecordId?: string | null;
+  nextRecordId?: string | null;
   totals?: RpcTotals;
   catalogs?: RpcCatalogs;
   meta?: { hasOperations?: boolean; columns?: RpcColumns };
@@ -107,6 +109,7 @@ function normalizeCatalogs(
     })),
     legalEntities: catalogs?.legalEntities ?? [],
     projects: catalogs?.projects ?? [],
+    counterparties: catalogs?.counterparties ?? [],
     safes: (catalogs?.safes ?? []).map((safe) => ({
       id: safe.id,
       name: safe.name,
@@ -163,20 +166,27 @@ function normalizeWalletBalances(
   };
 }
 
-/** The filter payload the RPC understands (drops absent / null fields). */
+/** The filter payload the RPC understands (drops absent / empty fields). */
 function toFilterPayload(
   filter: Partial<DdsRegistryFilter>,
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
   if (filter.dateFrom) payload.dateFrom = filter.dateFrom;
   if (filter.dateTo) payload.dateTo = filter.dateTo;
-  if (filter.walletId) payload.walletId = filter.walletId;
-  if (filter.articleId) payload.articleId = filter.articleId;
-  if (filter.legalId) payload.legalId = filter.legalId;
-  if (filter.projectId) payload.projectId = filter.projectId;
-  if (filter.movement) payload.movement = filter.movement;
-  if (filter.statusId) payload.statusId = filter.statusId;
-  if (filter.safeId) payload.safeId = filter.safeId;
+  if (filter.walletIds?.length) payload.walletIds = filter.walletIds;
+  if (filter.articleIds?.length) payload.articleIds = filter.articleIds;
+  if (filter.legalIds?.length) payload.legalIds = filter.legalIds;
+  if (filter.projectIds?.length) payload.projectIds = filter.projectIds;
+  if (filter.movements?.length) payload.movements = filter.movements;
+  if (filter.statusIds?.length) payload.statusIds = filter.statusIds;
+  if (filter.safeIds?.length) payload.safeIds = filter.safeIds;
+  if (filter.counterpartyIds?.length) {
+    payload.counterpartyIds = filter.counterpartyIds;
+  }
+  if (filter.amountWithVatFrom) {
+    payload.amountWithVatFrom = filter.amountWithVatFrom;
+  }
+  if (filter.amountWithVatTo) payload.amountWithVatTo = filter.amountWithVatTo;
   const search = filter.search?.trim();
   if (search) payload.search = search;
   // The two row-list switches are sent only when on (the server defaults to off).
@@ -212,6 +222,8 @@ export async function fetchDdsRegistryPage(
   return {
     rows: res?.rows ?? [],
     total: res?.total ?? 0,
+    prevRecordId: res?.prevRecordId ?? null,
+    nextRecordId: res?.nextRecordId ?? null,
     totals: normalizeTotals(res?.totals),
     catalogs: normalizeCatalogs(res?.catalogs),
     columns: normalizeColumns(res?.meta?.columns),
@@ -254,7 +266,7 @@ export async function fetchDdsRegistryExport(
  */
 export async function fetchDdsWalletBalances(
   viewer: DdsRegistryViewer,
-  filter: Pick<DdsRegistryFilter, "walletId" | "legalId">,
+  filter: Pick<DdsRegistryFilter, "walletIds" | "legalIds">,
   dateFrom: string | null,
   dateTo: string | null,
 ): Promise<DdsWalletBalances> {
@@ -334,7 +346,7 @@ function normalizePeriodBalances(data: unknown): DdsWalletPeriodBalances {
  */
 export async function fetchDdsWalletPeriodBalances(
   viewer: DdsRegistryViewer,
-  filter: Pick<DdsRegistryFilter, "walletId" | "legalId">,
+  filter: Pick<DdsRegistryFilter, "walletIds" | "legalIds">,
   periods: readonly DdsWalletPeriod[],
 ): Promise<DdsWalletPeriodBalances> {
   if (!isSupabaseConfigured || !supabase) {
@@ -789,6 +801,26 @@ export async function deleteDdsArchive(
     p_record_id: recordId,
   });
   return deletedRecords(data);
+}
+
+/**
+ * Move one register line (both legs for a transfer) between two optional
+ * neighbor lines in the global manual order (`dds_operation_order`).
+ */
+export async function moveDdsOperation(
+  viewer: DdsRegistryViewer,
+  input: {
+    recordId: string;
+    beforeId: string | null;
+    afterId: string | null;
+  },
+): Promise<void> {
+  await callLinkingRpc<unknown>("dds_move_operation", {
+    p_viewer: { userId: viewer.userId },
+    p_record_id: input.recordId,
+    p_before_id: input.beforeId,
+    p_after_id: input.afterId,
+  });
 }
 
 /**

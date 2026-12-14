@@ -116,6 +116,69 @@ export type ReceiptDraft = {
   direction?: PaymentDirection;
 };
 
+const PAYMENT_CALENDAR_STATE_KEY = "payment-calendar:state:v1";
+
+type PersistedPaymentCalendarState = {
+  tableMode: TableMode;
+  amountMode: PaymentAmountMode;
+  showDeviations: boolean;
+  scale: GraphScale;
+  filters: PaymentCalendarFilters;
+};
+
+const DEFAULT_CALENDAR_STATE: PersistedPaymentCalendarState = {
+  tableMode: "plan",
+  amountMode: "net",
+  showDeviations: false,
+  scale: "week",
+  filters: EMPTY_PAYMENT_FILTERS,
+};
+
+function parsePaymentCalendarState(
+  value: unknown,
+): PersistedPaymentCalendarState | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const tableMode: TableMode =
+    raw.tableMode === "plan" ||
+    raw.tableMode === "receipts" ||
+    raw.tableMode === "unallocated"
+      ? raw.tableMode
+      : "plan";
+  const amountMode: PaymentAmountMode =
+    raw.amountMode === "gross" || raw.amountMode === "net"
+      ? raw.amountMode
+      : "net";
+  const showDeviations = raw.showDeviations === true;
+  const scale = parseGraphScale(raw.scale) ?? "week";
+  const f =
+    raw.filters &&
+    typeof raw.filters === "object" &&
+    !Array.isArray(raw.filters)
+      ? (raw.filters as Record<string, unknown>)
+      : {};
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const opt = (v: unknown) =>
+    typeof v === "string" && v.trim() ? v.trim() : null;
+  const status = opt(f.status) as PaymentCalendarFilters["status"];
+  return {
+    tableMode,
+    amountMode,
+    showDeviations,
+    scale,
+    filters: {
+      search: str(f.search),
+      dateFrom: str(f.dateFrom),
+      dateTo: str(f.dateTo),
+      legalId: opt(f.legalId),
+      counterpartyId: opt(f.counterpartyId),
+      contractId: opt(f.contractId),
+      stageId: opt(f.stageId),
+      status,
+    },
+  };
+}
+
 export function PaymentCalendarPage({
   onOpenRecord,
   onCreateReceipt,
@@ -138,13 +201,21 @@ export function PaymentCalendarPage({
   const { records: ddsRecords } = useEntityRecordScope(
     view === "graph" ? (sources?.dds ?? null) : null,
   );
-  const [tableMode, setTableMode] = useState<TableMode>("plan");
-  const [amountMode, setAmountMode] = useState<PaymentAmountMode>("net");
-  const [showDeviations, setShowDeviations] = useState(false);
-  const [scale, setScale] = useState<GraphScale>("week");
-  const [filters, setFilters] = useState<PaymentCalendarFilters>(
-    EMPTY_PAYMENT_FILTERS,
+  const [calendarState, setCalendarState] = useLocalStorageState(
+    PAYMENT_CALENDAR_STATE_KEY,
+    parsePaymentCalendarState,
+    DEFAULT_CALENDAR_STATE,
   );
+  const { tableMode, amountMode, showDeviations, scale, filters } =
+    calendarState;
+  const setTableMode = (next: TableMode) =>
+    setCalendarState((prev) => ({ ...prev, tableMode: next }));
+  const setAmountMode = (next: PaymentAmountMode) =>
+    setCalendarState((prev) => ({ ...prev, amountMode: next }));
+  const setShowDeviations = (next: boolean) =>
+    setCalendarState((prev) => ({ ...prev, showDeviations: next }));
+  const setScale = (next: GraphScale) =>
+    setCalendarState((prev) => ({ ...prev, scale: next }));
   const filtersSection = useCalendarSection(
     "payment-calendar:table-filters-open",
     true,
@@ -244,7 +315,10 @@ export function PaymentCalendarPage({
   const pageEnd = pageStart + pageSize;
 
   const patchFilters = (patch: Partial<PaymentCalendarFilters>) => {
-    setFilters((current) => ({ ...current, ...patch }));
+    setCalendarState((prev) => ({
+      ...prev,
+      filters: { ...prev.filters, ...patch },
+    }));
     setPage(1);
   };
 

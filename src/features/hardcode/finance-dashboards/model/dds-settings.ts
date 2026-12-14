@@ -198,6 +198,11 @@ export type DdsArticlesConfig = {
    * — money that only moves between own accounts; the report leaves them out.
    */
   technicalActivityOptions?: string[];
+  /**
+   * «Сортировка» number field on the article: the report orders its rows by
+   * it — smaller first, the articles without a value last, by name inside.
+   */
+  sort?: DdsFieldRef;
 };
 
 /**
@@ -373,6 +378,7 @@ export function blankDdsSettings(): DdsSettings {
       walletPartOptions: blankDdsWalletPartOptions(),
       activity: null,
       technicalActivityOptions: [],
+      sort: null,
     },
     wallets: {
       entityId: null,
@@ -497,6 +503,11 @@ export function findStaleDdsFieldRefs(
     "articles.activity",
     settings.articles.entityId,
     settings.articles.activity ?? null,
+  );
+  check(
+    "articles.sort",
+    settings.articles.entityId,
+    settings.articles.sort ?? null,
   );
 
   const w = settings.wallets;

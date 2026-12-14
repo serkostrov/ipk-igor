@@ -1216,6 +1216,41 @@ export function formatEntityNumberDisplay(
   }).format(numeric);
 }
 
+/**
+ * Format a normalized decimal string for text inputs: groups integer digits
+ * with thin/regular spaces (`100 000,00`) while preserving trailing commas
+ * and in-progress decimals during typing.
+ */
+export function formatEntityDecimalInputValue(
+  value: string,
+  decimals: EntityNumberDecimals = 2,
+  options?: { padDecimals?: boolean },
+): string {
+  const normalized = normalizeEntityDecimalInput(value, decimals);
+  if (!normalized || normalized === "-") return normalized;
+
+  const negative = normalized.startsWith("-");
+  const unsigned = negative ? normalized.slice(1) : normalized;
+  const commaIdx = unsigned.indexOf(",");
+  const hasComma = commaIdx >= 0;
+  const intRaw = hasComma ? unsigned.slice(0, commaIdx) : unsigned;
+  let fracRaw = hasComma ? unsigned.slice(commaIdx + 1) : "";
+
+  const intGrouped = intRaw.replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+  const sign = negative ? "-" : "";
+
+  if (options?.padDecimals && decimals > 0) {
+    const paddedInt = intGrouped || "0";
+    fracRaw = fracRaw.slice(0, decimals).padEnd(decimals, "0");
+    return `${sign}${paddedInt},${fracRaw}`;
+  }
+
+  if (hasComma) {
+    return `${sign}${intGrouped},${fracRaw}`;
+  }
+  return `${sign}${intGrouped}`;
+}
+
 /** Display for types that do not need a lookup (list option or related record). */
 export function formatEntityScalarFieldValue(
   type: EntityFieldType,

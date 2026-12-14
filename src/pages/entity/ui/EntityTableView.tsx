@@ -140,12 +140,13 @@ import { useRecordListChange } from "./use-record-list-change";
 import {
   applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
+  entityBrowseFilterStorageKeys,
   getEntityBrowseFilterFields,
   isEntityFilterActive,
   recordMatchesFilters,
   recordMatchesSearch,
   roleHiddenFieldIds,
-  type EntityFiltersState,
+  usePersistedEntityBrowseFilters,
 } from "./EntityBrowseFilters";
 
 /** Stable identity for the loading fallback so renders don't churn. */
@@ -409,8 +410,8 @@ function EntityTableViewInner({
   // Relation labels for growing targets are primed centrally by
   // `useEntityValueContext`, so names resolve even for records not kept locally.
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
-  const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<EntityFiltersState>({});
+  const { search, setSearch, filters, setFilters } =
+    usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
   /** Live widths while dragging / after materialize; null = use field config. */
   const [draftColumnPercents, setDraftColumnPercents] = useState<
     number[] | null

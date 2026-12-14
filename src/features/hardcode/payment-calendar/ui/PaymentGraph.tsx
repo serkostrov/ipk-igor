@@ -8,6 +8,7 @@ import {
 } from "react";
 import { ChartGantt, ChevronDown, ChevronRight } from "lucide-react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { isWeekendDayNumber, toDayNumber } from "@/shared/lib/business-days";
 import { cn } from "@/shared/lib/cn";
 import {
@@ -39,6 +40,7 @@ import {
   type EntityFiltersState,
 } from "@/pages/entity/ui/EntityBrowseFilters";
 import { TimelineGroupRecordsDialog } from "@/pages/entity/ui/TimelineGroupRecordsDialog";
+import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import { moneyOrDash } from "../../deal-card/model/format";
 import { useDdsWalletTimelineBalances } from "../../dds-registry/lib/use-dds-balances";
 import { useDdsRegisterBound } from "../../dds-registry/lib/use-dds-register";
@@ -84,6 +86,41 @@ const LABEL_STICKY_CLASS =
   "sticky left-0 z-10 flex h-full shrink-0 items-center gap-1.5 border-r border-border pr-2 text-left shadow-[2px_0_4px_-2px_rgba(0,0,0,0.08)]";
 const EMPTY_GROUPS: TimelineGroup[] = [];
 const EMPTY_RECORD_IDS: readonly string[] = [];
+const GRAPH_FILTERS_STORAGE_KEY = "payment-calendar:graph-state:v1";
+
+type PersistedGraphState = {
+  period: GraphPeriod;
+  search: string;
+  filters: EntityFiltersState;
+};
+
+const DEFAULT_GRAPH_STATE: PersistedGraphState = {
+  period: { from: "", to: "" },
+  search: "",
+  filters: {},
+};
+
+function parseGraphState(value: unknown): PersistedGraphState | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const p =
+    raw.period && typeof raw.period === "object" && !Array.isArray(raw.period)
+      ? (raw.period as Record<string, unknown>)
+      : {};
+  return {
+    period: {
+      from: typeof p.from === "string" ? p.from : "",
+      to: typeof p.to === "string" ? p.to : "",
+    },
+    search: typeof raw.search === "string" ? raw.search : "",
+    filters:
+      raw.filters &&
+      typeof raw.filters === "object" &&
+      !Array.isArray(raw.filters)
+        ? (raw.filters as EntityFiltersState)
+        : {},
+  };
+}
 
 type DisplayRow = {
   key: string;
@@ -176,9 +213,18 @@ export function PaymentGraph({
   );
   const scrollRef = useRef<HTMLDivElement>(null);
   const scrolledWindow = useRef<string | null>(null);
-  const [period, setPeriod] = useState<GraphPeriod>({ from: "", to: "" });
-  const [search, setSearch] = useState("");
-  const [filters, setFilters] = useState<EntityFiltersState>({});
+  const [graphState, setGraphState] = useLocalStorageState(
+    GRAPH_FILTERS_STORAGE_KEY,
+    parseGraphState,
+    DEFAULT_GRAPH_STATE,
+  );
+  const { period, search, filters } = graphState;
+  const setPeriod = (next: GraphPeriod) =>
+    setGraphState({ ...graphState, period: next });
+  const setSearch = (next: string) =>
+    setGraphState({ ...graphState, search: next });
+  const setFilters = (next: EntityFiltersState) =>
+    setGraphState({ ...graphState, filters: next });
   const [selection, setSelection] = useState<GraphCellSelection | null>(null);
   const [browse, setBrowse] = useState<{
     recordIds: string[];
@@ -303,6 +349,15 @@ export function PaymentGraph({
     [amountMode, factOperations],
   );
 
+  const ddsSettingsQuery = useAsyncValue(() => loadDdsSettings(), []);
+  const articleSortFieldId = useMemo(() => {
+    const sortPath =
+      ddsSettingsQuery.status === "ready"
+        ? ddsSettingsQuery.value?.articles.sort?.path
+        : undefined;
+    return sortPath?.length === 1 ? sortPath[0]! : null;
+  }, [ddsSettingsQuery]);
+
   const groupsValue = useAsyncValue(
     () =>
       setup
@@ -312,9 +367,18 @@ export function PaymentGraph({
             setup,
             [...factRecords, ...planRecords],
             planArticleIds,
+            { rowSortFieldId: articleSortFieldId },
           )
         : Promise.resolve<TimelineGroup[]>([]),
-    [entity, factRecords, planArticleIds, planRecords, setup, valueContext],
+    [
+      articleSortFieldId,
+      entity,
+      factRecords,
+      planArticleIds,
+      planRecords,
+      setup,
+      valueContext,
+    ],
   );
   const groups =
     groupsValue.status === "ready" ? groupsValue.value : EMPTY_GROUPS;

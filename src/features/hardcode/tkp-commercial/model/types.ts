@@ -1,3 +1,4 @@
+import type { ReviewGipCostCalculation } from "../../tkp-gip-cost/model/gip-cost";
 import type { TkpCommercialCalculation, TkpSalePriceMode } from "./commercial";
 
 /** Lightweight revision summary for pricing history UI (persistence wired separately). */
@@ -12,4 +13,6 @@ export type TkpPriceRevisionSummary = {
   manualTotalBeforeVat?: number | null;
   retroAmount?: number | null;
   calculation: TkpCommercialCalculation | null;
+  /** GIP snapshot — used to push planned cost/hours onto Deal/Lead. */
+  gipCalculation?: ReviewGipCostCalculation | null;
 };

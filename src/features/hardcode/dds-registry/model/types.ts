@@ -162,17 +162,21 @@ export type DdsCorrectionRecord = {
 /** A record removed by a server-side cascade. */
 export type DdsDeletedRecord = { id: string; entityId: string };
 
-/** Filter the register query; every field is optional (null = no constraint). */
+/** Filter the register query; empty arrays / null = no constraint. */
 export type DdsRegistryFilter = {
   dateFrom: string | null;
   dateTo: string | null;
-  walletId: string | null;
-  articleId: string | null;
-  legalId: string | null;
-  projectId: string | null;
-  movement: Exclude<DdsMovement, null> | null;
-  statusId: string | null;
-  safeId: string | null;
+  walletIds: string[];
+  articleIds: string[];
+  legalIds: string[];
+  projectIds: string[];
+  movements: Exclude<DdsMovement, null>[];
+  statusIds: string[];
+  safeIds: string[];
+  counterpartyIds: string[];
+  /** The range of «Сумма с НДС» (decimal strings, as typed). */
+  amountWithVatFrom: string | null;
+  amountWithVatTo: string | null;
   /** Free-text over name / article / counterparty / wallet / safe / amount. */
   search: string | null;
   /** Row list only: also show archived operations (totals never count them). */
@@ -255,6 +259,7 @@ export type DdsRegistryCatalogs = {
   articles: DdsRegistryArticleOption[];
   legalEntities: DdsRegistryOption[];
   projects: DdsRegistryOption[];
+  counterparties: DdsRegistryOption[];
   safes: DdsRegistrySafeOption[];
   statuses: DdsRegistryOption[];
 };
@@ -262,6 +267,10 @@ export type DdsRegistryCatalogs = {
 export type DdsRegistryPage = {
   rows: DdsRegistryRow[];
   total: number;
+  /** Lead record id immediately before this page (for reordering at page top). */
+  prevRecordId: string | null;
+  /** Lead record id immediately after this page (for reordering at page bottom). */
+  nextRecordId: string | null;
   totals: DdsRegistryTotals;
   catalogs: DdsRegistryCatalogs;
   columns: DdsRegistryColumns;
@@ -274,6 +283,7 @@ export const EMPTY_DDS_REGISTRY_CATALOGS: DdsRegistryCatalogs = {
   articles: [],
   legalEntities: [],
   projects: [],
+  counterparties: [],
   safes: [],
   statuses: [],
 };
@@ -281,6 +291,8 @@ export const EMPTY_DDS_REGISTRY_CATALOGS: DdsRegistryCatalogs = {
 export const EMPTY_DDS_REGISTRY_PAGE: DdsRegistryPage = {
   rows: [],
   total: 0,
+  prevRecordId: null,
+  nextRecordId: null,
   totals: { income: 0, expense: 0, net: 0 },
   catalogs: EMPTY_DDS_REGISTRY_CATALOGS,
   columns: NO_DDS_REGISTRY_COLUMNS,
@@ -291,13 +303,16 @@ export function blankDdsRegistryFilter(): DdsRegistryFilter {
   return {
     dateFrom: null,
     dateTo: null,
-    walletId: null,
-    articleId: null,
-    legalId: null,
-    projectId: null,
-    movement: null,
-    statusId: null,
-    safeId: null,
+    walletIds: [],
+    articleIds: [],
+    legalIds: [],
+    projectIds: [],
+    movements: [],
+    statusIds: [],
+    safeIds: [],
+    counterpartyIds: [],
+    amountWithVatFrom: null,
+    amountWithVatTo: null,
     search: null,
     includeArchived: false,
     includeReplacedSources: false,

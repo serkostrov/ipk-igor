@@ -51,3 +51,22 @@ export type EntityStructureEvent = Pick<
   message: string | null;
   hasDetails: boolean;
 };
+
+export type RoleEventsQuery = {
+  roleId?: string;
+  actorId?: string;
+  /** Inclusive local date `YYYY-MM-DD`. */
+  from?: string;
+  /** Inclusive local date `YYYY-MM-DD`. */
+  to?: string;
+};
+
+export type RoleEvent = {
+  id: number;
+  roleId: string;
+  roleName: string;
+  action: EntityRecordEventAction;
+  hasDetails: boolean;
+  actorId: string | null;
+  createdAt: string;
+};

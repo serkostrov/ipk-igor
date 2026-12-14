@@ -104,7 +104,7 @@ function navItemClass({
   isActive: boolean;
 }) {
   return cn(
-    "h-auto w-full min-w-0 shrink transition-colors duration-150",
+    "h-auto w-full min-w-0 shrink-0 transition-colors duration-150",
     "aria-expanded:bg-transparent aria-expanded:text-sidebar-foreground/70",
     "aria-expanded:hover:bg-sidebar-accent/70 aria-expanded:hover:text-sidebar-foreground",
     collapsed
@@ -403,9 +403,11 @@ function SidebarItemFolder({
           "overflow-hidden rounded-md border border-sidebar-border/70 bg-transparent p-0.5",
       )}
     >
+      {/* Chevron sits inside the row (like group headers): the link keeps
+          navigation, the overlaid button only toggles; hover is shared. */}
       <div
         className={cn(
-          "flex min-w-0 items-center gap-0.5",
+          "group/folder relative flex min-w-0 items-center",
           nested && !collapsed && "h-9",
         )}
       >
@@ -417,7 +419,11 @@ function SidebarItemFolder({
           title={item.label}
           className={cn(
             "min-w-0 flex-1",
-            nested && !collapsed && "h-9 px-2 py-0",
+            !collapsed && "pr-9",
+            !collapsed &&
+              !isActive &&
+              "group-hover/folder:bg-sidebar-accent/70 group-hover/folder:text-sidebar-foreground",
+            nested && !collapsed && "h-9 px-2 py-0 pr-8",
             showCollapsedCluster &&
               "rounded-md py-1.5 hover:bg-sidebar-accent/35",
           )}
@@ -434,7 +440,14 @@ function SidebarItemFolder({
             aria-label={isExpanded ? "Свернуть" : "Развернуть"}
             title={isExpanded ? "Свернуть" : "Развернуть"}
             onClick={() => onToggleGroup(item.id)}
-            className="size-8 shrink-0 text-sidebar-foreground/55 hover:bg-sidebar-accent/70 hover:text-sidebar-foreground"
+            className={cn(
+              "absolute top-1/2 size-7 -translate-y-1/2",
+              nested ? "right-0.5" : "right-1.5",
+              "bg-transparent hover:bg-transparent aria-expanded:bg-transparent aria-expanded:hover:bg-transparent dark:hover:bg-transparent",
+              isActive
+                ? "text-sidebar-accent-foreground hover:text-sidebar-accent-foreground aria-expanded:text-sidebar-accent-foreground"
+                : "text-sidebar-foreground/70 group-hover/folder:text-sidebar-foreground aria-expanded:text-sidebar-foreground/70 aria-expanded:group-hover/folder:text-sidebar-foreground",
+            )}
           >
             <ChevronDown
               className={cn(
@@ -757,7 +770,7 @@ export function Sidebar({
     >
       <div
         className={cn(
-          "flex border-b border-sidebar-border p-3",
+          "flex shrink-0 overflow-hidden border-b border-sidebar-border p-3",
           collapsed ? "flex-col items-center gap-2" : "items-center gap-2",
         )}
       >
@@ -817,7 +830,7 @@ export function Sidebar({
         onOpenTask={onOpenTask}
       />
 
-      <div className="border-t border-sidebar-border p-2">
+      <div className="shrink-0 border-t border-sidebar-border p-2">
         {collapsed ? (
           <div className="flex flex-col items-center gap-1">
             <NotificationBell

@@ -20,9 +20,9 @@ import {
   archiveMessengerChat,
   deleteMessengerMessage,
   downloadMessengerFileBlob,
-  editMessengerMessage,
   formatFileSize,
   getMessengerCrmNavigateLabel,
+  hideMessengerMessage,
   leaveMessengerChat,
   loadOlderMessengerMessages,
   pinMessengerChat,
@@ -47,6 +47,7 @@ import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { cn } from "@/shared/lib/cn";
 import { RecordLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
+import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -54,9 +55,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/shared/ui/dropdown-menu";
-import { Input } from "@/shared/ui/input";
 import { MessengerBindDialog } from "./MessengerBindDialog";
-import { MessengerCompose } from "./MessengerCompose";
+import { MessengerCompose, type MessengerEditing } from "./MessengerCompose";
 import { MessengerMessageBody } from "./MessengerMessageBody";
 import { MessengerParticipantsDialog } from "./MessengerParticipantsDialog";
 import { MessengerReadReceipts } from "./MessengerReadReceipts";
@@ -81,8 +81,8 @@ export function MessengerThread({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const [bindOpen, setBindOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editText, setEditText] = useState("");
+  const [editing, setEditing] = useState<MessengerEditing | null>(null);
+  const [deleting, setDeleting] = useState<MessengerMessage | null>(null);
   const stickToBottomRef = useRef(true);
 
   const activeChat = chats.find((item) => item.id === chatId) ?? null;
@@ -143,18 +143,14 @@ export function MessengerThread({
     }
   }
 
-  async function saveEdit() {
-    if (!editingId) return;
+  async function runDelete(action: () => Promise<void>) {
     try {
-      await editMessengerMessage(editingId, editText.trim());
-      setEditingId(null);
-      setEditText("");
+      await action();
     } catch (error) {
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Не удалось изменить сообщение",
+        error instanceof Error ? error.message : "Не удалось удалить",
       );
+      throw error;
     }
   }
 
@@ -171,7 +167,6 @@ export function MessengerThread({
     }
 
     const mine = message.authorId === sessionUser?.id;
-    const deleted = Boolean(message.deletedAt);
 
     return (
       <div
@@ -193,7 +188,6 @@ export function MessengerThread({
             mine
               ? "rounded-br-md bg-primary text-primary-foreground"
               : "rounded-bl-md bg-muted text-foreground",
-            deleted && "italic opacity-70",
           )}
         >
           {message.replyToId ? (
@@ -215,44 +209,14 @@ export function MessengerThread({
             </button>
           ) : null}
 
-          {editingId === message.id ? (
-            <div className="space-y-1.5">
-              <Input
-                value={editText}
-                onChange={(event) => setEditText(event.target.value)}
-                className="h-8 bg-background text-foreground"
-              />
-              <div className="flex gap-1">
-                <Button
-                  type="button"
-                  size="sm"
-                  className="h-7 text-xs"
-                  onClick={() => void saveEdit()}
-                >
-                  Сохранить
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 text-xs"
-                  onClick={() => setEditingId(null)}
-                >
-                  Отмена
-                </Button>
-              </div>
-            </div>
-          ) : deleted ? (
-            <span>Сообщение удалено</span>
-          ) : (
-            <MessengerMessageBody
-              text={message.body}
-              onOpenRecord={onOpenRecord}
-              className={mine ? "text-primary-foreground" : undefined}
-            />
-          )}
+          <MessengerMessageBody
+            text={message.body}
+            onOpenRecord={onOpenRecord}
+            onPrimary={mine}
+            className={mine ? "text-primary-foreground" : undefined}
+          />
 
-          {!deleted && message.attachments.length > 0 ? (
+          {message.attachments.length > 0 ? (
             <div className="mt-1.5 space-y-1">
               {message.attachments.map((att) => (
                 <button
@@ -295,92 +259,81 @@ export function MessengerThread({
             ) : null}
           </div>
 
-          {!deleted ? (
-            <div className="absolute -top-2 right-1 hidden group-hover:block">
-              <DropdownMenu>
-                <DropdownMenuTrigger
-                  render={
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="secondary"
-                      className="size-6 shadow-sm"
-                    />
+          <div className="absolute -top-2 right-1 opacity-0 transition-opacity group-hover:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100">
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon-sm"
+                    variant="secondary"
+                    className="size-6 shadow-sm"
+                  />
+                }
+              >
+                <EllipsisVertical className="size-3" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align={mine ? "end" : "start"}>
+                <DropdownMenuItem
+                  onClick={() =>
+                    setMessengerDraft(currentChatId, {
+                      replyToId: message.id,
+                    })
                   }
                 >
-                  <EllipsisVertical className="size-3" />
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align={mine ? "end" : "start"}>
+                  <Reply className="size-3.5" />
+                  Ответить
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    void copyTextToClipboard(message.body).then(
+                      () => toast.success("Скопировано"),
+                      () => toast.error("Не удалось скопировать"),
+                    );
+                  }}
+                >
+                  <Copy className="size-3.5" />
+                  Копировать текст
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    void pinMessengerMessage(currentChatId, message.id).catch(
+                      (error: unknown) =>
+                        toast.error(
+                          error instanceof Error
+                            ? error.message
+                            : "Не удалось закрепить",
+                        ),
+                    );
+                  }}
+                >
+                  <Pin className="size-3.5" />
+                  Закрепить
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                {mine ? (
                   <DropdownMenuItem
                     onClick={() =>
-                      setMessengerDraft(currentChatId, {
-                        replyToId: message.id,
+                      setEditing({
+                        messageId: message.id,
+                        text: message.body,
                       })
                     }
                   >
-                    <Reply className="size-3.5" />
-                    Ответить
+                    <Pencil className="size-3.5" />
+                    Редактировать
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => {
-                      void copyTextToClipboard(message.body).then(
-                        () => toast.success("Скопировано"),
-                        () => toast.error("Не удалось скопировать"),
-                      );
-                    }}
-                  >
-                    <Copy className="size-3.5" />
-                    Копировать текст
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => {
-                      void pinMessengerMessage(currentChatId, message.id).catch(
-                        (error: unknown) =>
-                          toast.error(
-                            error instanceof Error
-                              ? error.message
-                              : "Не удалось закрепить",
-                          ),
-                      );
-                    }}
-                  >
-                    <Pin className="size-3.5" />
-                    Закрепить
-                  </DropdownMenuItem>
-                  {mine ? (
-                    <>
-                      <DropdownMenuSeparator />
-                      <DropdownMenuItem
-                        onClick={() => {
-                          setEditingId(message.id);
-                          setEditText(message.body);
-                        }}
-                      >
-                        <Pencil className="size-3.5" />
-                        Редактировать
-                      </DropdownMenuItem>
-                      <DropdownMenuItem
-                        variant="destructive"
-                        onClick={() => {
-                          void deleteMessengerMessage(message.id).catch(
-                            (error: unknown) =>
-                              toast.error(
-                                error instanceof Error
-                                  ? error.message
-                                  : "Не удалось удалить",
-                              ),
-                          );
-                        }}
-                      >
-                        <Trash2 className="size-3.5" />
-                        Удалить
-                      </DropdownMenuItem>
-                    </>
-                  ) : null}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </div>
-          ) : null}
+                ) : null}
+                <DropdownMenuItem
+                  variant="destructive"
+                  onClick={() => setDeleting(message)}
+                >
+                  <Trash2 className="size-3.5" />
+                  Удалить
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
       </div>
     );
@@ -556,7 +509,7 @@ export function MessengerThread({
         </DropdownMenu>
       </header>
 
-      {pinned && !pinned.deletedAt ? (
+      {pinned ? (
         <button
           type="button"
           className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-left text-xs"
@@ -600,7 +553,31 @@ export function MessengerThread({
         )}
       </div>
 
-      <MessengerCompose />
+      <MessengerCompose editing={editing} onEditingChange={setEditing} />
+
+      {deleting ? (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => {
+            if (!open) setDeleting(null);
+          }}
+          title="Удалить сообщение?"
+          description={
+            deleting.authorId === sessionUser?.id
+              ? "Можно удалить только у себя или у всех участников чата."
+              : "Сообщение пропадёт только у вас, у остальных участников оно останется."
+          }
+          confirmLabel="Удалить у меня"
+          onConfirm={() => runDelete(() => hideMessengerMessage(deleting.id))}
+          {...(deleting.authorId === sessionUser?.id
+            ? {
+                secondaryConfirmLabel: "Удалить у всех",
+                onSecondaryConfirm: () =>
+                  runDelete(() => deleteMessengerMessage(deleting.id)),
+              }
+            : {})}
+        />
+      ) : null}
 
       <MessengerParticipantsDialog
         open={participantsOpen}

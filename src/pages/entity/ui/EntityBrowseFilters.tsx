@@ -1,4 +1,5 @@
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { useCallback, useMemo, type ComponentProps } from "react";
 import { Search, X } from "lucide-react";
 import {
@@ -916,4 +917,114 @@ export function EntityBrowseFilters({
       ) : null}
     </div>
   );
+}
+
+const EMPTY_FILTERS: EntityFiltersState = {};
+
+function isFilterBagRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function parseStoredStringList(value: unknown): string[] | null {
+  if (!Array.isArray(value)) return null;
+  return value
+    .map((item) => (typeof item === "string" ? item.trim() : ""))
+    .filter((item) => item.length > 0);
+}
+
+/** Validate a stored field filter; drop unknown / corrupt shapes. */
+// eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
+export function parseEntityFieldFilter(
+  value: unknown,
+): EntityFieldFilter | null {
+  if (!isFilterBagRecord(value) || typeof value.kind !== "string") return null;
+
+  if (value.kind === "text") {
+    return typeof value.query === "string"
+      ? { kind: "text", query: value.query }
+      : null;
+  }
+  if (value.kind === "boolean") {
+    return typeof value.value === "string"
+      ? { kind: "boolean", value: value.value }
+      : null;
+  }
+  if (value.kind === "list") {
+    const optionIds = parseStoredStringList(value.optionIds);
+    return optionIds ? { kind: "list", optionIds } : null;
+  }
+  if (
+    value.kind === "number" ||
+    value.kind === "datetime" ||
+    value.kind === "period"
+  ) {
+    if (typeof value.from !== "string" || typeof value.to !== "string") {
+      return null;
+    }
+    return { kind: value.kind, from: value.from, to: value.to };
+  }
+  return null;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
+export function parseEntityFiltersState(
+  value: unknown,
+): EntityFiltersState | null {
+  if (!isFilterBagRecord(value)) return null;
+  const next: EntityFiltersState = {};
+  for (const [fieldId, raw] of Object.entries(value)) {
+    const id = fieldId.trim();
+    if (!id) continue;
+    const filter = parseEntityFieldFilter(raw);
+    if (filter) next[id] = filter;
+  }
+  return next;
+}
+
+// eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
+export function parseEntityBrowseSearch(value: unknown): string | null {
+  return typeof value === "string" ? value : null;
+}
+
+/** Storage keys for entity browse pages (shared across table / kanban / …). */
+// eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
+export function entityBrowseFilterStorageKeys(entityId: string) {
+  const id = entityId.trim();
+  return {
+    search: `entity-browse-search:${id}`,
+    filters: `entity-browse-filters:${id}`,
+  };
+}
+
+/** Storage keys for a linked-entity table on a parent record tab. */
+// eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
+export function entityTabBrowseFilterStorageKeys(input: {
+  linkedEntityId: string;
+  tabId: string;
+  parentRecordId: string;
+}) {
+  const scope = `${input.linkedEntityId.trim()}:tab:${input.tabId.trim()}:parent:${input.parentRecordId.trim()}`;
+  return {
+    search: `entity-browse-search:${scope}`,
+    filters: `entity-browse-filters:${scope}`,
+  };
+}
+
+/** Persist browse search + filters until the user clears them. */
+// eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
+export function usePersistedEntityBrowseFilters(storageKey: {
+  search: string;
+  filters: string;
+}) {
+  const [search, setSearch] = useLocalStorageState(
+    storageKey.search,
+    parseEntityBrowseSearch,
+    "",
+  );
+  const [filters, setFilters] = useLocalStorageState(
+    storageKey.filters,
+    parseEntityFiltersState,
+    EMPTY_FILTERS,
+  );
+  return { search, setSearch, filters, setFilters } as const;
 }

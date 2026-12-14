@@ -34,7 +34,7 @@ import {
   canField,
   canTab,
   canViewRecordForDataScope,
-  canViewRecordForLegalEntities,
+  canViewRecordForLegalEntitiesAllowingOwn,
   isAdminRole,
   useCanEntity,
   useCanInviteUsers,
@@ -132,6 +132,7 @@ import {
   resolveTkpReviewCostVisibility,
   StagePaymentsHardcodeSlot,
   TkpReviewHardcodeSlot,
+  useEnsureTkpFinanceIndicators,
   withDealCardHardcodeTabs,
   withProjectGanttHardcodeTab,
   withStagePaymentsHardcodeTab,
@@ -1318,7 +1319,12 @@ export function EntityRecordPage(props: EntityRecordPageProps) {
           currentUserRecordId,
           valueContext,
         }),
-        canViewRecordForLegalEntities(role, entity, record, entities),
+        canViewRecordForLegalEntitiesAllowingOwn(role, entity, record, {
+          entities,
+          authUserId,
+          currentUserRecordId,
+          valueContext,
+        }),
       ]),
     [
       role,
@@ -1374,6 +1380,7 @@ function EntityRecordContent({
   const valueContext = useDisplayValueContext(entity);
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
   useEnsureAutomationTimeHours(entity, [record.id]);
+  useEnsureTkpFinanceIndicators(entity, record);
   const pendingTasksResult = useAsyncValue(
     () =>
       fetchAutomationTasks({
@@ -1523,6 +1530,13 @@ function EntityRecordContent({
         : withStagePayments;
     return scoped.filter((tab) => {
       if (!isEntityTabVisibleOnRecord(tab)) return false;
+      if (
+        isEntityTabWithLinkedEntity(tab) &&
+        tab.linkedEntityId &&
+        !canEntity(role, tab.linkedEntityId, "read")
+      ) {
+        return false;
+      }
       if (!isRoleConfigurableTab(tab)) return true;
       return canTab(role, entity.id, tab.id, "view");
     });

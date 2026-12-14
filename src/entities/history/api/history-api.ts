@@ -8,6 +8,8 @@ import type {
   EntityRecordEventChange,
   EntityRecordEventsPage,
   EntityRecordEventsQuery,
+  RoleEvent,
+  RoleEventsQuery,
 } from "../model/types";
 
 type EventRow = {
@@ -154,4 +156,54 @@ export async function fetchEntityEventDefinitions(
     .single();
   if (error) throw error;
   return { before: data.before_definition, after: data.after_definition };
+}
+
+export async function fetchRoleEvents(
+  query: RoleEventsQuery,
+  page: { offset: number; limit: number },
+): Promise<{ events: RoleEvent[]; hasMore: boolean }> {
+  if (!isSupabaseConfigured || !supabase) return { events: [], hasMore: false };
+  let request = supabase
+    .from("role_events")
+    .select("id, role_id, role_name, action, has_details, actor_id, created_at")
+    .order("created_at", { ascending: false })
+    .order("id", { ascending: false })
+    .range(page.offset, page.offset + page.limit);
+
+  if (query.roleId) request = request.eq("role_id", query.roleId);
+  if (query.actorId) request = request.eq("actor_id", query.actorId);
+  if (query.from)
+    request = request.gte("created_at", localDayStartIso(query.from));
+  if (query.to)
+    request = request.lt("created_at", localDayStartIso(query.to, 1));
+
+  const { data, error } = await request;
+  if (error) throw error;
+
+  const rows = data ?? [];
+  return {
+    events: rows.slice(0, page.limit).map((row) => ({
+      id: row.id,
+      roleId: row.role_id,
+      roleName: row.role_name,
+      action: parseAction(row.action),
+      hasDetails: row.has_details,
+      actorId: row.actor_id,
+      createdAt: row.created_at,
+    })),
+    hasMore: rows.length > page.limit,
+  };
+}
+
+export async function fetchRoleEventSnapshots(
+  eventId: number,
+): Promise<{ before: unknown; after: unknown }> {
+  if (!supabase) throw new Error("Supabase не настроен");
+  const { data, error } = await supabase
+    .from("role_events")
+    .select("before_role, after_role")
+    .eq("id", eventId)
+    .single();
+  if (error) throw error;
+  return { before: data.before_role, after: data.after_role };
 }

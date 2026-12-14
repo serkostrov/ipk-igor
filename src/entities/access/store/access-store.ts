@@ -15,7 +15,15 @@ import {
   isOwnTabRecordsOnlyPatch,
   viewerMayEditProjectTaskRecord,
 } from "@/entities/entity";
-import { fetchRolesConfig, saveRolesConfig } from "../api/roles-config-api";
+import {
+  applyRolesImportRpc,
+  fetchRolesConfig,
+  saveRolesConfig,
+} from "../api/roles-config-api";
+import type {
+  RoleImportItemPlan,
+  RolesImportSyncMode,
+} from "../lib/roles-bundle";
 import {
   cloneDefaultRolesConfig,
   ensureSystemRoles,
@@ -25,7 +33,7 @@ import {
   canEntity,
   canField,
   canViewRecordForDataScope,
-  canViewRecordForLegalEntities,
+  canViewRecordForLegalEntitiesAllowingOwn,
   isAdminRole,
 } from "../model/permissions";
 import {
@@ -79,11 +87,11 @@ function installRecordMutationGuard() {
       return false;
     }
     if (
-      !(await canViewRecordForLegalEntities(
+      !(await canViewRecordForLegalEntitiesAllowingOwn(
         currentRole,
         entity,
         record,
-        entities,
+        scopeOptions,
       ))
     ) {
       return false;
@@ -430,6 +438,100 @@ export function cloneRole(roleId: string): Role | null {
   };
   void applyRoles({ roles: [...config.roles, cloned] }, true);
   return cloned;
+}
+
+export type ApplyRolesImportResult = {
+  appliedRoles: number;
+  deletedRoles: number;
+  totalRoles: number;
+};
+
+/**
+ * Persist validated role import plans atomically via SQL RPC (`apply_roles_import`),
+ * then update local store and Users role options from the confirmed DB snapshot.
+ */
+export async function applyRolesImportPlan(input: {
+  plans: readonly RoleImportItemPlan[];
+  syncMode: RolesImportSyncMode;
+  removedRoleIds?: readonly string[];
+}): Promise<ApplyRolesImportResult> {
+  const validPlans = input.plans.filter((plan) => !plan.hasErrors);
+  const removedRoleIds =
+    input.syncMode === "replace"
+      ? [...new Set(input.removedRoleIds ?? [])].filter(
+          (id) => id !== ROLE_ADMIN_ID,
+        )
+      : [];
+
+  if (validPlans.length === 0 && removedRoleIds.length === 0) {
+    return {
+      appliedRoles: 0,
+      deletedRoles: 0,
+      totalRoles: config.roles.length,
+    };
+  }
+
+  const incomingRoles = validPlans.map((plan) => plan.role);
+
+  if (isSupabaseConfigured) {
+    // Wait for any in-flight manual edits before issuing the transactional RPC.
+    await persistTail;
+    const rpcResult = await applyRolesImportRpc({
+      syncMode: input.syncMode,
+      roles: incomingRoles,
+      removedRoleIds,
+    });
+    const stored = toRolesDocument(rpcResult.config);
+    rememberConfirmed(stored);
+    publishRoles(stored);
+    setStatus("ready");
+    return {
+      appliedRoles: rpcResult.appliedRoles,
+      deletedRoles: rpcResult.deletedRoles,
+      totalRoles: rpcResult.totalRoles,
+    };
+  }
+
+  const incomingById = new Map(incomingRoles.map((role) => [role.id, role]));
+  const removedSet = new Set(removedRoleIds);
+  const nextRoles: Role[] = [];
+  const seen = new Set<string>();
+  let deleted = 0;
+
+  for (const existing of config.roles) {
+    const replacement = incomingById.get(existing.id);
+    if (replacement) {
+      nextRoles.push(replacement);
+      seen.add(existing.id);
+      continue;
+    }
+    if (
+      input.syncMode === "replace" &&
+      !existing.isSystem &&
+      existing.id !== ROLE_ADMIN_ID &&
+      removedSet.has(existing.id)
+    ) {
+      deleted += 1;
+      continue;
+    }
+    nextRoles.push(existing);
+    seen.add(existing.id);
+  }
+  for (const role of incomingRoles) {
+    if (!seen.has(role.id)) {
+      nextRoles.push(role);
+      seen.add(role.id);
+    }
+  }
+
+  const stored = toRolesDocument({ roles: nextRoles });
+  rememberConfirmed(stored);
+  publishRoles(stored);
+  return {
+    appliedRoles: incomingRoles.length,
+    deletedRoles: deleted,
+    totalRoles: stored.roles.length,
+  };
 }
 
 export { ROLE_ADMIN_ID, ROLE_EMPLOYEE_ID };

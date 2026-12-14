@@ -1,4 +1,8 @@
 export { getPaymentRequestDraftSummary } from "./payment-requests/model/draft-summary";
+export {
+  applyPaymentRequestRelationCascade,
+  isPaymentRequestRelationCascadeField,
+} from "./payment-requests/model/relation-cascade";
 export { isDdsOperationsEntity } from "./dds/match";
 export { PaymentPlanLinkSection } from "./payment-calendar/ui/PaymentPlanLinkSection";
 export type { ReceiptDraft } from "./payment-calendar/ui/PaymentCalendarPage";
@@ -100,6 +104,7 @@ export {
   useDetailsPostpayDate,
 } from "./payment-calendar";
 export { DdsReportView } from "./dds-report/ui/DdsReportView";
+export { DdsMultiFilterSelect } from "./dds/ui/DdsFilterSelect";
 
 export {
   resolveDdsAmountToneClass,
@@ -312,6 +317,7 @@ export {
   type TkpApprovalStep,
 } from "./tkp-review/lib/tkp-approval-progress";
 export { resolveTkpDocumentFilesTarget } from "./tkp-review/lib/resolve-tkp-files-target";
+export { useEnsureTkpFinanceIndicators } from "./tkp-review/lib/use-ensure-tkp-finance-indicators";
 export {
   countTkpRevisionFilesById,
   deleteTkpRevisionFile,
