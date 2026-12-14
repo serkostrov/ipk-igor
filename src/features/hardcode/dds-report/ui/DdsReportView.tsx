@@ -25,7 +25,7 @@ import {
   DDS_EXPENSE_AMOUNT_CLASS,
   DDS_INCOME_AMOUNT_CLASS,
 } from "../../dds/amount-tone";
-import { DDS_FILTER_ALL, DdsFilterSelect } from "../../dds/ui/DdsFilterSelect";
+import { DdsMultiFilterSelect } from "../../dds/ui/DdsFilterSelect";
 import { useDdsReport } from "../lib/use-dds-report";
 import {
   ddsReportScaleLabel,
@@ -267,6 +267,15 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
     );
   }
 
+  const visibleWallets = useMemo(() => {
+    if (filter.legalIds.length === 0) return catalogs.wallets;
+    const legalSet = new Set(filter.legalIds);
+    return catalogs.wallets.filter(
+      (wallet) =>
+        wallet.legalEntityId != null && legalSet.has(wallet.legalEntityId),
+    );
+  }, [catalogs.wallets, filter.legalIds]);
+
   const periodValue =
     filter.dateFrom && filter.dateTo
       ? { start: filter.dateFrom, end: filter.dateTo }
@@ -352,25 +361,17 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
               )}
             />
           </ClearableFilter>
-          <DdsFilterSelect
+          <DdsMultiFilterSelect
             label="Юрлицо"
-            value={filter.legalId ?? DDS_FILTER_ALL}
+            values={filter.legalIds}
             options={catalogs.legalEntities}
-            onChange={(legalId) =>
-              report.patchFilter({
-                legalId: legalId === DDS_FILTER_ALL ? null : legalId,
-              })
-            }
+            onChange={(legalIds) => report.patchFilter({ legalIds })}
           />
-          <DdsFilterSelect
+          <DdsMultiFilterSelect
             label="Кошелек"
-            value={filter.walletId ?? DDS_FILTER_ALL}
-            options={catalogs.wallets}
-            onChange={(walletId) =>
-              report.patchFilter({
-                walletId: walletId === DDS_FILTER_ALL ? null : walletId,
-              })
-            }
+            values={filter.walletIds}
+            options={visibleWallets}
+            onChange={(walletIds) => report.patchFilter({ walletIds })}
           />
           <Button
             type="button"

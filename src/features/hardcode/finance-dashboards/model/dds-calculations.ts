@@ -213,18 +213,41 @@ export function buildFinanceDashboardData(
       ? UNCATEGORIZED_LABEL
       : (categoryById.get(categoryId)?.name ?? UNCATEGORIZED_LABEL);
 
+  const legalSet =
+    input.selectedLegalIds && input.selectedLegalIds.length > 0
+      ? new Set(input.selectedLegalIds)
+      : input.selectedLegalId
+        ? new Set([input.selectedLegalId])
+        : null;
+  const walletSet =
+    input.selectedWalletIds && input.selectedWalletIds.length > 0
+      ? new Set(input.selectedWalletIds)
+      : null;
+  const projectSet =
+    input.selectedProjectIds && input.selectedProjectIds.length > 0
+      ? new Set(input.selectedProjectIds)
+      : input.selectedProjectId
+        ? new Set([input.selectedProjectId])
+        : null;
+
   const isLegalInScope = (legalEntityId: string | null | undefined) =>
-    !input.selectedLegalId || legalEntityId === input.selectedLegalId;
+    !legalSet || (legalEntityId != null && legalSet.has(legalEntityId));
   const walletLegalId = (walletId: string | null | undefined) =>
     walletId ? (walletById.get(walletId)?.legal_entity_id ?? null) : null;
+  const isWalletIdInScope = (walletId: string | null | undefined) =>
+    !walletSet || (walletId != null && walletSet.has(walletId));
   const isProjectInScope = (projectId: string | null | undefined) =>
-    !input.selectedProjectId || projectId === input.selectedProjectId;
+    !projectSet || (projectId != null && projectSet.has(projectId));
   const isWalletInScope = (wallet: (typeof input.wallets)[number]) =>
-    wallet.is_active && isLegalInScope(wallet.legal_entity_id);
+    wallet.is_active &&
+    isLegalInScope(wallet.legal_entity_id) &&
+    isWalletIdInScope(wallet.id);
   const entryLegalId = (entry: DashboardCashflowEntry) =>
     entry.legal_entity_id ?? walletLegalId(entry.wallet_id);
   const isEntryInScope = (entry: DashboardCashflowEntry) =>
-    isLegalInScope(entryLegalId(entry)) && isProjectInScope(entry.project_id);
+    isLegalInScope(entryLegalId(entry)) &&
+    isWalletIdInScope(entry.wallet_id) &&
+    isProjectInScope(entry.project_id);
 
   const activeWallets = input.wallets.filter(isWalletInScope);
   const activeWalletIds = new Set(activeWallets.map((wallet) => wallet.id));
@@ -435,7 +458,7 @@ export function buildFinanceDashboardData(
     addToMap(planDeltaByDay, receipt.entry_date, receipt.remaining);
   }
   for (const outflow of input.plannedOutflows) {
-    if (input.selectedProjectId) continue;
+    if (projectSet) continue;
     if (!outflow.wallet_id || !activeWalletIds.has(outflow.wallet_id)) continue;
     if (
       !isLegalInScope(

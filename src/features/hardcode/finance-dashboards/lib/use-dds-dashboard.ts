@@ -25,12 +25,14 @@ const EMPTY_SLICES: DdsSlices = {
 export function useDdsDashboard(input: {
   dateFrom: string;
   dateTo: string;
-  selectedLegalId: string | null;
-  selectedProjectId: string | null;
+  selectedLegalIds: readonly string[];
+  selectedWalletIds: readonly string[];
+  selectedProjectIds: readonly string[];
   balanceView: DashboardBalanceView;
 }): {
   data: FinanceDashboardData;
   legalEntities: Array<{ id: string; name: string }>;
+  wallets: Array<{ id: string; name: string; legalEntityId: string | null }>;
   projects: Array<{ id: string; name: string }>;
   hasDdsEntity: boolean;
   hasWalletsEntity: boolean;
@@ -39,8 +41,9 @@ export function useDdsDashboard(input: {
   const today = useMemo(() => localIsoDate(), []);
 
   // The backend RPC prepares the normalized source arrays. It depends only on
-  // the viewer — period / legal / project filters are applied client-side in the
-  // calculation below, so changing a filter re-computes without a refetch.
+  // the viewer — period / legal / wallet / project filters are applied
+  // client-side in the calculation below, so changing a filter re-computes
+  // without a refetch.
   const slices = useAsyncValue(async () => {
     const userId = getCurrentUserRecordId();
     return fetchDdsSlices({ userId });
@@ -60,8 +63,9 @@ export function useDdsDashboard(input: {
         wallets: ready.wallets,
         plannedReceipts: ready.plannedReceipts,
         plannedOutflows: ready.plannedOutflows,
-        selectedLegalId: input.selectedLegalId,
-        selectedProjectId: input.selectedProjectId,
+        selectedLegalIds: input.selectedLegalIds,
+        selectedWalletIds: input.selectedWalletIds,
+        selectedProjectIds: input.selectedProjectIds,
       }),
     [
       ready,
@@ -69,14 +73,28 @@ export function useDdsDashboard(input: {
       input.balanceView,
       input.dateFrom,
       input.dateTo,
-      input.selectedLegalId,
-      input.selectedProjectId,
+      input.selectedLegalIds,
+      input.selectedWalletIds,
+      input.selectedProjectIds,
     ],
+  );
+
+  const wallets = useMemo(
+    () =>
+      ready.wallets
+        .filter((wallet) => wallet.is_active)
+        .map((wallet) => ({
+          id: wallet.id,
+          name: wallet.name,
+          legalEntityId: wallet.legal_entity_id,
+        })),
+    [ready.wallets],
   );
 
   return {
     data,
     legalEntities: ready.legalEntities,
+    wallets,
     projects: ready.projects,
     hasDdsEntity: ready.hasOperations,
     hasWalletsEntity: ready.hasWallets,

@@ -22,8 +22,8 @@ import type {
 export type UseDdsWalletBalancesInput = {
   /** The bound operations entity; re-reads when one of its records changes. */
   entity: Entity;
-  walletId: string | null;
-  legalId: string | null;
+  walletIds: readonly string[];
+  legalIds: readonly string[];
   /** The balances period (empty start = from the starting balances). */
   dateFrom: string | null;
   dateTo: string | null;
@@ -39,18 +39,23 @@ export function useDdsWalletBalances(input: UseDdsWalletBalancesInput): {
   balances: DdsWalletBalances;
   loading: boolean;
 } {
-  const { entity, walletId, legalId, dateFrom, dateTo } = input;
+  const { entity, walletIds, legalIds, dateFrom, dateTo } = input;
+  const walletKey = JSON.stringify(walletIds);
+  const legalKey = JSON.stringify(legalIds);
 
   const query = useAsyncValue(async () => {
     // `entity` is only the change signal (see UseDdsWalletBalancesInput.entity).
     void entity;
     return fetchDdsWalletBalances(
       { userId: getCurrentUserRecordId() },
-      { walletId, legalId },
+      {
+        walletIds: JSON.parse(walletKey) as string[],
+        legalIds: JSON.parse(legalKey) as string[],
+      },
       dateFrom,
       dateTo,
     );
-  }, [entity, walletId, legalId, dateFrom, dateTo]);
+  }, [entity, walletKey, legalKey, dateFrom, dateTo]);
   if (query.status === "error") throw query.error;
 
   return query.status === "ready"
@@ -100,7 +105,7 @@ export function useDdsWalletTimelineBalances(
     }
     const balances = await fetchDdsWalletPeriodBalances(
       { userId: getCurrentUserRecordId() },
-      { walletId: null, legalId: null },
+      { walletIds: [], legalIds: [] },
       periodColumns.map(columnPeriod),
     );
     return buildDdsBalanceTimeline(

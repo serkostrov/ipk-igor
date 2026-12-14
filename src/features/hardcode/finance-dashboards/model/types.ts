@@ -169,8 +169,11 @@ export type BuildFinanceDashboardInput = {
   wallets: DashboardWallet[];
   plannedReceipts: DashboardPlannedItem[];
   plannedOutflows: DashboardPlannedItem[];
-  selectedLegalId: string | null;
-  selectedProjectId: string | null;
+  selectedLegalId?: string | null;
+  selectedProjectId?: string | null;
+  selectedLegalIds?: readonly string[];
+  selectedWalletIds?: readonly string[];
+  selectedProjectIds?: readonly string[];
 };
 
 export const UNKNOWN_PROJECT_LABEL = "Проект не указан";

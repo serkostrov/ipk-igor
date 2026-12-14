@@ -58,6 +58,7 @@ export type ProfitLossReport = {
 export type ProfitLossActSource = {
   act_date: string;
   amount_without_vat: number;
+  legal_entity_id?: string | null;
 };
 
 /** Normalized DDS operation for expense/income lines. */
@@ -68,6 +69,7 @@ export type ProfitLossCashflowSource = {
   movement: string;
   amount: number;
   rbp_months?: number | null;
+  legal_entity_id?: string | null;
 };
 
 /** Normalized «Статьи ДДС» node. */

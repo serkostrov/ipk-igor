@@ -164,21 +164,23 @@ function normalizeWalletBalances(
   };
 }
 
-/** The filter payload the RPC understands (drops absent / null fields). */
+/** The filter payload the RPC understands (drops absent / empty fields). */
 function toFilterPayload(
   filter: Partial<DdsRegistryFilter>,
 ): Record<string, unknown> {
   const payload: Record<string, unknown> = {};
   if (filter.dateFrom) payload.dateFrom = filter.dateFrom;
   if (filter.dateTo) payload.dateTo = filter.dateTo;
-  if (filter.walletId) payload.walletId = filter.walletId;
-  if (filter.articleId) payload.articleId = filter.articleId;
-  if (filter.legalId) payload.legalId = filter.legalId;
-  if (filter.projectId) payload.projectId = filter.projectId;
-  if (filter.movement) payload.movement = filter.movement;
-  if (filter.statusId) payload.statusId = filter.statusId;
-  if (filter.safeId) payload.safeId = filter.safeId;
-  if (filter.counterpartyId) payload.counterpartyId = filter.counterpartyId;
+  if (filter.walletIds?.length) payload.walletIds = filter.walletIds;
+  if (filter.articleIds?.length) payload.articleIds = filter.articleIds;
+  if (filter.legalIds?.length) payload.legalIds = filter.legalIds;
+  if (filter.projectIds?.length) payload.projectIds = filter.projectIds;
+  if (filter.movements?.length) payload.movements = filter.movements;
+  if (filter.statusIds?.length) payload.statusIds = filter.statusIds;
+  if (filter.safeIds?.length) payload.safeIds = filter.safeIds;
+  if (filter.counterpartyIds?.length) {
+    payload.counterpartyIds = filter.counterpartyIds;
+  }
   if (filter.amountWithVatFrom) {
     payload.amountWithVatFrom = filter.amountWithVatFrom;
   }
@@ -260,7 +262,7 @@ export async function fetchDdsRegistryExport(
  */
 export async function fetchDdsWalletBalances(
   viewer: DdsRegistryViewer,
-  filter: Pick<DdsRegistryFilter, "walletId" | "legalId">,
+  filter: Pick<DdsRegistryFilter, "walletIds" | "legalIds">,
   dateFrom: string | null,
   dateTo: string | null,
 ): Promise<DdsWalletBalances> {
@@ -340,7 +342,7 @@ function normalizePeriodBalances(data: unknown): DdsWalletPeriodBalances {
  */
 export async function fetchDdsWalletPeriodBalances(
   viewer: DdsRegistryViewer,
-  filter: Pick<DdsRegistryFilter, "walletId" | "legalId">,
+  filter: Pick<DdsRegistryFilter, "walletIds" | "legalIds">,
   periods: readonly DdsWalletPeriod[],
 ): Promise<DdsWalletPeriodBalances> {
   if (!isSupabaseConfigured || !supabase) {

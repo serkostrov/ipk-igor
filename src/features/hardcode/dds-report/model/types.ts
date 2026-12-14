@@ -20,8 +20,8 @@ export const DDS_REPORT_SCALES: readonly DdsReportScale[] = [
 export type DdsReportFilter = {
   dateFrom: string | null;
   dateTo: string | null;
-  walletId: string | null;
-  legalId: string | null;
+  walletIds: string[];
+  legalIds: string[];
 };
 
 export type DdsReportOption = { id: string; name: string };

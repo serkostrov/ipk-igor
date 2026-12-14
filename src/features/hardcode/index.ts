@@ -104,6 +104,7 @@ export {
   useDetailsPostpayDate,
 } from "./payment-calendar";
 export { DdsReportView } from "./dds-report/ui/DdsReportView";
+export { DdsMultiFilterSelect } from "./dds/ui/DdsFilterSelect";
 
 export {
   resolveDdsAmountToneClass,

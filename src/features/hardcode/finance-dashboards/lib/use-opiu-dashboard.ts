@@ -1,6 +1,11 @@
+import { useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { getCurrentUserRecordId } from "@/entities/entity";
-import { fetchOpiuSlices } from "../../opiu/api/opiu-slices-api";
+import {
+  EMPTY_OPIU_SLICES,
+  fetchOpiuSlices,
+  type OpiuLegalOption,
+} from "../../opiu/api/opiu-slices-api";
 import {
   buildProfitLossReport,
   getProfitLossRow,
@@ -35,25 +40,62 @@ export type OpiuExpenseBlock = {
 export function useOpiuDashboard(input: {
   dateFrom: string;
   dateTo: string;
+  selectedLegalIds: readonly string[];
   enabled: boolean;
 }): {
   report: ProfitLossReport;
   monthly: OpiuMonthlyChartData[];
   profitComparison: OpiuProfitComparisonPoint[];
   expenseBlocks: OpiuExpenseBlock[];
+  legalEntities: OpiuLegalOption[];
   hasActsEntity: boolean;
   hasDdsEntity: boolean;
   hasArticlesEntity: boolean;
 } {
-  const value = useAsyncValue(async () => {
-    const months = input.enabled
-      ? buildProfitLossPeriodMonths(input.dateFrom, input.dateTo)
-      : [];
-    const slices = await fetchOpiuSlices({ userId: getCurrentUserRecordId() });
+  const query = useAsyncValue(async () => {
+    if (!input.enabled) return EMPTY_OPIU_SLICES;
+    return fetchOpiuSlices({ userId: getCurrentUserRecordId() });
+  }, [input.enabled]);
+  if (query.status === "error") throw query.error;
+  const slices = query.status === "ready" ? query.value : EMPTY_OPIU_SLICES;
+
+  const computed = useMemo(() => {
+    if (query.status !== "ready" || !input.enabled) {
+      return {
+        report: buildProfitLossReport({
+          months: [],
+          acts: [],
+          entries: [],
+          categories: [],
+        }),
+        monthly: [] as OpiuMonthlyChartData[],
+        profitComparison: [] as OpiuProfitComparisonPoint[],
+        expenseBlocks: [] as OpiuExpenseBlock[],
+      };
+    }
+
+    const months = buildProfitLossPeriodMonths(input.dateFrom, input.dateTo);
+    const legalSet =
+      input.selectedLegalIds.length > 0
+        ? new Set(input.selectedLegalIds)
+        : null;
+    const acts = legalSet
+      ? slices.acts.filter(
+          (item) =>
+            item.legal_entity_id != null && legalSet.has(item.legal_entity_id),
+        )
+      : slices.acts;
+    const entries = legalSet
+      ? slices.entries.filter(
+          (item) =>
+            item.legal_entity_id != null && legalSet.has(item.legal_entity_id),
+        )
+      : slices.entries;
+
     const report = buildProfitLossReport({
       months,
-      acts: slices.acts,
-      entries: slices.entries,
+      acts,
+      entries,
       categories: slices.categories,
     });
 
@@ -100,26 +142,21 @@ export function useOpiuDashboard(input: {
       monthly: buildOpiuMonthlyChartData(report, months),
       profitComparison: buildOpiuProfitComparisonData(report, months),
       expenseBlocks,
-      hasActsEntity: slices.hasActs,
-      hasDdsEntity: slices.hasOperations,
-      hasArticlesEntity: slices.hasArticles,
     };
-  }, [input.dateFrom, input.dateTo, input.enabled]);
-  if (value.status === "error") throw value.error;
-  return value.status === "ready"
-    ? value.value
-    : {
-        report: buildProfitLossReport({
-          months: [],
-          acts: [],
-          entries: [],
-          categories: [],
-        }),
-        monthly: [],
-        profitComparison: [],
-        expenseBlocks: [],
-        hasActsEntity: false,
-        hasDdsEntity: false,
-        hasArticlesEntity: false,
-      };
+  }, [
+    query.status,
+    slices,
+    input.enabled,
+    input.dateFrom,
+    input.dateTo,
+    input.selectedLegalIds,
+  ]);
+
+  return {
+    ...computed,
+    legalEntities: slices.legalEntities,
+    hasActsEntity: slices.hasActs,
+    hasDdsEntity: slices.hasOperations,
+    hasArticlesEntity: slices.hasArticles,
+  };
 }

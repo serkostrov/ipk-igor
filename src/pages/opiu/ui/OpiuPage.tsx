@@ -1,19 +1,65 @@
 import { useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import {
+  DdsMultiFilterSelect,
   OpiuReportTable,
   useOpiuReport,
   validateDdsSettings,
 } from "@/features/hardcode";
 
+const OPIU_STATE_STORAGE_KEY = "opiu:state:v1";
+
+type OpiuPageState = {
+  year: number;
+  legalIds: string[];
+};
+
+function defaultOpiuPageState(): OpiuPageState {
+  return { year: new Date().getFullYear(), legalIds: [] };
+}
+
+function parseStoredOpiuState(value: unknown): OpiuPageState | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<Record<keyof OpiuPageState, unknown>>;
+  const year =
+    typeof raw.year === "number" &&
+    Number.isInteger(raw.year) &&
+    raw.year >= 2000 &&
+    raw.year <= 2100
+      ? raw.year
+      : new Date().getFullYear();
+  const legalIds = Array.isArray(raw.legalIds)
+    ? [
+        ...new Set(
+          raw.legalIds.filter(
+            (item): item is string =>
+              typeof item === "string" && item.trim() !== "",
+          ),
+        ),
+      ]
+    : [];
+  return { year, legalIds };
+}
+
 export function OpiuPage() {
-  const [year, setYear] = useState(() => new Date().getFullYear());
+  const [state, setState] = useLocalStorageState<OpiuPageState>(
+    OPIU_STATE_STORAGE_KEY,
+    parseStoredOpiuState,
+    defaultOpiuPageState(),
+  );
+  const { year, legalIds } = state;
   const [collapsedRows, setCollapsedRows] = useState(() => new Set<string>());
-  const { report, hasActsEntity, hasDdsEntity, hasArticlesEntity } =
-    useOpiuReport(year);
+  const {
+    report,
+    legalEntities,
+    hasActsEntity,
+    hasDdsEntity,
+    hasArticlesEntity,
+  } = useOpiuReport(year, legalIds);
 
   const configIssues = useAsyncValue(() => validateDdsSettings(), []);
   const configBroken =
@@ -42,28 +88,44 @@ export function OpiuPage() {
             Отчёт о прибылях и убытках
           </p>
         </div>
-        <div className="flex items-center gap-1">
-          <Button
-            size="icon"
-            variant="outline"
-            className="size-8"
-            onClick={() => setYear((value) => value - 1)}
-            title="Предыдущий год"
-          >
-            <ChevronLeft className="size-4" />
-          </Button>
-          <div className="flex h-8 min-w-20 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium">
-            {year}
+        <div className="flex flex-wrap items-center gap-2">
+          {legalEntities.length > 1 ? (
+            <DdsMultiFilterSelect
+              label="Юрлицо"
+              values={legalIds}
+              options={legalEntities}
+              onChange={(next) =>
+                setState((prev) => ({ ...prev, legalIds: next }))
+              }
+            />
+          ) : null}
+          <div className="flex items-center gap-1">
+            <Button
+              size="icon"
+              variant="outline"
+              className="size-8"
+              onClick={() =>
+                setState((prev) => ({ ...prev, year: prev.year - 1 }))
+              }
+              title="Предыдущий год"
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <div className="flex h-8 min-w-20 items-center justify-center rounded-md border border-border bg-card px-3 text-sm font-medium">
+              {year}
+            </div>
+            <Button
+              size="icon"
+              variant="outline"
+              className="size-8"
+              onClick={() =>
+                setState((prev) => ({ ...prev, year: prev.year + 1 }))
+              }
+              title="Следующий год"
+            >
+              <ChevronRight className="size-4" />
+            </Button>
           </div>
-          <Button
-            size="icon"
-            variant="outline"
-            className="size-8"
-            onClick={() => setYear((value) => value + 1)}
-            title="Следующий год"
-          >
-            <ChevronRight className="size-4" />
-          </Button>
         </div>
       </div>
 

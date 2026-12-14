@@ -1,16 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
+import { DdsMultiFilterSelect } from "../../dds/ui/DdsFilterSelect";
 import { useDdsDashboard } from "../lib/use-dds-dashboard";
 import { useOpiuDashboard } from "../lib/use-opiu-dashboard";
 import { validateDdsSettings } from "../api/dds-settings-api";
@@ -25,72 +20,158 @@ import {
   monthStartIso,
   savePersistedFinanceDashboardSearch,
 } from "../model/period";
-import {
-  ALL_LEGAL,
-  ALL_PROJECTS,
-  type DashboardBalanceView,
-  type FinanceDashboardTab,
-} from "../model/types";
+import type { DashboardBalanceView, FinanceDashboardTab } from "../model/types";
 import { DdsDashboardContent } from "./dds/DdsDashboardContent";
 import { LusDashboardStub } from "./lus/LusDashboardStub";
 import { OpiuDashboardContent } from "./opiu/OpiuDashboardContent";
 import { OpiuHistoricalStub } from "./stubs/OpiuHistoricalStub";
 
-function initialPeriod() {
+const DASHBOARD_STATE_STORAGE_KEY = "finance-dashboards:state:v1";
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const VALID_TABS: readonly FinanceDashboardTab[] = [
+  "dds",
+  "lus",
+  "lus-historical",
+  "opiu",
+  "opiu-historical",
+];
+
+type PersistedDashboardState = {
+  tab: FinanceDashboardTab;
+  dateFrom: string;
+  dateTo: string;
+  selectedLegalIds: string[];
+  selectedWalletIds: string[];
+  selectedProjectIds: string[];
+  opiuLegalIds: string[];
+  lusProjectFilter: "all" | "won";
+  balanceView: DashboardBalanceView;
+};
+
+function defaultDashboardState(): PersistedDashboardState {
   const now = new Date();
   const persisted = loadPersistedFinanceDashboardSearch();
   return {
+    tab: "dds",
     dateFrom: persisted.dateFrom ?? monthStartIso(now),
     dateTo: persisted.dateTo ?? monthEndIso(now),
+    selectedLegalIds: [],
+    selectedWalletIds: [],
+    selectedProjectIds: [],
+    opiuLegalIds: [],
+    lusProjectFilter: "all",
+    balanceView: "withCredit",
+  };
+}
+
+function parseIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [
+    ...new Set(
+      value.filter(
+        (item): item is string =>
+          typeof item === "string" && item.trim() !== "",
+      ),
+    ),
+  ];
+}
+
+function parseDashboardState(value: unknown): PersistedDashboardState | null {
+  if (!value || typeof value !== "object") return null;
+  const raw = value as Partial<Record<keyof PersistedDashboardState, unknown>>;
+  const fallback = defaultDashboardState();
+  const tab =
+    typeof raw.tab === "string" &&
+    (VALID_TABS as readonly string[]).includes(raw.tab)
+      ? (raw.tab as FinanceDashboardTab)
+      : fallback.tab;
+  const dateFrom =
+    typeof raw.dateFrom === "string" && ISO_DATE.test(raw.dateFrom)
+      ? raw.dateFrom
+      : fallback.dateFrom;
+  const dateTo =
+    typeof raw.dateTo === "string" && ISO_DATE.test(raw.dateTo)
+      ? raw.dateTo
+      : fallback.dateTo;
+  return {
+    tab,
+    dateFrom,
+    dateTo,
+    selectedLegalIds: parseIds(raw.selectedLegalIds),
+    selectedWalletIds: parseIds(raw.selectedWalletIds),
+    selectedProjectIds: parseIds(raw.selectedProjectIds),
+    opiuLegalIds: parseIds(raw.opiuLegalIds),
+    lusProjectFilter: raw.lusProjectFilter === "won" ? "won" : "all",
+    balanceView: raw.balanceView === "own" ? "own" : "withCredit",
   };
 }
 
 export function FinanceDashboardsPage() {
   const now = useMemo(() => new Date(), []);
-  const [tab, setTab] = useState<FinanceDashboardTab>("dds");
-  const [dateFrom, setDateFrom] = useState(() => initialPeriod().dateFrom);
-  const [dateTo, setDateTo] = useState(
-    () =>
-      loadPersistedFinanceDashboardSearch().dateTo ?? monthEndIso(new Date()),
+  const [state, setState] = useLocalStorageState<PersistedDashboardState>(
+    DASHBOARD_STATE_STORAGE_KEY,
+    parseDashboardState,
+    defaultDashboardState(),
   );
-  const [legalFilter, setLegalFilter] = useState(ALL_LEGAL);
-  const [projectFilter, setProjectFilter] = useState(ALL_PROJECTS);
-  const [lusProjectFilter, setLusProjectFilter] = useState<"all" | "won">(
-    "all",
-  );
-  const [balanceView, setBalanceView] =
-    useState<DashboardBalanceView>("withCredit");
+  const {
+    tab,
+    dateFrom,
+    dateTo,
+    selectedLegalIds,
+    selectedWalletIds,
+    selectedProjectIds,
+    opiuLegalIds,
+    lusProjectFilter,
+    balanceView,
+  } = state;
 
   const isHistoricalOpiu = tab === "opiu-historical";
   const isPeriodValid = !!dateFrom && !!dateTo && dateFrom <= dateTo;
-  const selectedLegalId = legalFilter === ALL_LEGAL ? null : legalFilter;
-  const selectedProjectId =
-    projectFilter === ALL_PROJECTS ? null : projectFilter;
   const quickYears = useMemo(() => financeDashboardQuickYears(now), [now]);
 
   useEffect(() => {
     savePersistedFinanceDashboardSearch({ dateFrom, dateTo });
   }, [dateFrom, dateTo]);
 
+  function patchState(patch: Partial<PersistedDashboardState>) {
+    setState((prev) => ({ ...prev, ...patch }));
+  }
+
   function selectTab(next: FinanceDashboardTab) {
-    setTab(next);
-    if (next === "opiu-historical") {
-      setDateFrom((value) => monthStartFromIso(value));
-      setDateTo((value) => monthEndFromIso(value));
-    }
+    setState((prev) => ({
+      ...prev,
+      tab: next,
+      dateFrom:
+        next === "opiu-historical"
+          ? monthStartFromIso(prev.dateFrom)
+          : prev.dateFrom,
+      dateTo:
+        next === "opiu-historical" ? monthEndFromIso(prev.dateTo) : prev.dateTo,
+    }));
   }
 
   const dds = useDdsDashboard({
     dateFrom,
     dateTo,
-    selectedLegalId,
-    selectedProjectId,
+    selectedLegalIds,
+    selectedWalletIds,
+    selectedProjectIds,
     balanceView,
   });
+
+  const visibleDdsWallets = useMemo(() => {
+    if (selectedLegalIds.length === 0) return dds.wallets;
+    const legalSet = new Set(selectedLegalIds);
+    return dds.wallets.filter(
+      (wallet) =>
+        wallet.legalEntityId != null && legalSet.has(wallet.legalEntityId),
+    );
+  }, [dds.wallets, selectedLegalIds]);
 
   const opiu = useOpiuDashboard({
     dateFrom,
     dateTo,
+    selectedLegalIds: opiuLegalIds,
     enabled: tab === "opiu" && isPeriodValid,
   });
 
@@ -163,42 +244,59 @@ export function FinanceDashboardsPage() {
                 <MonthInput
                   label="Начальный месяц"
                   value={dateFrom}
-                  onChange={(value) => setDateFrom(monthStartFromIso(value))}
+                  onChange={(value) =>
+                    patchState({ dateFrom: monthStartFromIso(value) })
+                  }
                 />
                 <MonthInput
                   label="Конечный месяц"
                   value={dateTo}
-                  onChange={(value) => setDateTo(monthEndFromIso(value))}
+                  onChange={(value) =>
+                    patchState({ dateTo: monthEndFromIso(value) })
+                  }
                 />
                 {tab === "opiu" ? (
-                  <div className="grid gap-1">
-                    <span className="text-[11px] text-muted-foreground">
-                      Год
-                    </span>
-                    <div className="flex h-9 items-center gap-1 rounded-md border border-border bg-muted/20 p-1">
-                      {quickYears.map((year) => {
-                        const range = financeDashboardYearRange(year);
-                        const active =
-                          dateFrom === range.dateFrom &&
-                          dateTo === range.dateTo;
-                        return (
-                          <Button
-                            key={year}
-                            type="button"
-                            variant={active ? "secondary" : "ghost"}
-                            size="sm"
-                            className="h-7 px-2 text-xs"
-                            onClick={() => {
-                              setDateFrom(range.dateFrom);
-                              setDateTo(range.dateTo);
-                            }}
-                          >
-                            {year}
-                          </Button>
-                        );
-                      })}
+                  <>
+                    <div className="grid gap-1">
+                      <span className="text-[11px] text-muted-foreground">
+                        Год
+                      </span>
+                      <div className="flex h-9 items-center gap-1 rounded-md border border-border bg-muted/20 p-1">
+                        {quickYears.map((year) => {
+                          const range = financeDashboardYearRange(year);
+                          const active =
+                            dateFrom === range.dateFrom &&
+                            dateTo === range.dateTo;
+                          return (
+                            <Button
+                              key={year}
+                              type="button"
+                              variant={active ? "secondary" : "ghost"}
+                              size="sm"
+                              className="h-7 px-2 text-xs"
+                              onClick={() =>
+                                patchState({
+                                  dateFrom: range.dateFrom,
+                                  dateTo: range.dateTo,
+                                })
+                              }
+                            >
+                              {year}
+                            </Button>
+                          );
+                        })}
+                      </div>
                     </div>
-                  </div>
+                    {opiu.legalEntities.length > 1 ? (
+                      <DashboardMultiFilter
+                        label="Юрлицо"
+                        allLabel="Все юрлица"
+                        values={opiuLegalIds}
+                        options={opiu.legalEntities}
+                        onChange={(next) => patchState({ opiuLegalIds: next })}
+                      />
+                    ) : null}
+                  </>
                 ) : null}
               </>
             ) : (
@@ -210,8 +308,7 @@ export function FinanceDashboardsPage() {
                   value={periodValue}
                   onChange={(next) => {
                     if (!next) return;
-                    setDateFrom(next.start);
-                    setDateTo(next.end);
+                    patchState({ dateFrom: next.start, dateTo: next.end });
                   }}
                   aria-label="Период дашборда"
                   className="h-9 w-[240px]"
@@ -221,22 +318,31 @@ export function FinanceDashboardsPage() {
 
             {tab === "dds" ? (
               <>
-                <FilterSelect
+                <DashboardMultiFilter
                   label="Юрлицо"
-                  value={legalFilter}
-                  allValue={ALL_LEGAL}
                   allLabel="Все юрлица"
+                  values={selectedLegalIds}
                   options={dds.legalEntities}
-                  onChange={setLegalFilter}
+                  onChange={(next) => patchState({ selectedLegalIds: next })}
                 />
+                {dds.wallets.length > 0 ? (
+                  <DashboardMultiFilter
+                    label="Кошелёк"
+                    allLabel="Все кошельки"
+                    values={selectedWalletIds}
+                    options={visibleDdsWallets}
+                    onChange={(next) => patchState({ selectedWalletIds: next })}
+                  />
+                ) : null}
                 {dds.projects.length > 0 ? (
-                  <FilterSelect
+                  <DashboardMultiFilter
                     label="Проект"
-                    value={projectFilter}
-                    allValue={ALL_PROJECTS}
                     allLabel="Все проекты"
+                    values={selectedProjectIds}
                     options={dds.projects}
-                    onChange={setProjectFilter}
+                    onChange={(next) =>
+                      patchState({ selectedProjectIds: next })
+                    }
                   />
                 ) : null}
               </>
@@ -256,7 +362,9 @@ export function FinanceDashboardsPage() {
               <DdsDashboardContent
                 data={dds.data}
                 balanceView={balanceView}
-                onBalanceViewChange={setBalanceView}
+                onBalanceViewChange={(next) =>
+                  patchState({ balanceView: next })
+                }
                 isPeriodValid={isPeriodValid}
                 missingEntities={ddsMissing}
               />
@@ -265,14 +373,18 @@ export function FinanceDashboardsPage() {
           <TabsContent value="lus" className="mt-0">
             <LusDashboardStub
               projectFilter={lusProjectFilter}
-              onProjectFilterChange={setLusProjectFilter}
+              onProjectFilterChange={(next) =>
+                patchState({ lusProjectFilter: next })
+              }
             />
           </TabsContent>
           <TabsContent value="lus-historical" className="mt-0">
             <LusDashboardStub
               historical
               projectFilter={lusProjectFilter}
-              onProjectFilterChange={setLusProjectFilter}
+              onProjectFilterChange={(next) =>
+                patchState({ lusProjectFilter: next })
+              }
             />
           </TabsContent>
           <TabsContent value="opiu" className="mt-0">
@@ -326,50 +438,32 @@ function MonthInput({
   );
 }
 
-function FilterSelect({
+function DashboardMultiFilter({
   label,
-  value,
-  allValue,
   allLabel,
+  values,
   options,
   onChange,
 }: {
   label: string;
-  value: string;
-  allValue: string;
   allLabel: string;
+  values: readonly string[];
   options: Array<{ id: string; name: string }>;
-  onChange: (value: string) => void;
+  onChange: (values: string[]) => void;
 }) {
-  const selected =
-    value === allValue
-      ? allLabel
-      : (options.find((option) => option.id === value)?.name ?? allLabel);
-
   return (
     <div className="grid gap-1">
       <span className="text-[11px] text-muted-foreground">{label}</span>
-      <Select
-        value={value}
-        onValueChange={(next) => {
-          if (next == null) return;
-          onChange(String(next));
-        }}
-      >
-        <SelectTrigger className="h-9 w-[180px]" aria-label={label}>
-          <SelectValue>
-            <span className="truncate">{selected}</span>
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={allValue}>{allLabel}</SelectItem>
-          {options.map((option) => (
-            <SelectItem key={option.id} value={option.id}>
-              {option.name}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <DdsMultiFilterSelect
+        label={label}
+        allLabel={allLabel}
+        showLabelPrefix={false}
+        values={values}
+        options={options}
+        onChange={onChange}
+        className="w-[180px]"
+        triggerClassName="h-9"
+      />
     </div>
   );
 }

@@ -7,10 +7,13 @@ import type {
 
 export type OpiuViewer = { userId: string | null };
 
+export type OpiuLegalOption = { id: string; name: string };
+
 export type OpiuSlices = {
   acts: ProfitLossActSource[];
   entries: ProfitLossCashflowSource[];
   categories: ProfitLossCategorySource[];
+  legalEntities: OpiuLegalOption[];
   hasActs: boolean;
   hasOperations: boolean;
   hasArticles: boolean;
@@ -20,6 +23,7 @@ export const EMPTY_OPIU_SLICES: OpiuSlices = {
   acts: [],
   entries: [],
   categories: [],
+  legalEntities: [],
   hasActs: false,
   hasOperations: false,
   hasArticles: false,
@@ -30,6 +34,7 @@ type RpcSlices = {
   acts?: ProfitLossActSource[];
   entries?: ProfitLossCashflowSource[];
   categories?: ProfitLossCategorySource[];
+  legalEntities?: OpiuLegalOption[];
   meta?: {
     hasActs?: boolean;
     hasOperations?: boolean;
@@ -55,6 +60,7 @@ export async function fetchOpiuSlices(viewer: OpiuViewer): Promise<OpiuSlices> {
     acts: res?.acts ?? [],
     entries: res?.entries ?? [],
     categories: res?.categories ?? [],
+    legalEntities: res?.legalEntities ?? [],
     hasActs: res?.meta?.hasActs ?? false,
     hasOperations: res?.meta?.hasOperations ?? false,
     hasArticles: res?.meta?.hasArticles ?? false,

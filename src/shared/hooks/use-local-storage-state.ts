@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 function readStoredValue<T>(key: string, parse: (value: unknown) => T | null) {
   try {
@@ -24,6 +24,11 @@ export function useLocalStorageState<T>(
   parse: (value: unknown) => T | null,
   fallback: T,
 ) {
+  const latestRef = useRef({ parse, fallback });
+  useEffect(() => {
+    latestRef.current = { parse, fallback };
+  });
+
   const [entry, setEntry] = useState(() => ({
     key,
     value: readStoredValue(key, parse) ?? fallback,
@@ -36,9 +41,18 @@ export function useLocalStorageState<T>(
   }
 
   const setValue = useCallback(
-    (value: T) => {
-      setEntry({ key, value });
-      writeStoredValue(key, value);
+    (next: T | ((prev: T) => T)) => {
+      setEntry((prev) => {
+        const base =
+          prev.key === key
+            ? prev.value
+            : (readStoredValue(key, latestRef.current.parse) ??
+              latestRef.current.fallback);
+        const value =
+          typeof next === "function" ? (next as (prev: T) => T)(base) : next;
+        writeStoredValue(key, value);
+        return { key, value };
+      });
     },
     [key],
   );

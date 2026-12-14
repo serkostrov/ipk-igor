@@ -162,18 +162,18 @@ export type DdsCorrectionRecord = {
 /** A record removed by a server-side cascade. */
 export type DdsDeletedRecord = { id: string; entityId: string };
 
-/** Filter the register query; every field is optional (null = no constraint). */
+/** Filter the register query; empty arrays / null = no constraint. */
 export type DdsRegistryFilter = {
   dateFrom: string | null;
   dateTo: string | null;
-  walletId: string | null;
-  articleId: string | null;
-  legalId: string | null;
-  projectId: string | null;
-  movement: Exclude<DdsMovement, null> | null;
-  statusId: string | null;
-  safeId: string | null;
-  counterpartyId: string | null;
+  walletIds: string[];
+  articleIds: string[];
+  legalIds: string[];
+  projectIds: string[];
+  movements: Exclude<DdsMovement, null>[];
+  statusIds: string[];
+  safeIds: string[];
+  counterpartyIds: string[];
   /** The range of «Сумма с НДС» (decimal strings, as typed). */
   amountWithVatFrom: string | null;
   amountWithVatTo: string | null;
@@ -297,14 +297,14 @@ export function blankDdsRegistryFilter(): DdsRegistryFilter {
   return {
     dateFrom: null,
     dateTo: null,
-    walletId: null,
-    articleId: null,
-    legalId: null,
-    projectId: null,
-    movement: null,
-    statusId: null,
-    safeId: null,
-    counterpartyId: null,
+    walletIds: [],
+    articleIds: [],
+    legalIds: [],
+    projectIds: [],
+    movements: [],
+    statusIds: [],
+    safeIds: [],
+    counterpartyIds: [],
     amountWithVatFrom: null,
     amountWithVatTo: null,
     search: null,
