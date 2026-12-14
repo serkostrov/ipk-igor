@@ -220,6 +220,11 @@ export function EntityPage({
   const [createHierarchySubgroupId, setCreateHierarchySubgroupId] = useState<
     string | null
   >(null);
+  /** Values of a copied record the create dialog opens with. */
+  const [createCopyValues, setCreateCopyValues] = useState<Record<
+    string,
+    string
+  > | null>(null);
   const [timelineSettingsOpen, setTimelineSettingsOpen] = useState(false);
   const [editingRecord, setEditingRecord] = useState<EntityRecord | null>(null);
   /** What a view that asked for the edit runs once the dialog has saved. */
@@ -457,6 +462,15 @@ export function EntityPage({
     });
   }
 
+  /** «Копировать»: the create form, prefilled; saved only by the dialog. */
+  function createFromCopy(values: Record<string, string>) {
+    setEditingRecord(null);
+    setCreateHierarchyGroupId(null);
+    setCreateHierarchySubgroupId(null);
+    setCreateCopyValues(values);
+    setCreateOpen(true);
+  }
+
   /** «Исправить»: the same form, prefilled with the record; its save stands
    * in for the record instead of overwriting it. */
   function correctRecordById(recordId: string) {
@@ -605,6 +619,7 @@ export function EntityPage({
             entity={currentEntity}
             onEditRecord={canEditRecords ? editRecordById : undefined}
             onCorrectRecord={canOpenRecord ? correctRecordById : undefined}
+            onCopyRecord={canCreateRecord ? createFromCopy : undefined}
           />
         );
       }
@@ -766,12 +781,14 @@ export function EntityPage({
             if (!open) {
               setCreateHierarchyGroupId(null);
               setCreateHierarchySubgroupId(null);
+              setCreateCopyValues(null);
             }
           }}
           entity={currentEntity}
           requireAccountPassword={isUsersEntity}
           submitLabel={isUsersEntity ? "Создать аккаунт" : undefined}
           presetValues={{
+            ...createCopyValues,
             ...(isUsersEntity
               ? { [SYSTEM_USERS_FIELD_ROLE_ID]: ROLE_EMPLOYEE_ID }
               : {}),

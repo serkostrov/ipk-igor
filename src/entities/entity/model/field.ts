@@ -145,6 +145,11 @@ export function isEntityComputedFieldType(type: EntityFieldType) {
   );
 }
 
+/** Field numbered by the database: read-only, never in forms or copies. */
+export function isEntityAutoNumberField(field: { autoNumber?: boolean }) {
+  return field.autoNumber === true;
+}
+
 /** Computed types that may offer a manual fallback when auto is empty. */
 export function canEntityFieldAllowManualInput(type: EntityFieldType) {
   return isEntityComputedFieldType(type);

@@ -554,6 +554,11 @@ export type EntityField = {
    * value in `record.values`.
    */
   allowManualInput?: boolean;
+  /**
+   * Text field numbered by the database (`entity_record_numbering`): the
+   * value is given on insert and never changes, so forms and copies skip it.
+   */
+  autoNumber?: boolean;
   /** Value prefilled for new records. */
   defaultValue?: EntityFieldDefaultValue;
   /** `relation` fields: which target records can be chosen. */
