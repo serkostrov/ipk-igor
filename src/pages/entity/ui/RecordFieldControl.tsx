@@ -69,6 +69,10 @@ import {
 } from "@/entities/entity";
 import { extractIsoDate } from "@/shared/lib/business-days";
 import { TemplateFieldInput } from "@/features/manage-automations/ui/TemplateFieldInput";
+import {
+  applyPaymentRequestRelationCascade,
+  isPaymentRequestRelationCascadeField,
+} from "@/features/hardcode/payment-requests/model/relation-cascade";
 import { joinDatetime, splitDatetime } from "@/shared/lib/format-date";
 import { DependenciesFieldControl } from "./DependenciesFieldControl";
 import { FileFieldControl } from "./FileFieldControl";
@@ -663,6 +667,10 @@ export function RecordFieldControl({
     );
     const hasAutofillMappings =
       collectRelationAutofillMappings(entity, field).length > 0;
+    const needsRelationCascade = isPaymentRequestRelationCascadeField(
+      entity,
+      field,
+    );
     const showAutofill =
       onApplyValues != null &&
       !relationParentEmpty &&
@@ -691,15 +699,30 @@ export function RecordFieldControl({
       });
     }
 
+    async function fillRelatedChain(
+      valuesForAutofill: Record<string, string>,
+    ): Promise<Record<string, string>> {
+      let next = valuesForAutofill;
+      if (hasAutofillMappings && belongingTarget) {
+        const autofilled = await fillFromRelated(next);
+        if (autofilled) next = autofilled;
+      }
+      if (needsRelationCascade) {
+        next = await applyPaymentRequestRelationCascade({
+          entity,
+          field,
+          values: next,
+          entities,
+        });
+      }
+      return next;
+    }
+
     async function handleRelationAutofill() {
       if (!onApplyValues || !belongingTarget || autofillBusy) return;
       setAutofillBusy(true);
       try {
-        const next = await fillFromRelated(stringValues);
-        if (!next) {
-          toast.error("Не удалось загрузить связанную запись");
-          return;
-        }
+        const next = await fillRelatedChain(stringValues);
         onApplyValues(next);
       } catch {
         toast.error("Не удалось автозаполнить из связи");
@@ -709,8 +732,12 @@ export function RecordFieldControl({
     }
 
     async function handleRelationChange(nextValue: string) {
-      // No batch writer / no mappings — plain single-field update.
-      if (!onApplyValues || !hasAutofillMappings || relationParentEmpty) {
+      // No batch writer / nothing to cascade — plain single-field update.
+      if (
+        !onApplyValues ||
+        relationParentEmpty ||
+        (!hasAutofillMappings && !needsRelationCascade)
+      ) {
         onChange(nextValue);
         return;
       }
@@ -723,19 +750,14 @@ export function RecordFieldControl({
         entities,
       );
       const relatedId = getRelationAutofillSourceRecordId(field, base);
-      if (!relatedId || !belongingTarget) {
+      if (!relatedId) {
         onChange(nextValue);
         return;
       }
 
       setAutofillBusy(true);
       try {
-        const filled = await fillFromRelated(base);
-        if (!filled) {
-          onChange(nextValue);
-          return;
-        }
-        onApplyValues(filled);
+        onApplyValues(await fillRelatedChain(base));
       } catch {
         onChange(nextValue);
       } finally {

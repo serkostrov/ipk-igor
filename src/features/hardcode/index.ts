@@ -1,4 +1,8 @@
 export { getPaymentRequestDraftSummary } from "./payment-requests/model/draft-summary";
+export {
+  applyPaymentRequestRelationCascade,
+  isPaymentRequestRelationCascadeField,
+} from "./payment-requests/model/relation-cascade";
 export { isDdsOperationsEntity } from "./dds/match";
 export { PaymentPlanLinkSection } from "./payment-calendar/ui/PaymentPlanLinkSection";
 export type { ReceiptDraft } from "./payment-calendar/ui/PaymentCalendarPage";
