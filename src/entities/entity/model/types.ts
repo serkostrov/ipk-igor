@@ -33,6 +33,7 @@ export {
   entityRelationIncludesId,
   asEntityDaysCountField,
   formatEntityDaysCountDisplay,
+  formatEntityDecimalInputValue,
   formatEntityDecimalTotal,
   formatEntityFieldFilesSummary,
   formatEntityNumberDisplay,

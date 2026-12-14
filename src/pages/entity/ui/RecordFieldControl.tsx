@@ -7,7 +7,7 @@ import { Switch } from "@/shared/ui/switch";
 import { RichTextEditor } from "@/shared/ui/rich-text-editor";
 import { TimePicker } from "@/shared/ui/time-picker";
 import { Loader2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, useCurrentRole } from "@/entities/access";
@@ -50,6 +50,7 @@ import {
   useTkpGipExtrasResolver,
   useTkpGipLeadContext,
   entityNumberInputPlaceholder,
+  formatEntityDecimalInputValue,
   getEntityFieldFractionDigits,
   normalizeEntityDecimalInput,
   normalizeEntityPhoneValue,
@@ -79,6 +80,96 @@ import { FileFieldControl } from "./FileFieldControl";
 
 /** Stable loading fallback for the async host-record values. */
 const EMPTY_HOST_VALUES: Record<string, string> = {};
+
+function FormattedNumberInput({
+  id,
+  value,
+  decimals,
+  unit,
+  unitPadCh,
+  placeholder,
+  maxValue,
+  onChange,
+}: {
+  id: string;
+  value: string;
+  decimals: number;
+  unit: string | null;
+  unitPadCh: number;
+  placeholder: string;
+  maxValue: number | null;
+  onChange: (value: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [focused, setFocused] = useState(false);
+
+  const displayValue = formatEntityDecimalInputValue(value, decimals, {
+    padDecimals: !focused && Boolean(unit) && decimals > 0,
+  });
+
+  return (
+    <div className="relative">
+      <Input
+        ref={inputRef}
+        id={id}
+        type="text"
+        inputMode="decimal"
+        value={displayValue}
+        placeholder={placeholder}
+        style={unit ? { paddingRight: `${unitPadCh}ch` } : undefined}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onChange={(event) => {
+          const el = event.currentTarget;
+          const rawNext = event.target.value;
+          const caret = el.selectionStart ?? rawNext.length;
+          // Count non-space characters left of the caret to keep caret stable across space re-grouping.
+          const nonSpacesBefore = rawNext
+            .slice(0, caret)
+            .replace(/\s/g, "").length;
+
+          const clamped = clampNumberInputToRestrictionMax(
+            normalizeEntityDecimalInput(rawNext, decimals),
+            maxValue,
+            decimals,
+          );
+          onChange(clamped);
+
+          const formattedNext = formatEntityDecimalInputValue(
+            clamped,
+            decimals,
+          );
+          let seen = 0;
+          let nextCaret = formattedNext.length;
+          for (let i = 0; i < formattedNext.length; i += 1) {
+            if (seen >= nonSpacesBefore) {
+              nextCaret = i;
+              break;
+            }
+            if (formattedNext[i] !== " ") seen += 1;
+          }
+          requestAnimationFrame(() => {
+            if (
+              inputRef.current &&
+              document.activeElement === inputRef.current
+            ) {
+              inputRef.current.setSelectionRange(nextCaret, nextCaret);
+            }
+          });
+        }}
+      />
+      {unit ? (
+        <span
+          className="pointer-events-none absolute top-1/2 right-3 max-w-[45%] -translate-y-1/2 truncate text-sm text-muted-foreground"
+          title={unit}
+          aria-hidden
+        >
+          {unit}
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * Where a computed value comes from — shown next to the field title.
@@ -1069,38 +1160,20 @@ export function RecordFieldControl({
     return (
       <div className="flex flex-col gap-2">
         {labelNode}
-        <div className="relative">
-          <Input
-            id={id}
-            type="text"
-            inputMode="decimal"
-            value={value}
-            placeholder={
-              emptyNumberPlaceholder
-                ? hint
-                : hint || entityNumberInputPlaceholder(field.decimals)
-            }
-            style={unit ? { paddingRight: `${unitPadCh}ch` } : undefined}
-            onChange={(event) =>
-              onChange(
-                clampNumberInputToRestrictionMax(
-                  normalizeEntityDecimalInput(event.target.value, decimals),
-                  maxValue,
-                  decimals,
-                ),
-              )
-            }
-          />
-          {unit ? (
-            <span
-              className="pointer-events-none absolute top-1/2 right-3 max-w-[45%] -translate-y-1/2 truncate text-sm text-muted-foreground"
-              title={unit}
-              aria-hidden
-            >
-              {unit}
-            </span>
-          ) : null}
-        </div>
+        <FormattedNumberInput
+          id={id}
+          value={value}
+          decimals={decimals}
+          unit={unit}
+          unitPadCh={unitPadCh}
+          placeholder={
+            emptyNumberPlaceholder
+              ? hint
+              : hint || entityNumberInputPlaceholder(field.decimals)
+          }
+          maxValue={maxValue}
+          onChange={onChange}
+        />
       </div>
     );
   }

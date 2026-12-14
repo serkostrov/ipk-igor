@@ -103,6 +103,7 @@ export {
   getEntityFieldGroupName,
   getEntityFieldTabId,
   entityFieldInputType,
+  formatEntityDecimalInputValue,
   formatEntityDecimalTotal,
   formatEntityNumberDisplay,
   formatEntityNumberSumDisplay,
