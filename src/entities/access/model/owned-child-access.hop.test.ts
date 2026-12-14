@@ -144,6 +144,54 @@ function main() {
     "explicit child field matrix is preserved",
   );
 
+  // Menu-linked child (Подзадачи as its own menu item) is first-class ACL.
+  const menuLinked = new Set([childId]);
+  assert(
+    canEntity(role, childId, "read", entities) === true,
+    "precondition: inherited read without menu promotion",
+  );
+  const promotedAccess = getEntityAccess(
+    role.permissions,
+    childId,
+    entities,
+    menuLinked,
+  );
+  assert(
+    promotedAccess == null,
+    "menu-promoted child without its own matrix row is not inherited",
+  );
+  const promotedWithRow = getEntityAccess(
+    {
+      ...role.permissions,
+      entities: [
+        parentRow!,
+        {
+          ...createEmptyEntityAccess(childId),
+          read: true,
+          create: false,
+          update: true,
+          delete: false,
+          scope: "own",
+          fields: "*",
+          tabs: "*",
+        },
+      ],
+    },
+    childId,
+    entities,
+    menuLinked,
+  );
+  assert(promotedWithRow?.read === true, "menu-promoted read from own row");
+  assert(promotedWithRow?.update === true, "menu-promoted update from own row");
+  assert(
+    promotedWithRow?.create === false,
+    "menu-promoted create stays false on own row (not parent create)",
+  );
+  assert(
+    promotedWithRow?.scope === "own",
+    "menu-promoted scope is independent of parent",
+  );
+
   console.log("owned-child-access: ok");
 }
 
