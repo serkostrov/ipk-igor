@@ -174,7 +174,11 @@ export async function collectRecordLegalEntityIds(
 /**
  * Role «вижу только» юрлица: empty allowedIds → no restriction.
  * Entities without a path to Юрлица stay visible.
- * Linked records must intersect allowedIds.
+ * Records already linked to a юрлицо must intersect allowedIds.
+ * Unassigned (empty) юрлицо stays visible — otherwise drafts (лиды
+ * «Черновик» without юрлицо) disappear for managers who have the
+ * restriction, even though Role Editor says it applies only to records
+ * linked to a legal entity.
  */
 export async function recordMatchesLegalEntityScope(
   entity: Entity,
@@ -196,7 +200,8 @@ export async function recordMatchesLegalEntityScope(
     legalEntitiesEntity.id,
     entities,
   );
-  if (linked.length === 0) return false;
+  // Not linked yet — restriction does not apply (create/draft funnel).
+  if (linked.length === 0) return true;
   const allowed = new Set(allowedLegalEntityIds);
   return linked.some((id) => allowed.has(id));
 }

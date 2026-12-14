@@ -277,14 +277,14 @@ async function main() {
     "CIPK/SAPR role must see SAPR lead",
   );
   assert(
-    !(await recordMatchesLegalEntityScope(
+    await recordMatchesLegalEntityScope(
       leads,
       emptyLead,
       allowed,
       legal,
       entities,
-    )),
-    "empty юрлицо must be hidden when scope is on",
+    ),
+    "empty юрлицо stays visible when scope is on (draft / not assigned yet)",
   );
 
   const projectLinked = await collectRecordLegalEntityIds(
