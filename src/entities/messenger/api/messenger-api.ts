@@ -43,6 +43,26 @@ async function countUnreadForChat(
   return count ?? 0;
 }
 
+type ChatPreviewRow = {
+  chat_id: string;
+  last_message_at: string | null;
+  last_message_preview: string | null;
+  last_message_has_attachment: boolean;
+};
+
+/** Latest message of each chat as the current user sees it. */
+async function fetchChatPreviews(
+  chatIds: string[],
+): Promise<Map<string, ChatPreviewRow>> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("messenger_chat_previews", {
+    p_chat_ids: chatIds,
+  });
+  if (error) throw error;
+  const rows = (data ?? []) as ChatPreviewRow[];
+  return new Map(rows.map((row) => [row.chat_id, row]));
+}
+
 export async function fetchMessengerChats(
   authUserId: string,
 ): Promise<MessengerChat[]> {
@@ -85,12 +105,22 @@ export async function fetchMessengerChats(
   }
 
   const myByChat = new Map(myMembers.map((m) => [m.chatId, m]));
+  const previews = await fetchChatPreviews(chatIds);
   const chats: MessengerChat[] = [];
 
   for (const row of chatRows ?? []) {
-    const raw = row as Record<string, unknown>;
-    const mine = myByChat.get(String(raw.id));
+    const mine = myByChat.get(String((row as { id: string }).id));
     if (!mine) continue;
+    const preview = previews.get(mine.chatId);
+    // The stored last_message_* is shared by all members and goes stale after
+    // edits and deletions: show the latest message this user can see instead.
+    const raw: Record<string, unknown> = {
+      ...(row as Record<string, unknown>),
+      last_message_at: preview?.last_message_at ?? null,
+      last_message_preview: preview?.last_message_preview ?? null,
+      last_message_has_attachment:
+        preview?.last_message_has_attachment ?? false,
+    };
     const unreadCount = await countUnreadForChat(
       mine.chatId,
       mine.lastReadAt,
