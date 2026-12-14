@@ -104,7 +104,7 @@ function navItemClass({
   isActive: boolean;
 }) {
   return cn(
-    "h-auto w-full min-w-0 shrink transition-colors duration-150",
+    "h-auto w-full min-w-0 shrink-0 transition-colors duration-150",
     "aria-expanded:bg-transparent aria-expanded:text-sidebar-foreground/70",
     "aria-expanded:hover:bg-sidebar-accent/70 aria-expanded:hover:text-sidebar-foreground",
     collapsed
@@ -757,7 +757,7 @@ export function Sidebar({
     >
       <div
         className={cn(
-          "flex border-b border-sidebar-border p-3",
+          "flex shrink-0 overflow-hidden border-b border-sidebar-border p-3",
           collapsed ? "flex-col items-center gap-2" : "items-center gap-2",
         )}
       >
@@ -817,7 +817,7 @@ export function Sidebar({
         onOpenTask={onOpenTask}
       />
 
-      <div className="border-t border-sidebar-border p-2">
+      <div className="shrink-0 border-t border-sidebar-border p-2">
         {collapsed ? (
           <div className="flex flex-col items-center gap-1">
             <NotificationBell
