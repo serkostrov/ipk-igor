@@ -177,6 +177,22 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
       .sort((a, b) => a.label.localeCompare(b.label, "ru"));
   }, [articleEntityId, articleNameLeaf, articleParentLeaf]);
 
+  // All article records (children included) for the «Поступление → в расход»
+  // slot: it matches the operation's own article, no kind inheritance.
+  const allArticlesValue = useAsyncValue(async () => {
+    if (!articleEntityId) return [] as Array<{ id: string; label: string }>;
+    const records = await fetchEntityRecordsForEntity(articleEntityId);
+    return records
+      .map((r) => ({
+        id: r.id,
+        label:
+          (articleNameLeaf
+            ? String(r.values[articleNameLeaf] ?? "").trim()
+            : "") || r.id,
+      }))
+      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+  }, [articleEntityId, articleNameLeaf]);
+
   const save = async () => {
     if (!draft) return;
     setSaving(true);
@@ -207,6 +223,12 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
   const toggleArticleKind = (kind: keyof DdsArticleKinds, id: string) => {
     patchArticles({
       kinds: { ...articleKinds, [kind]: toggleIn(articleKinds[kind], id) },
+    });
+  };
+  const incomeToExpenseIds = draft.articles.incomeToExpenseArticleIds ?? [];
+  const toggleIncomeToExpense = (id: string) => {
+    patchArticles({
+      incomeToExpenseArticleIds: toggleIn(incomeToExpenseIds, id),
     });
   };
   const patchWallets = (patch: Partial<DdsSettings["wallets"]>) =>
@@ -607,6 +629,17 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
           }
           hasEntity={!!draft.articles.entityId}
           onToggle={toggleArticleKind}
+        />
+        <IncomeToExpenseEditor
+          articles={
+            allArticlesValue.status === "ready" ? allArticlesValue.value : []
+          }
+          selected={incomeToExpenseIds}
+          loading={
+            !!draft.articles.entityId && allArticlesValue.status !== "ready"
+          }
+          hasEntity={!!draft.articles.entityId}
+          onToggle={toggleIncomeToExpense}
         />
       </Section>
 
@@ -1255,6 +1288,56 @@ function EntitySelect({
         ))}
       </SelectContent>
     </Select>
+  );
+}
+
+/** Toggle-chip editor for the «Поступление → в расход» slot: the article
+ *  records whose «Поступление» operations the report counts as an expense
+ *  correction (a negative amount in «Расходы», reducing the expense total).
+ *  Any article record — the slot matches the operation's own article, no
+ *  kind inheritance. */
+function IncomeToExpenseEditor({
+  articles,
+  selected,
+  loading,
+  hasEntity,
+  onToggle,
+}: {
+  articles: Array<{ id: string; label: string }>;
+  selected: readonly string[];
+  loading: boolean;
+  hasEntity: boolean;
+  onToggle: (id: string) => void;
+}) {
+  if (!hasEntity) return null;
+  return (
+    <div className="grid gap-2 sm:col-span-2 xl:col-span-3">
+      <span className="text-[11px] text-muted-foreground">
+        Поступление → в расход — статьи, чьи операции «Поступление» уменьшают
+        расход вместо прихода
+      </span>
+      {loading ? (
+        <span className="text-[11px] text-muted-foreground">
+          Загрузка статей…
+        </span>
+      ) : articles.length === 0 ? (
+        <span className="text-[11px] text-muted-foreground">
+          Нет статей — проверьте поле «Название».
+        </span>
+      ) : (
+        <div className="flex flex-wrap gap-1.5">
+          {articles.map((article) => (
+            <Chip
+              key={article.id}
+              active={selected.includes(article.id)}
+              onClick={() => onToggle(article.id)}
+            >
+              {article.label}
+            </Chip>
+          ))}
+        </div>
+      )}
+    </div>
   );
 }
 

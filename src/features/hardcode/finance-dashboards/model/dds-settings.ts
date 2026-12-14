@@ -203,6 +203,12 @@ export type DdsArticlesConfig = {
    * it — smaller first, the articles without a value last, by name inside.
    */
   sort?: DdsFieldRef;
+  /**
+   * Article record ids whose «Поступление» operations the report treats as an
+   * expense correction: they stand in «Расходы» with a negative amount and
+   * reduce the expense total instead of counting as income.
+   */
+  incomeToExpenseArticleIds?: string[];
 };
 
 /**
