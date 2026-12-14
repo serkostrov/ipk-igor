@@ -101,6 +101,9 @@ function entryAmountDelta(
   return 0;
 }
 
+const entryDeltaPositive = (delta: number) => delta > 0;
+const entryDeltaNegative = (delta: number) => delta < 0;
+
 function categoryMatchesBalanceView(
   category: DashboardCategory | null | undefined,
   view: DashboardBalanceView | undefined,
@@ -273,6 +276,7 @@ export function buildFinanceDashboardData(
   });
 
   const netAmountByRoot = new Map<string, number>();
+  const entriesByRoot = new Map<string, Array<{ id: string; delta: number }>>();
   const monthlyByKey = new Map<string, FinanceDashboardPeriodPoint>();
   const monthlyNetAmountByRoot = new Map<string, Map<string, number>>();
   for (const month of monthKeys(input.dateFrom, input.dateTo)) {
@@ -295,6 +299,9 @@ export function buildFinanceDashboardData(
     const rootCategoryId = getRootCategoryId(entry.category_id);
     const delta = entryAmountDelta(entry, entry.movement);
     addToMap(netAmountByRoot, rootCategoryId, delta);
+    const rootEntries = entriesByRoot.get(rootCategoryId);
+    if (rootEntries) rootEntries.push({ id: entry.id, delta });
+    else entriesByRoot.set(rootCategoryId, [{ id: entry.id, delta }]);
     const monthNet = monthlyNetAmountByRoot.get(entry.entry_date.slice(0, 7));
     if (monthNet) addToMap(monthNet, rootCategoryId, delta);
 
@@ -352,6 +359,7 @@ export function buildFinanceDashboardData(
   const buildStructure = (
     map: Map<string, number>,
     palette: readonly string[],
+    countsAgainst: (delta: number) => boolean,
   ): FinanceDashboardStructureItem[] => {
     const total = Array.from(map.values()).reduce(
       (sum, amount) => sum + amount,
@@ -359,13 +367,22 @@ export function buildFinanceDashboardData(
     );
     return Array.from(map.entries())
       .sort((a, b) => b[1] - a[1])
-      .map(([categoryId, amount], index) => ({
-        id: categoryId,
-        name: categoryLabel(categoryId),
-        amount,
-        percent: total > 0 ? (amount / total) * 100 : 0,
-        color: palette[index % palette.length]!,
-      }));
+      .map(([categoryId, amount], index) => {
+        // The figure is the net of the root's operations; the ones counted
+        // against it are shown with a minus in the drill-down list.
+        const rootEntries = entriesByRoot.get(categoryId) ?? [];
+        return {
+          id: categoryId,
+          name: categoryLabel(categoryId),
+          amount,
+          percent: total > 0 ? (amount / total) * 100 : 0,
+          color: palette[index % palette.length]!,
+          recordIds: rootEntries.map((entry) => entry.id),
+          negativeIds: rootEntries
+            .filter((entry) => countsAgainst(entry.delta))
+            .map((entry) => entry.id),
+        };
+      });
   };
 
   // Opening / closing: starting balances + cumulative ops (no server anchors).
@@ -666,8 +683,16 @@ export function buildFinanceDashboardData(
       { name: "Расход", amount: outflows, fill: "#dc2626" },
     ],
     monthly: Array.from(monthlyByKey.values()),
-    receiptsStructure: buildStructure(receiptsByRoot, RECEIPT_STRUCTURE_COLORS),
-    outflowsStructure: buildStructure(outflowsByRoot, OUTFLOW_STRUCTURE_COLORS),
+    receiptsStructure: buildStructure(
+      receiptsByRoot,
+      RECEIPT_STRUCTURE_COLORS,
+      entryDeltaNegative,
+    ),
+    outflowsStructure: buildStructure(
+      outflowsByRoot,
+      OUTFLOW_STRUCTURE_COLORS,
+      entryDeltaPositive,
+    ),
     dailyCashGap,
     forecast: {
       factTotal: forecastDetails.reduce(
