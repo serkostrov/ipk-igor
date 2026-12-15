@@ -216,6 +216,12 @@ function cellOf(
   return { value: value == null ? null : sign * value, ids };
 }
 
+const ACTIVITY_CHILD_TONES: ReadonlySet<DdsReportRowTone> = new Set([
+  "income",
+  "expense",
+  "article",
+]);
+
 /** The rows that are not under a collapsed one. */
 export function visibleDdsReportRows(
   rows: readonly DdsReportRow[],
@@ -224,10 +230,22 @@ export function visibleDdsReportRows(
   const visible: DdsReportRow[] = [];
   // Depth from which the rows are hidden; null when nothing is collapsed.
   let hiddenFrom: number | null = null;
+  // Activity headers share depth 0 with their «Поступления» / «Расходы» sections,
+  // so collapsing an activity hides its child sections and articles explicitly.
+  let activityCollapsed = false;
   for (const row of rows) {
+    if (activityCollapsed) {
+      if (ACTIVITY_CHILD_TONES.has(row.tone)) continue;
+      activityCollapsed = false;
+    }
     if (hiddenFrom != null && row.depth >= hiddenFrom) continue;
     visible.push(row);
-    hiddenFrom = row.expandable && isCollapsed(row) ? row.depth + 1 : null;
+    if (row.tone === "activity" && row.expandable && isCollapsed(row)) {
+      activityCollapsed = true;
+      hiddenFrom = null;
+    } else {
+      hiddenFrom = row.expandable && isCollapsed(row) ? row.depth + 1 : null;
+    }
   }
   return visible;
 }
@@ -507,6 +525,7 @@ export function buildDdsReportRows(input: {
           movement === "Поступление" ? "income" : "expense",
           {
             strong: true,
+            expandable: true,
             sign: movement === "Выбытие" ? -1 : 1,
           },
         ),
