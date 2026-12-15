@@ -335,6 +335,12 @@ export type DdsWalletBalance = {
   /** Per wallet part; a part without a figure starts from zero. */
   parts: Partial<Record<WalletPart, DdsWalletPartBalance>>;
   /**
+   * The wallet's own turnover: its operations, each once by its own side —
+   * no part mirroring or inversion. The row by the wallet's name shows these;
+   * older servers without the field keep the own-cash part sum.
+   */
+  totals?: { income: number; expense: number };
+  /**
    * The safes of the wallet — a breakdown of its р/с; what р/с holds outside
    * them is the difference. Empty when the wallet has no safes.
    */
