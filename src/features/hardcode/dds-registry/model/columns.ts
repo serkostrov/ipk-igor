@@ -45,6 +45,7 @@ type DdsRegisterColumn = {
 /** In the order the table shows them; the cells follow the same order. */
 const REGISTER_COLUMNS: readonly DdsRegisterColumn[] = [
   { key: "date", header: "Дата", min: DATE_COLUMN_WIDTH, size: "fixed" },
+  { key: "number", header: "Номер", when: "number", min: 84, size: "fixed" },
   { key: "amountWithVat", header: "Сумма с НДС", min: 104, size: "fixed" },
   { key: "vat", header: "НДС", min: 88, size: "fixed" },
   { key: "amountWithoutVat", header: "Без НДС", min: 92, size: "fixed" },

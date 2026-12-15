@@ -140,6 +140,11 @@ export function RegistryRowCells({
           </span>
         </span>
       </TableCell>
+      {columns.number ? (
+        <TableCell className={cn(TEXT_CELL_CLASS, "tabular-nums")}>
+          {row.number ?? "—"}
+        </TableCell>
+      ) : null}
       <TableCell
         className={cn(
           CELL_CLASS,
