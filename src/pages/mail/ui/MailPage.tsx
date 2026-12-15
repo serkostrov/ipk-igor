@@ -83,13 +83,26 @@ export function MailPage({
       syncingRef.current = true;
       setSyncingId(accountId);
       try {
-        await syncMailAccount(accountId);
+        const result = await syncMailAccount(accountId);
+        if (!options?.silent) {
+          if (result.saved > 0) {
+            toast.success(
+              result.saved === 1
+                ? "Синхронизировано 1 письмо"
+                : `Синхронизировано писем: ${result.saved}`,
+            );
+          } else {
+            toast.info("Новых писем нет");
+          }
+        }
       } catch (reason: unknown) {
         const text =
           reason instanceof Error ? reason.message : "Синхронизация не удалась";
         if (!options?.silent && !isSoftSyncError(text)) {
           toast.error(
-            /connection not available|Unexpected close/i.test(text)
+            /connection not available|Unexpected close|оборвал соединение/i.test(
+              text,
+            )
               ? "Почтовый сервер оборвал соединение. Нажмите «Обновить» ещё раз"
               : text,
           );

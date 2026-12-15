@@ -678,72 +678,98 @@ async function openImapCached(secret: MailSecret): Promise<ImapClient> {
   return client;
 }
 
-/** Ставит курсор на конец ящика без скачивания/парсинга тел. */
-async function seedMailboxCursor(
-  secret: MailSecret,
-  boxPath: string,
-  cursor: SyncCursor,
-): Promise<void> {
-  let client: ImapClient | null = null;
-  let lock: ImapLock | null = null;
-  try {
-    client = await openImapCached(secret);
-    lock = await client.getMailboxLock(boxPath);
-    const validity = asUidValidity(client.mailbox?.uidValidity);
-    const exists = Number(client.mailbox?.exists ?? 0);
-    if (exists <= 0) {
-      cursor.imap![boxPath] = { uidValidity: validity, lastUid: 0 };
-      return;
-    }
-    let maxUid = 0;
-    for await (const item of client.fetch(String(exists), { uid: true })) {
-      maxUid = Math.max(maxUid, asUid(item.uid));
-    }
-    cursor.imap![boxPath] = { uidValidity: validity, lastUid: maxUid };
-  } finally {
-    releaseImap(client, lock);
-  }
-}
-
-async function pullNewUids(
+/**
+ * Одна папка в уже открытой IMAP-сессии.
+ * catchUp — подтянуть хвост (после seed-only курсора CRM пустой).
+ * иначе — только UID > lastUid через SEARCH (без зависания на пустом FETCH).
+ */
+async function pullMailboxOnClient(
   account: AccountRow,
-  secret: MailSecret,
+  client: ImapClient,
   box: { path: string; folder: MailFolder },
   cursor: SyncCursor,
   perBox: number,
   simpleParser: MailParserFn,
+  catchUp: boolean,
 ): Promise<NormalizedMessage[]> {
-  let client: ImapClient | null = null;
   let lock: ImapLock | null = null;
   const messages: NormalizedMessage[] = [];
-  const previous = cursor.imap?.[box.path];
   try {
-    client = await openImapCached(secret);
     lock = await client.getMailboxLock(box.path);
     const validity = asUidValidity(client.mailbox?.uidValidity);
+    const exists = Number(client.mailbox?.exists ?? 0);
+    const previous = cursor.imap?.[box.path];
     const previousValidity = asUidValidity(previous?.uidValidity);
     let lastUid =
       previous && previousValidity === validity && previousValidity > 0
         ? asUid(previous.lastUid)
         : 0;
 
-    // Нет курсора — только seed, историю не парсим.
-    if (lastUid <= 0) {
-      const exists = Number(client.mailbox?.exists ?? 0);
-      if (exists > 0) {
+    const needCatchUp = catchUp || lastUid <= 0;
+    let maxUid = lastUid;
+
+    if (exists <= 0) {
+      cursor.imap![box.path] = { uidValidity: validity, lastUid: 0 };
+      return messages;
+    }
+
+    if (needCatchUp) {
+      const startSeq = Math.max(1, exists - perBox + 1);
+      try {
+        for await (const item of client.fetch(`${startSeq}:${exists}`, {
+          source: true,
+          uid: true,
+          flags: true,
+        })) {
+          const uid = asUid(item.uid);
+          maxUid = Math.max(maxUid, uid);
+          try {
+            const normalized = await parseFetchedMail(
+              account,
+              box,
+              item,
+              simpleParser,
+            );
+            if (normalized) messages.push(normalized);
+          } catch {
+            /* битое письмо */
+          }
+        }
+      } catch (error) {
+        if (!isNoConnection(error)) throw error;
+        if (messages.length === 0) throw error;
+      }
+      if (maxUid <= 0) {
         for await (const item of client.fetch(String(exists), { uid: true })) {
-          lastUid = Math.max(lastUid, asUid(item.uid));
+          maxUid = Math.max(maxUid, asUid(item.uid));
         }
       }
+      cursor.imap![box.path] = {
+        uidValidity: validity,
+        lastUid: Math.max(maxUid, lastUid),
+      };
+      return messages;
+    }
+
+    // Инкремент: сначала SEARCH — Mail.ru часто зависает на FETCH lastUid+1:*.
+    const found = await client.search(
+      { uid: `${lastUid + 1}:*` },
+      { uid: true },
+    );
+    const newUids = (found ?? [])
+      .map((uid) => asUid(uid))
+      .filter((uid) => uid > lastUid)
+      .sort((a, b) => a - b);
+
+    if (newUids.length === 0) {
       cursor.imap![box.path] = { uidValidity: validity, lastUid };
       return messages;
     }
 
-    let maxUid = lastUid;
-    let fetched = 0;
+    const toFetch = newUids.slice(0, perBox);
     try {
       for await (const item of client.fetch(
-        `${lastUid + 1}:*`,
+        toFetch.join(","),
         { source: true, uid: true, flags: true },
         { uid: true },
       )) {
@@ -757,26 +783,29 @@ async function pullNewUids(
             item,
             simpleParser,
           );
-          if (normalized) {
-            messages.push(normalized);
-            fetched += 1;
-          }
+          if (normalized) messages.push(normalized);
         } catch {
-          /* битое письмо — пропускаем */
+          /* битое письмо */
         }
-        if (fetched >= perBox) break;
       }
     } catch (error) {
       if (!isNoConnection(error)) throw error;
+      if (messages.length === 0) throw error;
     }
 
+    // Курсор двигаем по найденным UID, даже если часть писем не распарсилась.
+    maxUid = Math.max(maxUid, toFetch[toFetch.length - 1] ?? lastUid);
     cursor.imap![box.path] = {
       uidValidity: validity,
       lastUid: Math.max(maxUid, lastUid),
     };
     return messages;
   } finally {
-    releaseImap(client, lock);
+    try {
+      lock?.release();
+    } catch {
+      /* Mail.ru часто бросает NoConnection на release */
+    }
   }
 }
 
@@ -784,6 +813,7 @@ async function pullImap(
   account: AccountRow,
   secret: MailSecret,
   limit: number,
+  catchUp = false,
 ): Promise<{ messages: NormalizedMessage[]; cursor: SyncCursor }> {
   const simpleParser = await loadSimpleParser();
   const cursor: SyncCursor = {
@@ -800,45 +830,55 @@ async function pullImap(
   const selected: { path: string; folder: MailFolder }[] = [
     { path: "INBOX", folder: "inbox" },
   ];
-  let listClient: ImapClient | null = null;
-  try {
-    listClient = await openImapCached(secret);
-    const boxes = await listClient.list();
-    const sent = boxes.find(
-      (box) => box.specialUse === "\\Sent" || /sent|отправлен/i.test(box.path),
-    );
-    if (sent) selected.push({ path: sent.path, folder: "sent" });
-  } catch (error) {
-    if (!isNoConnection(error)) throw error;
-  } finally {
-    releaseImap(listClient, null);
-  }
 
+  // Одна IMAP-сессия на весь sync — Mail.ru рвёт частые reconnect.
+  const client = await openImapCached(secret);
   const messages: NormalizedMessage[] = [];
-  const perBox = Math.max(5, Math.min(15, Math.floor(limit / selected.length)));
-  for (const box of selected) {
+  let softError: unknown = null;
+  let opened = 0;
+  try {
     try {
-      const previous = cursor.imap?.[box.path];
-      const lastUid = asUid(previous?.lastUid);
-      if (lastUid <= 0) {
-        await seedMailboxCursor(secret, box.path, cursor);
-        continue;
-      }
-      const batch = await pullNewUids(
-        account,
-        secret,
-        box,
-        cursor,
-        perBox,
-        simpleParser,
+      const boxes = await client.list();
+      const sent = boxes.find(
+        (box) =>
+          box.specialUse === "\\Sent" || /sent|отправлен/i.test(box.path),
       );
-      messages.push(...batch);
+      if (sent) selected.push({ path: sent.path, folder: "sent" });
     } catch (error) {
-      if (isNoConnection(error)) continue;
-      throw error;
+      if (!isNoConnection(error)) throw error;
+      softError = error;
     }
+
+    const perBox = Math.max(
+      5,
+      Math.min(20, Math.floor(limit / Math.max(1, selected.length))),
+    );
+    for (const box of selected) {
+      try {
+        const batch = await pullMailboxOnClient(
+          account,
+          client,
+          box,
+          cursor,
+          perBox,
+          simpleParser,
+          catchUp,
+        );
+        opened += 1;
+        messages.push(...batch);
+      } catch (error) {
+        if (isNoConnection(error)) {
+          softError = error;
+          continue;
+        }
+        throw error;
+      }
+    }
+  } finally {
+    releaseImap(client, null);
   }
 
+  if (opened === 0 && softError) throw softError;
   return { messages, cursor };
 }
 
@@ -1054,8 +1094,18 @@ export async function syncAccount(
   assertImapAccount(account);
   try {
     const secret = await readSecret(admin, account.id);
-    // Только новые UID после курсора. Историю / «хвост из 3» больше не парсим.
-    const pulled = await pullImap(account, secret, Math.min(limit, 15));
+    // Seed-only курсор оставлял CRM пустым — при 0 тредов догружаем хвост.
+    const { count } = await admin
+      .from("mail_threads")
+      .select("id", { count: "exact", head: true })
+      .eq("account_id", account.id);
+    const catchUp = (count ?? 0) === 0;
+    const pulled = await pullImap(
+      account,
+      secret,
+      Math.min(limit, catchUp ? 20 : 15),
+      catchUp,
+    );
     const saved = await saveMessages(admin, account, pulled.messages);
     if (pulled.messages.length > 0 && saved.length === 0) {
       throw new MailError("Письма скачаны, но не удалось сохранить в CRM");
