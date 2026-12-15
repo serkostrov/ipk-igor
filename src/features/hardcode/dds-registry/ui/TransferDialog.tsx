@@ -62,6 +62,8 @@ import { DialogField } from "./DialogField";
 
 const ISSUE_MESSAGE: Record<TransferDraftIssue, string> = {
   wallets: "Выберите два разных кошелька",
+  sameWalletSafes:
+    "Перевод внутри кошелька — выберите сейфы списания и зачисления",
   amount: "Укажите сумму перевода больше нуля",
   date: "Укажите дату перевода",
   article: "Выберите статью перевода",
@@ -225,9 +227,9 @@ function TransferFormBody({
         walletName(draft.fromWalletId),
         walletName(draft.toWalletId),
       );
-  const hasPair = firstWallets.some(
-    (wallet) => wallet.id !== firstWallets[0]?.id && wallet.id,
-  );
+  // A transfer needs at least one known wallet: two different wallets for a
+  // usual transfer, or one wallet twice for a safe-to-safe move inside it.
+  const hasPair = firstWallets.some((wallet) => wallet.id);
 
   async function handleSave() {
     const issue = transferDraftIssue(draft, keepsSafes);
