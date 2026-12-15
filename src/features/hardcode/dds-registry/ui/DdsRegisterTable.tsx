@@ -21,6 +21,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  ArrowUpDown,
   ChevronDown,
   ChevronRight,
   GripVertical,
@@ -43,7 +44,11 @@ import { pluralRu } from "@/shared/lib/plural";
 import { formatMoney } from "../../finance-dashboards/lib/format";
 import { fetchDdsRegistryGroup } from "../api/registry-api";
 import { ddsCorrectionChanges } from "../model/correction";
-import { DATE_LEAD, ddsRegisterLayout } from "../model/columns";
+import {
+  DATE_LEAD,
+  ddsRegisterLayout,
+  type DdsRegisterColumnKey,
+} from "../model/columns";
 import {
   buildDdsGroupTree,
   ddsChangeSummary,
@@ -51,7 +56,11 @@ import {
   type DdsGroupNode,
   type DdsRegistryLine,
 } from "../model/group";
-import type { DdsRegistryColumns, DdsRegistryRow } from "../model/types";
+import type {
+  DdsRegistryColumns,
+  DdsRegistryDateSort,
+  DdsRegistryRow,
+} from "../model/types";
 import {
   BADGE_CLASS,
   RegistryRowCells,
@@ -101,6 +110,10 @@ export function DdsRegisterTable({
   entity,
   lines,
   columns,
+  visibleColumnKeys,
+  dateSort,
+  onToggleDateSort,
+  sorting,
   /** The first page is still being read: no line has arrived yet. */
   loading,
   expanded,
@@ -119,6 +132,10 @@ export function DdsRegisterTable({
   entity: Entity;
   lines: readonly DdsRegistryLine[];
   columns: DdsRegistryColumns;
+  visibleColumnKeys: ReadonlySet<DdsRegisterColumnKey>;
+  dateSort: DdsRegistryDateSort | null;
+  onToggleDateSort: () => void;
+  sorting: boolean;
   loading: boolean;
   /** Keys of the open lines. */
   expanded: ReadonlySet<string>;
@@ -131,7 +148,14 @@ export function DdsRegisterTable({
   moving?: boolean;
   rowActions: (row: DdsRegistryRow) => readonly DdsRowAction[];
 }) {
-  const layout = ddsRegisterLayout(columns);
+  const layout = ddsRegisterLayout(columns, visibleColumnKeys);
+  const columnKeys = layout.columns.map(({ key }) => key);
+  const SortIcon =
+    dateSort === "asc"
+      ? ArrowUp
+      : dateSort === "desc"
+        ? ArrowDown
+        : ArrowUpDown;
   const canReorder = Boolean(onMoveLine);
   const span = layout.columns.length + (canReorder ? 1 : 0);
   const tableRef = useRef<HTMLTableElement>(null);
@@ -305,6 +329,7 @@ export function DdsRegisterTable({
   return (
     <Table
       ref={tableRef}
+      aria-busy={loading || sorting}
       className="table-fixed"
       containerClassName="overflow-visible"
       style={{
@@ -330,12 +355,39 @@ export function DdsRegisterTable({
             </TableHead>
           ) : null}
           {resolvedColumns.map((column) => (
-            <TableHead key={column.key} className={HEAD_CLASS}>
+            <TableHead
+              key={column.key}
+              className={HEAD_CLASS}
+              aria-sort={
+                column.key === "date"
+                  ? dateSort === "asc"
+                    ? "ascending"
+                    : dateSort === "desc"
+                      ? "descending"
+                      : "none"
+                  : undefined
+              }
+            >
               {column.key === "actions" ? (
                 <span className="sr-only">{column.header}</span>
               ) : (
                 <>
-                  <span className="block truncate pr-1">{column.header}</span>
+                  {column.key === "date" ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="xs"
+                      className="-ml-1.5 max-w-full gap-1 px-1.5 text-xs font-medium"
+                      onClick={onToggleDateSort}
+                      disabled={moving || loading}
+                      aria-label="Сортировать по дате операции"
+                    >
+                      <span className="truncate">{column.header}</span>
+                      <SortIcon className="size-3 shrink-0" aria-hidden />
+                    </Button>
+                  ) : (
+                    <span className="block truncate pr-1">{column.header}</span>
+                  )}
                   <div
                     role="separator"
                     aria-orientation="vertical"
@@ -478,7 +530,8 @@ export function DdsRegisterTable({
                   ) : null}
                   <RegistryRowCells
                     line={line}
-                    columns={columns}
+                    columnKeys={columnKeys}
+                    showWalletPart={columns.walletPart}
                     dateAction={
                       <LineExpander
                         expandable={expandable}
@@ -494,6 +547,7 @@ export function DdsRegisterTable({
                     entity={entity}
                     line={line}
                     columns={columns}
+                    columnKeys={columnKeys}
                     span={span}
                     canReorder={canReorder}
                     selectedKey={selectedKey}
@@ -556,6 +610,7 @@ function LineDetails({
   entity,
   line,
   columns,
+  columnKeys,
   span,
   canReorder,
   selectedKey,
@@ -565,6 +620,7 @@ function LineDetails({
   entity: Entity;
   line: DdsRegistryLine;
   columns: DdsRegistryColumns;
+  columnKeys: readonly DdsRegisterColumnKey[];
   /** How many columns the table shows: a note runs through all of them. */
   span: number;
   canReorder: boolean;
@@ -625,7 +681,8 @@ function LineDetails({
         {canReorder ? <TableCell className="px-1 py-1" /> : null}
         <RegistryRowCells
           line={{ key: node.row.id, row: node.row, legs: null }}
-          columns={columns}
+          columnKeys={columnKeys}
+          showWalletPart={columns.walletPart}
           leading={
             <span
               className="shrink-0"
