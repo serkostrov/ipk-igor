@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { MessageCircle } from "lucide-react";
+import { Check, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
@@ -169,14 +169,35 @@ export function CreateRecordChatButton({
                         : [...current, user.authUserId],
                     )
                   }
+                  aria-pressed={active}
                   className={cn(
-                    "flex w-full border-b border-border px-3 py-2 text-left text-sm last:border-b-0",
+                    "flex w-full items-center gap-2.5 border-b border-border px-3 py-2 text-left text-sm last:border-b-0 transition-colors",
                     active
-                      ? "bg-accent text-accent-foreground"
+                      ? "bg-primary/10 text-foreground"
                       : "hover:bg-muted/60",
                   )}
                 >
-                  {user.name}
+                  <span
+                    className={cn(
+                      "flex size-4 shrink-0 items-center justify-center rounded-[4px] border transition-colors",
+                      active
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "border-border/80 bg-background",
+                    )}
+                    aria-hidden
+                  >
+                    {active ? (
+                      <Check className="size-2.5" strokeWidth={3} />
+                    ) : null}
+                  </span>
+                  <span
+                    className={cn(
+                      "min-w-0 flex-1 truncate",
+                      active && "font-medium",
+                    )}
+                  >
+                    {user.name}
+                  </span>
                 </button>
               );
             })}

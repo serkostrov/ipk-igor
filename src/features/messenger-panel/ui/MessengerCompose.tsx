@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type KeyboardEvent,
@@ -8,17 +9,28 @@ import {
 import { Check, Paperclip, Pencil, Reply, Send, X } from "lucide-react";
 import { toast } from "sonner";
 import {
+  applyMentionInsertion,
+  filterMentionableUsers,
+  findActiveMentionQuery,
+  getSystemUserNameByAuthId,
+  useEntityConfig,
+  type MentionableUser,
+} from "@/entities/entity";
+import {
   assertMessengerFileAllowed,
   editMessengerMessage,
   sendMessengerMessage,
   setMessengerDraft,
   useActiveMessengerChatId,
   useMessengerDraft,
+  useMessengerMembers,
   useMessengerMessages,
 } from "@/entities/messenger";
+import { useSessionUser } from "@/entities/session";
+import { getPersonInitials } from "@/shared/lib/person";
+import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { Textarea } from "@/shared/ui/textarea";
-import { cn } from "@/shared/lib/cn";
 
 /** Own message being edited in the compose box; the chat draft stays intact. */
 export type MessengerEditing = {
@@ -36,13 +48,24 @@ export function MessengerCompose({
   const chatId = useActiveMessengerChatId();
   const draft = useMessengerDraft();
   const messages = useMessengerMessages();
+  const members = useMessengerMembers();
+  const sessionUser = useSessionUser();
+  const { entities } = useEntityConfig();
   const [files, setFiles] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  const [mention, setMention] = useState<{
+    start: number;
+    query: string;
+  } | null>(null);
+  const [activeIndex, setActiveIndex] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   const replyMessage = draft.replyToId
     ? messages.find((item) => item.id === draft.replyToId)
+    : null;
+  const replyAuthorName = replyMessage?.authorId
+    ? (getSystemUserNameByAuthId(entities, replyMessage.authorId) ?? null)
     : null;
   // Only messages of the open chat can be edited: switching chats or deleting
   // the message silently returns the compose box to the draft.
@@ -51,6 +74,37 @@ export function MessengerCompose({
     : undefined;
   const editingMessageId = editingMessage?.id;
 
+  const mentionUsers = useMemo(() => {
+    const users: MentionableUser[] = [];
+    for (const member of members) {
+      if (member.userId === sessionUser?.id) continue;
+      const name =
+        getSystemUserNameByAuthId(entities, member.userId)?.trim() ?? "";
+      if (!name) continue;
+      users.push({
+        id: member.userId,
+        authUserId: member.userId,
+        name,
+      });
+    }
+    return users.sort(
+      (a, b) =>
+        b.name.length - a.name.length ||
+        a.name.localeCompare(b.name, "ru", { sensitivity: "base" }),
+    );
+  }, [members, entities, sessionUser?.id]);
+
+  const suggestions = useMemo(
+    () =>
+      mention
+        ? filterMentionableUsers(mentionUsers, mention.query).slice(0, 8)
+        : [],
+    [mention, mentionUsers],
+  );
+  const mentionOpen = suggestions.length > 0;
+  const highlightIndex =
+    suggestions.length === 0 ? 0 : activeIndex % suggestions.length;
+
   useEffect(() => {
     const el = textareaRef.current;
     if (!editingMessageId || !el) return;
@@ -58,9 +112,29 @@ export function MessengerCompose({
     el.setSelectionRange(el.value.length, el.value.length);
   }, [editingMessageId]);
 
+  const replyToId = draft.replyToId;
+  useEffect(() => {
+    if (!replyToId || editingMessageId) return;
+    const el = textareaRef.current;
+    if (!el) return;
+    el.focus();
+    const caret = el.value.length;
+    el.setSelectionRange(caret, caret);
+  }, [replyToId, editingMessageId]);
+
   if (!chatId) return null;
 
   const text = editing && editingMessage ? editing.text : draft.text;
+
+  function syncMentionFromCaret(
+    value: string,
+    caret: number,
+    options?: { resetIndex?: boolean },
+  ) {
+    const next = findActiveMentionQuery(value, caret);
+    setMention(next);
+    if (options?.resetIndex || next == null) setActiveIndex(0);
+  }
 
   function onPickFiles(list: FileList | null) {
     if (!list?.length) return;
@@ -87,6 +161,7 @@ export function MessengerCompose({
     try {
       await sendMessengerMessage({ chatId, body, files });
       setFiles([]);
+      setMention(null);
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -110,6 +185,7 @@ export function MessengerCompose({
     try {
       await editMessengerMessage(editing.messageId, body);
       onEditingChange(null);
+      setMention(null);
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -130,7 +206,48 @@ export function MessengerCompose({
     }
   }
 
+  function pickMention(user: MentionableUser) {
+    const el = textareaRef.current;
+    if (!el || !mention) return;
+    const caret = el.selectionStart ?? text.length;
+    const next = applyMentionInsertion(text, caret, mention.start, user.name);
+    setText(next.text);
+    setMention(null);
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(next.caret, next.caret);
+    });
+  }
+
   function onKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (mentionOpen) {
+      if (event.key === "ArrowDown") {
+        event.preventDefault();
+        setActiveIndex((index) => (index + 1) % suggestions.length);
+        return;
+      }
+      if (event.key === "ArrowUp") {
+        event.preventDefault();
+        setActiveIndex(
+          (index) => (index - 1 + suggestions.length) % suggestions.length,
+        );
+        return;
+      }
+      if (event.key === "Enter" || event.key === "Tab") {
+        const selected = suggestions[highlightIndex];
+        if (selected) {
+          event.preventDefault();
+          pickMention(selected);
+          return;
+        }
+      }
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setMention(null);
+        return;
+      }
+    }
+
     if (event.key === "Escape" && editingMessage) {
       event.preventDefault();
       onEditingChange(null);
@@ -155,7 +272,7 @@ export function MessengerCompose({
       ) : replyMessage ? (
         <ComposeBanner
           icon={<Reply className="size-3.5" />}
-          title="Ответ"
+          title={replyAuthorName ? `Ответ · ${replyAuthorName}` : "Ответ"}
           text={replyMessage.body || "Вложение"}
           closeLabel="Отменить ответ"
           onClose={() => setMessengerDraft(chatId, { replyToId: null })}
@@ -184,7 +301,7 @@ export function MessengerCompose({
         </div>
       ) : null}
 
-      <div className="flex items-end gap-1.5">
+      <div className="relative flex items-end gap-1.5">
         <input
           ref={fileRef}
           type="file"
@@ -203,16 +320,81 @@ export function MessengerCompose({
         >
           <Paperclip className="size-4" />
         </Button>
-        <Textarea
-          ref={textareaRef}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          onKeyDown={onKeyDown}
-          placeholder="Сообщение…"
-          rows={1}
-          className={cn("min-h-8 max-h-28 flex-1 resize-none py-1.5 text-sm")}
-          disabled={busy}
-        />
+        <div className="relative min-w-0 flex-1">
+          {mentionOpen ? (
+            <ul
+              role="listbox"
+              aria-label="Упомянуть участника"
+              className="absolute bottom-full left-0 z-50 mb-1.5 max-h-56 w-full min-w-[14rem] overflow-auto rounded-xl border border-border bg-popover p-1 shadow-md"
+            >
+              {suggestions.map((user, index) => (
+                <li key={user.id}>
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={index === highlightIndex}
+                    className={cn(
+                      "flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors",
+                      index === highlightIndex
+                        ? "bg-accent text-accent-foreground"
+                        : "hover:bg-muted/60",
+                    )}
+                    onMouseDown={(event) => {
+                      event.preventDefault();
+                      pickMention(user);
+                    }}
+                    onMouseEnter={() => setActiveIndex(index)}
+                  >
+                    <span
+                      aria-hidden
+                      className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary"
+                    >
+                      {getPersonInitials(user.name)}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-medium">
+                      {user.name}
+                    </span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <Textarea
+            ref={textareaRef}
+            value={text}
+            onChange={(event) => {
+              const value = event.target.value;
+              setText(value);
+              syncMentionFromCaret(value, event.target.selectionStart ?? 0, {
+                resetIndex: true,
+              });
+            }}
+            onClick={(event) => {
+              syncMentionFromCaret(
+                event.currentTarget.value,
+                event.currentTarget.selectionStart ?? 0,
+              );
+            }}
+            onKeyUp={(event) => {
+              if (
+                event.key === "ArrowLeft" ||
+                event.key === "ArrowRight" ||
+                event.key === "Home" ||
+                event.key === "End"
+              ) {
+                syncMentionFromCaret(
+                  event.currentTarget.value,
+                  event.currentTarget.selectionStart ?? 0,
+                );
+              }
+            }}
+            onKeyDown={onKeyDown}
+            placeholder="Сообщение…"
+            rows={1}
+            className={cn("min-h-8 max-h-28 w-full resize-none py-1.5 text-sm")}
+            disabled={busy}
+          />
+        </div>
         {editingMessage ? (
           <Button
             type="button"

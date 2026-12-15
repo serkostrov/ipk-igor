@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import {
   Archive,
   ArrowLeft,
   Copy,
   EllipsisVertical,
   ExternalLink,
+  ImageIcon,
+  LogOut,
   Pencil,
   Pin,
   Reply,
+  Settings,
   Trash2,
   Users,
   Volume2,
@@ -18,13 +21,18 @@ import { canEntity, useCurrentRole } from "@/entities/access";
 import { getSystemUserNameByAuthId, useEntityConfig } from "@/entities/entity";
 import {
   archiveMessengerChat,
+  buildMessengerReplyDraftText,
   deleteMessengerMessage,
   downloadMessengerFileBlob,
-  formatFileSize,
+  formatMessengerDayLabel,
+  formatMessengerMessageTime,
+  formatMessengerSystemBody,
   getMessengerCrmNavigateLabel,
   hideMessengerMessage,
+  isMessengerImageAttachment,
   leaveMessengerChat,
   loadOlderMessengerMessages,
+  messengerMessageDayKey,
   pinMessengerChat,
   pinMessengerMessage,
   renameMessengerChat,
@@ -33,6 +41,7 @@ import {
   uploadMessengerAvatar,
   useActiveMessengerChatId,
   useMessengerChats,
+  useMessengerDraft,
   useMessengerHasMore,
   useMessengerMembers,
   useMessengerMessages,
@@ -43,7 +52,8 @@ import {
 import { useSessionUser } from "@/entities/session";
 import { copyTextToClipboard } from "@/shared/lib/clipboard";
 import { downloadBlobAsFile } from "@/shared/lib/download-file";
-import { formatTimestampDisplay } from "@/shared/lib/format-date";
+import { getPersonInitials } from "@/shared/lib/person";
+import { pluralRu } from "@/shared/lib/plural";
 import { cn } from "@/shared/lib/cn";
 import { RecordLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
@@ -57,7 +67,12 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { MessengerBindDialog } from "./MessengerBindDialog";
 import { MessengerCompose, type MessengerEditing } from "./MessengerCompose";
+import { MessengerMessageAttachments } from "./MessengerMessageAttachments";
 import { MessengerMessageBody } from "./MessengerMessageBody";
+import {
+  MessengerReactionChips,
+  MessengerReactionPicker,
+} from "./MessengerMessageReactions";
 import { MessengerParticipantsDialog } from "./MessengerParticipantsDialog";
 import { MessengerReadReceipts } from "./MessengerReadReceipts";
 
@@ -71,6 +86,7 @@ export function MessengerThread({
   const chatId = useActiveMessengerChatId();
   const chats = useMessengerChats();
   const messages = useMessengerMessages();
+  const draft = useMessengerDraft();
   const hasMore = useMessengerHasMore();
   const members = useMessengerMembers();
   const status = useMessengerMessagesStatus();
@@ -154,186 +170,240 @@ export function MessengerThread({
     }
   }
 
-  function renderMessage(message: MessengerMessage) {
+  function startReply(message: MessengerMessage) {
+    const previousReply = draft.replyToId
+      ? messages.find((item) => item.id === draft.replyToId)
+      : null;
+    const previousAuthorName =
+      previousReply?.authorId && previousReply.authorId !== sessionUser?.id
+        ? resolveName(previousReply.authorId)
+        : null;
+    const authorName =
+      message.authorId && message.authorId !== sessionUser?.id
+        ? resolveName(message.authorId)
+        : null;
+    const text = authorName
+      ? buildMessengerReplyDraftText(draft.text, authorName, previousAuthorName)
+      : draft.text;
+    setMessengerDraft(currentChatId, {
+      replyToId: message.id,
+      text,
+    });
+    setEditing(null);
+  }
+
+  function renderMessage(
+    message: MessengerMessage,
+    options: { showAuthor: boolean; groupStart: boolean },
+  ) {
     if (message.kind === "system") {
       return (
-        <div
-          key={message.id}
-          className="mx-auto max-w-[90%] px-2 py-1 text-center text-[11px] text-muted-foreground"
-        >
-          {message.body}
+        <div className="mx-auto max-w-[90%] px-2 py-1 text-center text-[11px] text-muted-foreground">
+          {formatMessengerSystemBody(message.body, resolveName)}
         </div>
       );
     }
 
     const mine = message.authorId === sessionUser?.id;
+    const authorName = resolveName(message.authorId);
+    const showAuthor = options.showAuthor && currentChat.kind === "group";
+    const bodyText = message.body.trim();
+    const hasBody = Boolean(bodyText);
+    const hasImages = message.attachments.some((item) =>
+      isMessengerImageAttachment(item.mimeType, item.extension),
+    );
+    const imageOnly = hasImages && !hasBody && !message.replyToId;
 
     return (
       <div
-        key={message.id}
         id={`messenger-msg-${message.id}`}
         className={cn(
-          "group flex flex-col gap-0.5 px-2",
-          mine ? "items-end" : "items-start",
+          "group flex gap-2 px-3",
+          mine ? "flex-row-reverse" : "flex-row",
+          options.groupStart ? "mt-3" : "mt-1",
         )}
       >
-        {!mine ? (
-          <span className="px-1 text-[10px] text-muted-foreground">
-            {resolveName(message.authorId)}
-          </span>
+        {!mine && currentChat.kind === "group" ? (
+          showAuthor ? (
+            <span
+              className={cn(
+                "mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tracking-wide",
+                messengerAvatarTone(message.authorId ?? authorName),
+              )}
+              title={authorName}
+              aria-hidden
+            >
+              {getPersonInitials(authorName)}
+            </span>
+          ) : (
+            <span className="size-8 shrink-0" aria-hidden />
+          )
         ) : null}
+
         <div
           className={cn(
-            "relative max-w-[85%] rounded-2xl px-3 py-2 text-sm",
-            mine
-              ? "rounded-br-md bg-primary text-primary-foreground"
-              : "rounded-bl-md bg-muted text-foreground",
+            "flex min-w-0 flex-col gap-1",
+            hasImages ? "w-[min(78%,22rem)]" : "max-w-[min(72%,26rem)]",
+            mine ? "items-end" : "items-start",
           )}
         >
-          {message.replyToId ? (
-            <button
-              type="button"
+          {!mine && showAuthor ? (
+            <span className="truncate px-1 text-xs font-semibold text-foreground">
+              {authorName}
+            </span>
+          ) : null}
+
+          <div className="relative max-w-full">
+            <div
               className={cn(
-                "mb-1 block w-full truncate rounded-md border-l-2 px-2 py-1 text-left text-[11px]",
+                "max-w-full rounded-2xl text-sm text-foreground",
+                hasImages && "overflow-hidden",
+                hasImages ? "w-full" : "w-fit min-w-[5.5rem]",
                 mine
-                  ? "border-primary-foreground/50 bg-primary-foreground/10"
-                  : "border-foreground/30 bg-background/50",
+                  ? "bg-[color-mix(in_oklab,var(--primary)_8%,var(--background))]"
+                  : "bg-muted/70",
+                imageOnly ? "p-0" : "px-3.5 py-2",
+                hasImages && !imageOnly && "pb-0",
               )}
-              onClick={() => {
-                document
-                  .getElementById(`messenger-msg-${message.replyToId}`)
-                  ?.scrollIntoView({ behavior: "smooth", block: "center" });
-              }}
             >
-              Ответ на сообщение
-            </button>
-          ) : null}
-
-          <MessengerMessageBody
-            text={message.body}
-            onOpenRecord={onOpenRecord}
-            onPrimary={mine}
-            className={mine ? "text-primary-foreground" : undefined}
-          />
-
-          {message.attachments.length > 0 ? (
-            <div className="mt-1.5 space-y-1">
-              {message.attachments.map((att) => (
+              {message.replyToId ? (
                 <button
-                  key={att.id}
                   type="button"
-                  onClick={() =>
-                    void onOpenAttachment(att.storagePath, att.fileName)
-                  }
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-xs",
-                    mine
-                      ? "bg-primary-foreground/15 hover:bg-primary-foreground/25"
-                      : "bg-background/70 hover:bg-background",
-                  )}
+                  className="mb-1.5 block w-full truncate rounded-lg border-l-2 border-foreground/25 bg-background/55 px-2 py-1 text-left text-[11px]"
+                  onClick={() => {
+                    document
+                      .getElementById(`messenger-msg-${message.replyToId}`)
+                      ?.scrollIntoView({ behavior: "smooth", block: "center" });
+                  }}
                 >
-                  <span className="min-w-0 flex-1 truncate">
-                    {att.fileName}
-                  </span>
-                  <span className="shrink-0 opacity-70">
-                    {formatFileSize(att.sizeBytes)}
-                  </span>
+                  Ответ на сообщение
                 </button>
-              ))}
-            </div>
-          ) : null}
+              ) : null}
 
-          <div
-            className={cn(
-              "mt-1 flex items-center justify-end gap-1 text-[10px]",
-              mine ? "text-primary-foreground/70" : "text-muted-foreground",
-            )}
-          >
-            {message.editedAt ? <span>Изменено</span> : null}
-            <span>{formatTimestampDisplay(message.createdAt)}</span>
-            {mine ? (
-              <MessengerReadReceipts
-                messageId={message.id}
-                className="max-w-[10rem] truncate opacity-80"
-              />
-            ) : null}
-          </div>
+              {hasBody ? (
+                <MessengerMessageBody
+                  text={message.body}
+                  onOpenRecord={onOpenRecord}
+                />
+              ) : null}
 
-          <div className="absolute -top-2 right-1 opacity-0 transition-opacity group-hover:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100">
-            <DropdownMenu>
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="secondary"
-                    className="size-6 shadow-sm"
-                  />
+              <MessengerMessageAttachments
+                attachments={message.attachments}
+                hasBody={hasBody}
+                flush={!imageOnly && hasImages}
+                onOpenFile={(storagePath, fileName) =>
+                  void onOpenAttachment(storagePath, fileName)
                 }
+              />
+
+              <div
+                className={cn(
+                  "flex items-center justify-end gap-1.5 text-[10px] leading-none text-muted-foreground",
+                  imageOnly
+                    ? "absolute right-2 bottom-2 rounded-md bg-background/90 px-1.5 py-1 shadow-sm backdrop-blur-sm"
+                    : hasImages
+                      ? "py-1.5"
+                      : "mt-1.5",
+                )}
               >
-                <EllipsisVertical className="size-3" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align={mine ? "end" : "start"}>
-                <DropdownMenuItem
-                  onClick={() =>
-                    setMessengerDraft(currentChatId, {
-                      replyToId: message.id,
-                    })
+                {message.editedAt ? (
+                  <span className="shrink-0">изм.</span>
+                ) : null}
+                <span className="shrink-0 tabular-nums">
+                  {formatMessengerMessageTime(message.createdAt)}
+                </span>
+                {mine ? (
+                  <MessengerReadReceipts messageId={message.id} />
+                ) : null}
+              </div>
+            </div>
+
+            <div
+              className={cn(
+                "absolute top-0 z-20 flex items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 has-focus-visible:opacity-100 has-data-popup-open:opacity-100",
+                mine ? "right-full mr-1.5" : "left-full ml-1.5",
+              )}
+            >
+              <MessengerReactionPicker
+                messageId={message.id}
+                align={mine ? "end" : "start"}
+              />
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="secondary"
+                      className="size-7 rounded-full border border-border/70 bg-background shadow-sm"
+                    />
                   }
                 >
-                  <Reply className="size-3.5" />
-                  Ответить
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => {
-                    void copyTextToClipboard(message.body).then(
-                      () => toast.success("Скопировано"),
-                      () => toast.error("Не удалось скопировать"),
-                    );
-                  }}
-                >
-                  <Copy className="size-3.5" />
-                  Копировать текст
-                </DropdownMenuItem>
-                <DropdownMenuItem
-                  onClick={() => {
-                    void pinMessengerMessage(currentChatId, message.id).catch(
-                      (error: unknown) =>
-                        toast.error(
-                          error instanceof Error
-                            ? error.message
-                            : "Не удалось закрепить",
-                        ),
-                    );
-                  }}
-                >
-                  <Pin className="size-3.5" />
-                  Закрепить
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                {mine ? (
-                  <DropdownMenuItem
-                    onClick={() =>
-                      setEditing({
-                        messageId: message.id,
-                        text: message.body,
-                      })
-                    }
-                  >
-                    <Pencil className="size-3.5" />
-                    Редактировать
+                  <EllipsisVertical className="size-3.5" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align={mine ? "end" : "start"}>
+                  <DropdownMenuItem onClick={() => startReply(message)}>
+                    <Reply className="size-3.5" />
+                    Ответить
                   </DropdownMenuItem>
-                ) : null}
-                <DropdownMenuItem
-                  variant="destructive"
-                  onClick={() => setDeleting(message)}
-                >
-                  <Trash2 className="size-3.5" />
-                  Удалить
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      void copyTextToClipboard(message.body).then(
+                        () => toast.success("Скопировано"),
+                        () => toast.error("Не удалось скопировать"),
+                      );
+                    }}
+                  >
+                    <Copy className="size-3.5" />
+                    Копировать текст
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => {
+                      void pinMessengerMessage(currentChatId, message.id).catch(
+                        (error: unknown) =>
+                          toast.error(
+                            error instanceof Error
+                              ? error.message
+                              : "Не удалось закрепить",
+                          ),
+                      );
+                    }}
+                  >
+                    <Pin className="size-3.5" />
+                    Закрепить
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  {mine ? (
+                    <DropdownMenuItem
+                      onClick={() =>
+                        setEditing({
+                          messageId: message.id,
+                          text: message.body,
+                        })
+                      }
+                    >
+                      <Pencil className="size-3.5" />
+                      Редактировать
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onClick={() => setDeleting(message)}
+                  >
+                    <Trash2 className="size-3.5" />
+                    Удалить
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </div>
           </div>
+
+          <MessengerReactionChips
+            messageId={message.id}
+            reactions={message.reactions ?? []}
+            myUserId={sessionUser?.id ?? null}
+            align={mine ? "end" : "start"}
+          />
         </div>
       </div>
     );
@@ -356,10 +426,31 @@ export function MessengerThread({
         ) : null}
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold">{title}</p>
-          <p className="truncate text-[11px] text-muted-foreground">
-            {members.length} участн.
-            {currentChat.entityTitle ? ` · ${currentChat.entityTitle}` : ""}
-          </p>
+          {currentChat.kind === "group" || currentChat.entityTitle ? (
+            <div className="flex min-w-0 items-center gap-1 text-[11px] text-muted-foreground">
+              {currentChat.kind === "group" ? (
+                <button
+                  type="button"
+                  onClick={() => setParticipantsOpen(true)}
+                  className="truncate rounded-sm text-left underline-offset-2 transition-colors hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  {members.length}{" "}
+                  {pluralRu(
+                    members.length,
+                    "участник",
+                    "участника",
+                    "участников",
+                  )}
+                </button>
+              ) : null}
+              {currentChat.entityTitle ? (
+                <span className="min-w-0 truncate">
+                  {currentChat.kind === "group" ? "· " : null}
+                  {currentChat.entityTitle}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
         </div>
         {canOpenCrm &&
         currentChat.entityId &&
@@ -388,13 +479,18 @@ export function MessengerThread({
               />
             }
           >
-            <EllipsisVertical className="size-4" />
+            <Settings className="size-4" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onClick={() => setParticipantsOpen(true)}>
-              <Users className="size-3.5" />
-              Участники
-            </DropdownMenuItem>
+          <DropdownMenuContent align="end" searchable={false}>
+            {currentChat.kind === "group" ? (
+              <>
+                <DropdownMenuItem onClick={() => setParticipantsOpen(true)}>
+                  <Users className="size-3.5" />
+                  Участники
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+              </>
+            ) : null}
             <DropdownMenuItem
               onClick={() => {
                 void pinMessengerChat(currentChat.id, !currentChat.myIsPinned);
@@ -414,51 +510,54 @@ export function MessengerThread({
               {soundEnabled ? "Выключить звук" : "Включить звук"}
             </DropdownMenuItem>
             {currentChat.kind === "group" && currentChat.myRole === "admin" ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  const next = window.prompt(
-                    "Название чата",
-                    currentChat.title,
-                  );
-                  if (next == null) return;
-                  void renameMessengerChat(currentChat.id, next).catch(
-                    (error: unknown) =>
-                      toast.error(
-                        error instanceof Error
-                          ? error.message
-                          : "Не удалось переименовать",
-                      ),
-                  );
-                }}
-              >
-                <Pencil className="size-3.5" />
-                Переименовать
-              </DropdownMenuItem>
-            ) : null}
-            {currentChat.kind === "group" && currentChat.myRole === "admin" ? (
-              <DropdownMenuItem
-                onClick={() => {
-                  const input = document.createElement("input");
-                  input.type = "file";
-                  input.accept = "image/*";
-                  input.onchange = () => {
-                    const file = input.files?.[0];
-                    if (!file) return;
-                    void uploadMessengerAvatar(currentChat.id, file).catch(
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onClick={() => {
+                    const next = window.prompt(
+                      "Название чата",
+                      currentChat.title,
+                    );
+                    if (next == null) return;
+                    void renameMessengerChat(currentChat.id, next).catch(
                       (error: unknown) =>
                         toast.error(
                           error instanceof Error
                             ? error.message
-                            : "Не удалось загрузить аватар",
+                            : "Не удалось переименовать",
                         ),
                     );
-                  };
-                  input.click();
-                }}
-              >
-                Аватар группы
-              </DropdownMenuItem>
+                  }}
+                >
+                  <Pencil className="size-3.5" />
+                  Переименовать
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() => {
+                    const input = document.createElement("input");
+                    input.type = "file";
+                    input.accept = "image/*";
+                    input.onchange = () => {
+                      const file = input.files?.[0];
+                      if (!file) return;
+                      void uploadMessengerAvatar(currentChat.id, file).catch(
+                        (error: unknown) =>
+                          toast.error(
+                            error instanceof Error
+                              ? error.message
+                              : "Не удалось загрузить аватар",
+                          ),
+                      );
+                    };
+                    input.click();
+                  }}
+                >
+                  <ImageIcon className="size-3.5" />
+                  Аватар группы
+                </DropdownMenuItem>
+              </>
             ) : null}
+            <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => setBindOpen(true)}>
               <ExternalLink className="size-3.5" />
               Привязать к CRM
@@ -486,6 +585,7 @@ export function MessengerThread({
                   void pinMessengerMessage(currentChatId, null);
                 }}
               >
+                <Pin className="size-3.5" />
                 Открепить сообщение
               </DropdownMenuItem>
             ) : null}
@@ -503,6 +603,7 @@ export function MessengerThread({
                 );
               }}
             >
+              <LogOut className="size-3.5" />
               Выйти из чата
             </DropdownMenuItem>
           </DropdownMenuContent>
@@ -528,7 +629,7 @@ export function MessengerThread({
 
       <div
         ref={scrollerRef}
-        className="flex min-h-0 flex-1 flex-col space-y-2 overflow-y-auto py-2"
+        className="flex min-h-0 flex-1 flex-col overflow-y-auto py-2"
         onScroll={(event) => {
           const el = event.currentTarget;
           stickToBottomRef.current =
@@ -549,7 +650,41 @@ export function MessengerThread({
             </p>
           </div>
         ) : (
-          messages.map(renderMessage)
+          messages.map((message, index) => {
+            const day = messengerMessageDayKey(message.createdAt);
+            const prev = index > 0 ? messages[index - 1] : undefined;
+            const prevDay = prev
+              ? messengerMessageDayKey(prev.createdAt)
+              : null;
+            const showDay = Boolean(day && day !== prevDay);
+            const groupStart =
+              message.kind !== "system" &&
+              (showDay ||
+                !prev ||
+                prev.kind === "system" ||
+                prev.authorId !== message.authorId);
+            return (
+              <Fragment key={message.id}>
+                {showDay && day ? (
+                  <div
+                    className="mt-2 flex items-center gap-3 px-4 py-2 first:mt-0"
+                    role="separator"
+                    aria-label={formatMessengerDayLabel(day)}
+                  >
+                    <div className="h-px flex-1 bg-border" />
+                    <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                      {formatMessengerDayLabel(day)}
+                    </span>
+                    <div className="h-px flex-1 bg-border" />
+                  </div>
+                ) : null}
+                {renderMessage(message, {
+                  showAuthor: groupStart,
+                  groupStart,
+                })}
+              </Fragment>
+            );
+          })
         )}
       </div>
 
@@ -593,4 +728,26 @@ export function MessengerThread({
       />
     </div>
   );
+}
+
+const MESSENGER_AVATAR_TONES = [
+  "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
+  "bg-violet-100 text-violet-800 dark:bg-violet-950 dark:text-violet-200",
+  "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
+  "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-200",
+  "bg-teal-100 text-teal-800 dark:bg-teal-950 dark:text-teal-200",
+  "bg-indigo-100 text-indigo-800 dark:bg-indigo-950 dark:text-indigo-200",
+  "bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-950 dark:text-fuchsia-200",
+] as const;
+
+/** Stable soft color for a sender avatar so people are easier to tell apart. */
+function messengerAvatarTone(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  return MESSENGER_AVATAR_TONES[
+    Math.abs(hash) % MESSENGER_AVATAR_TONES.length
+  ]!;
 }

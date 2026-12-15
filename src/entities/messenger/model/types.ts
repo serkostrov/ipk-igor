@@ -59,6 +59,12 @@ export type MessengerAttachment = {
   createdAt: string;
 };
 
+export type MessengerReaction = {
+  emoji: string;
+  userId: string;
+  createdAt: string;
+};
+
 export type MessengerMessage = {
   id: string;
   chatId: string;
@@ -70,6 +76,7 @@ export type MessengerMessage = {
   deletedAt: string | null;
   createdAt: string;
   attachments: MessengerAttachment[];
+  reactions: MessengerReaction[];
 };
 
 export type MessengerDraft = {
@@ -129,9 +136,26 @@ export function normalizeAttachment(
   };
 }
 
+export function normalizeReaction(
+  row: Record<string, unknown>,
+): MessengerReaction | null {
+  const emoji = asString(row.emoji).trim();
+  const userId = asString(row.user_id ?? row.userId);
+  if (!emoji || !userId) return null;
+  return {
+    emoji,
+    userId,
+    createdAt: asString(
+      row.created_at ?? row.createdAt,
+      new Date().toISOString(),
+    ),
+  };
+}
+
 export function normalizeMessage(
   row: Record<string, unknown>,
   attachments: MessengerAttachment[] = [],
+  reactions: MessengerReaction[] = [],
 ): MessengerMessage | null {
   const id = asString(row.id);
   const chatId = asString(row.chat_id ?? row.chatId);
@@ -152,6 +176,7 @@ export function normalizeMessage(
       new Date().toISOString(),
     ),
     attachments,
+    reactions,
   };
 }
 

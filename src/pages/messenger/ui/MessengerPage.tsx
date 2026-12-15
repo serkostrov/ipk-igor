@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { MessageCirclePlus, Users } from "lucide-react";
+import { MessageCirclePlus } from "lucide-react";
 import {
   MessengerCreateDialog,
   MessengerPanel,
@@ -11,7 +11,7 @@ export function MessengerPage({
 }: {
   onOpenRecord?: (entityId: string, recordId: string) => void;
 }) {
-  const [createMode, setCreateMode] = useState<"direct" | "group" | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -22,39 +22,19 @@ export function MessengerPage({
             Переписка с коллегами и чаты по записям CRM
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button
-            type="button"
-            size="icon"
-            variant="outline"
-            className="size-9"
-            title="Новый чат"
-            onClick={() => setCreateMode("direct")}
-          >
-            <MessageCirclePlus className="size-4" />
-          </Button>
-          <Button
-            type="button"
-            size="icon"
-            variant="outline"
-            className="size-9"
-            title="Групповой чат"
-            onClick={() => setCreateMode("group")}
-          >
-            <Users className="size-4" />
-          </Button>
-        </div>
+        <Button
+          type="button"
+          className="shrink-0"
+          onClick={() => setCreateOpen(true)}
+        >
+          <MessageCirclePlus className="size-4" />
+          Новый
+        </Button>
       </header>
 
       <MessengerPanel className="min-h-0 flex-1" onOpenRecord={onOpenRecord} />
 
-      <MessengerCreateDialog
-        open={createMode != null}
-        mode={createMode ?? "direct"}
-        onOpenChange={(open) => {
-          if (!open) setCreateMode(null);
-        }}
-      />
+      <MessengerCreateDialog open={createOpen} onOpenChange={setCreateOpen} />
     </div>
   );
 }

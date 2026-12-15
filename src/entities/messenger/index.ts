@@ -10,17 +10,20 @@ export type {
   MessengerMemberStatus,
   MessengerMessage,
   MessengerMessageKind,
+  MessengerReaction,
 } from "./model/types";
 export {
   normalizeAttachment,
   normalizeChat,
   normalizeMember,
   normalizeMessage,
+  normalizeReaction,
 } from "./model/types";
 export {
   assertMessengerFileAllowed,
   formatFileSize,
   getFileExtension,
+  isMessengerImageAttachment,
   MESSENGER_MAX_FILE_BYTES,
 } from "./lib/file-policy";
 export {
@@ -29,7 +32,25 @@ export {
   getMessengerCrmTypeLabel,
   isMessengerCrmEntity,
 } from "./lib/crm-entities";
-export { splitMessengerText, type MessengerTextPart } from "./lib/linkify";
+export {
+  formatMessengerChatListTime,
+  formatMessengerDayLabel,
+  formatMessengerMessageTime,
+  messengerMessageDayKey,
+} from "./lib/day-label";
+export { formatMessengerSystemBody } from "./lib/system-message";
+export {
+  buildMessengerReplyDraftText,
+  splitMessengerText,
+  type MessengerTextPart,
+} from "./lib/linkify";
+export {
+  groupMessengerReactions,
+  isMessengerReactionEmoji,
+  MESSENGER_REACTION_EMOJIS,
+  type MessengerReactionEmoji,
+  type MessengerReactionGroup,
+} from "./lib/reactions";
 export {
   countUnreadChats,
   filterMessengerChats,
@@ -90,6 +111,7 @@ export {
   stopMessengerRealtime,
   subscribeMessengerStore,
   toggleMessengerPanel,
+  toggleMessengerReaction,
   uploadMessengerAvatar,
 } from "./store/messenger-store";
 export {
