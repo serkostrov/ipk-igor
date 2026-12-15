@@ -147,15 +147,25 @@ function buildWalletRows(wallet: DdsWalletBalance): {
       cashFlow,
     });
   }
+  // Wallet turnover (income/expense): the wallet's own operations, each once
+  // by its side — the server counts them in `totals` when it has the field;
+  // older servers keep the own-cash part sum. Opening/closing always stay the
+  // physical own-cash balances (р/с + депозит).
+  const ownCash = ownCashFromPartMap(byPart);
+  const totals = wallet.totals;
   return {
-    // Wallet total is own cash (р/с + депозит); credit parts stay in the breakdown.
     row: {
       key: wallet.id,
       groups: [walletGroup],
       recordIds: [wallet.id],
       totals: {},
       count: 0,
-      cashFlow: ownCashFromPartMap(byPart),
+      cashFlow: {
+        opening: ownCash.opening,
+        income: totals ? totals.income : ownCash.income,
+        expense: totals ? totals.expense : ownCash.expense,
+        closing: ownCash.closing,
+      },
     },
     partRows,
     safeRows: buildSafeRows(wallet),
