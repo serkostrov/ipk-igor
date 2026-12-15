@@ -8,11 +8,13 @@ import {
   normalizeChat,
   normalizeMember,
   normalizeMessage,
+  normalizeReaction,
   type MessengerAttachment,
   type MessengerAttachmentMeta,
   type MessengerChat,
   type MessengerMember,
   type MessengerMessage,
+  type MessengerReaction,
 } from "../model/types";
 
 function requireClient() {
@@ -181,6 +183,7 @@ export async function fetchMessagesPage(
   const messageIds = page.map((row) => String((row as { id: string }).id));
 
   let attachments: MessengerAttachment[] = [];
+  const reactionsByMessage = new Map<string, MessengerReaction[]>();
   if (messageIds.length > 0) {
     const { data: attRows, error: attError } = await client
       .from("messenger_attachments")
@@ -190,6 +193,25 @@ export async function fetchMessagesPage(
     attachments = (attRows ?? [])
       .map((row) => normalizeAttachment(row as Record<string, unknown>))
       .filter((item): item is MessengerAttachment => item != null);
+
+    // Reactions are optional: missing table / RLS must not blank the thread.
+    const { data: reactionRows, error: reactionError } = await client
+      .from("messenger_reactions")
+      .select("message_id, user_id, emoji, created_at")
+      .in("message_id", messageIds);
+    if (reactionError) {
+      console.warn("[messenger] load reactions failed", reactionError.message);
+    } else {
+      for (const row of reactionRows ?? []) {
+        const raw = row as Record<string, unknown>;
+        const messageId = String(raw.message_id ?? "");
+        const reaction = normalizeReaction(raw);
+        if (!messageId || !reaction) continue;
+        const list = reactionsByMessage.get(messageId) ?? [];
+        list.push(reaction);
+        reactionsByMessage.set(messageId, list);
+      }
+    }
   }
 
   const byMessage = new Map<string, MessengerAttachment[]>();
@@ -203,7 +225,11 @@ export async function fetchMessagesPage(
     .map((row) => {
       const raw = row as Record<string, unknown>;
       const id = String(raw.id);
-      return normalizeMessage(raw, byMessage.get(id) ?? []);
+      return normalizeMessage(
+        raw,
+        byMessage.get(id) ?? [],
+        reactionsByMessage.get(id) ?? [],
+      );
     })
     .filter((item): item is MessengerMessage => item != null)
     .reverse();
@@ -483,6 +509,20 @@ export async function hideMessage(messageId: string): Promise<void> {
   if (error) throw error;
 }
 
+/** Toggle a reaction; returns true if it is now set, false if removed. */
+export async function toggleMessageReaction(
+  messageId: string,
+  emoji: string,
+): Promise<boolean> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("messenger_toggle_reaction", {
+    p_message_id: messageId,
+    p_emoji: emoji,
+  });
+  if (error) throw error;
+  return Boolean(data);
+}
+
 export async function markChatRead(chatId: string): Promise<void> {
   const client = requireClient();
   const { error } = await client.rpc("messenger_mark_read", {
@@ -498,7 +538,8 @@ export async function fetchMessageReads(
   const { data, error } = await client
     .from("messenger_message_reads")
     .select("user_id, read_at")
-    .eq("message_id", messageId);
+    .eq("message_id", messageId)
+    .order("read_at", { ascending: false });
   if (error) throw error;
   return (data ?? []).map((row) => ({
     userId: String((row as { user_id: string }).user_id),
@@ -529,6 +570,15 @@ export function subscribeMessenger(
       { event: "*", schema: "public", table: "messenger_messages" },
       (payload) =>
         onChange({ table: "messenger_messages", eventType: payload.eventType }),
+    )
+    .on(
+      "postgres_changes",
+      { event: "*", schema: "public", table: "messenger_reactions" },
+      (payload) =>
+        onChange({
+          table: "messenger_reactions",
+          eventType: payload.eventType,
+        }),
     )
     .subscribe((status, err) => {
       if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {

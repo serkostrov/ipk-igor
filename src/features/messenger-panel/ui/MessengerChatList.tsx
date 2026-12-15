@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import { Archive, Paperclip, Pin, Users } from "lucide-react";
 import {
   filterMessengerChats,
+  formatMessengerChatListTime,
+  formatMessengerSystemBody,
   selectMessengerChat,
   setShowArchivedChats,
   useMessengerChats,
@@ -11,10 +13,16 @@ import {
 import { getSystemUserNameByAuthId, useEntityConfig } from "@/entities/entity";
 import { useSessionUser } from "@/entities/session";
 import { getPersonInitials } from "@/shared/lib/person";
-import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { cn } from "@/shared/lib/cn";
+
+function resolveMessengerUserName(
+  entities: Parameters<typeof getSystemUserNameByAuthId>[0],
+  userId: string,
+) {
+  return getSystemUserNameByAuthId(entities, userId) ?? userId.slice(0, 8);
+}
 
 function chatDisplayTitle(
   chat: MessengerChat,
@@ -26,6 +34,15 @@ function chatDisplayTitle(
   }
   const other = chat.memberIds.find((id) => id !== selfId) ?? chat.memberIds[0];
   return other ? resolveName(other) : "Личный чат";
+}
+
+function chatPreviewText(
+  chat: MessengerChat,
+  resolveName: (userId: string) => string,
+): string {
+  const preview = chat.lastMessagePreview?.trim();
+  if (!preview) return "Нет сообщений";
+  return formatMessengerSystemBody(preview, resolveName);
 }
 
 export function MessengerChatList({
@@ -41,13 +58,16 @@ export function MessengerChatList({
   const sessionUser = useSessionUser();
   const [query, setQuery] = useState("");
 
+  const resolveName = (userId: string) =>
+    resolveMessengerUserName(entities, userId);
+
   const visible = useMemo(() => {
-    const resolveName = (userId: string) =>
-      getSystemUserNameByAuthId(entities, userId) ?? userId.slice(0, 8);
     const base = chats.filter((chat) =>
       showArchived ? chat.status === "archived" : chat.status === "active",
     );
-    return filterMessengerChats(base, query, resolveName);
+    return filterMessengerChats(base, query, (userId) =>
+      resolveMessengerUserName(entities, userId),
+    );
   }, [chats, showArchived, query, entities]);
 
   return (
@@ -91,9 +111,7 @@ export function MessengerChatList({
           visible.map((chat) => {
             const title = chatDisplayTitle(
               chat,
-              (userId) =>
-                getSystemUserNameByAuthId(entities, userId) ??
-                userId.slice(0, 8),
+              resolveName,
               sessionUser?.id ?? null,
             );
             const active = chat.id === activeChatId;
@@ -131,7 +149,7 @@ export function MessengerChatList({
                     </p>
                     <span className="shrink-0 text-[10px] text-muted-foreground">
                       {chat.lastMessageAt
-                        ? formatTimestampDisplay(chat.lastMessageAt)
+                        ? formatMessengerChatListTime(chat.lastMessageAt)
                         : ""}
                     </span>
                   </div>
@@ -140,7 +158,7 @@ export function MessengerChatList({
                       <Paperclip className="size-3 shrink-0 text-muted-foreground" />
                     ) : null}
                     <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                      {chat.lastMessagePreview || "Нет сообщений"}
+                      {chatPreviewText(chat, resolveName)}
                     </p>
                     {chat.unreadCount > 0 ? (
                       <span className="inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">

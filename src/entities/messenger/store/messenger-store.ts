@@ -22,8 +22,10 @@ import {
   setMemberPinned as setMemberPinnedApi,
   softDeleteMessage as softDeleteMessageApi,
   subscribeMessenger,
+  toggleMessageReaction as toggleMessageReactionApi,
   uploadMessengerFile,
 } from "../api/messenger-api";
+import { toggleReactionInList } from "../lib/reactions";
 import { countUnreadChats, sortMessengerChats } from "../lib/sort-chats";
 import type {
   MessengerChat,
@@ -412,6 +414,42 @@ export async function hideMessengerMessage(messageId: string) {
   await hideMessageApi(messageId);
   await reloadActiveMessages({ silent: true });
   await reloadMessengerChats();
+}
+
+export async function toggleMessengerReaction(
+  messageId: string,
+  emoji: string,
+) {
+  if (!authUserId || !activeChatId) {
+    await toggleMessageReactionApi(messageId, emoji);
+    return;
+  }
+  const chatId = activeChatId;
+  const current = messagesByChat.get(chatId) ?? [];
+  const previous = current;
+  messagesByChat.set(
+    chatId,
+    current.map((message) =>
+      message.id === messageId
+        ? {
+            ...message,
+            reactions: toggleReactionInList(
+              message.reactions ?? [],
+              emoji,
+              authUserId!,
+            ),
+          }
+        : message,
+    ),
+  );
+  notify();
+  try {
+    await toggleMessageReactionApi(messageId, emoji);
+  } catch (error) {
+    messagesByChat.set(chatId, previous);
+    notify();
+    throw error;
+  }
 }
 
 export async function addMessengerMembers(chatId: string, memberIds: string[]) {

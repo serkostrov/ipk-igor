@@ -47,6 +47,18 @@ export function getFileExtension(fileName: string): string {
   return (parts.at(-1) ?? "").toLowerCase();
 }
 
+const INLINE_IMAGE_EXTENSIONS = new Set(["png", "jpg", "jpeg", "gif", "webp"]);
+
+/** Images shown inline in the chat bubble (not as a file chip). */
+export function isMessengerImageAttachment(
+  mimeType: string,
+  extension: string,
+): boolean {
+  const mime = mimeType.trim().toLowerCase();
+  if (mime.startsWith("image/") && !mime.includes("svg")) return true;
+  return INLINE_IMAGE_EXTENSIONS.has(extension.trim().toLowerCase());
+}
+
 export function formatFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 Б";
   if (bytes < 1024) return `${bytes} Б`;
