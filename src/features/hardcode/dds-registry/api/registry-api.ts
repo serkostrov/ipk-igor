@@ -156,6 +156,16 @@ function normalizeWalletBalances(
         legalEntityId: wallet.legalEntityId ?? null,
         legalEntityName: wallet.legalEntityName ?? null,
         parts,
+        // The wallet's own operation turnover («Поступление → в расход» and
+        // the deposit rule make the part cells differ from it); absent on
+        // servers without the totals migration.
+        totals:
+          wallet.totals != null
+            ? {
+                income: Number(wallet.totals.income ?? 0),
+                expense: Number(wallet.totals.expense ?? 0),
+              }
+            : undefined,
         safes: (wallet.safes ?? []).map((safe) => ({
           id: safe.id ?? "",
           name: safe.name ?? "Без названия",
