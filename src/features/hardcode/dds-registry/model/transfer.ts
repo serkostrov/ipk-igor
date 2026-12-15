@@ -78,7 +78,7 @@ export function transferDraftFromStored(input: {
 }
 
 export type TransferDraftIssue =
-  "wallets" | "safe" | "amount" | "date" | "article";
+  "wallets" | "sameWalletSafes" | "safe" | "amount" | "date" | "article";
 
 /**
  * The first problem of the dialog state, in the order the form shows it.
@@ -90,7 +90,12 @@ export function transferDraftIssue(
   walletKeepsSafes: (walletId: string) => boolean,
 ): TransferDraftIssue | null {
   if (!draft.fromWalletId || !draft.toWalletId) return "wallets";
-  if (draft.fromWalletId === draft.toWalletId) return "wallets";
+  const sameWallet = draft.fromWalletId === draft.toWalletId;
+  // One wallet on both legs is a safe-to-safe move inside it: allowed only
+  // with a safe named per leg (the movement lives in the safe analytics).
+  if (sameWallet && (!draft.fromSafeId || !draft.toSafeId)) {
+    return "sameWalletSafes";
+  }
   if (
     (!draft.fromSafeId && walletKeepsSafes(draft.fromWalletId)) ||
     (!draft.toSafeId && walletKeepsSafes(draft.toWalletId))
