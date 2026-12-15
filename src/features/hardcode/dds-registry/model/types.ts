@@ -29,6 +29,8 @@ export type DdsRegistryRow = {
   counterpartyName: string | null;
   /** The record's title — its «Название» field. */
   name: string | null;
+  /** The record number («ДС00001»); null when the operations are not numbered. */
+  number: string | null;
   articleId: string | null;
   articleName: string | null;
   articleParentId: string | null;
@@ -198,6 +200,8 @@ export type DdsRegistryTotals = {
 
 /** Optional columns that have a mapped settings slot behind them. */
 export type DdsRegistryColumns = {
+  /** The operations are numbered by the database. */
+  number: boolean;
   counterparty: boolean;
   project: boolean;
   activity: boolean;
@@ -218,6 +222,7 @@ export type DdsRegistryColumns = {
 };
 
 export const NO_DDS_REGISTRY_COLUMNS: DdsRegistryColumns = {
+  number: false,
   counterparty: false,
   project: false,
   activity: false,

@@ -79,6 +79,7 @@ export function isMissingDdsFunction(error: { code?: string } | null): boolean {
 
 function normalizeColumns(columns: RpcColumns | undefined): DdsRegistryColumns {
   return {
+    number: columns?.number === true,
     counterparty: columns?.counterparty === true,
     project: columns?.project === true,
     activity: columns?.activity === true,

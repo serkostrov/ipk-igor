@@ -32,6 +32,12 @@ function entryDateCell(row: DdsRegistryRow): string {
 /** The register's visible columns, in the order of the ipk-new ДДС journal. */
 const COLUMNS: ExportColumn[] = [
   { header: "Дата", width: 12, cell: entryDateCell },
+  {
+    header: "Номер",
+    when: "number",
+    width: 12,
+    cell: (row) => safeText(row.number),
+  },
   { header: "Сумма с НДС", width: 14, cell: (row) => row.amountWithVat },
   { header: "НДС", width: 12, cell: (row) => row.vat },
   { header: "Без НДС", width: 12, cell: (row) => row.amountWithoutVat },
