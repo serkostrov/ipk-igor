@@ -12,6 +12,12 @@
 -- 20261209150000); only `create or replace`, so their grants stay. The page,
 -- the export, the balances and the report read dds_registry_rows and pick the
 -- new key up as is. A change to them goes here.
+--
+-- Needs entity_record_numbering (20261215100000). One transaction: without
+-- that table dds_registry_columns fails to create, and nothing is replaced —
+-- the register never runs with a half-applied pair of functions.
+
+begin;
 
 create or replace function public.dds_registry_rows(
   p_viewer jsonb default '{}'::jsonb,
@@ -583,3 +589,5 @@ as $$
     select public.dds_config() as v_config
   ) cfg;
 $$;
+
+commit;
