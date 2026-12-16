@@ -590,6 +590,110 @@ export function evaluateFormula(
   return evaluateNode(parsed.ast, resolve, today);
 }
 
+/**
+ * True when operands on the evaluated path are still empty.
+ * Blank arithmetic operands coerce to 0, so any missing operand is incomplete.
+ * IF only requires the condition and the taken branch; COALESCE walks args
+ * until the first complete non-empty value (unused later args may be blank).
+ */
+export function areFormulaActiveSourcesIncomplete(
+  expression: string,
+  isRefEmpty: (fieldId: string) => boolean,
+  resolve: (fieldId: string) => FormulaValue,
+  today: string,
+): boolean {
+  const parsed = parseFormula(expression);
+  if (!parsed.ok) return true;
+  if (parsed.refs.length === 0) {
+    return evaluateNode(parsed.ast, resolve, today) == null;
+  }
+  return isNodeActiveSourcesIncomplete(parsed.ast, isRefEmpty, resolve, today);
+}
+
+function isNodeActiveSourcesIncomplete(
+  node: FormulaNode,
+  isRefEmpty: (fieldId: string) => boolean,
+  resolve: (fieldId: string) => FormulaValue,
+  today: string,
+): boolean {
+  switch (node.type) {
+    case "number":
+    case "string":
+    case "boolean":
+      return false;
+    case "ref":
+      return isRefEmpty(node.fieldId);
+    case "unary":
+      return isNodeActiveSourcesIncomplete(
+        node.arg,
+        isRefEmpty,
+        resolve,
+        today,
+      );
+    case "binary": {
+      if (node.op === "AND") {
+        if (
+          isNodeActiveSourcesIncomplete(node.left, isRefEmpty, resolve, today)
+        ) {
+          return true;
+        }
+        if (!isTruthy(evaluateNode(node.left, resolve, today))) return false;
+        return isNodeActiveSourcesIncomplete(
+          node.right,
+          isRefEmpty,
+          resolve,
+          today,
+        );
+      }
+      if (node.op === "OR") {
+        if (
+          isNodeActiveSourcesIncomplete(node.left, isRefEmpty, resolve, today)
+        ) {
+          return true;
+        }
+        if (isTruthy(evaluateNode(node.left, resolve, today))) return false;
+        return isNodeActiveSourcesIncomplete(
+          node.right,
+          isRefEmpty,
+          resolve,
+          today,
+        );
+      }
+      return (
+        isNodeActiveSourcesIncomplete(node.left, isRefEmpty, resolve, today) ||
+        isNodeActiveSourcesIncomplete(node.right, isRefEmpty, resolve, today)
+      );
+    }
+    case "call": {
+      if (node.name === "IF" && node.args.length >= 3) {
+        const [condition, whenTrue, whenFalse] = node.args;
+        if (
+          isNodeActiveSourcesIncomplete(condition!, isRefEmpty, resolve, today)
+        ) {
+          return true;
+        }
+        const taken = isTruthy(evaluateNode(condition!, resolve, today))
+          ? whenTrue!
+          : whenFalse!;
+        return isNodeActiveSourcesIncomplete(taken, isRefEmpty, resolve, today);
+      }
+      if (node.name === "COALESCE") {
+        if (node.args.length === 0) return true;
+        for (const arg of node.args) {
+          if (isNodeActiveSourcesIncomplete(arg, isRefEmpty, resolve, today)) {
+            continue;
+          }
+          if (!isEmptyValue(evaluateNode(arg, resolve, today))) return false;
+        }
+        return true;
+      }
+      return node.args.some((arg) =>
+        isNodeActiveSourcesIncomplete(arg, isRefEmpty, resolve, today),
+      );
+    }
+  }
+}
+
 /** `{{fieldId}}` → `[Название поля]` for editing. */
 export function formulaToDisplay(
   expression: string,

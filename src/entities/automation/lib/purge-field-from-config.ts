@@ -351,6 +351,7 @@ function scrubTemplate(
     ),
     assignee: scrubAutomationAssignee(template.assignee, fieldId),
     watchers: scrubAutomationAssignee(template.watchers, fieldId),
+    fieldAccess: scrubFieldAccess(template.fieldAccess, fieldId),
     outcomes: template.outcomes.map((outcome) =>
       scrubOutcome(outcome, fieldId),
     ),

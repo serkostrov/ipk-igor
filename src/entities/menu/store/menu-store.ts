@@ -1,4 +1,4 @@
-import { fetchMenuConfig, saveMenuConfig } from "../api/menu-config-api";
+import { fetchMenuDocument, saveMenuConfig } from "../api/menu-config-api";
 import { isSupabaseConfigured } from "@/shared/api/supabase";
 import { withTimeout } from "@/shared/lib/with-timeout";
 import type {
@@ -44,11 +44,14 @@ let errorMessage: string | null = null;
 let initPromise: Promise<void> | null = null;
 
 /**
- * Remote writes are allowed only after a successful load (document found,
- * missing, or intentionally reset). A failed fetch must never overwrite
- * the real menu in `app_documents` with local defaults.
+ * Remote writes are allowed only after a successful load of an existing
+ * document. A failed fetch or a missing row must never overwrite production
+ * menu with local defaults / flattened entity sync.
  */
 let allowRemotePersist = false;
+
+/** `app_documents.updated_at` for the last document we know matches the DB. */
+let confirmedUpdatedAt: string | null = null;
 
 /** Latest entity sync requested before menu hydration finished. */
 let pendingEntitySync: Array<{ id: string; label: string }> | null = null;
@@ -69,30 +72,56 @@ function setStatus(next: MenuStatus, message: string | null = null) {
 }
 
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
+/** Serialize remote writes so optimistic `updated_at` checks stay monotonic. */
+let saveQueue: Promise<void> = Promise.resolve();
 
-function applyLocalConfig(next: MenuConfig) {
+function applyLocalConfig(
+  next: MenuConfig,
+  options?: { bumpPersistGeneration?: boolean },
+) {
   const stripped = stripLegacyReportMenuEntries(next);
   config = ensureSystemMenuItems(stripped.config);
-  persistGeneration += 1;
+  // Entity sync must not cancel an in-flight user save by bumping generation.
+  if (options?.bumpPersistGeneration !== false) {
+    persistGeneration += 1;
+  }
   notify();
   return { config, generation: persistGeneration, changed: stripped.changed };
 }
 
-function scheduleRemoteSave(snapshot: MenuConfig, generation: number) {
+function scheduleRemoteSave(_snapshot: MenuConfig, generation: number) {
   if (!isSupabaseConfigured || !allowRemotePersist) return;
 
   if (persistTimer) clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
     persistTimer = null;
-    // A newer local apply (load or edit) landed while we waited — drop stale.
-    if (generation !== persistGeneration) return;
-    void saveMenuConfig(snapshot).catch((error: unknown) => {
-      if (generation !== persistGeneration) return;
-      const message =
-        error instanceof Error ? error.message : "Не удалось сохранить меню";
-      console.error("[menu] save failed", error);
-      setStatus("error", message);
-    });
+    saveQueue = saveQueue
+      .catch(() => undefined)
+      .then(async () => {
+        // A newer local apply landed while we waited — drop this write.
+        if (generation !== persistGeneration) return;
+        // Read expected stamp and payload only after prior saves finished.
+        const expectedUpdatedAt = confirmedUpdatedAt;
+        const payload = config;
+        try {
+          const updatedAt = await saveMenuConfig(payload, {
+            expectedUpdatedAt,
+          });
+          if (generation !== persistGeneration) return;
+          confirmedUpdatedAt = updatedAt;
+        } catch (error: unknown) {
+          if (generation !== persistGeneration) return;
+          const message =
+            error instanceof Error
+              ? error.message
+              : "Не удалось сохранить меню";
+          console.error("[menu] save failed", error);
+          setStatus("error", message);
+          // Conflict / failed write — reload authoritative document so the next
+          // edit does not keep pushing a rejected stale tree.
+          void reloadMenuFromRemote();
+        }
+      });
   }, 400);
 }
 
@@ -113,6 +142,63 @@ function flushPendingEntitySync() {
   const pending = pendingEntitySync;
   pendingEntitySync = null;
   syncEntityMenuItems(pending);
+}
+
+async function reloadMenuFromRemote() {
+  if (!isSupabaseConfigured) return;
+  try {
+    const document = await fetchMenuDocument();
+    if (!document) return;
+    confirmedUpdatedAt = document.updatedAt;
+    allowRemotePersist = true;
+    applyLocalConfig(document.config);
+    if (status === "error") setStatus("ready");
+  } catch (error: unknown) {
+    console.error("[menu] reload failed", error);
+  }
+}
+
+/**
+ * Remove an entity-linked item on the latest remote document, then save.
+ * Never prune against a stale in-memory tree (that used to flatten folders).
+ */
+function pruneEntityMenuOnRemote(entityId: string) {
+  if (!isSupabaseConfigured || !allowRemotePersist) return;
+  const generationAtStart = persistGeneration;
+
+  saveQueue = saveQueue
+    .catch(() => undefined)
+    .then(async () => {
+      try {
+        const document = await fetchMenuDocument();
+        if (!document) return;
+
+        const pruned = pruneManagedMenuEntries(
+          document.config.entries,
+          (itemId) => itemId === entityId,
+        );
+        if (!pruned.changed) {
+          confirmedUpdatedAt = document.updatedAt;
+          return;
+        }
+
+        // A newer local user edit landed while we fetched — do not clobber it.
+        // Local UI already dropped the entity item; the next user save will
+        // persist that. Avoid writing an older remote snapshot over the edit.
+        if (generationAtStart !== persistGeneration) return;
+
+        const next = ensureSystemMenuItems({ entries: pruned.entries });
+        const applied = applyLocalConfig(next);
+        const updatedAt = await saveMenuConfig(applied.config, {
+          expectedUpdatedAt: document.updatedAt,
+        });
+        if (applied.generation === persistGeneration) {
+          confirmedUpdatedAt = updatedAt;
+        }
+      } catch (error: unknown) {
+        console.error("[menu] remote entity prune failed", error);
+      }
+    });
 }
 
 function createId(prefix: string) {
@@ -245,21 +331,33 @@ export async function initMenuConfig() {
   initPromise = (async () => {
     setStatus("loading");
     allowRemotePersist = false;
+    confirmedUpdatedAt = null;
 
     try {
-      const remote = await withTimeout(
-        fetchMenuConfig(),
+      const document = await withTimeout(
+        fetchMenuDocument(),
         12_000,
         "menu config",
       );
-      // Successful fetch (including "no document") — safe to write back.
-      allowRemotePersist = true;
-      const loaded = ensureSystemMenuItems(remote ?? cloneDefaultMenuConfig());
-      const stripped = stripLegacyReportMenuEntries(loaded);
-      if (stripped.changed) {
-        persist(stripped.config);
+      if (document) {
+        // Existing document — safe to write back (legacy strip / user edits).
+        allowRemotePersist = true;
+        confirmedUpdatedAt = document.updatedAt;
+        const stripped = stripLegacyReportMenuEntries(
+          ensureSystemMenuItems(document.config),
+        );
+        if (stripped.changed) {
+          persist(stripped.config);
+        } else {
+          applyLocalConfig(stripped.config);
+        }
       } else {
-        applyLocalConfig(stripped.config);
+        // Missing / unparsable document: show defaults in UI only. Never seed
+        // app_documents from entity sync on a failed or empty read — that is
+        // how production folders/icons got wiped.
+        allowRemotePersist = false;
+        confirmedUpdatedAt = null;
+        applyLocalConfig(cloneDefaultMenuConfig());
       }
       setStatus("ready");
       flushPendingEntitySync();
@@ -269,6 +367,7 @@ export async function initMenuConfig() {
       console.error("[menu] load failed", error);
       // Local fallback for UI only — never push defaults over a failed load.
       allowRemotePersist = false;
+      confirmedUpdatedAt = null;
       applyLocalConfig(cloneDefaultMenuConfig());
       setStatus("error", message);
       // Still align entity items in memory so navigation is usable offline.
@@ -294,12 +393,14 @@ export function setMenuConfig(next: MenuConfig) {
 }
 
 /**
- * Sync entity-linked menu items. Queued until menu init finishes so an
- * empty pre-load config cannot wipe folders/icons in the database.
+ * Sync entity-linked menu items in memory only.
+ *
+ * Must never upsert the whole menu to `app_documents`: every client holds a
+ * potentially stale tree, and a label rename / structure refresh would
+ * overwrite another user's folders, order, and icons (production regression).
  *
  * Add/update only — does not remove items. Use `removeEntityLinkedMenuItem`
- * when an entity is deleted. Partial catalogs must never prune (that emptied
- * folders and re-added every entity at root as circle-help).
+ * when an entity is deleted. Partial catalogs must never prune.
  */
 export function syncEntityMenuItems(
   entities: Array<{ id: string; label: string }>,
@@ -315,13 +416,17 @@ export function syncEntityMenuItems(
     false,
   );
   if (synced.changed) {
-    persist({ entries: synced.entries });
+    applyLocalConfig(
+      { entries: synced.entries },
+      { bumpPersistGeneration: false },
+    );
   }
 }
 
 /**
  * Remove one entity-linked menu item after the entity is deleted.
  * Nested children are promoted so folders stay intact.
+ * Remote write is merged onto the latest document, not a stale local copy.
  */
 export function removeEntityLinkedMenuItem(entityId: string) {
   const id = entityId.trim();
@@ -331,8 +436,13 @@ export function removeEntityLinkedMenuItem(entityId: string) {
     config.entries,
     (itemId) => itemId === id,
   );
-  if (!synced.changed) return;
-  persist({ entries: synced.entries });
+  if (synced.changed) {
+    applyLocalConfig(
+      { entries: synced.entries },
+      { bumpPersistGeneration: false },
+    );
+  }
+  void pruneEntityMenuOnRemote(id);
 }
 
 export function addMenuGroup(

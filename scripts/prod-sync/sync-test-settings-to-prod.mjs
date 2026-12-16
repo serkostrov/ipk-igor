@@ -4,7 +4,7 @@
  * What it transfers:
  *  - pending SQL migrations (schema/RPC/triggers), with safety patches
  *  - public.entities.definition (schema only; never deletes entities with records)
- *  - app_documents: roles, menu
+ *  - app_documents: roles (menu only with --include-menu)
  *  - automation_processes / scenarios / task_templates / notification_rules
  *  - timesheet_settings / dds_settings
  *  - remaps automation_tasks.template_id when template ids were replaced
@@ -15,6 +15,8 @@
  *  - delete entities that still have records
  *  - overwrite prod atpl-tkp-approve-rko.assignee when prod uses conditional
  *  - call app_sync_auth_and_user_profiles() (that mutates user records)
+ *  - overwrite production sidebar menu unless --include-menu is passed
+ *    (TEST menu layout must not replace carefully curated PROD folders/icons)
  *
  * Usage:
  *   # dry-run (default)
@@ -24,6 +26,9 @@
  *   # apply
  *   TEST_SERVICE_ROLE_KEY=... PROD_SERVICE_ROLE_KEY=... \
  *     node scripts/prod-sync/sync-test-settings-to-prod.mjs --yes
+ *
+ *   # apply including menu document (dangerous on production)
+ *   ... sync-test-settings-to-prod.mjs --yes --include-menu
  *
  * Optional env:
  *   TEST_SUPABASE_URL  (default: VITE from .env / known test host)
@@ -47,6 +52,7 @@ mkdirSync(outDir, { recursive: true });
 
 const yes = process.argv.includes("--yes");
 const dryRun = !yes;
+const includeMenu = process.argv.includes("--include-menu");
 
 const RKO_TEMPLATE_ID = "atpl-tkp-approve-rko";
 const COMMERCIAL_GROUPS_ENTITY = "entity-commercial-groups";
@@ -738,7 +744,14 @@ Then re-run:
   await applyMigrations(prod, report);
   await syncEntities(test, prod, report);
   await syncAppDocument(test, prod, "roles", report);
-  await syncAppDocument(test, prod, "menu", report);
+  if (includeMenu) {
+    await syncAppDocument(test, prod, "menu", report);
+  } else {
+    report.documents.push({
+      key: "menu",
+      status: "skipped_use_include_menu_flag",
+    });
+  }
   await syncTableById(test, prod, "automation_processes", "processes", report);
   await syncTableById(test, prod, "automation_scenarios", "scenarios", report);
   await syncTableById(

@@ -312,9 +312,7 @@ export function MessengerThread({
                 <span className="shrink-0 tabular-nums">
                   {formatMessengerMessageTime(message.createdAt)}
                 </span>
-                {mine ? (
-                  <MessengerReadReceipts messageId={message.id} />
-                ) : null}
+                {mine ? <MessengerReadReceipts messageId={message.id} /> : null}
               </div>
             </div>
 

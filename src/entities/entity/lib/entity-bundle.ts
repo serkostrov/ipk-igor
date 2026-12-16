@@ -363,7 +363,9 @@ export function exportEntitiesBundle(input: {
   roles?: readonly EntityBundleRoleRef[];
 }): EntityExportBundle {
   const selectedIds = new Set(input.entityIds);
-  const selected = input.entities.filter((entity) => selectedIds.has(entity.id));
+  const selected = input.entities.filter((entity) =>
+    selectedIds.has(entity.id),
+  );
 
   const meta = collectReferencedMeta({
     selected,
@@ -376,7 +378,9 @@ export function exportEntitiesBundle(input: {
     version: ENTITY_BUNDLE_VERSION,
     exportedAt: new Date().toISOString(),
     meta,
-    entities: selected.map((entity) => structuredClone(toEntityStructure(entity))),
+    entities: selected.map((entity) =>
+      structuredClone(toEntityStructure(entity)),
+    ),
   };
 }
 
@@ -447,11 +451,11 @@ export function parseEntitiesBundle(rawJson: string): ParseEntityBundleResult {
     (item): item is Record<string, unknown> =>
       Boolean(
         item &&
-          typeof item === "object" &&
-          !Array.isArray(item) &&
-          typeof (item as Record<string, unknown>).id === "string" &&
-          ((item as Record<string, unknown>).id as string).trim().length > 0 &&
-          typeof (item as Record<string, unknown>).name === "string",
+        typeof item === "object" &&
+        !Array.isArray(item) &&
+        typeof (item as Record<string, unknown>).id === "string" &&
+        ((item as Record<string, unknown>).id as string).trim().length > 0 &&
+        typeof (item as Record<string, unknown>).name === "string",
       ),
   );
   if (rawValid.length === 0) {
@@ -609,7 +613,11 @@ function resolveAnyFieldRef(
   ctx: MapperContext,
   sourceEntityId: string | null | undefined,
   sourceFieldId: string | null | undefined,
-): { targetId: string | null; targetField: EntityField | null; found: boolean } {
+): {
+  targetId: string | null;
+  targetField: EntityField | null;
+  found: boolean;
+} {
   const fid = sourceFieldId?.trim() ?? "";
   if (!fid) return { targetId: null, targetField: null, found: true };
   const eid = sourceEntityId?.trim() ?? "";
@@ -653,7 +661,11 @@ function resolveAnyFieldRef(
     );
     if (sameType.length === 1) {
       ctx.remappedByNameCount += 1;
-      return { targetId: sameType[0]!.id, targetField: sameType[0]!, found: true };
+      return {
+        targetId: sameType[0]!.id,
+        targetField: sameType[0]!,
+        found: true,
+      };
     }
     const byName = targetEntity.fields.filter(
       (f) => normalizeLabel(getEntityFieldDisplayName(f)) === targetName,
@@ -776,10 +788,7 @@ function resolveRoleRef(
   return { id, found: false };
 }
 
-function remapOwnFieldTokenText(
-  text: string,
-  local: EntityLocalMaps,
-): string {
+function remapOwnFieldTokenText(text: string, local: EntityLocalMaps): string {
   if (!text || !text.includes("{{")) return text;
   return text.replace(TOKEN_RE, (fullMatch, rawInner: string) => {
     const inner = rawInner.trim();
@@ -836,7 +845,11 @@ function remapConditions(
       }
       next.value = userField.targetId ?? cond.value;
     } else if (cond.operator === "equalsRecordField" && cond.value) {
-      const recField = resolveAnyFieldRef(ctx, recordSourceEntityId, cond.value);
+      const recField = resolveAnyFieldRef(
+        ctx,
+        recordSourceEntityId,
+        cond.value,
+      );
       if (!recField.found) {
         pushIssue(
           ctx,
@@ -869,8 +882,8 @@ function remapConditions(
       cond.values.length > 0
     ) {
       const metaType =
-        ctx.meta.entities[subjectSourceEntityId]?.fields?.[cond.fieldId]?.type ??
-        resolvedField.targetField?.type;
+        ctx.meta.entities[subjectSourceEntityId]?.fields?.[cond.fieldId]
+          ?.type ?? resolvedField.targetField?.type;
       if (metaType === "list") {
         next.values = cond.values.map((optId) => {
           const res = resolveAnyListOptionRef(
@@ -902,8 +915,8 @@ function remapRelationFilter(
         resolveAnyFieldRef(ctx, targetSourceEntityId, m.targetFieldId)
           .targetId ?? m.targetFieldId,
       sourceFieldId:
-        resolveAnyFieldRef(ctx, hostSourceEntityId, m.sourceFieldId)
-          .targetId ?? m.sourceFieldId,
+        resolveAnyFieldRef(ctx, hostSourceEntityId, m.sourceFieldId).targetId ??
+        m.sourceFieldId,
     })),
     conditions: remapConditions(
       ctx,
@@ -1370,7 +1383,8 @@ export function planEntitiesImport(input: {
     const mappedBundleFields: EntityField[] = srcEnt.fields.map((srcField) => {
       const targetFieldId = local.fieldIdMap.get(srcField.id) ?? srcField.id;
       const fieldScope = `${entScope} → поле «${getEntityFieldDisplayName(srcField)}»`;
-      const matchedExisting = local.matchedFieldBySource.get(srcField.id) ?? null;
+      const matchedExisting =
+        local.matchedFieldBySource.get(srcField.id) ?? null;
 
       let relationEntityId = srcField.relationEntityId;
       if (srcField.relationEntityId) {
@@ -1439,7 +1453,10 @@ export function planEntitiesImport(input: {
 
       const rollup = srcField.rollup
         ? (() => {
-            const srcRes = resolveEntityRef(ctx, srcField.rollup.sourceEntityId);
+            const srcRes = resolveEntityRef(
+              ctx,
+              srcField.rollup.sourceEntityId,
+            );
             if (!srcRes.found) {
               pushIssue(
                 ctx,
@@ -1533,7 +1550,8 @@ export function planEntitiesImport(input: {
               ...srcField.lookup,
               relationFieldId: relFieldId,
               ...(viaFieldId ? { viaFieldId } : {}),
-              targetFieldId: targetRes.targetId ?? srcField.lookup.targetFieldId,
+              targetFieldId:
+                targetRes.targetId ?? srcField.lookup.targetFieldId,
             };
           })()
         : undefined;
@@ -1675,7 +1693,8 @@ export function planEntitiesImport(input: {
                     srcField.relationEntityId,
                     m.sourceFieldId,
                   ).targetId ?? m.sourceFieldId,
-                targetFieldId: mapOwnFieldId(m.targetFieldId) ?? m.targetFieldId,
+                targetFieldId:
+                  mapOwnFieldId(m.targetFieldId) ?? m.targetFieldId,
               })),
             }
           : srcField.relationAutofill;
@@ -1773,9 +1792,7 @@ export function planEntitiesImport(input: {
         id: targetFieldId,
         tabId: mapOwnTabId(srcField.tabId),
         relationEntityId,
-        sumFieldIds: srcField.sumFieldIds.map(
-          (id) => mapOwnFieldId(id) ?? id,
-        ),
+        sumFieldIds: srcField.sumFieldIds.map((id) => mapOwnFieldId(id) ?? id),
         listSourceFieldId,
         listDependsOnFieldId,
         listOptions: mappedOpts,
@@ -1883,11 +1900,7 @@ export function planEntitiesImport(input: {
         ...structuredClone(fld),
         id: fldMap?.get(fld.id) ?? fld.id,
       }));
-      if (
-        syncMode === "merge" &&
-        matchedTab &&
-        isEntityFilesTab(matchedTab)
-      ) {
+      if (syncMode === "merge" && matchedTab && isEntityFilesTab(matchedTab)) {
         const keptIds = new Set(defaultFolders.map((f) => f.id));
         for (const existingFld of matchedTab.defaultFolders) {
           if (!keptIds.has(existingFld.id)) {

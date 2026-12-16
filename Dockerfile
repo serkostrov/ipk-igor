@@ -16,6 +16,12 @@ RUN npm ci --ignore-scripts
 
 COPY . .
 
+# Unique id per image so open tabs can detect a redeploy.
+ARG BUILD_ID=
+RUN BUILD_ID_VALUE="${BUILD_ID:-$(date -u +%Y%m%d%H%M%S)}" \
+  && printf '{"buildId":"%s"}\n' "$BUILD_ID_VALUE" > public/version.json \
+  && echo "APP_BUILD_ID=$BUILD_ID_VALUE"
+
 # Optional: bake values into the bundle (runtime /env.js still overrides).
 ARG VITE_SUPABASE_URL=
 ARG VITE_SUPABASE_ANON_KEY=

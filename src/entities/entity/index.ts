@@ -411,6 +411,7 @@ export {
   FORMULA_FUNCTION_GROUPS,
   formulaFromDisplay,
   formulaToDisplay,
+  areFormulaActiveSourcesIncomplete,
   parseFormula,
   suggestFormulaResultType,
   type FormulaValue,

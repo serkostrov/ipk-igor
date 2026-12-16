@@ -55,7 +55,11 @@ import {
   withEntityRelationGroupsDefaults,
   type EntityRelationGroupNode,
 } from "./field";
-import { evaluateFormula, parseFormula, type FormulaValue } from "./formula";
+import {
+  areFormulaActiveSourcesIncomplete,
+  evaluateFormula,
+  type FormulaValue,
+} from "./formula";
 import {
   isEntityListOptionFinal,
   isEntityListOptionProblem,
@@ -786,9 +790,12 @@ function isFieldMissingForManualSource(
 
 /**
  * Formula arithmetic coerces empty operands to 0, so a numeric result alone
- * does not mean sources were filled. Auto value is incomplete when *any*
- * referenced field is still empty (e.g. «Ставка НДС» = 22 but amounts blank
+ * does not mean sources were filled. Auto value is incomplete when a source
+ * on the *evaluated* path is empty (e.g. «Ставка НДС» = 22 but amounts blank
  * must not count as a real «0 ₽» / block manual input).
+ *
+ * IF/COALESCE unused branches may stay blank on purpose — e.g. dept line
+ * «Стоимость» = IF(тип = «Часы»; часы × ставка; сумма).
  */
 function isFormulaAutoSourceEmpty(
   ctx: EntityValueContext,
@@ -799,13 +806,15 @@ function isFormulaAutoSourceEmpty(
 ): boolean {
   const expression = field.formula?.expression ?? "";
   if (!expression.trim()) return true;
-  const parsed = parseFormula(expression);
-  if (!parsed.ok) return true;
-  if (parsed.refs.length === 0) {
-    return getFormulaResult(ctx, entity, record, field) == null;
-  }
-  return parsed.refs.some((refId) =>
-    isFieldMissingForManualSource(ctx, entity, record, refId, depth),
+  return areFormulaActiveSourcesIncomplete(
+    expression,
+    (fieldId) =>
+      isFieldMissingForManualSource(ctx, entity, record, fieldId, depth),
+    (fieldId) => {
+      const ref = findField(entity, fieldId);
+      return ref ? getRecordFieldFormulaValue(ctx, entity, record, ref) : null;
+    },
+    ctx.today,
   );
 }
 

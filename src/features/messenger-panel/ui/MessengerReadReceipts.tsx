@@ -64,14 +64,10 @@ export function MessengerReadReceipts({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         aria-label={
-          viewers.length > 1
-            ? `Просмотрели ${viewers.length}`
-            : "Просмотрено"
+          viewers.length > 1 ? `Просмотрели ${viewers.length}` : "Просмотрено"
         }
         title={
-          viewers.length > 1
-            ? `Просмотрели ${viewers.length}`
-            : "Просмотрено"
+          viewers.length > 1 ? `Просмотрели ${viewers.length}` : "Просмотрено"
         }
         render={
           <button
