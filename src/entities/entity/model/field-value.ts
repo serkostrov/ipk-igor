@@ -6,6 +6,11 @@ import {
 } from "@/shared/lib/business-days";
 import { formatDateDisplay } from "@/shared/lib/format-date";
 import { PreciseDecimal } from "@/shared/lib/precise-decimal";
+import {
+  isEmptyRichText,
+  isRichTextHtml,
+  richTextToPlainText,
+} from "@/shared/lib/rich-text";
 import type { EntityCondition, EntityValueKind } from "./condition";
 import { getEntityDeadlineState } from "./deadline";
 import {
@@ -2360,12 +2365,24 @@ export function formatRecordFieldValue(
       if (tree.length === 0) return "—";
       return formatRelationGroupsDisplayTree(tree) || "—";
     }
+    case "textarea": {
+      const raw = record.values[field.id] ?? "";
+      if (isEmptyRichText(raw)) return "—";
+      const plain = richTextToPlainText(raw);
+      return plain.length > 0 ? plain : "—";
+    }
     default: {
       if (isEntityNameField(field)) {
         // Avoid importing getEntityRecordTitle (cycle with name-template).
         const nameRaw = (record.values[field.id] ?? "").trim();
         if (nameRaw) {
-          if (!/\{\{[^}]+\}\}/.test(nameRaw)) return nameRaw;
+          if (!/\{\{[^}]+\}\}/.test(nameRaw)) {
+            if (isRichTextHtml(nameRaw)) {
+              if (isEmptyRichText(nameRaw)) return "—";
+              return richTextToPlainText(nameRaw) || "—";
+            }
+            return nameRaw;
+          }
           const text = nameRaw
             .replace(/\{\{([^}]+)\}\}/g, (_match, rawId: string) => {
               const ref = entity.fields.find(
