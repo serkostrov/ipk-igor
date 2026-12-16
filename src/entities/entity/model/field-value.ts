@@ -63,6 +63,7 @@ import {
   bumpRecordPrime,
   claimRecordIdsToFetch,
   getPrimedRecords,
+  getRecordPrimeVersion,
 } from "./record-prime-store";
 import {
   applyEntityScheduleFieldSync,
@@ -158,17 +159,21 @@ export type EntityValueContext = {
 const LOOKUP_DEPTH_LIMIT = 4;
 const EMPTY_RECORDS: readonly EntityRecord[] = [];
 const contextCache = new WeakMap<readonly Entity[], EntityValueContext>();
+/** Prime version the cached context was built with (WeakMap keeps the type clean). */
+const contextPrimeVersion = new WeakMap<EntityValueContext, number>();
 
 export function getEntityValueContext(
   entities: readonly Entity[],
   currentUserRecordId: string | null = null,
 ): EntityValueContext {
   const today = todayIsoDate();
+  const primeVersion = getRecordPrimeVersion();
   const cached = contextCache.get(entities);
   if (
     cached &&
     cached.today === today &&
-    cached.currentUserRecordId === currentUserRecordId
+    cached.currentUserRecordId === currentUserRecordId &&
+    contextPrimeVersion.get(cached) === primeVersion
   ) {
     return cached;
   }
@@ -210,6 +215,7 @@ export function getEntityValueContext(
     pending: new Set(),
   };
   contextCache.set(entities, context);
+  contextPrimeVersion.set(context, primeVersion);
   return context;
 }
 

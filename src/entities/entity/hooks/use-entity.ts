@@ -17,6 +17,7 @@ import type { Entity, EntityRecord } from "../model/types";
 import {
   ensureEntityRecords,
   ensureEntitySchemaVersion,
+  getCachedEntitySchemaVersion,
   getCurrentUserRecordId,
   getEntityConfig,
   getEntityError,
@@ -106,6 +107,10 @@ export function useRunningTimer() {
 /**
  * Live entity with schema pinned to the record's published version
  * (formulas/fields as of creation). Loads the snapshot on demand.
+ *
+ * `ensureEntitySchemaVersion` notifies without replacing `config.entities`, so
+ * the memo must also depend on the cached snapshot — otherwise SPA jumps that
+ * skip table prefetch keep rendering the live draft and read empty values.
  */
 export function useEntityForRecord(
   entityId: string,
@@ -113,6 +118,9 @@ export function useEntityForRecord(
 ) {
   const config = useEntityConfig();
   const schemaVersion = record?.schemaVersion ?? 1;
+  const pinnedDefinition = record
+    ? getCachedEntitySchemaVersion(entityId, schemaVersion)
+    : null;
 
   useEffect(() => {
     if (!record) return;
@@ -124,7 +132,7 @@ export function useEntityForRecord(
       return config.entities.find((item) => item.id === entityId) ?? null;
     }
     return getEntityForRecord(entityId, record);
-  }, [config.entities, entityId, record]);
+  }, [config.entities, entityId, pinnedDefinition, record, schemaVersion]);
 }
 
 /** Prefetch schema versions used by the given records (e.g. table page). */
