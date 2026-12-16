@@ -5,7 +5,6 @@ import {
   canDeleteAutomationTasks,
   canAccessHistory,
   canAccessMessenger,
-  canAccessMail,
   canAccessNewsFeed,
   canAccessNotifications,
   canCreateNewsPosts,
@@ -156,10 +155,6 @@ export function useCanAccessNotifications() {
 
 export function useCanAccessMessenger() {
   return canAccessMessenger(useCurrentRole());
-}
-
-export function useCanAccessMail() {
-  return canAccessMail(useCurrentRole());
 }
 
 export function useCanAccessNewsFeed() {

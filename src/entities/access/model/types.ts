@@ -128,8 +128,6 @@ export type RolePermissions = {
   canAccessNotifications: boolean;
   /** Internal messenger («Чаты»). Default true for all roles. */
   canAccessMessenger: boolean;
-  /** Personal mail («Почта»). Default true for all roles. */
-  canAccessMail: boolean;
   /** System page «Лента». Default true for all roles. */
   canAccessNewsFeed: boolean;
   /** Create / publish posts in «Лента». Default false (admin true). */
@@ -211,7 +209,6 @@ export function createAdminRole(): Role {
       automationTasksScope: "all",
       canAccessNotifications: true,
       canAccessMessenger: true,
-      canAccessMail: true,
       canAccessNewsFeed: true,
       canCreateNewsPosts: true,
       legalEntityIds: [],
@@ -237,7 +234,6 @@ export function createEmployeeRole(): Role {
       automationTasksScope: "own",
       canAccessNotifications: true,
       canAccessMessenger: true,
-      canAccessMail: true,
       canAccessNewsFeed: true,
       canCreateNewsPosts: false,
       legalEntityIds: [],

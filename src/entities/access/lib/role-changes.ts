@@ -322,7 +322,6 @@ export function describeRoleChanges(
     },
     { key: "canAccessNotifications", label: "Уведомления" },
     { key: "canAccessMessenger", label: "Чаты" },
-    { key: "canAccessMail", label: "Почта" },
     { key: "canAccessNewsFeed", label: "Лента" },
     { key: "canCreateNewsPosts", label: "Публикации в ленте" },
   ];

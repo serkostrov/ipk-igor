@@ -61,7 +61,6 @@ import { HistoryPage } from "@/pages/history";
 import { NotificationsPage } from "@/pages/notifications";
 import { NewsFeedPage, NewsFeedPostPage } from "@/pages/news-feed";
 import { MessengerPage } from "@/pages/messenger";
-import { MailPage } from "@/pages/mail";
 import { OpiuPage } from "@/pages/opiu";
 import { FinanceDashboardsPage } from "@/pages/finance-dashboards";
 import { ProjectTimesheetPage } from "@/pages/project-timesheet";
@@ -421,8 +420,6 @@ export function AppShell() {
           <NewsFeedPostPage postId={accessResolved.postId} />
         ) : accessResolved.type === "chats" ? (
           <MessengerPage onOpenRecord={handleOpenRecord} />
-        ) : accessResolved.type === "mail" ? (
-          <MailPage onOpenRecord={handleOpenRecord} />
         ) : accessResolved.type === "opiu" ? (
           <OpiuPage />
         ) : accessResolved.type === "finance-dashboards" ? (

@@ -4,7 +4,6 @@ import {
   canDeleteAutomationTasks,
   canAccessHistory,
   canAccessMessenger,
-  canAccessMail,
   canAccessNewsFeed,
   canAccessNotifications,
   canAccessSettings,
@@ -78,11 +77,6 @@ export function CanAccessNotifications({
 export function CanAccessMessenger({ children, fallback = null }: CanProps) {
   const role = useCurrentRole();
   return canAccessMessenger(role) ? <>{children}</> : <>{fallback}</>;
-}
-
-export function CanAccessMail({ children, fallback = null }: CanProps) {
-  const role = useCurrentRole();
-  return canAccessMail(role) ? <>{children}</> : <>{fallback}</>;
 }
 
 export function CanAccessNewsFeed({ children, fallback = null }: CanProps) {

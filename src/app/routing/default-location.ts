@@ -12,7 +12,6 @@ import {
 import {
   AUTOMATION_TASKS_ITEM_ID,
   CHATS_ITEM_ID,
-  MAIL_ITEM_ID,
   FEED_ITEM_ID,
   FINANCE_DASHBOARDS_ITEM_ID,
   filterVisibleMenuEntries,
@@ -48,7 +47,6 @@ export function isLocationAllowed(
     return canMenuItem(role, FEED_ITEM_ID);
   }
   if (location.type === "chats") return canMenuItem(role, CHATS_ITEM_ID);
-  if (location.type === "mail") return canMenuItem(role, MAIL_ITEM_ID);
   if (location.type === "opiu") return canMenuItem(role, OPIU_ITEM_ID);
   if (location.type === "finance-dashboards") {
     return canMenuItem(role, FINANCE_DASHBOARDS_ITEM_ID);
