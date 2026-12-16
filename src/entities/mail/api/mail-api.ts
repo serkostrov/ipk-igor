@@ -78,8 +78,6 @@ async function invokeMail(body: Record<string, unknown>) {
     accountId?: string;
     email?: string;
     service?: string;
-    fetched?: number;
-    saved?: number;
   }>("mail", { body });
   if (error) {
     const detailed = await readFunctionsError(error);
@@ -254,22 +252,8 @@ export async function connectImapAccount(input: ImapConnectInput) {
   return invokeMail({ action: "connectImap", ...input });
 }
 
-export async function syncMailAccount(
-  accountId: string,
-): Promise<{ fetched: number; saved: number }> {
-  const result = await invokeMail({ action: "sync", accountId });
-  const fetched =
-    result && typeof result === "object" && "fetched" in result
-      ? Number((result as { fetched?: unknown }).fetched)
-      : 0;
-  const saved =
-    result && typeof result === "object" && "saved" in result
-      ? Number((result as { saved?: unknown }).saved)
-      : 0;
-  return {
-    fetched: Number.isFinite(fetched) ? fetched : 0,
-    saved: Number.isFinite(saved) ? saved : 0,
-  };
+export async function syncMailAccount(accountId: string) {
+  await invokeMail({ action: "sync", accountId });
 }
 
 export async function markMailRead(accountId: string, messageId: string) {
