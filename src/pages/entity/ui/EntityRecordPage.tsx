@@ -100,11 +100,13 @@ import {
   parseEntityListValueIds,
   parseEntityRelationIds,
   filterEntityFieldGroupsForTab,
+  collectRelationLabelRefs,
   resolveRelationRecordLabel,
   resolveEntityListFieldPresentation,
   SYSTEM_ENTITY_KEY_USERS,
   setSystemUserPassword,
   updateEntityRecord,
+  useEnsureRecordsByIds,
   useEntityConfig,
   useEntityForRecord,
   useEntityValueContext,
@@ -333,6 +335,7 @@ function resolveRecordTitleOpenTarget(
   record: EntityRecord,
   entities: Entity[],
   title: string,
+  ctx?: EntityValueContext,
 ): { entityId: string; recordId: string } | null {
   const parentLink = getEntityParentLinkField(entity);
   if (parentLink) {
@@ -366,7 +369,7 @@ function resolveRecordTitleOpenTarget(
         ? entity
         : (entities.find((item) => item.id === targetId) ?? null);
     const label =
-      resolveRelationRecordLabel(target, recordId)
+      resolveRelationRecordLabel(target, recordId, entities, ctx)
         ?.trim()
         .toLocaleLowerCase("ru") ?? "";
     if (titleNorm && label === titleNorm) {
@@ -757,7 +760,8 @@ function RecordHeaderField({
     const relationIds = parseEntityRelationIds(value);
     const labels = relationIds.map(
       (recordId) =>
-        resolveRelationRecordLabel(target, recordId) ?? "Без названия",
+        resolveRelationRecordLabel(target, recordId, entities, ctx) ??
+        "Без названия",
     );
     const empty = relationIds.length === 0 || !targetId;
     const primaryLabel = empty ? "—" : (labels[0] ?? "Без названия");
@@ -977,6 +981,8 @@ function RecordFieldDisplay({
                       resolveRelationRecordLabel(
                         lookupTarget.entity,
                         recordId,
+                        entities,
+                        ctx,
                       ) ?? display;
                     return (
                       <RecordLink
@@ -1050,7 +1056,12 @@ function RecordFieldDisplay({
       ? (entities.find((item) => item.id === targetId) ?? null)
       : null;
     const relationIds = parseEntityRelationIds(value);
-    const relationLabel = resolveRelationRecordLabel(target, value);
+    const relationLabel = resolveRelationRecordLabel(
+      target,
+      value,
+      entities,
+      ctx,
+    );
     const empty = !relationLabel || relationIds.length === 0;
 
     return (
@@ -1071,7 +1082,8 @@ function RecordFieldDisplay({
           <div className="flex flex-wrap gap-x-2 gap-y-1">
             {relationIds.map((recordId) => {
               const itemLabel =
-                resolveRelationRecordLabel(target, recordId) ?? "Без названия";
+                resolveRelationRecordLabel(target, recordId, entities, ctx) ??
+                "Без названия";
               return (
                 <RecordLink
                   key={recordId}
@@ -1379,6 +1391,11 @@ function EntityRecordContent({
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
+  const ensureRelationIds = useMemo(
+    () => collectRelationLabelRefs(entity, [record]).flatMap(({ ids }) => ids),
+    [entity, record],
+  );
+  useEnsureRecordsByIds(ensureRelationIds);
   useEnsureAutomationTimeHours(entity, [record.id]);
   useEnsureTkpFinanceIndicators(entity, record);
   const pendingTasksResult = useAsyncValue(
@@ -1585,7 +1602,13 @@ function EntityRecordContent({
       : pageTitle;
   const titleOpenTarget =
     onOpenRelation && title !== "Без названия"
-      ? resolveRecordTitleOpenTarget(entity, record, entities, title)
+      ? resolveRecordTitleOpenTarget(
+          entity,
+          record,
+          entities,
+          title,
+          valueContext,
+        )
       : null;
 
   async function handleDelete() {
