@@ -3,6 +3,7 @@ import {
   applyRelationAutofill,
   getEntityRecordById,
   getEntityRecordsLinkedByField,
+  getEntityRelationTargetId,
   parseEntityRelationIds,
   serializeEntityRelationIds,
   type Entity,
@@ -17,9 +18,11 @@ import {
 
 /** Stable CRM ids for the payment-request relation chain. */
 const PAYMENT_REQUEST_ID = "entity-2b29a77b-e6a5-491d-aed7-46b209f10070";
+const DEAL_ENTITY_ID = "entity-6a8d74cf-db2d-4374-84ae-0946f385f79e";
 const PROJECT_ENTITY_ID = "entity-809a36de-97f7-4c32-9379-20dd8a8120c7";
 
 const REQ_CONTRACT = "field-9c2b9e93-5b32-40f3-8285-ad6b534d0c5b";
+/** Canonical id; environments may reuse an older relation to the deal. */
 const REQ_DEAL = "field-e5598e3f-cdf3-4fd9-802d-8db1e640a529";
 const REQ_PROJECT = "field-171c0575-d0f8-4097-992f-e193c7a2435f";
 const REQ_COUNTERPARTY = "field-06b36e6f-ce50-4003-bf1b-19e74e8e5695";
@@ -29,6 +32,36 @@ const PROJECT_COUNTERPARTY = "field-b5afd04d-238d-4a26-9659-446e237618dc";
 
 function findEntity(entities: readonly Entity[], id: string): Entity | null {
   return entities.find((item) => item.id === id) ?? null;
+}
+
+/** Deal link on the payment request: canonical id, else any relation → deal. */
+function resolveRequestDealFieldId(
+  entity: Pick<Entity, "fields">,
+  entities: readonly Entity[] = [],
+): string | null {
+  if (entity.fields.some((field) => field.id === REQ_DEAL)) return REQ_DEAL;
+  const dealEntity =
+    findEntity(entities, DEAL_ENTITY_ID) ??
+    ({
+      id: DEAL_ENTITY_ID,
+      name: "Сделка",
+      namePlural: "Сделки",
+      fields: [],
+    } as unknown as Entity);
+  return (
+    findRelationTo(entity as Entity, dealEntity, ["Сделка", "Сделки"])?.id ??
+    null
+  );
+}
+
+function isRequestDealField(
+  entity: Pick<Entity, "id" | "fields">,
+  field: Pick<EntityField, "id" | "type" | "relationEntityId">,
+): boolean {
+  if (entity.id !== PAYMENT_REQUEST_ID) return false;
+  if (field.id === REQ_DEAL) return true;
+  if (field.type !== "relation" && field.type !== "belonging") return false;
+  return getEntityRelationTargetId(field as EntityField) === DEAL_ENTITY_ID;
 }
 
 function firstRelationId(
@@ -104,7 +137,9 @@ async function cascadeFromDeal(options: {
 }): Promise<Record<string, string>> {
   const { entity, entities } = options;
   let next = options.values;
-  const dealId = parseEntityRelationIds(next[REQ_DEAL] ?? "")[0] ?? null;
+  const dealFieldId = resolveRequestDealFieldId(entity, entities);
+  if (!dealFieldId) return next;
+  const dealId = parseEntityRelationIds(next[dealFieldId] ?? "")[0] ?? null;
   if (!dealId) return next;
 
   const settings = await loadContractPaymentSettings();
@@ -219,8 +254,9 @@ async function cascadeFromProject(options: {
   ]);
 
   const dealId = firstRelationId(projectRecord, projectDealField);
-  if (dealId) {
-    next = setRelationValue(entity, next, REQ_DEAL, dealId, entities);
+  const requestDealFieldId = resolveRequestDealFieldId(entity, entities);
+  if (dealId && requestDealFieldId) {
+    next = setRelationValue(entity, next, requestDealFieldId, dealId, entities);
   }
 
   next = copyRelationIfEmpty(
@@ -271,11 +307,12 @@ async function cascadeFromProject(options: {
 
 /** Whether this relation change should run the payment-request cascade. */
 export function isPaymentRequestRelationCascadeField(
-  entity: Pick<Entity, "id">,
-  field: Pick<EntityField, "id">,
+  entity: Pick<Entity, "id" | "fields">,
+  field: Pick<EntityField, "id" | "type" | "relationEntityId">,
 ): boolean {
   if (entity.id !== PAYMENT_REQUEST_ID) return false;
-  return field.id === REQ_DEAL || field.id === REQ_PROJECT;
+  if (field.id === REQ_PROJECT) return true;
+  return isRequestDealField(entity, field);
 }
 
 /**
@@ -292,7 +329,7 @@ export async function applyPaymentRequestRelationCascade(options: {
   if (!isPaymentRequestRelationCascadeField(options.entity, options.field)) {
     return options.values;
   }
-  if (options.field.id === REQ_DEAL) {
+  if (isRequestDealField(options.entity, options.field)) {
     return cascadeFromDeal(options);
   }
   if (options.field.id === REQ_PROJECT) {
