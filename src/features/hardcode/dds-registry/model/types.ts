@@ -29,6 +29,8 @@ export type DdsRegistryRow = {
   counterpartyName: string | null;
   /** The record's title — its «Название» field. */
   name: string | null;
+  /** The record number («ДС00001»); null when the operations are not numbered. */
+  number: string | null;
   articleId: string | null;
   articleName: string | null;
   articleParentId: string | null;
@@ -185,6 +187,8 @@ export type DdsRegistryFilter = {
   includeReplacedSources: boolean;
 };
 
+export type DdsRegistryDateSort = "asc" | "desc";
+
 /**
  * Turnover of the whole filtered set over the balance postings: done
  * operations, internal transfers included (they belong to the journal);
@@ -198,6 +202,9 @@ export type DdsRegistryTotals = {
 
 /** Optional columns that have a mapped settings slot behind them. */
 export type DdsRegistryColumns = {
+  /** The operations are numbered by the database. */
+  number: boolean;
+  numberFieldId: string | null;
   counterparty: boolean;
   project: boolean;
   activity: boolean;
@@ -218,6 +225,8 @@ export type DdsRegistryColumns = {
 };
 
 export const NO_DDS_REGISTRY_COLUMNS: DdsRegistryColumns = {
+  number: false,
+  numberFieldId: null,
   counterparty: false,
   project: false,
   activity: false,
@@ -334,6 +343,12 @@ export type DdsWalletBalance = {
   legalEntityName: string | null;
   /** Per wallet part; a part without a figure starts from zero. */
   parts: Partial<Record<WalletPart, DdsWalletPartBalance>>;
+  /**
+   * The wallet's own turnover: its operations, each once by its own side —
+   * no part mirroring or inversion. The row by the wallet's name shows these;
+   * older servers without the field keep the own-cash part sum.
+   */
+  totals?: { income: number; expense: number };
   /**
    * The safes of the wallet — a breakdown of its р/с; what р/с holds outside
    * them is the difference. Empty when the wallet has no safes.

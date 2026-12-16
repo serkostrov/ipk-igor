@@ -13,9 +13,10 @@ import type {
   ProfitLossRowTone,
 } from "../model/types";
 
+/** Whole roubles: the report is read in amounts, not kopecks. */
 function formatMoney(value: number) {
-  if (!Number.isFinite(value) || Math.abs(value) < 0.005) return "";
-  return formatEntityDecimalTotal(value);
+  if (!Number.isFinite(value) || Math.abs(value) < 0.5) return "";
+  return formatEntityDecimalTotal(value, 0);
 }
 
 function formatPercent(value: number) {
@@ -28,6 +29,20 @@ function formatPercent(value: number) {
 function formatCell(value: number, kind: ProfitLossRowKind = "money") {
   return kind === "percent" ? formatPercent(value) : formatMoney(value);
 }
+
+/**
+ * Column widths, px. A month fits a signed amount of hundreds of millions in
+ * the bold result rows; the table scrolls sideways below its full width, with
+ * «Статья» pinned.
+ */
+const LABEL_WIDTH = 300;
+const MONTH_WIDTH = 96;
+const TOTAL_WIDTH = 120;
+const SHARE_WIDTH = 116;
+
+/** A number cell never wraps or runs into its neighbour. */
+const NUMBER_CELL_CLASS =
+  "overflow-hidden text-ellipsis whitespace-nowrap px-2 py-1.5 text-center tabular-nums";
 
 function rowToneClass(tone: ProfitLossRowTone | undefined) {
   switch (tone) {
@@ -75,13 +90,20 @@ export function OpiuReportTable({
     <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs">
       <table
         className="w-full border-collapse text-xs"
-        style={{ minWidth: 1340, tableLayout: "fixed" }}
+        style={{
+          minWidth:
+            LABEL_WIDTH +
+            months.length * MONTH_WIDTH +
+            TOTAL_WIDTH +
+            SHARE_WIDTH,
+          tableLayout: "fixed",
+        }}
       >
         <thead className="sticky top-0 z-10 bg-muted text-muted-foreground">
           <tr>
             <th
               className="sticky left-0 z-20 border-r border-border bg-muted px-2 py-2 text-left font-semibold"
-              style={{ width: 360, minWidth: 360 }}
+              style={{ width: LABEL_WIDTH, minWidth: LABEL_WIDTH }}
             >
               Статья
             </th>
@@ -94,19 +116,20 @@ export function OpiuReportTable({
                     ? "border-r border-r-foreground/40"
                     : "border-r border-border",
                 )}
+                style={{ width: MONTH_WIDTH, minWidth: MONTH_WIDTH }}
               >
                 {month.label}
               </th>
             ))}
             <th
               className="border-l border-l-foreground/40 bg-muted px-2 py-2 text-center font-semibold text-foreground"
-              style={{ width: 112, minWidth: 112 }}
+              style={{ width: TOTAL_WIDTH, minWidth: TOTAL_WIDTH }}
             >
               ИТОГО {year}
             </th>
             <th
               className="border-l border-border bg-muted px-2 py-2 text-center font-semibold text-foreground"
-              style={{ width: 116, minWidth: 116 }}
+              style={{ width: SHARE_WIDTH, minWidth: SHARE_WIDTH }}
             >
               Доля в выручке
             </th>
@@ -190,23 +213,29 @@ function OpiuReportRowView({
           </div>
         )}
       </td>
-      {row.values.map((value, index) => (
-        <td
-          key={`${row.key}-${months[index]?.key ?? index}`}
-          className={cn(
-            "px-2 py-1.5 text-center tabular-nums",
-            index === months.length - 1
-              ? "border-r border-r-foreground/40"
-              : "border-r border-border",
-            cellTextClass(tone, value),
-          )}
-        >
-          {formatCell(value, kind)}
-        </td>
-      ))}
+      {row.values.map((value, index) => {
+        const text = formatCell(value, kind);
+        return (
+          <td
+            key={`${row.key}-${months[index]?.key ?? index}`}
+            title={text || undefined}
+            className={cn(
+              NUMBER_CELL_CLASS,
+              index === months.length - 1
+                ? "border-r border-r-foreground/40"
+                : "border-r border-border",
+              cellTextClass(tone, value),
+            )}
+          >
+            {text}
+          </td>
+        );
+      })}
       <td
+        title={formatCell(total, kind) || undefined}
         className={cn(
-          "border-l border-l-foreground/40 bg-inherit px-2 py-1.5 text-center font-semibold tabular-nums",
+          NUMBER_CELL_CLASS,
+          "border-l border-l-foreground/40 bg-inherit font-semibold",
           cellTextClass(tone, total),
         )}
       >
@@ -214,7 +243,8 @@ function OpiuReportRowView({
       </td>
       <td
         className={cn(
-          "border-l border-border bg-inherit px-2 py-1.5 text-center font-semibold tabular-nums",
+          NUMBER_CELL_CLASS,
+          "border-l border-border bg-inherit font-semibold",
           cellTextClass(tone, total),
         )}
       >

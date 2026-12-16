@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
+import { assertClientCurrent } from "@/shared/lib/app-build-version";
 import type { Entity, EntityConfig } from "../model/types";
 import {
   normalizeEntity,
@@ -91,6 +92,8 @@ export async function saveEntityConfig(config: EntityConfig): Promise<void> {
     throw new Error("Supabase is not configured");
   }
 
+  await assertClientCurrent();
+
   const client = supabase;
   const nextIds = new Set(config.entities.map((entity) => entity.id));
   const now = new Date().toISOString();
@@ -163,6 +166,8 @@ export async function saveEntityStructure(entity: Entity): Promise<void> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase is not configured");
   }
+
+  await assertClientCurrent();
 
   const row = {
     id: entity.id,

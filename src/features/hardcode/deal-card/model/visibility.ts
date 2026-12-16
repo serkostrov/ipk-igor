@@ -1,4 +1,9 @@
-import { explicitTabView, isAdminRole, type Role } from "@/entities/access";
+import {
+  explicitTabView,
+  isAdminRole,
+  isGeneralDirectorRole,
+  type Role,
+} from "@/entities/access";
 import { DEAL_CALCULATION_TAB_ID } from "./tabs";
 
 export type DealCardVisibility = {
@@ -8,6 +13,13 @@ export type DealCardVisibility = {
 
 function normalizeRoleName(value: string): string {
   return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+}
+
+/** Owner-level roles: гендиректор and учредитель (not «ассистент учредителя»). */
+function isDealFinanceOwnerRole(role: Role | null | undefined): boolean {
+  if (isGeneralDirectorRole(role)) return true;
+  const name = normalizeRoleName(role?.name ?? "");
+  return name.includes("учредитель");
 }
 
 /**
@@ -31,9 +43,10 @@ function resolveDealCardVisibilityByName(
   if (isAdminRole(role)) return { showFinance: true };
 
   const name = normalizeRoleName(role?.name ?? "");
-  const isOwner = name.includes("генеральн") && name.includes("директор");
   const isFinance = name.includes("финанс") || name.includes("бухгалтер");
   const isManager = name.includes("менеджер");
 
-  return { showFinance: isOwner || isManager || isFinance };
+  return {
+    showFinance: isDealFinanceOwnerRole(role) || isManager || isFinance,
+  };
 }

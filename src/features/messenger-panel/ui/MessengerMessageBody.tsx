@@ -1,4 +1,6 @@
+import { useMemo } from "react";
 import { canEntity, useCurrentRole } from "@/entities/access";
+import { listMentionableUsers, useEntityConfig } from "@/entities/entity";
 import { splitMessengerText } from "@/entities/messenger";
 import { cn } from "@/shared/lib/cn";
 import { AppLocationLink, RecordLink } from "@/shared/ui/app-location-link";
@@ -6,26 +8,33 @@ import { AppLocationLink, RecordLink } from "@/shared/ui/app-location-link";
 export function MessengerMessageBody({
   text,
   className,
-  onPrimary = false,
   onOpenRecord,
 }: {
   text: string;
   className?: string;
-  /** The message sits on a primary-colored bubble: links inherit its text color. */
-  onPrimary?: boolean;
   onOpenRecord?: (entityId: string, recordId: string) => void;
 }) {
   const role = useCurrentRole();
-  const parts = splitMessengerText(text);
-  const linkClassName = onPrimary
-    ? "underline underline-offset-2"
-    : "text-primary underline-offset-2 hover:underline";
+  const { entities } = useEntityConfig();
+  const mentionNames = useMemo(
+    () => listMentionableUsers(entities).map((user) => user.name),
+    [entities],
+  );
+  const parts = splitMessengerText(text, mentionNames);
+  const linkClassName = "text-primary underline-offset-2 hover:underline";
 
   return (
     <span className={cn("whitespace-pre-wrap break-words", className)}>
       {parts.map((part, index) => {
         if (part.type === "text") {
           return <span key={index}>{part.value}</span>;
+        }
+        if (part.type === "mention") {
+          return (
+            <strong key={index} className="font-semibold">
+              {part.value}
+            </strong>
+          );
         }
         const location = part.location;
         if (

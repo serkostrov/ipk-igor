@@ -289,6 +289,7 @@ export {
   getEntityRelatedTimeHoursTabOptions,
   getEntityRollupSources,
   getEntityValueContext,
+  collectRelationLabelRefs,
   getFormulaResult,
   getRecordFieldFormulaValue,
   getRecordFieldIds,
@@ -410,6 +411,7 @@ export {
   FORMULA_FUNCTION_GROUPS,
   formulaFromDisplay,
   formulaToDisplay,
+  areFormulaActiveSourcesIncomplete,
   parseFormula,
   suggestFormulaResultType,
   type FormulaValue,
@@ -558,6 +560,8 @@ export {
 } from "./api/invite-user-api";
 export { ensureCurrentUserProfile } from "./api/ensure-user-profile-api";
 export {
+  fetchEntityRecordCascadeDependents,
+  fetchEntityRecordsByFieldContains,
   fetchEntityRecordsForEntity,
   parseEntityRecordRow,
 } from "./api/entity-records-api";
@@ -761,7 +765,6 @@ export {
 } from "./lib/relation-autofill";
 export {
   collectEntityRecordCascadeDeletes,
-  countCascadeDependents,
   groupCascadeHitsByEntity,
   omitCascadedEntityRecords,
   type EntityRecordCascadeHit,

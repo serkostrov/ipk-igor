@@ -62,6 +62,7 @@ export {
   entityScopeFilter,
   filterAutomationTasksForRole,
   getEntityAccess,
+  isMenuPromotedEntity,
   isAdminRole,
   roleLegalEntityIds,
   roleMenuFlat,

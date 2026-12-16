@@ -93,12 +93,3 @@ export function groupCascadeHitsByEntity(
   }
   return byEntity;
 }
-
-/** Dependents excluding the root (for confirm / preview). */
-export function countCascadeDependents(
-  entities: readonly Entity[],
-  recordId: string,
-): number {
-  const hits = collectEntityRecordCascadeDeletes(entities, recordId);
-  return Math.max(0, hits.length - 1);
-}

@@ -32,6 +32,7 @@ function row(id: string, patch: Partial<DdsRegistryRow> = {}): DdsRegistryRow {
     safeName: null,
     counterpartyName: null,
     name: null,
+    number: null,
     articleId: "record-article-x",
     articleName: "Прочее",
     articleParentId: null,

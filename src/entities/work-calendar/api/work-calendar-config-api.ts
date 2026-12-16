@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
+import { assertClientCurrent } from "@/shared/lib/app-build-version";
 import { parseWorkCalendarConfig } from "../lib/parse-work-calendar-config";
 import type { WorkCalendarConfig } from "../model/types";
 
@@ -25,6 +26,8 @@ export async function saveWorkCalendarConfig(
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase is not configured");
   }
+
+  await assertClientCurrent();
 
   const { error } = await supabase.from("app_documents").upsert(
     {

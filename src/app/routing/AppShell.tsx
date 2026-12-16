@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   SYSTEM_USERS_ENTITY_ID,
   appendEntityRecord,
@@ -29,6 +36,12 @@ import {
 import { getSessionUser, useSessionUser } from "@/entities/session";
 import { isSupabaseConfigured } from "@/shared/api/supabase";
 import {
+  isAppBuildOutdated,
+  reloadApp,
+  startAppBuildVersionWatcher,
+  subscribeAppBuildVersion,
+} from "@/shared/lib/app-build-version";
+import {
   locationToMenuId,
   locationsEqual,
   menuIdToLocation,
@@ -37,6 +50,8 @@ import {
   useAppNavigate,
   type AppLocation,
 } from "@/shared/lib/navigation";
+import { Alert } from "@/shared/ui/alert";
+import { Button } from "@/shared/ui/button";
 import {
   AutomationTasksHost,
   AutomationTasksPage,
@@ -87,6 +102,36 @@ function isCatalogReady(
   );
 }
 
+function useAppBuildOutdated() {
+  return useSyncExternalStore(
+    subscribeAppBuildVersion,
+    isAppBuildOutdated,
+    () => false,
+  );
+}
+
+function AppBuildUpdateBanner() {
+  return (
+    <div className="shrink-0 border-b border-border bg-background px-4 py-2">
+      <Alert
+        variant="warning"
+        title="Вышла новая версия приложения"
+        className="items-center"
+      >
+        <div className="flex flex-wrap items-center gap-3">
+          <span>
+            Обновите страницу, чтобы продолжить работу с актуальными
+            настройками.
+          </span>
+          <Button type="button" size="sm" onClick={reloadApp}>
+            Обновить
+          </Button>
+        </div>
+      </Alert>
+    </div>
+  );
+}
+
 export function AppShell() {
   const { pathname } = useLocation();
   const location = useAppLocation();
@@ -103,6 +148,11 @@ export function AppShell() {
   // Always start closed: menu/entity stores default to `loading` and must be
   // initialized (including offline defaults when Supabase env is missing).
   const [bootstrapped, setBootstrapped] = useState(false);
+  const buildOutdated = useAppBuildOutdated();
+
+  useEffect(() => {
+    startAppBuildVersionWatcher();
+  }, []);
 
   const resolved = useMemo(
     () => resolveLocation(location, entities, entityStatus),
@@ -327,6 +377,7 @@ export function AppShell() {
         onOpenTask={openTask}
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        {buildOutdated ? <AppBuildUpdateBanner /> : null}
         {accessResolved.type === "settings" ? (
           <SettingsPage onOpenEntity={goMenu} />
         ) : accessResolved.type === "entity" ||

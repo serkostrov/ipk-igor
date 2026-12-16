@@ -16,6 +16,7 @@ import {
   type DdsRegistryArticleOption,
   type DdsRegistryCatalogs,
   type DdsRegistryColumns,
+  type DdsRegistryDateSort,
   type DdsRegistryFilter,
   type DdsRegistryOption,
   type DdsRegistryPage,
@@ -42,7 +43,7 @@ export type DdsRegistryViewer = { userId: string | null };
  * Raw RPC payloads. camelCase keys already match the model, so values pass
  * through after the defaults below (older / partial payloads degrade to empty).
  */
-type RpcColumns = Partial<Record<keyof DdsRegistryColumns, boolean>>;
+type RpcColumns = Partial<DdsRegistryColumns>;
 type RpcTotals = Partial<DdsRegistryTotals>;
 type RpcCatalogs = Partial<DdsRegistryCatalogs>;
 
@@ -79,6 +80,8 @@ export function isMissingDdsFunction(error: { code?: string } | null): boolean {
 
 function normalizeColumns(columns: RpcColumns | undefined): DdsRegistryColumns {
   return {
+    number: columns?.number === true,
+    numberFieldId: columns?.numberFieldId ?? null,
     counterparty: columns?.counterparty === true,
     project: columns?.project === true,
     activity: columns?.activity === true,
@@ -156,6 +159,16 @@ function normalizeWalletBalances(
         legalEntityId: wallet.legalEntityId ?? null,
         legalEntityName: wallet.legalEntityName ?? null,
         parts,
+        // The wallet's own operation turnover («Поступление → в расход» and
+        // the deposit rule make the part cells differ from it); absent on
+        // servers without the totals migration.
+        totals:
+          wallet.totals != null
+            ? {
+                income: Number(wallet.totals.income ?? 0),
+                expense: Number(wallet.totals.expense ?? 0),
+              }
+            : undefined,
         safes: (wallet.safes ?? []).map((safe) => ({
           id: safe.id ?? "",
           name: safe.name ?? "Без названия",
@@ -206,11 +219,12 @@ export async function fetchDdsRegistryPage(
   filter: DdsRegistryFilter,
   offset: number,
   limit: number,
+  dateSort: DdsRegistryDateSort | null = null,
 ): Promise<DdsRegistryPage> {
   if (!isSupabaseConfigured || !supabase) return EMPTY_DDS_REGISTRY_PAGE;
   const { data, error } = await supabase.rpc("dds_registry_page", {
     p_viewer: { userId: viewer.userId },
-    p_filter: toFilterPayload(filter),
+    p_filter: { ...toFilterPayload(filter), ...(dateSort && { dateSort }) },
     p_offset: offset,
     p_limit: limit,
   });
@@ -238,13 +252,14 @@ export async function fetchDdsRegistryPage(
 export async function fetchDdsRegistryExport(
   viewer: DdsRegistryViewer,
   filter: DdsRegistryFilter,
+  dateSort: DdsRegistryDateSort | null = null,
 ): Promise<{ rows: DdsRegistryRow[]; columns: DdsRegistryColumns }> {
   if (!isSupabaseConfigured || !supabase) {
     return { rows: [], columns: NO_DDS_REGISTRY_COLUMNS };
   }
   const { data, error } = await supabase.rpc("dds_registry_export", {
     p_viewer: { userId: viewer.userId },
-    p_filter: toFilterPayload(filter),
+    p_filter: { ...toFilterPayload(filter), ...(dateSort && { dateSort }) },
   });
   if (error) {
     if (isMissingDdsFunction(error)) {

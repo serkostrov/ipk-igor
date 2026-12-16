@@ -6,6 +6,11 @@ import {
 } from "@/shared/lib/business-days";
 import { formatDateDisplay } from "@/shared/lib/format-date";
 import { PreciseDecimal } from "@/shared/lib/precise-decimal";
+import {
+  isEmptyRichText,
+  isRichTextHtml,
+  richTextToPlainText,
+} from "@/shared/lib/rich-text";
 import type { EntityCondition, EntityValueKind } from "./condition";
 import { getEntityDeadlineState } from "./deadline";
 import {
@@ -50,7 +55,11 @@ import {
   withEntityRelationGroupsDefaults,
   type EntityRelationGroupNode,
 } from "./field";
-import { evaluateFormula, parseFormula, type FormulaValue } from "./formula";
+import {
+  areFormulaActiveSourcesIncomplete,
+  evaluateFormula,
+  type FormulaValue,
+} from "./formula";
 import {
   isEntityListOptionFinal,
   isEntityListOptionProblem,
@@ -63,6 +72,7 @@ import {
   bumpRecordPrime,
   claimRecordIdsToFetch,
   getPrimedRecords,
+  getRecordPrimeVersion,
 } from "./record-prime-store";
 import {
   applyEntityScheduleFieldSync,
@@ -158,17 +168,21 @@ export type EntityValueContext = {
 const LOOKUP_DEPTH_LIMIT = 4;
 const EMPTY_RECORDS: readonly EntityRecord[] = [];
 const contextCache = new WeakMap<readonly Entity[], EntityValueContext>();
+/** Prime version the cached context was built with (WeakMap keeps the type clean). */
+const contextPrimeVersion = new WeakMap<EntityValueContext, number>();
 
 export function getEntityValueContext(
   entities: readonly Entity[],
   currentUserRecordId: string | null = null,
 ): EntityValueContext {
   const today = todayIsoDate();
+  const primeVersion = getRecordPrimeVersion();
   const cached = contextCache.get(entities);
   if (
     cached &&
     cached.today === today &&
-    cached.currentUserRecordId === currentUserRecordId
+    cached.currentUserRecordId === currentUserRecordId &&
+    contextPrimeVersion.get(cached) === primeVersion
   ) {
     return cached;
   }
@@ -210,6 +224,7 @@ export function getEntityValueContext(
     pending: new Set(),
   };
   contextCache.set(entities, context);
+  contextPrimeVersion.set(context, primeVersion);
   return context;
 }
 
@@ -775,9 +790,12 @@ function isFieldMissingForManualSource(
 
 /**
  * Formula arithmetic coerces empty operands to 0, so a numeric result alone
- * does not mean sources were filled. Auto value is incomplete when *any*
- * referenced field is still empty (e.g. «Ставка НДС» = 22 but amounts blank
+ * does not mean sources were filled. Auto value is incomplete when a source
+ * on the *evaluated* path is empty (e.g. «Ставка НДС» = 22 but amounts blank
  * must not count as a real «0 ₽» / block manual input).
+ *
+ * IF/COALESCE unused branches may stay blank on purpose — e.g. dept line
+ * «Стоимость» = IF(тип = «Часы»; часы × ставка; сумма).
  */
 function isFormulaAutoSourceEmpty(
   ctx: EntityValueContext,
@@ -788,13 +806,15 @@ function isFormulaAutoSourceEmpty(
 ): boolean {
   const expression = field.formula?.expression ?? "";
   if (!expression.trim()) return true;
-  const parsed = parseFormula(expression);
-  if (!parsed.ok) return true;
-  if (parsed.refs.length === 0) {
-    return getFormulaResult(ctx, entity, record, field) == null;
-  }
-  return parsed.refs.some((refId) =>
-    isFieldMissingForManualSource(ctx, entity, record, refId, depth),
+  return areFormulaActiveSourcesIncomplete(
+    expression,
+    (fieldId) =>
+      isFieldMissingForManualSource(ctx, entity, record, fieldId, depth),
+    (fieldId) => {
+      const ref = findField(entity, fieldId);
+      return ref ? getRecordFieldFormulaValue(ctx, entity, record, ref) : null;
+    },
+    ctx.today,
   );
 }
 
@@ -2354,12 +2374,24 @@ export function formatRecordFieldValue(
       if (tree.length === 0) return "—";
       return formatRelationGroupsDisplayTree(tree) || "—";
     }
+    case "textarea": {
+      const raw = record.values[field.id] ?? "";
+      if (isEmptyRichText(raw)) return "—";
+      const plain = richTextToPlainText(raw);
+      return plain.length > 0 ? plain : "—";
+    }
     default: {
       if (isEntityNameField(field)) {
         // Avoid importing getEntityRecordTitle (cycle with name-template).
         const nameRaw = (record.values[field.id] ?? "").trim();
         if (nameRaw) {
-          if (!/\{\{[^}]+\}\}/.test(nameRaw)) return nameRaw;
+          if (!/\{\{[^}]+\}\}/.test(nameRaw)) {
+            if (isRichTextHtml(nameRaw)) {
+              if (isEmptyRichText(nameRaw)) return "—";
+              return richTextToPlainText(nameRaw) || "—";
+            }
+            return nameRaw;
+          }
           const text = nameRaw
             .replace(/\{\{([^}]+)\}\}/g, (_match, rawId: string) => {
               const ref = entity.fields.find(

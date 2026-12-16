@@ -16,8 +16,15 @@ import {
   isEntityTableColumnSchemaDefault,
 } from "../lib/entity-table-column-options";
 
+type ColumnOption = {
+  id: string;
+  label: string;
+  required: boolean;
+  schemaDefault: boolean;
+};
+
 type EntityTableColumnPrefsMenuProps = {
-  columns: readonly EntityTableDisplayColumn[];
+  columns: readonly (EntityTableDisplayColumn | ColumnOption)[];
   hiddenColumnIds: ReadonlySet<string>;
   onSetHidden: (columnId: string, hidden: boolean) => void;
   onReset: () => void;
@@ -38,7 +45,7 @@ function ColumnCheckboxList({
   visibilityDisabled,
   canHideMore,
 }: {
-  columns: readonly EntityTableDisplayColumn[];
+  columns: readonly ColumnOption[];
   hiddenColumnIds: ReadonlySet<string>;
   onSetHidden: (columnId: string, hidden: boolean) => void;
   visibilityDisabled: boolean;
@@ -47,7 +54,7 @@ function ColumnCheckboxList({
   return (
     <DropdownMenuGroup>
       {columns.map((column) => {
-        const required = isEntityTableColumnRequired(column);
+        const { required } = column;
         const checked = required || !hiddenColumnIds.has(column.id);
         const lockHide = checked && !canHideMore && !required;
         return (
@@ -87,23 +94,29 @@ export function EntityTableColumnPrefsMenu({
   loading = false,
   className,
 }: EntityTableColumnPrefsMenuProps) {
-  const schemaColumns = columns.filter((column) =>
-    isEntityTableColumnSchemaDefault(column),
+  const options = columns.map((column): ColumnOption =>
+    "fields" in column
+      ? {
+          id: column.id,
+          label: column.label,
+          required: isEntityTableColumnRequired(column),
+          schemaDefault: isEntityTableColumnSchemaDefault(column),
+        }
+      : column,
   );
-  const extraColumns = columns.filter(
-    (column) => !isEntityTableColumnSchemaDefault(column),
-  );
+  const schemaColumns = options.filter((column) => column.schemaDefault);
+  const extraColumns = options.filter((column) => !column.schemaDefault);
   /** Badge / reset: only schema columns the user hid (not default-hidden extras). */
   const hiddenSchemaCount = schemaColumns.reduce((count, column) => {
-    if (isEntityTableColumnRequired(column)) return count;
+    if (column.required) return count;
     return hiddenColumnIds.has(column.id) ? count + 1 : count;
   }, 0);
   const shownExtraCount = extraColumns.reduce((count, column) => {
     return hiddenColumnIds.has(column.id) ? count : count + 1;
   }, 0);
   const badgeCount = hiddenSchemaCount + shownExtraCount;
-  const visibleCount = columns.reduce((count, column) => {
-    if (isEntityTableColumnRequired(column)) return count + 1;
+  const visibleCount = options.reduce((count, column) => {
+    if (column.required) return count + 1;
     return hiddenColumnIds.has(column.id) ? count : count + 1;
   }, 0);
   const canHideMore = visibleCount > 1;

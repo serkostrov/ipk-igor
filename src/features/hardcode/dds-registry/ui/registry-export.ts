@@ -1,14 +1,14 @@
 import * as XLSX from "xlsx";
 import { WALLET_PART_LABELS } from "../../dds/wallet-parts";
+import type { DdsRegisterColumnKey } from "../model/columns";
 import { ddsReplacedLabel } from "../model/correction";
-import type { DdsRegistryColumns, DdsRegistryRow } from "../model/types";
+import type { DdsRegistryRow } from "../model/types";
 
 /** One exported column: sheet header + the cell of a row. */
 type ExportColumn = {
+  key: DdsRegisterColumnKey;
   header: string;
   width: number;
-  /** Optional columns are exported only when their settings slot is mapped. */
-  when?: keyof DdsRegistryColumns;
   cell: (row: DdsRegistryRow) => string | number | null;
 };
 
@@ -31,12 +31,34 @@ function entryDateCell(row: DdsRegistryRow): string {
 
 /** The register's visible columns, in the order of the ipk-new ДДС journal. */
 const COLUMNS: ExportColumn[] = [
-  { header: "Дата", width: 12, cell: entryDateCell },
-  { header: "Сумма с НДС", width: 14, cell: (row) => row.amountWithVat },
-  { header: "НДС", width: 12, cell: (row) => row.vat },
-  { header: "Без НДС", width: 12, cell: (row) => row.amountWithoutVat },
-  { header: "Юрлицо", width: 18, cell: (row) => safeText(row.legalEntityName) },
+  { key: "date", header: "Дата", width: 12, cell: entryDateCell },
   {
+    key: "number",
+    header: "Номер",
+    width: 12,
+    cell: (row) => safeText(row.number),
+  },
+  {
+    key: "amountWithVat",
+    header: "Сумма с НДС",
+    width: 14,
+    cell: (row) => row.amountWithVat,
+  },
+  { key: "vat", header: "НДС", width: 12, cell: (row) => row.vat },
+  {
+    key: "amountWithoutVat",
+    header: "Без НДС",
+    width: 12,
+    cell: (row) => row.amountWithoutVat,
+  },
+  {
+    key: "legalEntity",
+    header: "Юрлицо",
+    width: 18,
+    cell: (row) => safeText(row.legalEntityName),
+  },
+  {
+    key: "wallet",
     header: "Кошелёк",
     width: 18,
     cell: (row) =>
@@ -49,6 +71,7 @@ const COLUMNS: ExportColumn[] = [
           ),
   },
   {
+    key: "wallet",
     // A transfer between two wallets: where the money goes.
     header: "Перевод",
     width: 24,
@@ -60,61 +83,72 @@ const COLUMNS: ExportColumn[] = [
         : null,
   },
   {
+    key: "safe",
     header: "Сейф",
-    when: "safe",
     width: 18,
     cell: (row) => safeText(row.safeName),
   },
   {
+    key: "counterparty",
     header: "Контрагент",
-    when: "counterparty",
     width: 22,
     cell: (row) => safeText(row.counterpartyName),
   },
-  { header: "Название", width: 40, cell: (row) => safeText(row.name) },
-  { header: "Статья", width: 22, cell: (row) => safeText(row.articleName) },
   {
+    key: "name",
+    header: "Название",
+    width: 40,
+    cell: (row) => safeText(row.name),
+  },
+  {
+    key: "article",
+    header: "Статья",
+    width: 22,
+    cell: (row) => safeText(row.articleName),
+  },
+  {
+    key: "project",
     header: "Проект",
-    when: "project",
     width: 22,
     cell: (row) => safeText(row.projectName),
   },
   {
+    key: "rbpMonths",
     header: "РБП (мес.)",
-    when: "rbpMonths",
     width: 12,
     cell: (row) => row.rbpMonths,
   },
-  { header: "Тип", width: 12, cell: (row) => safeText(row.movement) },
   {
+    key: "movement",
+    header: "Тип",
+    width: 12,
+    cell: (row) => safeText(row.movement),
+  },
+  {
+    key: "activity",
     header: "Вид д-ти",
-    when: "activity",
     width: 16,
     cell: (row) => safeText(row.activityType),
   },
   {
+    key: "verified",
     header: "Проверено",
-    when: "verified",
     width: 12,
     cell: (row) => (row.isVerified ? "Да" : "Нет"),
   },
   {
+    key: "status",
     header: "Статус",
-    when: "status",
     width: 16,
     cell: (row) => safeText(row.statusName),
   },
 ];
 
-function visibleColumns(columns: DdsRegistryColumns): ExportColumn[] {
-  return COLUMNS.filter((column) => !column.when || columns[column.when]);
-}
-
 export function buildDdsRegistryWorkbook(
   rows: readonly DdsRegistryRow[],
-  columns: DdsRegistryColumns,
+  visibleColumnKeys: ReadonlySet<DdsRegisterColumnKey>,
 ): XLSX.WorkBook {
-  const visible = visibleColumns(columns);
+  const visible = COLUMNS.filter(({ key }) => visibleColumnKeys.has(key));
   const sheet = XLSX.utils.aoa_to_sheet([
     visible.map((column) => column.header),
     ...rows.map((row) => visible.map((column) => column.cell(row))),
@@ -130,8 +164,8 @@ export function buildDdsRegistryWorkbook(
 
 export function downloadDdsRegistryWorkbook(
   rows: readonly DdsRegistryRow[],
-  columns: DdsRegistryColumns,
+  visibleColumnKeys: ReadonlySet<DdsRegisterColumnKey>,
   fileName = "dds-journal.xlsx",
 ): void {
-  XLSX.writeFile(buildDdsRegistryWorkbook(rows, columns), fileName);
+  XLSX.writeFile(buildDdsRegistryWorkbook(rows, visibleColumnKeys), fileName);
 }

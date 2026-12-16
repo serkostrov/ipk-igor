@@ -8,7 +8,7 @@
  * never reads client-loaded records.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   ArchiveRestore,
   ArrowLeftRight,
@@ -75,6 +75,11 @@ import { useDdsRegistry } from "../lib/use-dds-registry";
 import { useDdsWalletBalances } from "../lib/use-dds-balances";
 import { buildDdsBalanceTable } from "../model/balances";
 import {
+  ddsRegisterColumnOptions,
+  visibleDdsRegisterColumnKeys,
+  type DdsRegisterColumnOption,
+} from "../model/columns";
+import {
   ddsCanArchive,
   ddsCanCancel,
   ddsCanReplace,
@@ -86,6 +91,7 @@ import { ddsOperationFields } from "../model/operation-values";
 import { ddsRegistryLines } from "../model/group";
 import {
   blankDdsRegistryFilter,
+  type DdsRegistryDateSort,
   type DdsRegistryFilter,
   type DdsRegistryOption,
   type DdsRegistryRow,
@@ -110,6 +116,7 @@ type PersistedRegistryState = {
   criteria: DdsRegistryFilter;
   search: string;
   pageSize: number;
+  dateSort: DdsRegistryDateSort | null;
 };
 
 function defaultPersistedState(): PersistedRegistryState {
@@ -117,6 +124,7 @@ function defaultPersistedState(): PersistedRegistryState {
     criteria: blankDdsRegistryFilter(),
     search: "",
     pageSize: 50,
+    dateSort: null,
   };
 }
 
@@ -174,6 +182,8 @@ function parsePersistedRegistryState(
     },
     search: typeof raw.search === "string" ? raw.search : "",
     pageSize,
+    dateSort:
+      raw.dateSort === "asc" || raw.dateSort === "desc" ? raw.dateSort : null,
   };
 }
 
@@ -267,6 +277,11 @@ function entryDateLabel(value: string | null): string {
 
 export type DdsRegisterViewProps = {
   entity: Entity;
+  hiddenColumnIds: ReadonlySet<string>;
+  renderColumnMenu: (
+    options: readonly DdsRegisterColumnOption[],
+    loading: boolean,
+  ) => ReactNode;
   /**
    * Open the generic edit dialog for an existing operation; `onSaved` runs
    * once the dialog has saved.
@@ -286,6 +301,8 @@ export type DdsRegisterViewProps = {
 
 export function DdsRegisterView({
   entity,
+  hiddenColumnIds,
+  renderColumnMenu,
   onEditRecord,
   onCorrectRecord,
   onCopyRecord,
@@ -299,6 +316,7 @@ export function DdsRegisterView({
   const criteria = persisted.criteria;
   const searchQuery = persisted.search;
   const pageSize = persisted.pageSize;
+  const dateSort = persisted.dateSort;
 
   const [searchDraft, setSearchDraft] = useState(persisted.search);
   /** The typed-but-not-applied range of «Сумма с НДС». */
@@ -401,8 +419,19 @@ export function DdsRegisterView({
 
   // A store change of this entity (edit, create, sync) gives a new `entity`
   // identity, which re-reads the page and the balances.
-  const registry = useDdsRegistry({ entity, filter, page, pageSize });
+  const registry = useDdsRegistry({ entity, filter, page, pageSize, dateSort });
   const { columns, catalogs } = registry;
+  const sortPending = registry.displayedDateSort !== dateSort;
+  const columnOptions = ddsRegisterColumnOptions(
+    entity,
+    role,
+    settings?.operations ?? null,
+    columns,
+  );
+  const visibleColumnKeys = visibleDdsRegisterColumnKeys(
+    columnOptions,
+    hiddenColumnIds,
+  );
   const lines = useMemo(() => ddsRegistryLines(registry.rows), [registry.rows]);
   const splitArticles = catalogs.articles.filter(
     (article) => !article.isTransfer,
@@ -564,18 +593,41 @@ export function DdsRegisterView({
     }
   };
 
+  function toggleDateSort() {
+    setReorderMode(false);
+    setPersisted((prev) => ({
+      ...prev,
+      dateSort:
+        prev.dateSort === "asc"
+          ? "desc"
+          : prev.dateSort === "desc"
+            ? null
+            : "asc",
+    }));
+    setPage(1);
+  }
+
+  function toggleReorder(enabled: boolean) {
+    setReorderMode(enabled);
+    if (enabled && dateSort) {
+      setPersisted((prev) => ({ ...prev, dateSort: null }));
+      setPage(1);
+    }
+  }
+
   const runExport = async () => {
     setExporting(true);
     try {
       const result = await fetchDdsRegistryExport(
         { userId: getCurrentUserRecordId() },
         filter,
+        dateSort,
       );
       if (result.rows.length === 0) {
         toast.info("Нет операций для выгрузки");
         return;
       }
-      downloadDdsRegistryWorkbook(result.rows, result.columns);
+      downloadDdsRegistryWorkbook(result.rows, visibleColumnKeys);
     } catch (error) {
       notifyError("Ошибка выгрузки журнала", error);
     } finally {
@@ -771,6 +823,10 @@ export function DdsRegisterView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
+      {renderColumnMenu(
+        columnOptions,
+        registry.loading || settingsQuery.status === "loading",
+      )}
       {firstLoad ? (
         <div className="flex h-9 shrink-0 items-center">
           <Loader label="Загрузка реестра…" />
@@ -1008,7 +1064,8 @@ export function DdsRegisterView({
                 <ToggleFilter
                   label="Порядок"
                   checked={reorderMode}
-                  onChange={setReorderMode}
+                  onChange={toggleReorder}
+                  disabled={moving}
                 />
               ) : null}
             </div>
@@ -1045,13 +1102,17 @@ export function DdsRegisterView({
           entity={entity}
           lines={lines}
           columns={columns}
+          visibleColumnKeys={visibleColumnKeys}
+          dateSort={registry.displayedDateSort}
+          onToggleDateSort={toggleDateSort}
+          sorting={sortPending}
           loading={registry.loading}
           expanded={expanded}
           onToggle={toggleLine}
           selectedKey={selectedKey}
           onSelect={setSelectedKey}
           onMoveLine={
-            canUpdate && reorderMode
+            canUpdate && reorderMode && !sortPending
               ? (input) => void handleMoveLine(input)
               : undefined
           }
@@ -1128,14 +1189,21 @@ function ToggleFilter({
   label,
   checked,
   onChange,
+  disabled,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
 }) {
   return (
     <label className="flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-      <Switch checked={checked} onCheckedChange={onChange} aria-label={label} />
+      <Switch
+        checked={checked}
+        onCheckedChange={onChange}
+        aria-label={label}
+        disabled={disabled}
+      />
       {label}
     </label>
   );

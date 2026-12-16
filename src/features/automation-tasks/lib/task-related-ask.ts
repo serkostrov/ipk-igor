@@ -851,21 +851,24 @@ export async function validateRelatedAskRequired(options: {
     const field = resolved
       ? resolveDeptCalcAskField(resolved.relatedEntity, ask)
       : undefined;
-    const fieldLabel = field
-      ? resolveEntityFieldLabel(resolved?.relatedEntity.fields ?? [], field.id)
-      : resolved
-        ? resolveEntityFieldLabel(resolved.relatedEntity.fields, ask.fieldId)
-        : "поле";
-    if (!resolved || resolved.relatedRecordIds.length === 0) {
+    const fieldLabel = resolved
+      ? resolveEntityFieldLabel(
+          resolved.relatedEntity.fields,
+          field?.id ?? ask.fieldId,
+        )
+      : "поле";
+    if (!resolved) {
       missingLabels.push(`${relationLabel} · ${fieldLabel}`);
       continue;
     }
-    // Stale seed field on «Расчёты отделов»: the departments table is the
-    // editor. Completeness of lines is checked when the task is finished.
+    // Deleted related field: form already hides it (buildRelatedAskLayout).
+    // Same rule as trigger-entity required fields in TaskWorkspace — open
+    // task snapshots keep stale asks after purge of templates only.
     if (!field) {
-      if (!isDeptCalculationsEntity(resolved.relatedEntity)) {
-        missingLabels.push(`${relationLabel} · ${fieldLabel}`);
-      }
+      continue;
+    }
+    if (resolved.relatedRecordIds.length === 0) {
+      missingLabels.push(`${relationLabel} · ${fieldLabel}`);
       continue;
     }
 

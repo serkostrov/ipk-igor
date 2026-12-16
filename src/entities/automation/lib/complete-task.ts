@@ -469,21 +469,17 @@ async function validateRelatedRequiredFields(
       ? resolveEntityFieldLabel(resolved.relatedEntity.fields, ask.fieldId)
       : "поле";
     const label = `${relationLabel} · ${fieldLabel}`;
-    // Template still requires a seed field that was removed from
-    // «Расчёты отделов». The table and the line hook are the real check.
-    if (
-      resolved &&
-      isDeptCalculationsEntity(resolved.relatedEntity) &&
-      !field
-    ) {
-      continue;
-    }
-    let relatedIds = resolved?.relatedRecordIds ?? [];
-    if (relatedIds.length === 0) {
+    // Deleted related field cannot be filled — same as trigger-entity asks
+    // and validateRelatedAskRequired (stale open-task snapshots).
+    if (!resolved) {
       missing.push(label);
       continue;
     }
     if (!field) {
+      continue;
+    }
+    let relatedIds = resolved.relatedRecordIds;
+    if (relatedIds.length === 0) {
       missing.push(label);
       continue;
     }

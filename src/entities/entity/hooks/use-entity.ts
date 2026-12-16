@@ -20,7 +20,6 @@ import {
   getCurrentUserRecordId,
   getEntityConfig,
   getEntityError,
-  getEntityForRecord,
   getEntityStatus,
   subscribeEntityConfig,
 } from "../store/entity-store";
@@ -104,8 +103,11 @@ export function useRunningTimer() {
 }
 
 /**
- * Live entity with schema pinned to the record's published version
- * (formulas/fields as of creation). Loads the snapshot on demand.
+ * Entity used by the record card: always the live draft (same field ids as the
+ * table). Still warms the pinned schema cache for formula/history callers.
+ *
+ * Do not render the card from an older published snapshot — live relation field
+ * ids would not match `record.values` and filled fields would show as «—».
  */
 export function useEntityForRecord(
   entityId: string,
@@ -120,11 +122,8 @@ export function useEntityForRecord(
   }, [entityId, record, schemaVersion]);
 
   return useMemo(() => {
-    if (!record) {
-      return config.entities.find((item) => item.id === entityId) ?? null;
-    }
-    return getEntityForRecord(entityId, record);
-  }, [config.entities, entityId, record]);
+    return config.entities.find((item) => item.id === entityId) ?? null;
+  }, [config.entities, entityId]);
 }
 
 /** Prefetch schema versions used by the given records (e.g. table page). */

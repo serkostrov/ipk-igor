@@ -5,6 +5,8 @@ import {
   HISTORY_ITEM_ID,
   NOTIFICATIONS_ITEM_ID,
   SETTINGS_ITEM_ID,
+  getEntityLinkedMenuItemIds,
+  getMenuConfig,
   isEntityLinkedMenuItem,
 } from "@/entities/menu";
 import {
@@ -60,14 +62,17 @@ export function isAdminRole(role: Role | null | undefined): boolean {
 
 /**
  * Owned tab children (`parentEntityId`) share entity-level CRUD / scope with
- * the parent. Without this, granting «Задачи» left «Подзадачи» unreadable and
- * deep-links bounced to the first sidebar page (often Лента). Field / tab
- * matrices stay per-child when explicitly stored.
+ * the parent — unless the child has its own sidebar menu item (including
+ * nested under the parent entity-as-folder). Menu-linked children are
+ * first-class entities for ACL, same as any other menu entity.
+ *
+ * Field / tab matrices stay per-child when explicitly stored on inherited rows.
  */
 export function getEntityAccess(
   permissions: RolePermissions,
   entityId: string,
   entities: readonly Entity[] = getEntityConfig().entities,
+  menuEntityIds?: ReadonlySet<string>,
 ): EntityAccess | null {
   if (permissions.entities === "*") {
     return {
@@ -84,8 +89,18 @@ export function getEntityAccess(
 
   const entity = entities.find((item) => item.id === entityId) ?? null;
   const parentId = entity?.parentEntityId?.trim() || "";
-  if (parentId && entity && isEntitySubEntity(entity)) {
-    const parentAccess = getEntityAccess(permissions, parentId, entities);
+  if (
+    parentId &&
+    entity &&
+    isEntitySubEntity(entity) &&
+    !isMenuPromotedEntity(entityId, menuEntityIds)
+  ) {
+    const parentAccess = getEntityAccess(
+      permissions,
+      parentId,
+      entities,
+      menuEntityIds,
+    );
     if (!parentAccess) return null;
     const childDirect =
       permissions.entities.find((item) => item.entityId === entityId) ?? null;
@@ -105,6 +120,18 @@ export function getEntityAccess(
   const access =
     permissions.entities.find((item) => item.entityId === entityId) ?? null;
   return access ? normalizeEntityAccess(access) : null;
+}
+
+/**
+ * Sub-entity with its own menu item (top-level or nested under a folder /
+ * entity-as-folder). Such entities keep independent CRUD in role settings.
+ */
+export function isMenuPromotedEntity(
+  entityId: string,
+  menuEntityIds?: ReadonlySet<string>,
+): boolean {
+  if (menuEntityIds) return menuEntityIds.has(entityId);
+  return getEntityLinkedMenuItemIds(getMenuConfig()).includes(entityId);
 }
 
 export function canEntity(

@@ -30,6 +30,7 @@ import {
   createEmptyEntityAccess,
   createFullEntityAccess,
   isDataScope,
+  isMenuPromotedEntity,
   normalizeEntityAccess,
   isDdsLevel,
   systemMenuItemAllowed,
@@ -69,6 +70,7 @@ import {
   SETTINGS_ITEM_ID,
   flattenMenuGroupItems,
   flattenMenuSubtreeItems,
+  getEntityLinkedMenuItemIds,
   getMenuEntityTree,
   getMenuIcon,
   isEntityLinkedMenuItem,
@@ -529,7 +531,11 @@ function menuSelectionPatch(
   return patch;
 }
 
-function getEntityAccessList(role: Role, entities: Entity[]): EntityAccess[] {
+function getEntityAccessList(
+  role: Role,
+  entities: Entity[],
+  menuEntityIds: ReadonlySet<string>,
+): EntityAccess[] {
   if (role.permissions.entities === "*") {
     return entities.map((entity) => createFullEntityAccess(entity.id));
   }
@@ -544,7 +550,13 @@ function getEntityAccessList(role: Role, entities: Entity[]): EntityAccess[] {
     if (cached) return cached;
     const entity = byId.get(entityId);
     const parentId = entity?.parentEntityId?.trim() || "";
-    if (parentId && entity && isEntitySubEntity(entity)) {
+    // Menu-linked children (e.g. Подзадачи under Задачи) are ordinary entities.
+    if (
+      parentId &&
+      entity &&
+      isEntitySubEntity(entity) &&
+      !isMenuPromotedEntity(entityId, menuEntityIds)
+    ) {
       if (stack.has(entityId)) {
         const empty = createEmptyEntityAccess(entityId);
         cache.set(entityId, empty);
@@ -809,6 +821,10 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
   const { entries } = useMenuConfig();
   const { entities } = useEntityConfig();
   const menuItems = useMemo(() => collectMenuItems(entries), [entries]);
+  const menuEntityIds = useMemo(
+    () => new Set(getEntityLinkedMenuItemIds({ entries })),
+    [entries],
+  );
   const entityTableRows = useMemo(
     () => buildEntityAccessTableRows(entities, entries),
     [entities, entries],
@@ -850,7 +866,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
   const automationOpen = systemSectionOn(role, AUTOMATION_TASKS_ITEM_ID);
   const automationTasksScopeValue = role.permissions.automationTasksScope;
   const settingsAll = role.permissions.settingsTabs === "*";
-  const entityAccessList = getEntityAccessList(role, entities);
+  const entityAccessList = getEntityAccessList(role, entities, menuEntityIds);
   const accessByEntityId = useMemo(() => {
     const map = new Map<string, EntityAccess>();
     for (const item of entityAccessList) {
@@ -900,14 +916,18 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
     // Keep the sidebar checklist in sync with entity read: entity pages use
     // the entity id as the menu item id. Without this, admins could grant
     // read while the «Разделы» tick stayed off (and vice versa).
-    // Owned tab children are not menu items — never add their ids to the menu.
+    // Tab-only owned children stay out of the menu; menu-linked ones sync.
     const targetEntity = entities.find((item) => item.id === entityId);
     const menuPatch: Partial<Role["permissions"]> = {};
-    if (
+    const syncMenuItem =
       typeof patch.read === "boolean" &&
       role.permissions.menuItemIds !== "*" &&
-      !(targetEntity && isEntitySubEntity(targetEntity))
-    ) {
+      !(
+        targetEntity &&
+        isEntitySubEntity(targetEntity) &&
+        !isMenuPromotedEntity(entityId, menuEntityIds)
+      );
+    if (syncMenuItem) {
       const nextMenu = new Set(role.permissions.menuItemIds);
       if (patch.read) nextMenu.add(entityId);
       else nextMenu.delete(entityId);
@@ -1410,7 +1430,13 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                         (item) => item.id === row.entity.parentEntityId,
                       )
                     : null;
-                  const ownedChild = isEntitySubEntity(row.entity);
+                  const menuPromoted = isMenuPromotedEntity(
+                    row.entity.id,
+                    menuEntityIds,
+                  );
+                  // Tab-only children inherit CRUD; menu-linked ones are ordinary.
+                  const ownedChild =
+                    isEntitySubEntity(row.entity) && !menuPromoted;
                   const visibilityParentNames = [
                     ...new Set(
                       findParentVisibilityLinks(row.entity, entities)
@@ -1441,8 +1467,9 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                                 ) : null}
                                 {parent ? (
                                   <span className="rounded border border-border/80 px-1 py-px">
-                                    Вкладка: {parent.name.trim() || "родитель"}
-                                    {" · CRUD как у родителя"}
+                                    {menuPromoted
+                                      ? `Вкладка: ${parent.name.trim() || "родитель"} · пункт меню`
+                                      : `Вкладка: ${parent.name.trim() || "родитель"} · CRUD как у родителя`}
                                   </span>
                                 ) : null}
                                 {visibilityParentNames.length > 0 ? (

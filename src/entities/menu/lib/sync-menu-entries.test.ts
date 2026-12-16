@@ -1,5 +1,7 @@
 /**
  * Guard: entity menu sync must not prune placement on partial catalogs.
+ * Callers must also keep sync local-only (no app_documents upsert) — a stale
+ * in-memory tree written back to production wiped folders/icons.
  * Run: npx --yes vite-node src/entities/menu/lib/sync-menu-entries.test.ts
  */
 

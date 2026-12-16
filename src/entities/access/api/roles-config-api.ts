@@ -1,4 +1,5 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
+import { assertClientCurrent } from "@/shared/lib/app-build-version";
 import type { Role, RolesConfig } from "../model/types";
 import { parseRolesConfig, toRolesDocument } from "../lib/parse-roles-config";
 
@@ -27,6 +28,8 @@ export async function applyRolesImportRpc(
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase is not configured");
   }
+
+  await assertClientCurrent();
 
   const { data, error } = await supabase.rpc("apply_roles_import", {
     p_payload: payload,
@@ -68,6 +71,8 @@ export async function saveRolesConfig(config: RolesConfig): Promise<void> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase is not configured");
   }
+
+  await assertClientCurrent();
 
   const { error } = await supabase.from("app_documents").upsert(
     {

@@ -1,6 +1,7 @@
 import { AsyncValue } from "@/shared/ui/async-value";
 import { Loader } from "@/shared/ui/loader";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import {
   ChartGantt,
   ChevronDown,
@@ -246,6 +247,8 @@ export function EntityPage({
     false,
   );
   const [columnResizeMode, setColumnResizeMode] = useState(false);
+  const [ddsColumnMenuHost, setDdsColumnMenuHost] =
+    useState<HTMLSpanElement | null>(null);
   const [columnResizeEntityId, setColumnResizeEntityId] = useState(entityId);
   if (columnResizeEntityId !== entityId) {
     setColumnResizeEntityId(entityId);
@@ -506,20 +509,21 @@ export function EntityPage({
     activeView === "table" &&
     !isDeptCalculationsEntity(currentEntity) &&
     tableColumnOptions.length > 0;
-  const columnsAction =
-    showColumnVisibility || showColumnResize ? (
-      <EntityTableColumnPrefsMenu
-        columns={showColumnVisibility ? tableColumnOptions : []}
-        hiddenColumnIds={columnPrefs.hiddenColumnIds}
-        onSetHidden={columnPrefs.setColumnHidden}
-        onReset={columnPrefs.resetHiddenColumns}
-        loading={columnPrefs.loading}
-        visibilityDisabled={!columnPrefs.canPersist}
-        showResize={showColumnResize}
-        resizeMode={columnResizeMode}
-        onResizeModeChange={setColumnResizeMode}
-      />
-    ) : null;
+  const columnsAction = showDdsRegister ? (
+    <span ref={setDdsColumnMenuHost} className="contents" />
+  ) : showColumnVisibility || showColumnResize ? (
+    <EntityTableColumnPrefsMenu
+      columns={showColumnVisibility ? tableColumnOptions : []}
+      hiddenColumnIds={columnPrefs.hiddenColumnIds}
+      onSetHidden={columnPrefs.setColumnHidden}
+      onReset={columnPrefs.resetHiddenColumns}
+      loading={columnPrefs.loading}
+      visibilityDisabled={!columnPrefs.canPersist}
+      showResize={showColumnResize}
+      resizeMode={columnResizeMode}
+      onResizeModeChange={setColumnResizeMode}
+    />
+  ) : null;
   const showFilterPrefs =
     !isDeptCalculationsEntity(currentEntity) &&
     browseFilterFields.length > 0 &&
@@ -617,6 +621,21 @@ export function EntityPage({
         return (
           <DdsRegisterView
             entity={currentEntity}
+            hiddenColumnIds={columnPrefs.hiddenColumnIds}
+            renderColumnMenu={(options, loading) =>
+              ddsColumnMenuHost &&
+              createPortal(
+                <EntityTableColumnPrefsMenu
+                  columns={options}
+                  hiddenColumnIds={columnPrefs.hiddenColumnIds}
+                  onSetHidden={columnPrefs.setColumnHidden}
+                  onReset={columnPrefs.resetHiddenColumns}
+                  loading={columnPrefs.loading || loading}
+                  visibilityDisabled={!columnPrefs.canPersist}
+                />,
+                ddsColumnMenuHost,
+              )
+            }
             onEditRecord={canEditRecords ? editRecordById : undefined}
             onCorrectRecord={canOpenRecord ? correctRecordById : undefined}
             onCopyRecord={canCreateRecord ? createFromCopy : undefined}

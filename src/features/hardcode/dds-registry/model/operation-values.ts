@@ -42,7 +42,7 @@ export type DdsOperationFields = {
 };
 
 /** A ref that points at the operation's own field (null when it hops a relation). */
-function ownFieldId(ref: DdsFieldRef | undefined): string | null {
+export function ownFieldId(ref: DdsFieldRef | undefined): string | null {
   return ref?.path.length === 1 ? ref.path[0] : null;
 }
 
