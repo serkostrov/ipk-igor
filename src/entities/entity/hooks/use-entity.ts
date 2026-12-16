@@ -17,11 +17,9 @@ import type { Entity, EntityRecord } from "../model/types";
 import {
   ensureEntityRecords,
   ensureEntitySchemaVersion,
-  getCachedEntitySchemaVersion,
   getCurrentUserRecordId,
   getEntityConfig,
   getEntityError,
-  getEntityForRecord,
   getEntityStatus,
   subscribeEntityConfig,
 } from "../store/entity-store";
@@ -105,12 +103,11 @@ export function useRunningTimer() {
 }
 
 /**
- * Live entity with schema pinned to the record's published version
- * (formulas/fields as of creation). Loads the snapshot on demand.
+ * Entity used by the record card: always the live draft (same field ids as the
+ * table). Still warms the pinned schema cache for formula/history callers.
  *
- * `ensureEntitySchemaVersion` notifies without replacing `config.entities`, so
- * the memo must also depend on the cached snapshot — otherwise SPA jumps that
- * skip table prefetch keep rendering the live draft and read empty values.
+ * Do not render the card from an older published snapshot — live relation field
+ * ids would not match `record.values` and filled fields would show as «—».
  */
 export function useEntityForRecord(
   entityId: string,
@@ -118,9 +115,6 @@ export function useEntityForRecord(
 ) {
   const config = useEntityConfig();
   const schemaVersion = record?.schemaVersion ?? 1;
-  const pinnedDefinition = record
-    ? getCachedEntitySchemaVersion(entityId, schemaVersion)
-    : null;
 
   useEffect(() => {
     if (!record) return;
@@ -128,11 +122,8 @@ export function useEntityForRecord(
   }, [entityId, record, schemaVersion]);
 
   return useMemo(() => {
-    if (!record) {
-      return config.entities.find((item) => item.id === entityId) ?? null;
-    }
-    return getEntityForRecord(entityId, record);
-  }, [config.entities, entityId, pinnedDefinition, record, schemaVersion]);
+    return config.entities.find((item) => item.id === entityId) ?? null;
+  }, [config.entities, entityId]);
 }
 
 /** Prefetch schema versions used by the given records (e.g. table page). */
