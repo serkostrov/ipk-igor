@@ -110,6 +110,7 @@ import {
   useEntityConfig,
   useEntityForRecord,
   useEntityValueContext,
+  isViewerProjectTaskSetter,
   viewerMayEditProjectTaskRecord,
   type Entity,
   type EntityField,
@@ -1434,7 +1435,14 @@ function EntityRecordContent({
     !isDeptCalculationsEntity(entity) &&
     mayEditAsSetter &&
     (hasEditableFields || allowAccountPasswordReset);
-  const canDelete = useCanEntity(entity.id, "delete") && mayEditAsSetter;
+  const canDeleteByRole = useCanEntity(entity.id, "delete");
+  /** «Задачи»: the author deletes own task / subtask without the role's right. */
+  const isTaskAuthor =
+    isViewerProjectTaskSetter(entity, record, {
+      authUserId,
+      currentUserRecordId,
+    }) === true;
+  const canDelete = isTaskAuthor || (canDeleteByRole && mayEditAsSetter);
   const canCreate = useCanEntity(entity.id, "create");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -2069,6 +2077,7 @@ function EntityRecordContent({
         onOpenChange={setDeleteOpen}
         entityId={entity.id}
         recordIds={[record.id]}
+        record={record}
         title="Удалить запись?"
         description={`Вы уверены, что хотите удалить «${title}»? Это действие нельзя отменить.`}
         confirmLabel="Удалить"

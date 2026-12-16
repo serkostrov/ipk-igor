@@ -643,6 +643,29 @@ export async function deleteEntityRecordCascade(
   return rows;
 }
 
+/**
+ * Dependents `delete_entity_record_cascade` would remove together with
+ * `recordId` (the record itself excluded). Empty when the RPC is missing.
+ */
+export async function fetchEntityRecordCascadeDependents(
+  recordId: string,
+): Promise<EntityRecordCascadeDeleteRow[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+
+  const { data, error } = await supabase.rpc("entity_record_cascade_collect", {
+    p_record_id: recordId,
+  });
+  if (error) {
+    if (isMissingCascadeDeleteRpc(error)) return [];
+    throw error;
+  }
+
+  const rows = (data ?? []) as { record_id: string; entity_id: string }[];
+  return rows
+    .filter((row) => row.record_id !== recordId)
+    .map((row) => ({ id: row.record_id, entityId: row.entity_id }));
+}
+
 export async function deleteEntityRecordsByEntityId(
   entityId: string,
 ): Promise<void> {

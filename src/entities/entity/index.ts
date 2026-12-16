@@ -559,6 +559,7 @@ export {
 } from "./api/invite-user-api";
 export { ensureCurrentUserProfile } from "./api/ensure-user-profile-api";
 export {
+  fetchEntityRecordCascadeDependents,
   fetchEntityRecordsByFieldContains,
   fetchEntityRecordsForEntity,
   parseEntityRecordRow,
@@ -763,7 +764,6 @@ export {
 } from "./lib/relation-autofill";
 export {
   collectEntityRecordCascadeDeletes,
-  countCascadeDependents,
   groupCascadeHitsByEntity,
   omitCascadedEntityRecords,
   type EntityRecordCascadeHit,
