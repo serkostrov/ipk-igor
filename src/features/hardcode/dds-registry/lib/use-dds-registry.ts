@@ -7,6 +7,7 @@ import {
   NO_DDS_REGISTRY_COLUMNS,
   type DdsRegistryCatalogs,
   type DdsRegistryColumns,
+  type DdsRegistryDateSort,
   type DdsRegistryFilter,
   type DdsRegistryRow,
   type DdsRegistryTotals,
@@ -21,6 +22,7 @@ export type UseDdsRegistryInput = {
   filter: DdsRegistryFilter;
   page: number;
   pageSize: number;
+  dateSort: DdsRegistryDateSort | null;
 };
 
 export type UseDdsRegistryResult = {
@@ -33,6 +35,7 @@ export type UseDdsRegistryResult = {
   columns: DdsRegistryColumns;
   hasOperations: boolean;
   loading: boolean;
+  displayedDateSort: DdsRegistryDateSort | null;
   reload: () => void;
 };
 
@@ -47,7 +50,7 @@ const ZERO_TOTALS: DdsRegistryTotals = { income: 0, expense: 0, net: 0 };
 export function useDdsRegistry(
   input: UseDdsRegistryInput,
 ): UseDdsRegistryResult {
-  const { entity, filter, page, pageSize } = input;
+  const { entity, filter, page, pageSize, dateSort } = input;
   const [reloadTick, setReloadTick] = useState(0);
   const reload = useCallback(() => setReloadTick((tick) => tick + 1), []);
 
@@ -55,13 +58,15 @@ export function useDdsRegistry(
     // `entity` and `reloadTick` are change signals.
     void entity;
     void reloadTick;
-    return fetchDdsRegistryPage(
+    const result = await fetchDdsRegistryPage(
       { userId: getCurrentUserRecordId() },
       filter,
       Math.max(0, (page - 1) * pageSize),
       pageSize,
+      dateSort,
     );
-  }, [filter, page, pageSize, entity, reloadTick]);
+    return { ...result, dateSort };
+  }, [filter, page, pageSize, entity, dateSort, reloadTick]);
   if (query.status === "error") throw query.error;
 
   const ready = query.status === "ready" ? query.value : null;
@@ -76,6 +81,7 @@ export function useDdsRegistry(
     columns: ready?.columns ?? NO_DDS_REGISTRY_COLUMNS,
     hasOperations: ready?.hasOperations ?? false,
     loading: query.status !== "ready",
+    displayedDateSort: ready?.dateSort ?? null,
     reload,
   };
 }

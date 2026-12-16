@@ -4,7 +4,7 @@
  * details of a line.
  */
 
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { MoreHorizontal, type LucideIcon } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
@@ -22,9 +22,10 @@ import {
 } from "../../dds/amount-tone";
 import { WALLET_PART_LABELS } from "../../dds/wallet-parts";
 import { formatMoney } from "../../finance-dashboards/lib/format";
+import type { DdsRegisterColumnKey } from "../model/columns";
 import { ddsReplacedLabel } from "../model/correction";
 import type { DdsRegistryLine } from "../model/group";
-import type { DdsRegistryColumns, DdsRegistryRow } from "../model/types";
+import type { DdsRegistryRow } from "../model/types";
 
 /** One line of a row menu; `danger` marks the ones that remove something. */
 export type DdsRowAction = {
@@ -77,14 +78,16 @@ function amountToneClass(movement: DdsRegistryRow["movement"]): string {
  */
 export function RegistryRowCells({
   line,
-  columns,
+  columnKeys,
+  showWalletPart,
   leading,
   dateAction,
   note,
   actions,
 }: {
   line: DdsRegistryLine;
-  columns: DdsRegistryColumns;
+  columnKeys: readonly DdsRegisterColumnKey[];
+  showWalletPart: boolean;
   /** Before the date: indent of a record inside opened details. */
   leading?: ReactNode;
   /** Immediately after the date: expander toggle for a line with details. */
@@ -102,7 +105,7 @@ export function RegistryRowCells({
   const safe = lineSafeLabel(transfer, line.legs, row.safeName);
   // A part of a wallet follows it: «Кошелёк · депозит».
   const walletPartLabel =
-    transfer || !columns.walletPart || row.walletPart === "main"
+    transfer || !showWalletPart || row.walletPart === "main"
       ? null
       : WALLET_PART_LABELS[row.walletPart];
   const walletTitle =
@@ -110,8 +113,8 @@ export function RegistryRowCells({
       ? route
       : [row.walletName, walletPartLabel].filter(Boolean).join(" · ") ||
         undefined;
-  return (
-    <>
+  const cells: Record<DdsRegisterColumnKey, ReactNode> = {
+    date: (
       <TableCell className={cn(CELL_CLASS, "whitespace-nowrap")}>
         <span className="flex items-center gap-1">
           {leading}
@@ -140,11 +143,13 @@ export function RegistryRowCells({
           </span>
         </span>
       </TableCell>
-      {columns.number ? (
-        <TableCell className={cn(TEXT_CELL_CLASS, "tabular-nums")}>
-          {row.number ?? "—"}
-        </TableCell>
-      ) : null}
+    ),
+    number: (
+      <TableCell className={cn(TEXT_CELL_CLASS, "tabular-nums")}>
+        {row.number ?? "—"}
+      </TableCell>
+    ),
+    amountWithVat: (
       <TableCell
         className={cn(
           CELL_CLASS,
@@ -154,18 +159,26 @@ export function RegistryRowCells({
       >
         {moneyCell(row.amountWithVat)}
       </TableCell>
+    ),
+    vat: (
       <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
         {moneyCell(row.vat)}
       </TableCell>
+    ),
+    amountWithoutVat: (
       <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
         {moneyCell(row.amountWithoutVat)}
       </TableCell>
+    ),
+    legalEntity: (
       <TableCell
         className={TEXT_CELL_CLASS}
         title={row.legalEntityName ?? undefined}
       >
         {row.legalEntityName ?? "—"}
       </TableCell>
+    ),
+    wallet: (
       <TableCell className={TEXT_CELL_CLASS} title={walletTitle}>
         {transfer && route ? (
           // A line each: on one, a long route loses the wallet it goes to.
@@ -184,22 +197,26 @@ export function RegistryRowCells({
           </>
         )}
       </TableCell>
-      {columns.safe ? (
-        <TableCell className={TEXT_CELL_CLASS} title={safe ?? undefined}>
-          {safe ?? "—"}
-        </TableCell>
-      ) : null}
-      {columns.counterparty ? (
-        <TableCell
-          className={TEXT_CELL_CLASS}
-          title={row.counterpartyName ?? undefined}
-        >
-          {row.counterpartyName ?? "—"}
-        </TableCell>
-      ) : null}
+    ),
+    safe: (
+      <TableCell className={TEXT_CELL_CLASS} title={safe ?? undefined}>
+        {safe ?? "—"}
+      </TableCell>
+    ),
+    counterparty: (
+      <TableCell
+        className={TEXT_CELL_CLASS}
+        title={row.counterpartyName ?? undefined}
+      >
+        {row.counterpartyName ?? "—"}
+      </TableCell>
+    ),
+    name: (
       <TableCell className={TEXT_CELL_CLASS} title={row.name ?? undefined}>
         {row.name ?? "—"}
       </TableCell>
+    ),
+    article: (
       <TableCell
         className={TEXT_CELL_CLASS}
         title={row.articleName ?? undefined}
@@ -216,36 +233,39 @@ export function RegistryRowCells({
           </span>
         ) : null}
       </TableCell>
-      {columns.project ? (
-        <TableCell
-          className={TEXT_CELL_CLASS}
-          title={row.projectName ?? undefined}
-        >
-          {row.projectName ?? "—"}
-        </TableCell>
-      ) : null}
-      {columns.rbpMonths ? (
-        <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
-          {row.rbpMonths ?? "—"}
-        </TableCell>
-      ) : null}
+    ),
+    project: (
+      <TableCell
+        className={TEXT_CELL_CLASS}
+        title={row.projectName ?? undefined}
+      >
+        {row.projectName ?? "—"}
+      </TableCell>
+    ),
+    rbpMonths: (
+      <TableCell className={cn(CELL_CLASS, "tabular-nums")}>
+        {row.rbpMonths ?? "—"}
+      </TableCell>
+    ),
+    movement: (
       <TableCell className={cn(CELL_CLASS, "whitespace-nowrap")}>
         {transfer ? "Перевод" : (row.movement ?? "—")}
       </TableCell>
-      {columns.activity ? (
-        <TableCell className={CELL_CLASS}>{row.activityType ?? "—"}</TableCell>
-      ) : null}
-      {columns.verified ? (
-        <TableCell className={CELL_CLASS}>
-          {row.isVerified ? "Да" : "—"}
-        </TableCell>
-      ) : null}
-      {columns.status ? (
-        <TableCell className={CELL_CLASS}>{row.statusName ?? "—"}</TableCell>
-      ) : null}
-      <RowActionsCell actions={actions} />
-    </>
-  );
+    ),
+    activity: (
+      <TableCell className={CELL_CLASS}>{row.activityType ?? "—"}</TableCell>
+    ),
+    verified: (
+      <TableCell className={CELL_CLASS}>
+        {row.isVerified ? "Да" : "—"}
+      </TableCell>
+    ),
+    status: (
+      <TableCell className={CELL_CLASS}>{row.statusName ?? "—"}</TableCell>
+    ),
+    actions: <RowActionsCell actions={actions} />,
+  };
+  return columnKeys.map((key) => <Fragment key={key}>{cells[key]}</Fragment>);
 }
 
 /** The «⋮» of a row; an empty cell when the viewer has nothing to do with it. */

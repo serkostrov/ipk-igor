@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Maximize2, Minus, X } from "lucide-react";
+import { cn } from "@/shared/lib/cn";
 import { getErrorMessage } from "@/shared/lib/error-message";
 import { Button } from "@/shared/ui/button";
 import {
@@ -678,7 +680,7 @@ function EntityRecordForm({
 
   return (
     <>
-      <DialogHeader>
+      <DialogHeader className="pr-20">
         <DialogTitle>
           {titleOverride ??
             (recordNumber
@@ -914,6 +916,65 @@ function EntityRecordForm({
   );
 }
 
+/** Compact bottom-right chip while the record form stays mounted as a draft. */
+function MinimizedEntityRecordDock({
+  title,
+  entityName,
+  isEdit,
+  onExpand,
+  onClose,
+}: {
+  title: string;
+  entityName: string;
+  isEdit: boolean;
+  onExpand: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="flex w-full items-center gap-3 px-3 py-2.5">
+      <span
+        className={cn(
+          "h-8 w-1 shrink-0 rounded-full",
+          isEdit ? "bg-muted-foreground/50" : "bg-primary",
+        )}
+        aria-hidden
+      />
+      <button
+        type="button"
+        className="min-w-0 flex-1 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+        onClick={onExpand}
+      >
+        <DialogTitle className="truncate text-sm leading-tight font-medium">
+          {title}
+        </DialogTitle>
+        <DialogDescription className="truncate text-xs text-muted-foreground">
+          {entityName} · нажмите, чтобы развернуть
+        </DialogDescription>
+      </button>
+      <div className="flex shrink-0 items-center gap-0.5">
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Развернуть"
+          onClick={onExpand}
+        >
+          <Maximize2 />
+        </Button>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label="Закрыть"
+          onClick={onClose}
+        >
+          <X />
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 export function EntityRecordDialog({
   open,
   onOpenChange,
@@ -935,44 +996,115 @@ export function EntityRecordDialog({
 }: EntityRecordDialogProps) {
   const { entities: entitiesFromStore } = useEntityConfig();
   const entities = entitiesProp ?? entitiesFromStore;
+  const [minimized, setMinimized] = useState(false);
+  if (!open && minimized) {
+    setMinimized(false);
+  }
+  const isEdit = Boolean(record);
+  const dialogTexts = getEntityRecordDialogTexts(
+    entity,
+    isEdit ? "edit" : "create",
+  );
+  const dockTitle = titleOverride ?? dialogTexts.title;
+  const entityName =
+    entity.name.trim() || entity.namePlural.trim() || "Без названия";
+
+  function closeDialog() {
+    setMinimized(false);
+    onOpenChange(false);
+  }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] w-full min-w-[min(100%,28rem)] max-w-[min(92vw,36rem)] overflow-y-auto sm:max-w-[min(92vw,36rem)]">
+    <Dialog
+      open={open}
+      modal={!minimized}
+      disablePointerDismissal={minimized}
+      onOpenChange={(next) => {
+        if (!next) closeDialog();
+      }}
+    >
+      <DialogContent
+        showCloseButton={false}
+        overlayClassName={
+          minimized ? "pointer-events-none opacity-0" : undefined
+        }
+        className={cn(
+          minimized
+            ? "fixed right-4 bottom-4 top-auto left-auto z-50 flex h-auto max-h-none w-[min(calc(100vw-2rem),22rem)] max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-xl p-0 shadow-lg ring-1 ring-foreground/10"
+            : "max-h-[90vh] w-full min-w-[min(100%,28rem)] max-w-[min(92vw,36rem)] overflow-y-auto sm:max-w-[min(92vw,36rem)]",
+        )}
+      >
         {open ? (
-          <EntityRecordForm
-            key={
-              record ? `${entity.id}-${record.id}` : `${entity.id}-new-record`
-            }
-            entity={entity}
-            record={record}
-            entities={entities}
-            presetValues={presetValues}
-            presetPlanLinks={presetPlanLinks}
-            softFillParent={softFillParent}
-            hiddenFieldIds={hiddenFieldIds}
-            bypassCatalogAcl={bypassCatalogAcl}
-            titleOverride={titleOverride}
-            submitLabel={submitLabel}
-            requireAccountPassword={requireAccountPassword}
-            allowAccountPasswordReset={allowAccountPasswordReset}
-            showPlanLinks={showPlanLinks}
-            onOpenRelation={onOpenRelation}
-            onCancel={() => onOpenChange(false)}
-            onSubmit={async (values, meta) => {
-              if (onSubmit) {
-                await onSubmit(values, meta);
-                return;
-              }
-              if (record) {
-                await updateEntityRecord(entity.id, record.id, values);
-                return;
-              }
-              await createEntityRecordsWithUserSpawn(entity, values, {
-                recordId: meta.recordId,
-              });
-            }}
-          />
+          <>
+            {!minimized ? (
+              <div className="absolute top-4 right-4 z-10 flex items-center gap-0.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Свернуть"
+                  onClick={() => setMinimized(true)}
+                >
+                  <Minus />
+                </Button>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  aria-label="Закрыть"
+                  onClick={closeDialog}
+                >
+                  <X />
+                </Button>
+              </div>
+            ) : null}
+            <div className={cn("flex flex-col gap-6", minimized && "hidden")}>
+              <EntityRecordForm
+                key={
+                  record
+                    ? `${entity.id}-${record.id}`
+                    : `${entity.id}-new-record`
+                }
+                entity={entity}
+                record={record}
+                entities={entities}
+                presetValues={presetValues}
+                presetPlanLinks={presetPlanLinks}
+                softFillParent={softFillParent}
+                hiddenFieldIds={hiddenFieldIds}
+                bypassCatalogAcl={bypassCatalogAcl}
+                titleOverride={titleOverride}
+                submitLabel={submitLabel}
+                requireAccountPassword={requireAccountPassword}
+                allowAccountPasswordReset={allowAccountPasswordReset}
+                showPlanLinks={showPlanLinks}
+                onOpenRelation={onOpenRelation}
+                onCancel={closeDialog}
+                onSubmit={async (values, meta) => {
+                  if (onSubmit) {
+                    await onSubmit(values, meta);
+                    return;
+                  }
+                  if (record) {
+                    await updateEntityRecord(entity.id, record.id, values);
+                    return;
+                  }
+                  await createEntityRecordsWithUserSpawn(entity, values, {
+                    recordId: meta.recordId,
+                  });
+                }}
+              />
+            </div>
+            {minimized ? (
+              <MinimizedEntityRecordDock
+                title={dockTitle}
+                entityName={entityName}
+                isEdit={isEdit}
+                onExpand={() => setMinimized(false)}
+                onClose={closeDialog}
+              />
+            ) : null}
+          </>
         ) : null}
       </DialogContent>
     </Dialog>

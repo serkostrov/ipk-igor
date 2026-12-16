@@ -6,6 +6,11 @@ import {
 } from "@/shared/lib/business-days";
 import { formatDateDisplay } from "@/shared/lib/format-date";
 import { PreciseDecimal } from "@/shared/lib/precise-decimal";
+import {
+  isEmptyRichText,
+  isRichTextHtml,
+  richTextToPlainText,
+} from "@/shared/lib/rich-text";
 import type { EntityCondition, EntityValueKind } from "./condition";
 import { getEntityDeadlineState } from "./deadline";
 import {
@@ -63,6 +68,7 @@ import {
   bumpRecordPrime,
   claimRecordIdsToFetch,
   getPrimedRecords,
+  getRecordPrimeVersion,
 } from "./record-prime-store";
 import {
   applyEntityScheduleFieldSync,
@@ -158,17 +164,21 @@ export type EntityValueContext = {
 const LOOKUP_DEPTH_LIMIT = 4;
 const EMPTY_RECORDS: readonly EntityRecord[] = [];
 const contextCache = new WeakMap<readonly Entity[], EntityValueContext>();
+/** Prime version the cached context was built with (WeakMap keeps the type clean). */
+const contextPrimeVersion = new WeakMap<EntityValueContext, number>();
 
 export function getEntityValueContext(
   entities: readonly Entity[],
   currentUserRecordId: string | null = null,
 ): EntityValueContext {
   const today = todayIsoDate();
+  const primeVersion = getRecordPrimeVersion();
   const cached = contextCache.get(entities);
   if (
     cached &&
     cached.today === today &&
-    cached.currentUserRecordId === currentUserRecordId
+    cached.currentUserRecordId === currentUserRecordId &&
+    contextPrimeVersion.get(cached) === primeVersion
   ) {
     return cached;
   }
@@ -210,6 +220,7 @@ export function getEntityValueContext(
     pending: new Set(),
   };
   contextCache.set(entities, context);
+  contextPrimeVersion.set(context, primeVersion);
   return context;
 }
 
@@ -2354,12 +2365,24 @@ export function formatRecordFieldValue(
       if (tree.length === 0) return "—";
       return formatRelationGroupsDisplayTree(tree) || "—";
     }
+    case "textarea": {
+      const raw = record.values[field.id] ?? "";
+      if (isEmptyRichText(raw)) return "—";
+      const plain = richTextToPlainText(raw);
+      return plain.length > 0 ? plain : "—";
+    }
     default: {
       if (isEntityNameField(field)) {
         // Avoid importing getEntityRecordTitle (cycle with name-template).
         const nameRaw = (record.values[field.id] ?? "").trim();
         if (nameRaw) {
-          if (!/\{\{[^}]+\}\}/.test(nameRaw)) return nameRaw;
+          if (!/\{\{[^}]+\}\}/.test(nameRaw)) {
+            if (isRichTextHtml(nameRaw)) {
+              if (isEmptyRichText(nameRaw)) return "—";
+              return richTextToPlainText(nameRaw) || "—";
+            }
+            return nameRaw;
+          }
           const text = nameRaw
             .replace(/\{\{([^}]+)\}\}/g, (_match, rawId: string) => {
               const ref = entity.fields.find(

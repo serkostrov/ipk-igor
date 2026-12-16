@@ -3,7 +3,16 @@
  * wide each one is — whatever the rows hold.
  * Run: npx --yes vite-node src/features/hardcode/dds-registry/model/columns.hop.test.ts
  */
-import { DATE_COLUMN_WIDTH, DATE_LEAD, ddsRegisterLayout } from "./columns";
+import { createAdminRole } from "@/entities/access";
+import { createEntityNameField, type EntityField } from "@/entities/entity";
+import { blankDdsOperations } from "../../finance-dashboards/model/dds-settings";
+import {
+  DATE_COLUMN_WIDTH,
+  DATE_LEAD,
+  ddsRegisterColumnOptions,
+  ddsRegisterLayout,
+  visibleDdsRegisterColumnKeys,
+} from "./columns";
 import { NO_DDS_REGISTRY_COLUMNS, type DdsRegistryColumns } from "./types";
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -13,6 +22,7 @@ function assert(condition: unknown, message: string): asserts condition {
 /** Every optional column mapped. */
 const ALL_COLUMNS: DdsRegistryColumns = {
   ...NO_DDS_REGISTRY_COLUMNS,
+  number: true,
   safe: true,
   counterparty: true,
   project: true,
@@ -47,7 +57,7 @@ async function main() {
   );
   assert(
     keysOf(ALL_COLUMNS).join(",") ===
-      "date,amountWithVat,vat,amountWithoutVat,legalEntity,wallet,safe,counterparty,name,article,project,rbpMonths,movement,activity,verified,status,actions",
+      "date,number,amountWithVat,vat,amountWithoutVat,legalEntity,wallet,safe,counterparty,name,article,project,rbpMonths,movement,activity,verified,status,actions",
     "every mapped slot adds its column in its place",
   );
 
@@ -77,6 +87,58 @@ async function main() {
   assert(
     bare.minWidth < full.minWidth,
     "fewer columns never ask for a wider table",
+  );
+
+  const field = (id: string, name: string, type: EntityField["type"]) => ({
+    ...createEntityNameField(id),
+    name,
+    type,
+    locked: false,
+  });
+  const options = ddsRegisterColumnOptions(
+    {
+      id: "dds",
+      fields: [
+        createEntityNameField("title"),
+        field("legacy-check", "Проверено", "boolean"),
+        field("check", "Проверено", "boolean"),
+        field("months", "РБП (мес.)", "number"),
+        field("sequence", "Номер", "text"),
+      ],
+    },
+    createAdminRole(),
+    {
+      ...blankDdsOperations(),
+      verified: { path: ["check"] },
+      rbpMonths: { path: ["months"] },
+    },
+    { ...ALL_COLUMNS, numberFieldId: "sequence" },
+  );
+  assert(
+    options
+      .filter(({ label }) => label === "Проверено")
+      .map(({ id }) => id)
+      .join() === "check",
+    "only the bound field can control the verified column",
+  );
+  const visible = visibleDdsRegisterColumnKeys(
+    options,
+    new Set(["months", "check", "title"]),
+  );
+  const keys = ddsRegisterLayout(ALL_COLUMNS, visible).columns.map(
+    ({ key }) => key,
+  );
+  assert(
+    !keys.includes("rbpMonths") &&
+      !keys.includes("verified") &&
+      keys.includes("number") &&
+      keys.includes("name") &&
+      keys.includes("actions"),
+    "hidden fields leave the layout while the enabled number and required columns stay",
+  );
+  assert(
+    !visibleDdsRegisterColumnKeys(options, new Set(["sequence"])).has("number"),
+    "the numbering field preference controls the register number column",
   );
 
   console.log("columns.hop: ok");

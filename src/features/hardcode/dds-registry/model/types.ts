@@ -187,6 +187,8 @@ export type DdsRegistryFilter = {
   includeReplacedSources: boolean;
 };
 
+export type DdsRegistryDateSort = "asc" | "desc";
+
 /**
  * Turnover of the whole filtered set over the balance postings: done
  * operations, internal transfers included (they belong to the journal);
@@ -202,6 +204,7 @@ export type DdsRegistryTotals = {
 export type DdsRegistryColumns = {
   /** The operations are numbered by the database. */
   number: boolean;
+  numberFieldId: string | null;
   counterparty: boolean;
   project: boolean;
   activity: boolean;
@@ -223,6 +226,7 @@ export type DdsRegistryColumns = {
 
 export const NO_DDS_REGISTRY_COLUMNS: DdsRegistryColumns = {
   number: false,
+  numberFieldId: null,
   counterparty: false,
   project: false,
   activity: false,

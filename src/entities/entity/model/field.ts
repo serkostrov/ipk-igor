@@ -3,6 +3,11 @@ import {
   formatDateDisplay,
   formatDatetimeOrDash,
 } from "@/shared/lib/format-date";
+import {
+  isEmptyRichText,
+  isRichTextHtml,
+  richTextToPlainText,
+} from "@/shared/lib/rich-text";
 import type { EntityFormulaResultType } from "./types";
 
 export type EntityFieldType =
@@ -1303,6 +1308,13 @@ export function formatEntityScalarFieldValue(
   }
   if (type === "file") {
     return formatEntityFieldFilesSummary(raw);
+  }
+  // Textarea (and text that already carries editor markup) must show plain
+  // labels in tables/titles — never raw `<p>…</p>`.
+  if (type === "textarea" || (type === "text" && isRichTextHtml(raw))) {
+    if (isEmptyRichText(raw)) return "—";
+    const plain = richTextToPlainText(raw);
+    return plain.length > 0 ? plain : "—";
   }
   return raw.length > 0 ? raw : "—";
 }

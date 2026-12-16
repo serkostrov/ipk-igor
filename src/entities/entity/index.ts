@@ -289,6 +289,7 @@ export {
   getEntityRelatedTimeHoursTabOptions,
   getEntityRollupSources,
   getEntityValueContext,
+  collectRelationLabelRefs,
   getFormulaResult,
   getRecordFieldFormulaValue,
   getRecordFieldIds,
