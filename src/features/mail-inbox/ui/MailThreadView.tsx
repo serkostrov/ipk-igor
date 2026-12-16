@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { EntityFileViewer, type EntityFileViewerItem } from "@/entities/entity";
 import {
   formatMailAddress,
   formatMailDate,
@@ -10,7 +11,6 @@ import {
   type MailMessage,
 } from "@/entities/mail";
 import { Button } from "@/shared/ui/button";
-import { MailImageViewer } from "./MailImageViewer";
 
 export function MailThreadView({
   messages,
@@ -29,6 +29,19 @@ export function MailThreadView({
   const images = useMemo(
     () => attachments.filter(isImageAttachment),
     [attachments],
+  );
+  const viewerFiles = useMemo<EntityFileViewerItem[]>(
+    () =>
+      images
+        .filter((file) => Boolean(file.storagePath?.trim()))
+        .map((file) => ({
+          id: file.id,
+          name: file.filename,
+          mimeType: file.contentType,
+          size: file.sizeBytes,
+          resolveUrl: () => mailAttachmentUrl(file.storagePath!),
+        })),
+    [images],
   );
   const [viewerId, setViewerId] = useState<string | null>(null);
 
@@ -117,12 +130,12 @@ export function MailThreadView({
         ))}
       </div>
 
-      <MailImageViewer
+      <EntityFileViewer
         open={viewerId != null}
         onOpenChange={(open) => {
           if (!open) setViewerId(null);
         }}
-        images={images}
+        files={viewerFiles}
         activeId={viewerId}
         onActiveIdChange={setViewerId}
       />

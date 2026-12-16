@@ -12,6 +12,11 @@ export type EntityFileViewerItem = {
   size?: number;
   storagePath?: string;
   dataUrl?: string;
+  /**
+   * Custom URL resolver for non-entity buckets (mail / messenger / feed).
+   * Preferred over `storagePath` when set.
+   */
+  resolveUrl?: () => Promise<string>;
 };
 
 export type EntityFilePreviewKind =
@@ -79,9 +84,16 @@ export async function resolveEntityFileUrl(
   file: {
     storagePath?: string;
     dataUrl?: string;
+    resolveUrl?: () => Promise<string>;
   },
   options?: { downloadAs?: string },
 ): Promise<string> {
+  if (typeof file.resolveUrl === "function") {
+    const resolved = await file.resolveUrl();
+    const url = resolved.trim();
+    if (!url) throw new Error("Файл недоступен");
+    return url;
+  }
   if (file.dataUrl?.trim()) return file.dataUrl.trim();
   const path = file.storagePath?.trim();
   if (!path) throw new Error("Файл недоступен");
@@ -120,8 +132,24 @@ export async function downloadEntityStoredFile(file: {
   storagePath?: string;
   dataUrl?: string;
   mimeType?: string;
+  resolveUrl?: () => Promise<string>;
 }): Promise<void> {
   const fileName = file.name.trim() || "file";
+  if (typeof file.resolveUrl === "function") {
+    const url = await resolveEntityFileUrl(file);
+    const response = await fetch(url);
+    if (!response.ok) throw new Error("Не удалось скачать файл");
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    downloadBytesAsFile(
+      bytes,
+      fileName,
+      file.mimeType?.trim() ||
+        response.headers.get("content-type") ||
+        "application/octet-stream",
+    );
+    return;
+  }
+
   const dataUrl = file.dataUrl?.trim();
   if (dataUrl) {
     downloadEntityFileFromUrl(dataUrl, fileName);

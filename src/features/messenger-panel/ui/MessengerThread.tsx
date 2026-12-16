@@ -67,6 +67,7 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { MessengerBindDialog } from "./MessengerBindDialog";
 import { MessengerCompose, type MessengerEditing } from "./MessengerCompose";
+import { MessengerPollBlock } from "./MessengerPollBlock";
 import { MessengerMessageAttachments } from "./MessengerMessageAttachments";
 import { MessengerMessageBody } from "./MessengerMessageBody";
 import {
@@ -209,10 +210,14 @@ export function MessengerThread({
     const showAuthor = options.showAuthor && currentChat.kind === "group";
     const bodyText = message.body.trim();
     const hasBody = Boolean(bodyText);
+    const hasPoll = message.poll != null;
     const hasImages = message.attachments.some((item) =>
       isMessengerImageAttachment(item.mimeType, item.extension),
     );
-    const imageOnly = hasImages && !hasBody && !message.replyToId;
+    const imageOnly = hasImages && !hasBody && !hasPoll && !message.replyToId;
+    const copyText =
+      bodyText ||
+      (message.poll?.question ? `Опрос: ${message.poll.question}` : "");
 
     return (
       <div
@@ -243,7 +248,9 @@ export function MessengerThread({
         <div
           className={cn(
             "flex min-w-0 flex-col gap-1",
-            hasImages ? "w-[min(78%,22rem)]" : "max-w-[min(72%,26rem)]",
+            hasImages || hasPoll
+              ? "w-[min(78%,22rem)]"
+              : "max-w-[min(72%,26rem)]",
             mine ? "items-end" : "items-start",
           )}
         >
@@ -258,7 +265,7 @@ export function MessengerThread({
               className={cn(
                 "max-w-full rounded-2xl text-sm text-foreground",
                 hasImages && "overflow-hidden",
-                hasImages ? "w-full" : "w-fit min-w-[5.5rem]",
+                hasImages || hasPoll ? "w-full" : "w-fit min-w-[5.5rem]",
                 mine
                   ? "bg-[color-mix(in_oklab,var(--primary)_8%,var(--background))]"
                   : "bg-muted/70",
@@ -287,9 +294,15 @@ export function MessengerThread({
                 />
               ) : null}
 
+              {message.poll ? (
+                <div className={cn(hasBody && "mt-2")}>
+                  <MessengerPollBlock poll={message.poll} />
+                </div>
+              ) : null}
+
               <MessengerMessageAttachments
                 attachments={message.attachments}
-                hasBody={hasBody}
+                hasBody={hasBody || hasPoll}
                 flush={!imageOnly && hasImages}
                 onOpenFile={(storagePath, fileName) =>
                   void onOpenAttachment(storagePath, fileName)
@@ -344,17 +357,19 @@ export function MessengerThread({
                     <Reply className="size-3.5" />
                     Ответить
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => {
-                      void copyTextToClipboard(message.body).then(
-                        () => toast.success("Скопировано"),
-                        () => toast.error("Не удалось скопировать"),
-                      );
-                    }}
-                  >
-                    <Copy className="size-3.5" />
-                    Копировать текст
-                  </DropdownMenuItem>
+                  {copyText ? (
+                    <DropdownMenuItem
+                      onClick={() => {
+                        void copyTextToClipboard(copyText).then(
+                          () => toast.success("Скопировано"),
+                          () => toast.error("Не удалось скопировать"),
+                        );
+                      }}
+                    >
+                      <Copy className="size-3.5" />
+                      Копировать текст
+                    </DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuItem
                     onClick={() => {
                       void pinMessengerMessage(currentChatId, message.id).catch(
@@ -371,7 +386,7 @@ export function MessengerThread({
                     Закрепить
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  {mine ? (
+                  {mine && message.kind !== "poll" ? (
                     <DropdownMenuItem
                       onClick={() =>
                         setEditing({
@@ -620,7 +635,10 @@ export function MessengerThread({
         >
           <Pin className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">
-            {pinned.body || "Вложение"}
+            {pinned.body.trim() ||
+              (pinned.poll?.question
+                ? `Опрос: ${pinned.poll.question}`
+                : "Вложение")}
           </span>
         </button>
       ) : null}
