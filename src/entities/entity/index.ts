@@ -579,6 +579,7 @@ export {
 export { usePageRecordScope } from "./hooks/use-page-record-scope";
 export { useEnsureRecordsByIds } from "./hooks/use-ensure-records";
 export {
+  buildTimeEntryValues,
   canStartEntityTimer,
   findRunningTimer,
   getEntityTimeTracking,

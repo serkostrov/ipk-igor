@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Clock, ClockPlus, Pencil, Play, Square, Trash2 } from "lucide-react";
 import { useCanEntity } from "@/entities/access";
+import { ensureAutomationSessionsMirroredForRecord } from "@/entities/automation";
 import { useNow } from "@/shared/hooks/use-now";
 import { cn } from "@/shared/lib/cn";
 import { formatElapsed, toLocalDatetime } from "@/shared/lib/datetime";
@@ -104,6 +105,27 @@ export function RecordTimeSessionsTabPanel({
     ensureEntityTimeTracking(entity.id);
   }, [entity, entities]);
 
+  // Task timers live in automation_task_time_sessions; mirror them into the
+  // journal so this tab shows the same closed sessions.
+  const [mirrorTick, setMirrorTick] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const mirrored = await ensureAutomationSessionsMirroredForRecord({
+          entityId: entity.id,
+          recordId: record.id,
+        });
+        if (!cancelled && mirrored > 0) setMirrorTick((value) => value + 1);
+      } catch {
+        // Tab still shows journal-only rows; mirror is best-effort.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [entity.id, record.id]);
+
   const setup = getEntityTimeTracking(entity, entities);
   const entryEntityId = setup?.entryEntity.id ?? "";
   const canEdit = useCanEntity(entryEntityId, "update");
@@ -111,7 +133,7 @@ export function RecordTimeSessionsTabPanel({
 
   const entries = useMemo(
     () => listRecordTimeEntries(entity, record.id, entities),
-    [entity, record.id, entities],
+    [entity, record.id, entities, mirrorTick],
   );
 
   const totalMs = useMemo(() => {

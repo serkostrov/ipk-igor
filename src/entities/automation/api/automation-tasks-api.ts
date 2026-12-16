@@ -560,14 +560,14 @@ export async function startAutomationTaskTimeSession(input: {
 
 export async function stopAutomationTaskTimeSession(
   sessionId: string,
-): Promise<void> {
+): Promise<AutomationTaskTimeSession | null> {
   const client = requireClient();
   const id = sessionId.trim();
-  if (!id) return;
+  if (!id) return null;
 
   const { data, error: loadError } = await client
     .from("automation_task_time_sessions")
-    .select("started_at")
+    .select("id, task_id, user_id, started_at")
     .eq("id", id)
     .is("ended_at", null)
     .maybeSingle();
@@ -575,12 +575,16 @@ export async function stopAutomationTaskTimeSession(
   if (!data) {
     // Already closed elsewhere (e.g. sidebar vs task panel) — still sync UI.
     notifyRunningAutomationTimersChanged();
-    return;
+    return null;
   }
 
-  const startedAt = new Date(
-    String((data as { started_at: string }).started_at),
-  );
+  const row = data as {
+    id: string;
+    task_id: string;
+    user_id: string | null;
+    started_at: string;
+  };
+  const startedAt = new Date(String(row.started_at));
   const endedAt = new Date();
   const seconds = Number.isFinite(startedAt.getTime())
     ? Math.max(0, Math.floor((endedAt.getTime() - startedAt.getTime()) / 1000))
@@ -596,6 +600,29 @@ export async function stopAutomationTaskTimeSession(
     .is("ended_at", null);
   if (error) throw error;
   notifyRunningAutomationTimersChanged();
+
+  const closed: AutomationTaskTimeSession = {
+    id: String(row.id),
+    taskId: String(row.task_id ?? ""),
+    userId: typeof row.user_id === "string" ? row.user_id : null,
+    startedAt: String(row.started_at),
+    endedAt: endedAt.toISOString(),
+    seconds,
+  };
+
+  // Mirror into host «Учёт времени» so the entity tab lists the same session.
+  try {
+    const { syncClosedAutomationTaskSessionToJournal } =
+      await import("../lib/sync-task-session-to-journal");
+    await syncClosedAutomationTaskSessionToJournal(closed);
+  } catch (error) {
+    console.error(
+      "[automation] mirror stopped session to journal failed",
+      error,
+    );
+  }
+
+  return closed;
 }
 
 /** Closed manual session (already finished). */
@@ -603,7 +630,7 @@ export async function addAutomationTaskTimeSession(input: {
   taskId: string;
   userId: string;
   seconds: number;
-}): Promise<string> {
+}): Promise<AutomationTaskTimeSession> {
   const client = requireClient();
   const seconds = Math.max(0, Math.round(input.seconds));
   if (seconds <= 0) throw new Error("Укажите длительность больше нуля");
@@ -620,7 +647,28 @@ export async function addAutomationTaskTimeSession(input: {
   });
   if (error) throw error;
   notifyRunningAutomationTimersChanged();
-  return id;
+
+  const closed: AutomationTaskTimeSession = {
+    id,
+    taskId: input.taskId,
+    userId: input.userId,
+    startedAt: startedAt.toISOString(),
+    endedAt: endedAt.toISOString(),
+    seconds,
+  };
+
+  try {
+    const { syncClosedAutomationTaskSessionToJournal } =
+      await import("../lib/sync-task-session-to-journal");
+    await syncClosedAutomationTaskSessionToJournal(closed);
+  } catch (error) {
+    console.error(
+      "[automation] mirror manual session to journal failed",
+      error,
+    );
+  }
+
+  return closed;
 }
 
 /**
