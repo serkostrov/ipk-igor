@@ -13,7 +13,9 @@ import {
   syncUsersRoleOptions,
   updateEntityRecord,
   isOwnTabRecordsOnlyPatch,
+  isViewerProjectTaskSetter,
   viewerMayEditProjectTaskRecord,
+  type EntityRecord,
 } from "@/entities/entity";
 import {
   applyRolesImportRpc,
@@ -53,6 +55,24 @@ function resolveProfileRoleId(
   );
 }
 
+/** «Задачи»: the author (постановщик) deletes own task / subtask without the role's delete right. */
+function isViewerProjectTaskAuthor(
+  entityId: string,
+  record: EntityRecord | null | undefined,
+): boolean {
+  if (!record) return false;
+  const entity = getEntityConfig().entities.find(
+    (item) => item.id === entityId,
+  );
+  if (!entity) return false;
+  return (
+    isViewerProjectTaskSetter(entity, record, {
+      authUserId: currentAuthUserId,
+      currentUserRecordId: getCurrentUserRecordId(),
+    }) === true
+  );
+}
+
 function installRecordMutationGuard() {
   setEntityRecordMutationGuard(async (entityId, action, record, context) => {
     if (
@@ -63,7 +83,12 @@ function installRecordMutationGuard() {
     ) {
       return true;
     }
-    if (!canEntity(currentRole, entityId, action)) return false;
+    if (
+      !canEntity(currentRole, entityId, action) &&
+      !(action === "delete" && isViewerProjectTaskAuthor(entityId, record))
+    ) {
+      return false;
+    }
     if (action === "create") return true;
     if (!record) return false;
     const entities = getEntityConfig().entities;
