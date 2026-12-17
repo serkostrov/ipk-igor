@@ -152,6 +152,8 @@ export type UseDdsReportResult = {
   columns: DdsReportColumn[];
   /** The rows to draw: those under a collapsed one are left out. */
   rows: DdsReportRow[];
+  /** Every row of the report regardless of collapse state (for Excel export). */
+  allRows: DdsReportRow[];
   catalogs: DdsReportCatalogs;
   loading: boolean;
   /** The read of the report or the catalogs failed: the view shows it. */
@@ -292,6 +294,7 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
     periods,
     columns,
     rows,
+    allRows,
     catalogs,
     loading,
     error,

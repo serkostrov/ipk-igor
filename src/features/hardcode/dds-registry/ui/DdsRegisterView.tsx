@@ -319,11 +319,12 @@ export function DdsRegisterView({
   const dateSort = persisted.dateSort;
 
   const [searchDraft, setSearchDraft] = useState(persisted.search);
-  /** The typed-but-not-applied range of «Сумма с НДС». */
-  const [amountDraft, setAmountDraft] = useState({
-    from: persisted.criteria.amountWithVatFrom ?? "",
-    to: persisted.criteria.amountWithVatTo ?? "",
-  });
+  /** The typed-but-not-applied exact value of «Сумма с НДС». */
+  const [amountDraft, setAmountDraft] = useState(
+    persisted.criteria.amountWithVatFrom ??
+      persisted.criteria.amountWithVatTo ??
+      "",
+  );
   const [page, setPage] = useState(1);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [reorderMode, setReorderMode] = useState(false);
@@ -385,12 +386,11 @@ export function DdsRegisterView({
 
   useEffect(() => {
     const handle = window.setTimeout(() => {
-      const from = amountDraft.from || null;
-      const to = amountDraft.to || null;
+      const amount = amountDraft || null;
       setPersisted((prev) => {
         if (
-          prev.criteria.amountWithVatFrom === from &&
-          prev.criteria.amountWithVatTo === to
+          prev.criteria.amountWithVatFrom === amount &&
+          prev.criteria.amountWithVatTo === amount
         ) {
           return prev;
         }
@@ -399,8 +399,8 @@ export function DdsRegisterView({
           ...prev,
           criteria: {
             ...prev.criteria,
-            amountWithVatFrom: from,
-            amountWithVatTo: to,
+            amountWithVatFrom: amount,
+            amountWithVatTo: amount,
           },
         };
       });
@@ -892,52 +892,25 @@ export function DdsRegisterView({
                 </ClearableFilter>
                 <ClearableFilter
                   label="Сумма с НДС"
-                  active={
-                    amountDraft.from.length > 0 || amountDraft.to.length > 0
-                  }
-                  onClear={() => setAmountDraft({ from: "", to: "" })}
+                  active={amountDraft.length > 0}
+                  onClear={() => setAmountDraft("")}
                 >
-                  <div
+                  <Input
+                    value={amountDraft}
+                    inputMode="decimal"
+                    placeholder="Сумма с НДС"
+                    aria-label="Сумма с НДС"
                     className={cn(
-                      "flex items-center gap-1",
-                      (amountDraft.from.length > 0 ||
-                        amountDraft.to.length > 0) &&
-                        filterClearPadClass,
+                      filterControlClass,
+                      "px-2.5",
+                      amountDraft.length > 0 && filterClearPadClass,
                     )}
-                  >
-                    <Input
-                      value={amountDraft.from}
-                      inputMode="decimal"
-                      placeholder="от"
-                      aria-label="Сумма с НДС от"
-                      className={cn(filterControlClass, "px-2")}
-                      onChange={(event) =>
-                        setAmountDraft((draft) => ({
-                          ...draft,
-                          from: normalizeEntityDecimalInput(event.target.value),
-                        }))
-                      }
-                    />
-                    <span
-                      aria-hidden
-                      className="shrink-0 text-muted-foreground"
-                    >
-                      —
-                    </span>
-                    <Input
-                      value={amountDraft.to}
-                      inputMode="decimal"
-                      placeholder="до"
-                      aria-label="Сумма с НДС до"
-                      className={cn(filterControlClass, "px-2")}
-                      onChange={(event) =>
-                        setAmountDraft((draft) => ({
-                          ...draft,
-                          to: normalizeEntityDecimalInput(event.target.value),
-                        }))
-                      }
-                    />
-                  </div>
+                    onChange={(event) =>
+                      setAmountDraft(
+                        normalizeEntityDecimalInput(event.target.value),
+                      )
+                    }
+                  />
                 </ClearableFilter>
                 <DdsMultiFilterSelect
                   className={FILTER_CLASS}

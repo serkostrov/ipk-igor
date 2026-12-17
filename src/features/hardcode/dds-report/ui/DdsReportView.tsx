@@ -3,8 +3,10 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Download,
   RefreshCw,
 } from "lucide-react";
+import { toast } from "sonner";
 import {
   formatEntityDecimalTotal,
   getEntityTimelineRowsLabel,
@@ -35,6 +37,10 @@ import {
 } from "../model/periods";
 import type { DdsReportRow, DdsReportRowTone } from "../model/rows";
 import { DDS_REPORT_SCALES, type DdsReportScale } from "../model/types";
+import {
+  ddsReportExportFileName,
+  downloadDdsReportWorkbook,
+} from "./report-export";
 
 /** Width of the row column; the grid scrolls horizontally past it. */
 const LABEL_WIDTH = 260;
@@ -107,6 +113,7 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
     scale,
     columns,
     rows,
+    allRows,
     catalogs,
     loading,
     error,
@@ -114,6 +121,25 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
     filter,
     windowExtended,
   } = report;
+
+  const rowColumnHeader = getEntityTimelineRowsLabel(entity);
+
+  function runExport() {
+    if (allRows.length === 0) {
+      toast.info("Нет данных для выгрузки");
+      return;
+    }
+    downloadDdsReportWorkbook({
+      rows: allRows,
+      columns,
+      rowColumnHeader,
+      fileName: ddsReportExportFileName({
+        scale,
+        dateFrom: filter.dateFrom,
+        dateTo: filter.dateTo,
+      }),
+    });
+  }
 
   const today = todayIsoDate();
 
@@ -379,6 +405,16 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
             type="button"
             variant="outline"
             size="sm"
+            onClick={runExport}
+            disabled={loading || error != null || allRows.length === 0}
+          >
+            <Download data-icon="inline-start" aria-hidden />
+            Экспорт
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
             onClick={report.reload}
           >
             <RefreshCw className="size-3.5" />
@@ -435,7 +471,7 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
                     )}
                     style={{ minWidth: LABEL_WIDTH }}
                   >
-                    {getEntityTimelineRowsLabel(entity)}
+                    {rowColumnHeader}
                   </th>
                   {columns.map(headerCell)}
                 </tr>

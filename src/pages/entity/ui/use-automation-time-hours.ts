@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import {
-  ensureAutomationSessionsMirroredForRecord,
-  fetchAutomationTaskTimeHoursByRecordIds,
-} from "@/entities/automation";
+import { fetchAutomationTaskTimeHoursByRecordIds } from "@/entities/automation";
 import {
   claimAutomationTimeHoursIds,
   getAutomationTimeHours,
@@ -24,9 +21,9 @@ export function entityHasAutomationTimeHoursField(
 
 /**
  * Prefetch hours for visible host records with `timeHours` fields.
- * When «Учёт времени» is configured, mirrors closed task sessions into the
- * journal first (journal is the source of truth). Otherwise loads automation
- * session totals into the async cache.
+ * When «Учёт времени» is configured, the journal is the source of truth (the
+ * server mirrors closed task sessions into it), so only seed zeros. Otherwise
+ * loads automation session totals into the async cache.
  */
 export function useEnsureAutomationTimeHours(
   entity: Pick<Entity, "id" | "fields" | "timeTracking"> | null | undefined,
@@ -61,14 +58,8 @@ export function useEnsureAutomationTimeHours(
     void (async () => {
       try {
         if (hasJournal) {
-          // Journal owns the total once sessions are mirrored; seed cache with
-          // 0 so the field is not stuck on «пусто» while journal rows load.
-          for (const id of missing) {
-            await ensureAutomationSessionsMirroredForRecord({
-              entityId,
-              recordId: id,
-            });
-          }
+          // Journal owns the total (the server mirrors closed task sessions
+          // into it); seed cache with 0 so the field is not stuck on «пусто».
           if (cancelled) return;
           const seeded = new Map<string, number>();
           for (const id of missing) seeded.set(id, 0);
