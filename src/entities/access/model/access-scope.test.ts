@@ -29,6 +29,7 @@ import {
   canMenuItem,
   canViewAutomationTask,
   canViewRecordForDataScope,
+  filterAutomationTasksForRole,
 } from "./permissions";
 import { inspectAutomationTaskAccess } from "./explain-automation-task-access";
 import {
@@ -97,6 +98,7 @@ function entity(
     kanbanFieldId: null,
     kanbanCardFieldIds: null,
     kanbanShowFilters: true,
+    kanbanSumFieldId: null,
     tableMassSelection: false,
     tableParentFieldId: null,
     tableSubgroupFieldId: null,
@@ -969,8 +971,18 @@ async function automationTaskDenialReasons() {
   ownTasks.permissions.canAccessAutomationTasks = true;
   ownTasks.permissions.automationTasksScope = "own";
   const ownReport = await inspectAutomationTaskAccess(ownTasks, task, options);
-  assert(!ownReport.allowed, "another assignee is denied");
-  assert(ownReport.reason.includes("Только свои"), ownReport.reason);
+  // Opening: linked record is visible → allowed (entity tab / deep link).
+  assert(ownReport.allowed, ownReport.reason);
+  assert(
+    ownReport.allowed ===
+      (await canViewAutomationTask(ownTasks, task, options)),
+    "inspect matches canView when own scope still reaches a visible record",
+  );
+  const ownList = await filterAutomationTasksForRole(ownTasks, [task], options);
+  assert(
+    ownList.length === 0,
+    "global list with «Только свои» stays assignee-only",
+  );
 
   // ГД / any role: scope comes from Role Editor, not a hardcode.
   const gd = roleFor([entityAccess(leads.id, true, "all")]);
@@ -984,19 +996,18 @@ async function automationTaskDenialReasons() {
     "GD with «Только свои» uses own scope",
   );
   assert(
-    !(await canViewAutomationTask(gd, task, options)),
-    "GD with own scope does not see another assignee's task",
+    await canViewAutomationTask(gd, task, options),
+    "GD with own scope can open a task on a visible record",
+  );
+  const gdList = await filterAutomationTasksForRole(gd, [task], options);
+  assert(
+    gdList.length === 0,
+    "GD inbox with «Только свои» does not list another assignee's task",
   );
   gd.permissions.automationTasksScope = "all";
   assert(
     automationTasksScope(gd) === "all",
     "GD scope is editable — «Все задания» is respected",
-  );
-  assert(ownReport.reason.includes("user-other"), ownReport.reason);
-  assert(
-    ownReport.allowed ===
-      (await canViewAutomationTask(ownTasks, task, options)),
-    "inspect matches canView for own task scope",
   );
 
   const ownRecords = roleFor([entityAccess(leads.id, true, "own")]);

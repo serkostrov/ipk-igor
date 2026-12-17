@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Clock3, Lock } from "lucide-react";
 import {
-  filterAutomationTasksForRole,
-  useCurrentRole,
-} from "@/entities/access";
-import {
   fetchAutomationTasks,
   isAutomationSilentTaskKind,
   registerOverdueAutomationTasksRpc,
@@ -12,15 +8,11 @@ import {
   type AutomationTask,
   type AutomationTaskStatus,
 } from "@/entities/automation";
-import {
-  useCurrentUserRecordId,
-  useEntityConfig,
-  useEntityValueContext,
-} from "@/entities/entity";
-import { useSessionUser } from "@/entities/session";
+import { useEntityConfig } from "@/entities/entity";
+import { formatWorkingDurationBetween } from "@/entities/work-calendar";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { getAutomationErrorMessage } from "@/shared/lib/error-message";
 import { cn } from "@/shared/lib/cn";
+import { getAutomationErrorMessage } from "@/shared/lib/error-message";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import {
   formatOverdueDuration,
@@ -107,6 +99,15 @@ function taskOverdueMeta(task: AutomationTask, now: number) {
   return { active: false as const, duration };
 }
 
+/** Working-days duration: live for open tasks, created→completed for archive. */
+function taskWorkingDuration(task: AutomationTask, now: number): string | null {
+  if (isTaskOpen(task)) {
+    return formatWorkingDurationBetween(task.createdAt, now);
+  }
+  if (!task.completedAt) return null;
+  return formatWorkingDurationBetween(task.createdAt, task.completedAt);
+}
+
 export function RecordAutomationTasksPanel({
   entityId,
   recordId,
@@ -115,10 +116,6 @@ export function RecordAutomationTasksPanel({
   recordId: string;
 }) {
   const { entities } = useEntityConfig();
-  const valueContext = useEntityValueContext();
-  const role = useCurrentRole();
-  const sessionUser = useSessionUser();
-  const userRecordId = useCurrentUserRecordId();
   const { openTask } = useAppNavigate();
   const [scope, setScope] = useState<Scope>("active");
   const [reloadToken, setReloadToken] = useState(0);
@@ -139,33 +136,21 @@ export function RecordAutomationTasksPanel({
   }, [reload]);
 
   useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 60_000);
+    // Live duration for active tasks (minute precision).
+    const id = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(id);
   }, []);
 
   const tasksResult = useAsyncValue(async () => {
     // `reloadToken` forces a refetch after realtime task changes.
     void reloadToken;
+    // Entity card tab is already gated by record + tab ACL. Show every
+    // non-silent task on this record — do not apply inbox «Только свои».
     const rows = await fetchAutomationTasks({ recordId });
-    const forEntity = rows
+    return rows
       .filter((task) => task.entityId === entityId)
       .filter((task) => !isAutomationSilentTaskKind(task.config.kind));
-    return filterAutomationTasksForRole(role, forEntity, {
-      authUserId: sessionUser?.id ?? null,
-      userRecordId,
-      entities,
-      valueContext,
-    });
-  }, [
-    entityId,
-    recordId,
-    reloadToken,
-    role,
-    entities,
-    valueContext,
-    sessionUser?.id,
-    userRecordId,
-  ]);
+  }, [entityId, recordId, reloadToken]);
 
   const tasks =
     tasksResult.status === "ready" ? tasksResult.value : EMPTY_TASKS;
@@ -199,6 +184,7 @@ export function RecordAutomationTasksPanel({
   const overdueActiveCount = activeTasks.filter((task) =>
     Boolean(taskOverdueMeta(task, now)?.active),
   ).length;
+  const columnCount = scope === "archive" ? 7 : 6;
 
   return (
     <div className="flex flex-col gap-3">
@@ -276,6 +262,9 @@ export function RecordAutomationTasksPanel({
               <TableHead className={cn(headClass, "w-[9.5rem]")}>
                 Поставлена
               </TableHead>
+              <TableHead className={cn(headClass, "w-[9rem]")}>
+                Продолжительность
+              </TableHead>
               <TableHead className={cn(headClass, "w-[11rem]")}>Срок</TableHead>
               <TableHead className={cn(headClass, "w-[8rem]")}>
                 Статус
@@ -291,7 +280,7 @@ export function RecordAutomationTasksPanel({
             {loading ? (
               <TableRow>
                 <TableCell
-                  colSpan={scope === "archive" ? 6 : 5}
+                  colSpan={columnCount}
                   className="px-3 py-8 text-center text-sm text-muted-foreground"
                 >
                   Загрузка заданий…
@@ -300,7 +289,7 @@ export function RecordAutomationTasksPanel({
             ) : shown.length === 0 ? (
               <TableRow>
                 <TableCell
-                  colSpan={scope === "archive" ? 6 : 5}
+                  colSpan={columnCount}
                   className="px-3 py-8 text-center text-sm text-muted-foreground"
                 >
                   {scope === "active"
@@ -313,6 +302,7 @@ export function RecordAutomationTasksPanel({
                 const overdue = taskOverdueMeta(task, now);
                 const preview = taskDescriptionPreview(task);
                 const outcome = outcomeLabel(task);
+                const duration = taskWorkingDuration(task, now);
                 return (
                   <TableRow
                     key={task.id}
@@ -357,6 +347,9 @@ export function RecordAutomationTasksPanel({
                     </TableCell>
                     <TableCell className="px-3 py-2.5 text-sm tabular-nums text-muted-foreground">
                       {formatTimestampDisplay(task.createdAt)}
+                    </TableCell>
+                    <TableCell className="px-3 py-2.5 text-sm tabular-nums text-muted-foreground">
+                      {duration ?? "—"}
                     </TableCell>
                     <TableCell className="px-3 py-2.5">
                       {task.dueAt ? (

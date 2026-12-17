@@ -1,5 +1,13 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.49.1";
-import { MailError, isAuthFailure } from "./http.ts";
+import {
+  MailError,
+  authFailUserMessage,
+  isAuthFailure,
+  isYandexConsumerEmail,
+  isYandexHost,
+  mailAuthUser,
+  normalizeAppPassword,
+} from "./http.ts";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IMAP_PORTS = new Set([143, 993]);
@@ -273,7 +281,10 @@ async function createTransport(secret: MailSecret): Promise<Transport> {
     host: secret.smtp.host,
     port: secret.smtp.port,
     secure: secret.smtp.secure,
-    auth: { user: secret.email, pass: secret.password },
+    auth: {
+      user: mailAuthUser(secret.email),
+      pass: normalizeAppPassword(secret.password),
+    },
     connectionTimeout: 15000,
     greetingTimeout: 15000,
     socketTimeout: 20000,
@@ -309,28 +320,39 @@ type ImapClient = {
   ) => Promise<void>;
 };
 
+function imapClientOptions(secret: MailSecret): Record<string, unknown> {
+  const auth: Record<string, unknown> = {
+    user: mailAuthUser(secret.email),
+    pass: normalizeAppPassword(secret.password),
+  };
+  if (isYandexHost(secret.imap.host) || isYandexConsumerEmail(secret.email)) {
+    auth.loginMethod = "AUTH=PLAIN";
+  }
+  return {
+    host: secret.imap.host,
+    port: secret.imap.port,
+    secure: secret.imap.secure,
+    auth,
+    logger: false,
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 25000,
+  };
+}
+
 async function openImap(secret: MailSecret): Promise<ImapClient> {
   const mod =
     (await import("https://esm.sh/imapflow@1.0.184?target=denonext")) as {
       ImapFlow: new (opts: Record<string, unknown>) => ImapClient;
     };
-  const client = new mod.ImapFlow({
-    host: secret.imap.host,
-    port: secret.imap.port,
-    secure: secret.imap.secure,
-    auth: { user: secret.email, pass: secret.password },
-    logger: false,
-    connectionTimeout: 15000,
-    greetingTimeout: 15000,
-    socketTimeout: 25000,
-  });
+  const client = new mod.ImapFlow(imapClientOptions(secret));
   await client.connect();
   return client;
 }
 
 function imapSecretFromBody(body: Record<string, unknown>): MailSecret {
   const email = assertEmail(text(body.email));
-  const password = text(body.password);
+  const password = normalizeAppPassword(text(body.password));
   if (password.length < 1 || password.length > 200) {
     throw new MailError("Укажите пароль приложения");
   }
@@ -372,20 +394,20 @@ export async function connectImap(
   try {
     imap = await openImap(secret);
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
     throw new MailError(
-      isAuthFailure(message)
-        ? "Неверный логин или пароль почты"
+      isAuthFailure(error) ||
+        (error instanceof Error && /^command failed$/i.test(error.message))
+        ? authFailUserMessage("imap", secret.imap.host)
         : "Не удалось подключиться к IMAP",
     );
   }
   try {
     await imap.list();
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
     throw new MailError(
-      isAuthFailure(message)
-        ? "Неверный логин или пароль почты"
+      isAuthFailure(error) ||
+        (error instanceof Error && /^command failed$/i.test(error.message))
+        ? authFailUserMessage("imap", secret.imap.host)
         : "Не удалось подключиться к IMAP",
     );
   } finally {
@@ -395,10 +417,9 @@ export async function connectImap(
     const transport = await createTransport(secret);
     await transport.verify();
   } catch (error) {
-    const message = error instanceof Error ? error.message : "";
     throw new MailError(
-      isAuthFailure(message)
-        ? "Неверный логин или пароль SMTP"
+      isAuthFailure(error)
+        ? authFailUserMessage("smtp", secret.smtp.host)
         : "Не удалось подключиться к SMTP",
     );
   }

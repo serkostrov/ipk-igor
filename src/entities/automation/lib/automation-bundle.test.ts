@@ -46,6 +46,7 @@ function makeEntity(params: {
     kanbanFieldId: null,
     kanbanCardFieldIds: null,
     kanbanShowFilters: true,
+    kanbanSumFieldId: null,
     tableMassSelection: false,
     tableParentFieldId: null,
     tableSubgroupFieldId: null,

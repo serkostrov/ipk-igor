@@ -47,7 +47,10 @@ import {
   roleHiddenFieldIds,
   usePersistedEntityBrowseFilters,
 } from "./EntityBrowseFilters";
-import { useKanbanColumnSummary } from "./use-kanban-column-summary";
+import {
+  useKanbanColumnFieldSum,
+  useKanbanColumnSummary,
+} from "./use-kanban-column-summary";
 import { useRecordListChange } from "./use-record-list-change";
 import { useRecordTimers, type RecordTimers } from "./use-record-timers";
 import { TimerElapsed } from "./RecordTimer";
@@ -431,6 +434,7 @@ function KanbanColumn({
     column.id,
     records,
   );
+  const fieldSum = useKanbanColumnFieldSum(ctx, entity, records);
   const color = column.color;
   const columnStyle = color
     ? {
@@ -458,22 +462,37 @@ function KanbanColumn({
     >
       <header
         className={cn(
-          "flex shrink-0 items-center gap-2 border-b px-3 py-2.5",
+          "flex shrink-0 flex-col gap-1.5 border-b px-3 py-2.5",
           color ? "border-black/5" : "border-border/60",
         )}
         style={color ? { backgroundColor: `${color}22` } : undefined}
       >
-        <h3 className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
-          {column.label}
-        </h3>
-        <span
-          className={cn(
-            "tabular-nums text-[11px]",
-            color ? "text-foreground/70" : "text-muted-foreground",
-          )}
-        >
-          {summary}
-        </span>
+        <div className="flex items-center gap-2">
+          <h3 className="min-w-0 flex-1 truncate text-xs font-medium text-foreground">
+            {column.label}
+          </h3>
+          <span
+            className={cn(
+              "tabular-nums text-[11px]",
+              color ? "text-foreground/70" : "text-muted-foreground",
+            )}
+          >
+            {summary}
+          </span>
+        </div>
+        {fieldSum != null ? (
+          <div
+            className={cn(
+              "inline-flex max-w-full self-start truncate rounded-full px-2.5 py-1 text-[11px] font-medium tabular-nums leading-none",
+              color
+                ? "bg-foreground/12 text-foreground"
+                : "bg-foreground/8 text-foreground",
+            )}
+            title={fieldSum}
+          >
+            {fieldSum}
+          </div>
+        ) : null}
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-2">

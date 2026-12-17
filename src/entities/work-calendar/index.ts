@@ -19,6 +19,11 @@ export {
   type WorkCalendarDayKind,
 } from "./lib/work-calendar";
 export {
+  formatWorkingDurationBetween,
+  isAppWorkingDayIso,
+  workingDurationMs,
+} from "./lib/working-duration";
+export {
   normalizeWorkCalendarConfig,
   parseWorkCalendarConfig,
 } from "./lib/parse-work-calendar-config";

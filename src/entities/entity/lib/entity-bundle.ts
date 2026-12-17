@@ -1236,6 +1236,7 @@ function summarizeEntityChanges(
     existing.kanbanFieldId !== mapped.kanbanFieldId ||
     !canonicalEqual(existing.kanbanCardFieldIds, mapped.kanbanCardFieldIds) ||
     existing.kanbanShowFilters !== mapped.kanbanShowFilters ||
+    existing.kanbanSumFieldId !== mapped.kanbanSumFieldId ||
     existing.tableMassSelection !== mapped.tableMassSelection ||
     existing.tableParentFieldId !== mapped.tableParentFieldId ||
     existing.tableSubgroupFieldId !== mapped.tableSubgroupFieldId ||
@@ -2148,6 +2149,7 @@ export function planEntitiesImport(input: {
       kanbanCardFieldIds: srcEnt.kanbanCardFieldIds
         ? srcEnt.kanbanCardFieldIds.map((id) => mapOwnFieldId(id) ?? id)
         : null,
+      kanbanSumFieldId: mapOwnFieldId(srcEnt.kanbanSumFieldId),
       tableParentFieldId: mapOwnFieldId(srcEnt.tableParentFieldId),
       tableSubgroupFieldId: mapOwnFieldId(srcEnt.tableSubgroupFieldId),
       tableNestedEntityId: nestedEntityRes.targetId,

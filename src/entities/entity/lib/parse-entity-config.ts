@@ -67,6 +67,7 @@ import {
   normalizeEntitySumFieldIds,
   normalizeEntityUnitSuffix,
   normalizeListColor,
+  resolveEntityKanbanSumFieldId,
   resolveEntityListDependencies,
   resolveEntitySumFieldIds,
 } from "../model/types";
@@ -1060,6 +1061,13 @@ function resolveKanbanFieldId(
   return null;
 }
 
+function resolveKanbanSumFieldId(
+  fields: Entity["fields"],
+  kanbanSumFieldId: string | null | undefined,
+): string | null {
+  return resolveEntityKanbanSumFieldId(fields, kanbanSumFieldId);
+}
+
 /** List / relation / belonging / relationGroups field used to group the table. */
 function resolveTableParentFieldId(
   fields: Entity["fields"],
@@ -1214,6 +1222,11 @@ export function normalizeEntity(
       (entity as { kanbanCardFieldIds?: unknown }).kanbanCardFieldIds,
     ),
     kanbanShowFilters: entity.kanbanShowFilters !== false,
+    kanbanSumFieldId: resolveKanbanSumFieldId(
+      resolvedFields,
+      (entity as { kanbanSumFieldId?: unknown }).kanbanSumFieldId as
+        string | null | undefined,
+    ),
     tableMassSelection: entity.tableMassSelection === true,
     tableParentFieldId,
     tableSubgroupFieldId: resolveTableSubgroupFieldId(
@@ -1289,6 +1302,10 @@ export function toEntityStructure(entity: Entity) {
       entity.kanbanCardFieldIds,
     ),
     kanbanShowFilters: entity.kanbanShowFilters !== false,
+    kanbanSumFieldId: resolveKanbanSumFieldId(
+      entity.fields,
+      entity.kanbanSumFieldId,
+    ),
     tableMassSelection: entity.tableMassSelection === true,
     tableParentFieldId,
     tableSubgroupFieldId: resolveTableSubgroupFieldId(
@@ -1385,6 +1402,10 @@ export function parseEntityConfig(value: unknown): EntityConfig {
           ? item.kanbanCardFieldIds
           : null,
         kanbanShowFilters: item.kanbanShowFilters !== false,
+        kanbanSumFieldId:
+          typeof item.kanbanSumFieldId === "string"
+            ? item.kanbanSumFieldId
+            : null,
         tableMassSelection: item.tableMassSelection === true,
         tableParentFieldId:
           typeof item.tableParentFieldId === "string"

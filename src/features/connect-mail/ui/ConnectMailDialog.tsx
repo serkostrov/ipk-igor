@@ -78,8 +78,7 @@ export function ConnectMailDialog({
         <DialogHeader>
           <DialogTitle>Подключить почту</DialogTitle>
           <DialogDescription>
-            Ящик видите только вы. Для Яндекса, Mail.ru и Gmail нужен пароль
-            приложения.
+            Ящик видите только вы. Нужен пароль приложения, не обычный пароль.
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap gap-2">
