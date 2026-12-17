@@ -135,6 +135,7 @@ import {
   normalizeEntityTabKind,
   packEntityFieldGroupsByArea,
   resolveEntityKanbanFieldId,
+  resolveEntityKanbanSumFieldId,
   resolveEntityListDependencies,
   resolveEntityListFieldOptions,
 } from "../model/types";
@@ -1026,6 +1027,7 @@ export function addEntity(data: {
     kanbanFieldId: null,
     kanbanCardFieldIds: null,
     kanbanShowFilters: true,
+    kanbanSumFieldId: null,
     tableMassSelection: false,
     tableParentFieldId: null,
     tableSubgroupFieldId: null,
@@ -1699,6 +1701,10 @@ export function updateEntityField(
         groupFieldId,
         nextEntity.kanbanCardFieldIds,
       ),
+      kanbanSumFieldId: resolveEntityKanbanSumFieldId(
+        nextEntity.fields,
+        nextEntity.kanbanSumFieldId,
+      ),
     };
   });
 }
@@ -1945,6 +1951,10 @@ export function removeEntityField(entityId: string, fieldId: string) {
         groupFieldId,
         entity.kanbanCardFieldIds,
       ),
+      kanbanSumFieldId: resolveEntityKanbanSumFieldId(
+        nextFields,
+        entity.kanbanSumFieldId === fieldId ? null : entity.kanbanSumFieldId,
+      ),
     });
     const tableParentFieldId = resolveTableParentFieldIdForStore(
       withFields,
@@ -2041,6 +2051,16 @@ export function setEntityKanbanShowFilters(entityId: string, enabled: boolean) {
   mapEntity(entityId, (entity) => ({
     ...entity,
     kanbanShowFilters: enabled,
+  }));
+}
+
+export function setEntityKanbanSumField(
+  entityId: string,
+  fieldId: string | null,
+) {
+  mapEntity(entityId, (entity) => ({
+    ...entity,
+    kanbanSumFieldId: resolveEntityKanbanSumFieldId(entity.fields, fieldId),
   }));
 }
 
@@ -2367,6 +2387,7 @@ export function addEntityTabWithLinkedEntity(
     kanbanFieldId: null,
     kanbanCardFieldIds: null,
     kanbanShowFilters: true,
+    kanbanSumFieldId: null,
     tableMassSelection: false,
     tableParentFieldId: null,
     tableSubgroupFieldId: null,
@@ -2818,6 +2839,12 @@ export async function removeEntityTab(
               fields,
               groupFieldId,
               next.kanbanCardFieldIds,
+            ),
+            kanbanSumFieldId: resolveEntityKanbanSumFieldId(
+              fields,
+              next.kanbanSumFieldId === linkFieldId
+                ? null
+                : next.kanbanSumFieldId,
             ),
             records: next.records.map((record) => {
               if (!(linkFieldId in record.values)) return record;

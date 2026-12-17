@@ -1,5 +1,14 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2.117.2";
-import { MailError, isAuthFailure } from "./http.ts";
+import {
+  MailError,
+  authFailUserMessage,
+  imapErrorBlob,
+  isAuthFailure,
+  isYandexConsumerEmail,
+  isYandexHost,
+  mailAuthUser,
+  normalizeAppPassword,
+} from "./http.ts";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const IMAP_PORTS = new Set([143, 993]);
@@ -270,7 +279,10 @@ async function createTransport(secret: MailSecret): Promise<Transport> {
     host: secret.smtp.host,
     port: secret.smtp.port,
     secure: secret.smtp.secure,
-    auth: { user: secret.email, pass: secret.password },
+    auth: {
+      user: mailAuthUser(secret.email),
+      pass: normalizeAppPassword(secret.password),
+    },
     connectionTimeout: 15000,
     greetingTimeout: 15000,
     socketTimeout: 20000,
@@ -307,17 +319,39 @@ type ImapClient = {
   ) => Promise<void>;
 };
 
-function mailFailDetail(prefix: string, error: unknown): MailError {
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  const clipped = clip(message.replace(/\s+/g, " ").trim(), 240);
-  if (isAuthFailure(message)) {
-    return new MailError(
-      prefix.includes("SMTP")
-        ? "Неверный логин или пароль SMTP"
-        : "Неверный логин или пароль почты",
-    );
+function mailFailDetail(prefix: string, error: unknown, host = ""): MailError {
+  const kind = prefix.includes("SMTP") ? "smtp" : "imap";
+  if (isAuthFailure(error)) {
+    return new MailError(authFailUserMessage(kind, host));
+  }
+  const clipped = clip(imapErrorBlob(error), 240);
+  // ImapFlow often uses bare "Command failed" for auth NO responses.
+  if (/^command failed$/i.test(clipped) && kind === "imap") {
+    return new MailError(authFailUserMessage("imap", host));
   }
   return new MailError(clipped ? `${prefix}: ${clipped}` : prefix);
+}
+
+function imapClientOptions(secret: MailSecret): Record<string, unknown> {
+  const auth: Record<string, unknown> = {
+    // Yandex @yandex.ru expects local-part; keep full email for other domains.
+    user: mailAuthUser(secret.email),
+    pass: normalizeAppPassword(secret.password),
+  };
+  // Yandex advertises AUTH=PLAIN; force it for stable app-password login.
+  if (isYandexHost(secret.imap.host) || isYandexConsumerEmail(secret.email)) {
+    auth.loginMethod = "AUTH=PLAIN";
+  }
+  return {
+    host: secret.imap.host,
+    port: secret.imap.port,
+    secure: secret.imap.secure,
+    auth,
+    logger: false,
+    connectionTimeout: 15000,
+    greetingTimeout: 15000,
+    socketTimeout: 25000,
+  };
 }
 
 async function openImap(secret: MailSecret): Promise<ImapClient> {
@@ -329,23 +363,14 @@ async function openImap(secret: MailSecret): Promise<ImapClient> {
   };
   const ImapFlow = mod.ImapFlow ?? mod.default?.ImapFlow;
   if (!ImapFlow) throw new MailError("IMAP-клиент недоступен в runtime");
-  const client = new ImapFlow({
-    host: secret.imap.host,
-    port: secret.imap.port,
-    secure: secret.imap.secure,
-    auth: { user: secret.email, pass: secret.password },
-    logger: false,
-    connectionTimeout: 15000,
-    greetingTimeout: 15000,
-    socketTimeout: 25000,
-  });
+  const client = new ImapFlow(imapClientOptions(secret));
   await client.connect();
   return client;
 }
 
 function imapSecretFromBody(body: Record<string, unknown>): MailSecret {
   const email = assertEmail(text(body.email));
-  const password = text(body.password);
+  const password = normalizeAppPassword(text(body.password));
   if (password.length < 1 || password.length > 200) {
     throw new MailError("Укажите пароль приложения");
   }
@@ -387,12 +412,20 @@ export async function connectImap(
   try {
     imap = await openImap(secret);
   } catch (error) {
-    throw mailFailDetail("Не удалось подключиться к IMAP", error);
+    throw mailFailDetail(
+      "Не удалось подключиться к IMAP",
+      error,
+      secret.imap.host,
+    );
   }
   try {
     await imap.list();
   } catch (error) {
-    throw mailFailDetail("Не удалось подключиться к IMAP", error);
+    throw mailFailDetail(
+      "Не удалось подключиться к IMAP",
+      error,
+      secret.imap.host,
+    );
   } finally {
     try {
       imap.close();
@@ -404,7 +437,11 @@ export async function connectImap(
     const transport = await createTransport(secret);
     await transport.verify();
   } catch (error) {
-    throw mailFailDetail("Не удалось подключиться к SMTP", error);
+    throw mailFailDetail(
+      "Не удалось подключиться к SMTP",
+      error,
+      secret.smtp.host,
+    );
   }
   const displayName = text(body.displayName) || secret.email;
   const accountId = await upsertAccount(admin, {
@@ -483,12 +520,14 @@ function isNoConnection(error: unknown): boolean {
 }
 
 function syncErrorText(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  if (isAuthFailure(message)) return "Неверный логин или пароль почты";
+  if (isAuthFailure(error)) return "Неверный логин или пароль почты";
   if (isNoConnection(error)) {
     return "Почтовый сервер оборвал соединение. Нажмите «Обновить» ещё раз";
   }
-  const clipped = clip(message.replace(/\s+/g, " ").trim(), 240);
+  const clipped = clip(imapErrorBlob(error), 240);
+  if (/^command failed$/i.test(clipped)) {
+    return "Неверный логин или пароль почты";
+  }
   return clipped || "Синхронизация не удалась";
 }
 

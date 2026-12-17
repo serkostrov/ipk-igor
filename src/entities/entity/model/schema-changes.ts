@@ -593,8 +593,18 @@ export function describeEntitySchemaChanges(
     items,
     "meta:kanban",
     "Канбан",
-    [before.kanbanFieldId, before.kanbanCardFieldIds, before.kanbanShowFilters],
-    [after.kanbanFieldId, after.kanbanCardFieldIds, after.kanbanShowFilters],
+    [
+      before.kanbanFieldId,
+      before.kanbanCardFieldIds,
+      before.kanbanShowFilters,
+      before.kanbanSumFieldId,
+    ],
+    [
+      after.kanbanFieldId,
+      after.kanbanCardFieldIds,
+      after.kanbanShowFilters,
+      after.kanbanSumFieldId,
+    ],
   );
   pushCoarseChange(
     items,

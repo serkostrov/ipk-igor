@@ -42,7 +42,9 @@ import {
 } from "@/entities/entity";
 import {
   ROLE_ADMIN_ID,
+  SETTINGS_TAB_IDS,
   isDdsLevel,
+  isFounderRole,
   normalizeEntityAccess,
   type DataScope,
   type DdsLevel,
@@ -53,6 +55,21 @@ import {
   type RolePermissions,
   type SettingsTabId,
 } from "./types";
+
+/**
+ * Structural system configuration. Founders may keep operational settings
+ * (finance, timesheet, …) but must not reshape the app catalog.
+ */
+const FOUNDER_BLOCKED_SETTINGS_TABS: ReadonlySet<SettingsTabId> = new Set([
+  "menu",
+  "entities",
+  "roles",
+  "automations",
+]);
+
+export function isFounderBlockedSettingsTab(tab: SettingsTabId): boolean {
+  return FOUNDER_BLOCKED_SETTINGS_TABS.has(tab);
+}
 
 export function isAdminRole(role: Role | null | undefined): boolean {
   if (!role) return false;
@@ -470,6 +487,7 @@ export function canSettingsTab(
 ): boolean {
   if (!role) return false;
   if (isAdminRole(role)) return true;
+  if (isFounderRole(role) && isFounderBlockedSettingsTab(tab)) return false;
   const tabs = role.permissions.settingsTabs;
   if (tabs === "*") return true;
   return tabs.includes(tab);
@@ -478,9 +496,8 @@ export function canSettingsTab(
 export function canAccessSettings(role: Role | null | undefined): boolean {
   if (!role) return false;
   if (isAdminRole(role)) return true;
-  const tabs = role.permissions.settingsTabs;
-  if (tabs === "*") return true;
-  return tabs.length > 0;
+  const allowed = allowedSettingsTabs(role);
+  return allowed === "*" || allowed.length > 0;
 }
 
 export function canInviteUsers(role: Role | null | undefined): boolean {
@@ -719,17 +736,17 @@ export async function canViewAutomationTask(
     options,
   );
 
-  // «Только свои» — строго задания, где зритель исполнитель.
-  // Do not fall through to entity record scope (e.g. TKP «все записи»),
-  // or ГД / similar roles would see every process step on visible records.
-  if (automationTasksScope(role) === "own") {
-    return isAssignee;
-  }
-
-  // Wider task scopes: the assignee always sees their work queue even when
-  // the linked record is outside catalog scope (свои лиды, юрлица, …).
+  // Assignee always sees their work queue even when the linked record is
+  // outside catalog scope (свои лиды, юрлица, …).
   if (isAssignee) return true;
-  if (!(await taskMatchesAutomationScope(role, task, options))) return false;
+
+  const taskScope = automationTasksScope(role);
+  // «Только свои» still allows opening a task on a record the role can see
+  // (entity «Задания автоматизации» tab / deep link). The global inbox and
+  // table keep assignee-only rows via `filterAutomationTasksForRole` + query.
+  if (taskScope !== "own") {
+    if (!(await taskMatchesAutomationScope(role, task, options))) return false;
+  }
 
   const entity = options.entities.find((item) => item.id === task.entityId);
   const record = await getEntityRecordById(entity, task.recordId);
@@ -969,6 +986,13 @@ export async function filterAutomationTasksForRole<
   },
 ): Promise<T[]> {
   if (!canAccessAutomationTasks(role)) return [];
+  // Global inbox / table: «Только свои» is assignee-only and must not expand
+  // to every process step on visible records.
+  if (automationTasksScope(role) === "own") {
+    return tasks.filter((task) =>
+      viewerIsAutomationTaskAssignee(task.assigneeUserId, options),
+    );
+  }
   const visible = await Promise.all(
     tasks.map((task) => canViewAutomationTask(role, task, options)),
   );
@@ -1079,7 +1103,10 @@ export function allowedSettingsTabs(
 ): SettingsTabId[] | "*" {
   if (!role) return [];
   if (isAdminRole(role)) return "*";
-  return role.permissions.settingsTabs;
+  const tabs = role.permissions.settingsTabs;
+  if (!isFounderRole(role)) return tabs;
+  const list = tabs === "*" ? SETTINGS_TAB_IDS : tabs;
+  return list.filter((tab) => !isFounderBlockedSettingsTab(tab));
 }
 
 /** Sidebar without folders for this role («Без папок» in role settings). */

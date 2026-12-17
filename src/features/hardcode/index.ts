@@ -350,6 +350,13 @@ export { TkpNoVolumeBanner } from "./tkp-volumes/ui/TkpNoVolumeBanner";
 export { TkpMissingSourceAsk } from "./tkp-volumes/ui/TkpMissingSourceAsk";
 export { registerTkpNoVolumeAfterCompleteHook } from "./tkp-volumes/lib/register-no-volume-hook";
 export { registerTkpApprovalAfterCompleteHook } from "./tkp-review/lib/register-tkp-approval-hook";
+export { registerLeadTkpDepartmentsAfterCompleteHook } from "./tkp-gip/register-lead-tkp-departments-hook";
+export { useEnsureLeadTkpDepartments } from "./tkp-gip/use-ensure-lead-tkp-departments";
+export {
+  LEAD_TKP_DEPARTMENTS_FIELD_ID,
+  LEAD_TKP_STAGE_DEPARTMENTS_FIELD_ID,
+  syncTkpDepartmentsToLead,
+} from "./tkp-gip/sync-lead-tkp-departments";
 
 // Side-effect: register after-complete hardcode handlers.
 import "./tkp-gip/gip-filling-phase";
@@ -358,5 +365,7 @@ import "./tkp-review/lib/assert-tkp-calc-deadline";
 import "./tkp-review/lib/assert-tkp-revision-files";
 import { registerTkpNoVolumeAfterCompleteHook as __registerTkpNoVolume } from "./tkp-volumes/lib/register-no-volume-hook";
 import { registerTkpApprovalAfterCompleteHook as __registerTkpApproval } from "./tkp-review/lib/register-tkp-approval-hook";
+import { registerLeadTkpDepartmentsAfterCompleteHook as __registerLeadTkpDepartments } from "./tkp-gip/register-lead-tkp-departments-hook";
 __registerTkpNoVolume();
 __registerTkpApproval();
+__registerLeadTkpDepartments();

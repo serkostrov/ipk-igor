@@ -77,10 +77,87 @@ export async function readJson(req: Request): Promise<Record<string, unknown>> {
   }
 }
 
-export function isAuthFailure(message: string): boolean {
-  return /invalid_grant|invalid credentials|authenticationfailed|unauthorized|invalid login|неверн|парол|login failed|auth/i.test(
+/** App passwords are often pasted with spaces/dashes from provider UIs. */
+export function normalizeAppPassword(value: string): string {
+  return value.replace(/[\s-]+/g, "");
+}
+
+export function isYandexHost(host: string): boolean {
+  return (
+    /(^|\.)yandex\.(ru|com|by|kz|uz)$/i.test(host.trim()) ||
+    /(^|\.)ya\.ru$/i.test(host.trim())
+  );
+}
+
+/** Consumer Yandex mailboxes authenticate with the local-part, not full email. */
+export function isYandexConsumerEmail(email: string): boolean {
+  return /@(yandex\.(ru|com|by|kz|uz)|ya\.ru)$/i.test(email.trim());
+}
+
+/**
+ * Auth username for IMAP/SMTP.
+ * Official Yandex rule: for login@yandex.ru use "login" (part before @).
+ * Custom / org domains keep the full address.
+ */
+export function mailAuthUser(email: string): string {
+  const normalized = email.trim().toLowerCase();
+  if (!isYandexConsumerEmail(normalized)) return normalized;
+  const at = normalized.indexOf("@");
+  return at > 0 ? normalized.slice(0, at) : normalized;
+}
+
+/**
+ * ImapFlow sets message to bare "Command failed" and puts the real reason on
+ * responseText / serverResponseCode / authenticationFailed.
+ */
+export function imapErrorBlob(error: unknown): string {
+  if (error == null) return "";
+  if (typeof error === "string") return error;
+  if (typeof error !== "object") return String(error);
+  const err = error as Record<string, unknown>;
+  const parts: string[] = [];
+  if (typeof err.responseText === "string" && err.responseText.trim()) {
+    parts.push(err.responseText.trim());
+  }
+  if (typeof err.response === "string" && err.response.trim()) {
+    parts.push(err.response.trim());
+  }
+  if (typeof err.serverResponseCode === "string" && err.serverResponseCode) {
+    parts.push(err.serverResponseCode);
+  }
+  if (error instanceof Error && error.message.trim()) {
+    parts.push(error.message.trim());
+  }
+  if (parts.length === 0) parts.push(String(error));
+  return parts.join(" ").replace(/\s+/g, " ").trim();
+}
+
+export function isAuthFailure(errorOrMessage: unknown): boolean {
+  if (errorOrMessage && typeof errorOrMessage === "object") {
+    const err = errorOrMessage as Record<string, unknown>;
+    if (err.authenticationFailed === true) return true;
+    if (
+      typeof err.serverResponseCode === "string" &&
+      /AUTHENTICATIONFAILED/i.test(err.serverResponseCode)
+    ) {
+      return true;
+    }
+  }
+  const message =
+    typeof errorOrMessage === "string"
+      ? errorOrMessage
+      : imapErrorBlob(errorOrMessage);
+  return /invalid_grant|invalid credentials|authenticationfailed|unauthorized|invalid login|неверн|парол|login failed|imap is disabled|authentication failed/i.test(
     message,
   );
+}
+
+export function authFailUserMessage(kind: "imap" | "smtp", host = ""): string {
+  if (kind === "smtp") return "Неверный логин или пароль SMTP";
+  if (isYandexHost(host)) {
+    return "Неверный логин или пароль. В Яндекс Почте включите IMAP и «Пароли приложений», создайте пароль типа «Почта» и введите его сюда. Новый пароль может начать действовать через несколько часов";
+  }
+  return "Неверный логин или пароль почты";
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -352,7 +429,10 @@ async function createTransport(secret: MailSecret): Promise<Transport> {
     host: secret.smtp.host,
     port: secret.smtp.port,
     secure: secret.smtp.secure,
-    auth: { user: secret.email, pass: secret.password },
+    auth: {
+      user: mailAuthUser(secret.email),
+      pass: normalizeAppPassword(secret.password),
+    },
     connectionTimeout: 15000,
     greetingTimeout: 15000,
     socketTimeout: 20000,
@@ -389,17 +469,46 @@ type ImapClient = {
   ) => Promise<void>;
 };
 
-function mailFailDetail(prefix: string, error: unknown): MailError {
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  const clipped = clip(message.replace(/\s+/g, " ").trim(), 240);
-  if (isAuthFailure(message)) {
-    return new MailError(
-      prefix.includes("SMTP")
-        ? "Неверный логин или пароль SMTP"
-        : "Неверный логин или пароль почты",
-    );
+function mailFailDetail(prefix: string, error: unknown, host = ""): MailError {
+  const kind = prefix.includes("SMTP") ? "smtp" : "imap";
+  if (isAuthFailure(error)) {
+    return new MailError(authFailUserMessage(kind, host));
+  }
+  const clipped = clip(imapErrorBlob(error), 240);
+  // ImapFlow often uses bare "Command failed" for auth NO responses.
+  if (/^command failed$/i.test(clipped) && kind === "imap") {
+    return new MailError(authFailUserMessage("imap", host));
   }
   return new MailError(clipped ? `${prefix}: ${clipped}` : prefix);
+}
+
+function imapClientOptions(
+  secret: MailSecret,
+  timeouts?: {
+    connectionTimeout?: number;
+    greetingTimeout?: number;
+    socketTimeout?: number;
+  },
+): Record<string, unknown> {
+  const auth: Record<string, unknown> = {
+    // Yandex @yandex.ru expects local-part; keep full email for other domains.
+    user: mailAuthUser(secret.email),
+    pass: normalizeAppPassword(secret.password),
+  };
+  // Yandex advertises AUTH=PLAIN; force it for stable app-password login.
+  if (isYandexHost(secret.imap.host) || isYandexConsumerEmail(secret.email)) {
+    auth.loginMethod = "AUTH=PLAIN";
+  }
+  return {
+    host: secret.imap.host,
+    port: secret.imap.port,
+    secure: secret.imap.secure,
+    auth,
+    logger: false,
+    connectionTimeout: timeouts?.connectionTimeout ?? 15000,
+    greetingTimeout: timeouts?.greetingTimeout ?? 15000,
+    socketTimeout: timeouts?.socketTimeout ?? 25000,
+  };
 }
 
 async function openImap(secret: MailSecret): Promise<ImapClient> {
@@ -408,7 +517,7 @@ async function openImap(secret: MailSecret): Promise<ImapClient> {
 
 function imapSecretFromBody(body: Record<string, unknown>): MailSecret {
   const email = assertEmail(text(body.email));
-  const password = text(body.password);
+  const password = normalizeAppPassword(text(body.password));
   if (password.length < 1 || password.length > 200) {
     throw new MailError("Укажите пароль приложения");
   }
@@ -450,12 +559,20 @@ export async function connectImap(
   try {
     imap = await openImap(secret);
   } catch (error) {
-    throw mailFailDetail("Не удалось подключиться к IMAP", error);
+    throw mailFailDetail(
+      "Не удалось подключиться к IMAP",
+      error,
+      secret.imap.host,
+    );
   }
   try {
     await imap.list();
   } catch (error) {
-    throw mailFailDetail("Не удалось подключиться к IMAP", error);
+    throw mailFailDetail(
+      "Не удалось подключиться к IMAP",
+      error,
+      secret.imap.host,
+    );
   } finally {
     try {
       imap.close();
@@ -467,7 +584,11 @@ export async function connectImap(
     const transport = await createTransport(secret);
     await transport.verify();
   } catch (error) {
-    throw mailFailDetail("Не удалось подключиться к SMTP", error);
+    throw mailFailDetail(
+      "Не удалось подключиться к SMTP",
+      error,
+      secret.smtp.host,
+    );
   }
   const displayName = text(body.displayName) || secret.email;
   const accountId = await upsertAccount(admin, {
@@ -546,12 +667,14 @@ function isNoConnection(error: unknown): boolean {
 }
 
 function syncErrorText(error: unknown): string {
-  const message = error instanceof Error ? error.message : String(error ?? "");
-  if (isAuthFailure(message)) return "Неверный логин или пароль почты";
+  if (isAuthFailure(error)) return "Неверный логин или пароль почты";
   if (isNoConnection(error)) {
     return "Почтовый сервер оборвал соединение. Нажмите «Обновить» ещё раз";
   }
-  const clipped = clip(message.replace(/\s+/g, " ").trim(), 240);
+  const clipped = clip(imapErrorBlob(error), 240);
+  if (/^command failed$/i.test(clipped)) {
+    return "Неверный логин или пароль почты";
+  }
   return clipped || "Синхронизация не удалась";
 }
 
@@ -664,16 +787,13 @@ async function loadSimpleParser(): Promise<MailParserFn> {
 
 async function openImapCached(secret: MailSecret): Promise<ImapClient> {
   const ImapFlow = await loadImapFlow();
-  const client = new ImapFlow({
-    host: secret.imap.host,
-    port: secret.imap.port,
-    secure: secret.imap.secure,
-    auth: { user: secret.email, pass: secret.password },
-    logger: false,
-    connectionTimeout: 10000,
-    greetingTimeout: 10000,
-    socketTimeout: 15000,
-  });
+  const client = new ImapFlow(
+    imapClientOptions(secret, {
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+    }),
+  );
   await client.connect();
   return client;
 }

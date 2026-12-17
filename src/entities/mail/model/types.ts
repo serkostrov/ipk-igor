@@ -77,9 +77,9 @@ export const MAIL_PRESETS: MailPreset[] = [
   {
     id: "yandex",
     label: "Яндекс",
-    imapHost: "imap.yandex.com",
+    imapHost: "imap.yandex.ru",
     imapPort: 993,
-    smtpHost: "smtp.yandex.com",
+    smtpHost: "smtp.yandex.ru",
     smtpPort: 465,
   },
   {

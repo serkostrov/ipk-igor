@@ -1689,7 +1689,8 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                   <td className="px-3 py-2">
                     <p className="font-medium">Задания автоматизации</p>
                     <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                      Список заданий и страница задачи. Удаление — корзина
+                      Область — для общего списка заданий. На карточке сущности
+                      вкладка показывает все задания записи. Удаление — корзина
                     </p>
                   </td>
                   <PermissionCell>

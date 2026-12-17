@@ -910,6 +910,11 @@ export type Entity = {
    */
   kanbanShowFilters: boolean;
   /**
+   * Numeric field summed at the top of each kanban column.
+   * `null` — no column sum.
+   */
+  kanbanSumFieldId: string | null;
+  /**
    * Table view: show row checkboxes for bulk actions.
    * Selection is kept across pagination while the setting is on.
    */
@@ -2022,6 +2027,26 @@ export function getEntityKanbanGroupFields(entity: Pick<Entity, "fields">) {
   return entity.fields.filter((field) => isEntityKanbanGroupField(field));
 }
 
+/** Numeric fields that can be totaled per kanban column. */
+export function isEntityKanbanSumField(
+  field: Pick<EntityField, "type" | "formula">,
+) {
+  if (
+    field.type === "number" ||
+    field.type === "numberSum" ||
+    field.type === "rollup"
+  ) {
+    return true;
+  }
+  if (field.type !== "formula") return false;
+  // Default formula result is number when `resultType` is unset.
+  return field.formula?.resultType !== "date";
+}
+
+export function getEntityKanbanSumFields(entity: Pick<Entity, "fields">) {
+  return entity.fields.filter((field) => isEntityKanbanSumField(field));
+}
+
 export function resolveEntityKanbanFieldId(
   fields: EntityField[],
   kanbanFieldId: string | null | undefined,
@@ -2034,6 +2059,18 @@ export function resolveEntityKanbanFieldId(
     return requested;
   }
   return candidates[0]!.id;
+}
+
+export function resolveEntityKanbanSumFieldId(
+  fields: EntityField[],
+  kanbanSumFieldId: string | null | undefined,
+): string | null {
+  const requested =
+    typeof kanbanSumFieldId === "string" ? kanbanSumFieldId.trim() : "";
+  if (!requested) return null;
+  const field = fields.find((item) => item.id === requested);
+  if (!field || !isEntityKanbanSumField(field)) return null;
+  return field.id;
 }
 
 export function getEntityKanbanField(entity: Entity): EntityField | null {
