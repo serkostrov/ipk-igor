@@ -1044,3 +1044,19 @@ export type {
 } from "./model/er-types";
 export { erKeys, erQueryHash } from "./model/er-keys";
 export { erImpactEntityIds, erSourceEntityIds } from "./model/er-impact";
+export {
+  invalidateErEntityRecords,
+  invalidateErTable,
+  registerErInvalidationRule,
+  type ErInvalidationRule,
+} from "./model/er-invalidation";
+export {
+  RECORD_CHANGES_FLUSH_DEBOUNCE_MS,
+  createRecordChangesManager,
+  erScopeKey,
+  subscribeRecordChanges,
+  type RealtimeChannelLike,
+  type RealtimeClientLike,
+  type RecordChangesInvalidator,
+} from "./api/record-changes-manager";
+export { useRecordChanges } from "./hooks/use-record-changes";
