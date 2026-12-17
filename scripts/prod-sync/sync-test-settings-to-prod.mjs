@@ -1,25 +1,18 @@
 /**
  * Safely copy stand SETTINGS from TEST → PROD without touching entity_records.
  *
- * Default mode is additive (insert-only):
- *  - existing prod rows / definitions / documents stay as-is
- *  - only missing ids (and missing role ids) are inserted from TEST
- *
  * What it transfers:
  *  - pending SQL migrations (schema/RPC/triggers), with safety patches
- *  - public.entities.definition — INSERT missing entities only
- *  - app_documents.roles — add missing role ids only (no overwrite)
- *  - app_documents.menu — skipped unless --include-menu; existing prod menu never overwritten
+ *  - public.entities.definition (schema only; never deletes entities with records)
+ *  - app_documents: roles (menu only with --include-menu)
  *  - automation_processes / scenarios / task_templates / notification_rules
- *    — INSERT missing ids only
- *  - timesheet_settings / dds_settings — insert only when prod row missing
+ *  - timesheet_settings / dds_settings
  *  - remaps automation_tasks.template_id when template ids were replaced
  *    (tasks are process state, not CRM entity_records)
  *
  * What it NEVER does:
  *  - insert/update/delete public.entity_records
- *  - delete entities / overwrite existing entity definitions
- *  - overwrite existing automation rows or settings configs
+ *  - delete entities that still have records
  *  - overwrite prod atpl-tkp-approve-rko.assignee when prod uses conditional
  *  - call app_sync_auth_and_user_profiles() (that mutates user records)
  *  - overwrite production sidebar menu unless --include-menu is passed
@@ -116,22 +109,9 @@ const PENDING_MIGRATIONS = [
   // Stage-transition gateway parity with test (function replaces only).
   "20261204160000_fix_stage_transition_branches_and_optional_assignee.sql",
   "20261205120000_stage_gate_lookup_enrich_and_branches.sql",
-  // Dec 7 settings / schema (no entity_records rewrites on apply).
-  "20261207020000_fix_payment_request_project_viewfield.sql",
-  "20261207023000_fix_stage_gate_evaluate_on_else.sql",
-  "20261207030000_disable_duplicate_empty_automation_processes.sql",
-  "20261207040000_user_entity_table_prefs.sql",
-  "20261207104500_complete_task_return_post_gate_values.sql",
-  // Patched below: template/task config only; entity_records UPDATE stripped.
-  "20261207120000_fix_subtask_accept_stage_gateway.sql",
-  "20261207133000_fix_empty_condition_group_match.sql",
-  "20261207150000_bind_stage_acceptance_on_details.sql",
-  "20261207170000_fix_payment_request_manager_project_gateway.sql",
   // Skipped on purpose (unsafe for prod data / out of CRM settings scope):
-  // - 20261207200000_dds_register_rpc.sql (rolled back on prod; keep pre-register DDS)
   // - 20261203* payment_details* that INSERT/UPDATE entity_records or rewrite
-  //   app_documents in place
-  // - 20261207160000_fix_pbk_task_status_by_acceptor_empty.sql (rewrites records)
+  //   app_documents in place (definitions still sync via entities upsert)
   // - all Codex migrations (news/tasks/founder access)
 ];
 
@@ -287,14 +267,6 @@ where e.id = 'entity-commercial-groups'
     );
   }
 
-  if (filename.includes("fix_subtask_accept_stage_gateway")) {
-    // Keep template/task outcome redirect; never rewrite CRM records on prod.
-    out = out.replace(
-      /\n  -- Records stuck on FROM after a completed no-op accept[\s\S]*?;\nend;/m,
-      `\n  -- SAFETY: skipped entity_records status realignment (prod data intact).\nend;`,
-    );
-  }
-
   return out;
 }
 
@@ -391,7 +363,7 @@ async function syncEntities(test, prod, report) {
   );
   const countById = new Map((counts || []).map((r) => [r.entity_id, r.n]));
 
-  const inserts = [];
+  const upserts = [];
   for (const te of testEntities) {
     if (te.id === COMMERCIAL_GROUPS_ENTITY) {
       report.entities.push({
@@ -402,21 +374,18 @@ async function syncEntities(test, prod, report) {
       continue;
     }
     const pe = prodById.get(te.id);
-    if (pe) {
-      report.entities.push({
-        id: te.id,
-        name: te.definition?.name,
-        status: "exists_left_intact",
-        prodRecords: countById.get(te.id) || 0,
-      });
+    const same =
+      pe && JSON.stringify(pe.definition) === JSON.stringify(te.definition);
+    if (same) {
+      report.entities.push({ id: te.id, status: "unchanged" });
       continue;
     }
-    inserts.push(te);
+    upserts.push(te);
     report.entities.push({
       id: te.id,
       name: te.definition?.name,
-      status: dryRun ? "would_insert_definition" : "insert_definition",
-      prodRecords: 0,
+      status: pe ? "would_update_definition" : "would_insert_definition",
+      prodRecords: countById.get(te.id) || 0,
     });
   }
 
@@ -432,14 +401,14 @@ async function syncEntities(test, prod, report) {
     }
   }
 
-  if (dryRun || inserts.length === 0) return;
+  if (dryRun || upserts.length === 0) return;
 
-  // Insert missing definitions only (never overwrite existing).
-  for (const chunk of chunkArray(inserts, 20)) {
+  // Upsert definitions only.
+  for (const chunk of chunkArray(upserts, 20)) {
     await rest(prod.url, prod.key, "entities?on_conflict=id", {
       method: "POST",
       headers: {
-        Prefer: "resolution=ignore-duplicates,return=minimal",
+        Prefer: "resolution=merge-duplicates,return=minimal",
       },
       body: JSON.stringify(
         chunk.map((e) => ({
@@ -450,34 +419,17 @@ async function syncEntities(test, prod, report) {
       ),
     });
   }
+  for (const e of report.entities) {
+    if (e.status?.startsWith("would_")) {
+      e.status = e.status.replace("would_", "");
+    }
+  }
 }
 
 function chunkArray(arr, size) {
   const out = [];
   for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
   return out;
-}
-
-function mergeRolesAdditive(prodValue, testValue) {
-  const prodRoles = Array.isArray(prodValue?.roles) ? prodValue.roles : [];
-  const testRoles = Array.isArray(testValue?.roles) ? testValue.roles : [];
-  const byId = new Map(
-    prodRoles
-      .filter((r) => r && typeof r.id === "string")
-      .map((r) => [r.id, r]),
-  );
-  const added = [];
-  for (const role of testRoles) {
-    if (!role || typeof role.id !== "string") continue;
-    if (byId.has(role.id)) continue;
-    byId.set(role.id, role);
-    added.push(role.id);
-  }
-  return {
-    // Keep prod document shape; only append missing role ids from test.
-    value: { ...prodValue, roles: [...byId.values()] },
-    addedRoleIds: added,
-  };
 }
 
 async function syncAppDocument(test, prod, key, report) {
@@ -499,68 +451,28 @@ async function syncAppDocument(test, prod, key, report) {
     report.documents.push({ key, status: "missing_on_test" });
     return;
   }
-
-  // Menu layout is stand-specific — never overwrite an existing prod menu.
-  if (key === "menu" && p) {
-    report.documents.push({
-      key,
-      status: "exists_left_intact",
-      prodUpdatedAt: p.updated_at,
-    });
+  const same = p && JSON.stringify(p.value) === JSON.stringify(t.value);
+  if (same) {
+    report.documents.push({ key, status: "unchanged" });
     return;
   }
-
-  // Roles: add missing role ids only; keep existing prod role payloads.
-  if (key === "roles" && p) {
-    const { value, addedRoleIds } = mergeRolesAdditive(p.value, t.value);
-    if (addedRoleIds.length === 0) {
-      report.documents.push({ key, status: "unchanged_additive" });
-      return;
-    }
-    report.documents.push({
-      key,
-      status: dryRun ? "would_add_roles" : "add_roles",
-      addedRoleIds,
-      testUpdatedAt: t.updated_at,
-      prodUpdatedAt: p.updated_at,
-    });
-    if (dryRun) return;
-    await pgQuery(
-      prod.url,
-      prod.key,
-      `
-update public.app_documents
-set value = ${sqlJson(value)},
-    updated_at = now()
-where key = ${sqlLiteral(key)};
-`,
-    );
-    return;
-  }
-
-  if (p) {
-    report.documents.push({
-      key,
-      status: "exists_left_intact",
-      prodUpdatedAt: p.updated_at,
-    });
-    return;
-  }
-
   report.documents.push({
     key,
-    status: dryRun ? "would_insert" : "insert",
+    status: dryRun ? "would_upsert" : "upsert",
     testUpdatedAt: t.updated_at,
-    prodUpdatedAt: null,
+    prodUpdatedAt: p?.updated_at ?? null,
   });
   if (dryRun) return;
+  // Write via /pg/query — PostgREST upsert can leave jsonb partially stale.
   await pgQuery(
     prod.url,
     prod.key,
     `
 insert into public.app_documents(key, value, updated_at)
 values (${sqlLiteral(key)}, ${sqlJson(t.value)}, now())
-on conflict (key) do nothing;
+on conflict (key) do update
+set value = excluded.value,
+    updated_at = now();
 `,
   );
 }
@@ -580,16 +492,17 @@ async function syncTableById(
   const prodById = new Map(pRows.map((r) => [r.id, r]));
   const testIds = new Set(tRows.map((r) => r.id));
 
-  const toInsert = [];
-  let skippedExisting = 0;
+  const toUpsert = [];
   for (const row of tRows) {
-    if (prodById.has(row.id)) {
-      skippedExisting += 1;
-      continue;
-    }
     let next = { ...row };
-    if (options.transform) next = options.transform(next, undefined);
-    toInsert.push(next);
+    if (options.transform) next = options.transform(next, prodById.get(row.id));
+    const prev = prodById.get(row.id);
+    const same =
+      prev &&
+      JSON.stringify(stripVolatile(prev)) ===
+        JSON.stringify(stripVolatile(next));
+    if (same) continue;
+    toUpsert.push(next);
   }
 
   const prodOnly = pRows.filter((r) => !testIds.has(r.id)).map((r) => r.id);
@@ -597,18 +510,17 @@ async function syncTableById(
   report[reportKey] = {
     testCount: tRows.length,
     prodCount: pRows.length,
-    insertCount: toInsert.length,
-    skippedExisting,
+    upsertCount: toUpsert.length,
     prodOnlyIdsLeftIntact: prodOnly,
-    sampleInsertIds: toInsert.slice(0, 15).map((r) => r.id),
+    sampleUpsertIds: toUpsert.slice(0, 15).map((r) => r.id),
   };
 
-  if (dryRun || toInsert.length === 0) return;
+  if (dryRun || toUpsert.length === 0) return;
 
-  for (const chunk of chunkArray(toInsert, 25)) {
+  for (const chunk of chunkArray(toUpsert, 25)) {
     await rest(prod.url, prod.key, `${table}?on_conflict=id`, {
       method: "POST",
-      headers: { Prefer: "resolution=ignore-duplicates,return=minimal" },
+      headers: { Prefer: "resolution=merge-duplicates,return=minimal" },
       body: JSON.stringify(chunk),
     });
   }
@@ -663,15 +575,13 @@ async function syncSettingsRow(test, prod, table, report) {
     report.settings.push({ table, status: "empty_on_test" });
     return;
   }
-  if (pRows?.[0]) {
-    report.settings.push({ table, status: "exists_left_intact" });
-    return;
-  }
+  const same =
+    pRows?.[0] && JSON.stringify(pRows[0].config) === JSON.stringify(t.config);
   report.settings.push({
     table,
-    status: dryRun ? "would_insert" : "insert",
+    status: same ? "unchanged" : dryRun ? "would_upsert" : "upsert",
   });
-  if (dryRun) return;
+  if (dryRun || same) return;
   const id = t.id || "default";
   await pgQuery(
     prod.url,
@@ -679,7 +589,9 @@ async function syncSettingsRow(test, prod, table, report) {
     `
 insert into public.${table}(id, config, updated_at)
 values (${sqlLiteral(id)}, ${sqlJson(t.config)}, now())
-on conflict (id) do nothing;
+on conflict (id) do update
+set config = excluded.config,
+    updated_at = now();
 `,
   );
 }
@@ -912,12 +824,7 @@ Then re-run:
         migrations: report.migrations.filter(
           (m) => m.status !== "already_applied",
         ),
-        entityChanges: report.entities.filter(
-          (e) =>
-            e.status !== "unchanged" &&
-            e.status !== "exists_left_intact" &&
-            e.status !== "prod_only_left_intact",
-        ),
+        entityChanges: report.entities.filter((e) => e.status !== "unchanged"),
         documents: report.documents,
         settings: report.settings,
         processes: report.processes,

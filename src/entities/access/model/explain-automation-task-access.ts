@@ -537,38 +537,14 @@ export async function inspectAutomationTaskAccess(
     options,
   );
 
-  // «Только свои» — only the assignee; do not fall through to record scope.
-  if (taskScope === "own") {
-    if (isAssignee) {
-      checks.push({
-        name: "Исполнитель",
-        passed: true,
-        detail: "Задание назначено вам (область заданий «Только свои»).",
-      });
-      return reportOf(
-        true,
-        "Доступ есть: вы исполнитель задания.",
-        role,
-        task,
-        options,
-        checks,
-      );
-    }
-    const detail = await describeTaskScopeMiss(role, task, options);
-    checks.push({
-      name: `Область заданий «${DATA_SCOPE_LABELS[taskScope]}»`,
-      passed: false,
-      detail,
-    });
-    return deny(detail);
-  }
-
   if (isAssignee) {
     checks.push({
       name: "Исполнитель",
       passed: true,
       detail:
-        "Задание назначено вам, поэтому оно видно независимо от области записей и фильтра заданий.",
+        taskScope === "own"
+          ? "Задание назначено вам (область заданий «Только свои»)."
+          : "Задание назначено вам, поэтому оно видно независимо от области записей и фильтра заданий.",
     });
     return reportOf(
       true,
@@ -580,7 +556,16 @@ export async function inspectAutomationTaskAccess(
     );
   }
 
-  if (!(await taskMatchesAutomationScope(role, task, options))) {
+  // «Только свои»: inbox stays assignee-only via list filter; opening a task on
+  // a visible record (entity tab) falls through to record scope checks.
+  if (taskScope === "own") {
+    checks.push({
+      name: `Область заданий «${DATA_SCOPE_LABELS[taskScope]}»`,
+      passed: true,
+      detail:
+        "Не исполнитель — проверяем доступ к записи задания (вкладка сущности / прямая ссылка).",
+    });
+  } else if (!(await taskMatchesAutomationScope(role, task, options))) {
     const detail = await describeTaskScopeMiss(role, task, options);
     checks.push({
       name: `Область заданий «${DATA_SCOPE_LABELS[taskScope]}»`,
@@ -588,12 +573,13 @@ export async function inspectAutomationTaskAccess(
       detail,
     });
     return deny(detail);
+  } else {
+    checks.push({
+      name: `Область заданий «${DATA_SCOPE_LABELS[taskScope]}»`,
+      passed: true,
+      detail: "Задание попадает в область роли.",
+    });
   }
-  checks.push({
-    name: `Область заданий «${DATA_SCOPE_LABELS[taskScope]}»`,
-    passed: true,
-    detail: "Задание попадает в область роли.",
-  });
 
   const entity = entityById(options.entities, task.entityId);
   const record = await getEntityRecordById(entity, task.recordId);

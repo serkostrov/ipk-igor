@@ -64,6 +64,7 @@ import { hardcodeRoleTabs } from "@/features/hardcode/role-tabs";
 import {
   AUTOMATION_TASKS_ITEM_ID,
   CHATS_ITEM_ID,
+  MAIL_ITEM_ID,
   FEED_ITEM_ID,
   HISTORY_ITEM_ID,
   NOTIFICATIONS_ITEM_ID,
@@ -96,7 +97,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
 /** Select value of a role without a DDS level (an empty value is not allowed). */
 const DDS_LEVEL_NONE = "none";
 const DDS_LEVEL_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: DDS_LEVEL_NONE, label: "Без уровня — видит всё" },
+  { value: DDS_LEVEL_NONE, label: "Без уровня — видит как уровень 1" },
   ...DDS_LEVELS.map((level) => ({
     value: String(level),
     label: DDS_LEVEL_LABELS[level],
@@ -480,6 +481,7 @@ function menuSelectionPatch(
     else if (id === NOTIFICATIONS_ITEM_ID) {
       patch.canAccessNotifications = checked;
     } else if (id === CHATS_ITEM_ID) patch.canAccessMessenger = checked;
+    else if (id === MAIL_ITEM_ID) patch.canAccessMail = checked;
     else if (id === HISTORY_ITEM_ID) patch.canAccessHistory = checked;
     else if (id === AUTOMATION_TASKS_ITEM_ID) {
       patch.canAccessAutomationTasks = checked;
@@ -1164,7 +1166,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
           </Select>
           <p className="text-[11px] text-muted-foreground">
             {ddsLevelValue === DDS_LEVEL_NONE
-              ? "Роль видит все версии операций, включая правки других уровней."
+              ? "Без явного уровня роль ограничена уровнем 1 — видит и правит операции 1-го уровня. Полный доступ (сисадмин, права без ограничений) уровней не учитывает."
               : "Свои операции роль правит на месте, операции нижнего уровня — исправлением; новые операции получают этот уровень."}
           </p>
         </div>
@@ -1257,6 +1259,19 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                 patchPermissions(
                   roleRef.current,
                   menuSelectionPatch(roleRef.current, [CHATS_ITEM_ID], checked),
+                ),
+              )
+            }
+          />
+          <ToggleRow
+            label="Почта"
+            description="Раздел «Почта» в меню — личные ящики IMAP/SMTP"
+            checked={systemSectionOn(role, MAIL_ITEM_ID)}
+            onCheckedChange={(checked) =>
+              onChange(
+                patchPermissions(
+                  roleRef.current,
+                  menuSelectionPatch(roleRef.current, [MAIL_ITEM_ID], checked),
                 ),
               )
             }
@@ -1674,7 +1689,8 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                   <td className="px-3 py-2">
                     <p className="font-medium">Задания автоматизации</p>
                     <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-                      Список заданий и страница задачи. Удаление — корзина
+                      Область — для общего списка заданий. На карточке сущности
+                      вкладка показывает все задания записи. Удаление — корзина
                     </p>
                   </td>
                   <PermissionCell>

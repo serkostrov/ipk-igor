@@ -24,6 +24,7 @@ import {
   subscribeMessenger,
   toggleMessageReaction as toggleMessageReactionApi,
   uploadMessengerFile,
+  voteMessengerPoll as voteMessengerPollApi,
 } from "../api/messenger-api";
 import { toggleReactionInList } from "../lib/reactions";
 import { countUnreadChats, sortMessengerChats } from "../lib/sort-chats";
@@ -32,6 +33,7 @@ import type {
   MessengerDraft,
   MessengerMember,
   MessengerMessage,
+  MessengerPollInput,
 } from "../model/types";
 
 export type MessengerStatus = "idle" | "loading" | "ready" | "error";
@@ -384,6 +386,7 @@ export async function sendMessengerMessage(input: {
   chatId: string;
   body: string;
   files?: File[];
+  poll?: MessengerPollInput | null;
 }) {
   const draft = drafts.get(input.chatId) ?? emptyDraft();
   await sendMessageApi({
@@ -391,11 +394,29 @@ export async function sendMessengerMessage(input: {
     body: input.body,
     replyToId: draft.replyToId,
     files: input.files,
+    poll: input.poll ?? null,
   });
   drafts.set(input.chatId, emptyDraft());
   await reloadActiveMessages({ silent: true });
   await reloadMessengerChats();
   await markActiveChatRead();
+}
+
+export async function submitMessengerPollVote(
+  pollId: string,
+  optionIds: readonly string[],
+) {
+  const poll = await voteMessengerPollApi(pollId, optionIds);
+  if (!activeChatId) return;
+  const chatId = activeChatId;
+  const current = messagesByChat.get(chatId) ?? [];
+  messagesByChat.set(
+    chatId,
+    current.map((message) =>
+      message.poll?.id === pollId ? { ...message, poll } : message,
+    ),
+  );
+  notify();
 }
 
 export async function editMessengerMessage(messageId: string, body: string) {

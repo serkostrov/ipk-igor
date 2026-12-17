@@ -8,6 +8,7 @@ const TASKS_ID = "automation-tasks";
 const NOTIFICATIONS_ID = "notifications";
 const FEED_ID = "feed";
 const CHATS_ID = "chats";
+const MAIL_ID = "mail";
 const OPIU_ID = "opiu";
 const FINANCE_DASHBOARDS_ID = "finance-dashboards";
 const PROJECT_TIMESHEET_ID = "project-timesheet";
@@ -62,6 +63,7 @@ export type AppLocation =
   | { type: "feed" }
   | { type: "feed-post"; postId: string }
   | { type: "chats" }
+  | { type: "mail" }
   | { type: "opiu" }
   | { type: "finance-dashboards" }
   | { type: "project-timesheet" }
@@ -107,6 +109,8 @@ export function toPath(location: AppLocation): string {
       return `/feed/${encodeURIComponent(location.postId)}`;
     case "chats":
       return "/chats";
+    case "mail":
+      return "/mail";
     case "opiu":
       return "/opiu";
     case "finance-dashboards":
@@ -154,6 +158,7 @@ export function parsePath(pathname: string): AppLocation | null {
     };
   }
   if (path === "/chats") return { type: "chats" };
+  if (path === "/mail") return { type: "mail" };
   if (path === "/opiu") return { type: "opiu" };
   if (path === "/finance-dashboards") return { type: "finance-dashboards" };
   if (path === "/project-timesheet") return { type: "project-timesheet" };
@@ -248,6 +253,8 @@ export function locationToMenuId(location: AppLocation): string {
       return FEED_ID;
     case "chats":
       return CHATS_ID;
+    case "mail":
+      return MAIL_ID;
     case "opiu":
       return OPIU_ID;
     case "finance-dashboards":
@@ -270,6 +277,7 @@ export function menuIdToLocation(menuId: string): AppLocation {
   if (menuId === NOTIFICATIONS_ID) return { type: "notifications" };
   if (menuId === FEED_ID) return { type: "feed" };
   if (menuId === CHATS_ID) return { type: "chats" };
+  if (menuId === MAIL_ID) return { type: "mail" };
   if (menuId === OPIU_ID) return { type: "opiu" };
   if (menuId === FINANCE_DASHBOARDS_ID) return { type: "finance-dashboards" };
   if (menuId === PROJECT_TIMESHEET_ID) return { type: "project-timesheet" };
@@ -349,6 +357,7 @@ export function locationsEqual(a: AppLocation, b: AppLocation): boolean {
     case "notifications":
     case "feed":
     case "chats":
+    case "mail":
     case "opiu":
     case "finance-dashboards":
     case "project-timesheet":

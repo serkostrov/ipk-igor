@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Archive,
   ArrowLeft,
@@ -67,6 +67,7 @@ import {
 } from "@/shared/ui/dropdown-menu";
 import { MessengerBindDialog } from "./MessengerBindDialog";
 import { MessengerCompose, type MessengerEditing } from "./MessengerCompose";
+import { MessengerPollBlock } from "./MessengerPollBlock";
 import { MessengerMessageAttachments } from "./MessengerMessageAttachments";
 import { MessengerMessageBody } from "./MessengerMessageBody";
 import {
@@ -95,11 +96,20 @@ export function MessengerThread({
   const sessionUser = useSessionUser();
   const role = useCurrentRole();
   const scrollerRef = useRef<HTMLDivElement>(null);
+  const threadContentRef = useRef<HTMLDivElement>(null);
   const [participantsOpen, setParticipantsOpen] = useState(false);
   const [bindOpen, setBindOpen] = useState(false);
   const [editing, setEditing] = useState<MessengerEditing | null>(null);
   const [deleting, setDeleting] = useState<MessengerMessage | null>(null);
+  const [highlightedMessageId, setHighlightedMessageId] = useState<
+    string | null
+  >(null);
   const stickToBottomRef = useRef(true);
+  const highlightTimeoutRef = useRef<number | null>(null);
+  const prevChatIdRef = useRef<string | null>(null);
+  const prevLastMessageIdRef = useRef<string | null>(null);
+  const prevMessageCountRef = useRef(0);
+  const prevScrollHeightRef = useRef(0);
 
   const activeChat = chats.find((item) => item.id === chatId) ?? null;
   const pinned = activeChat?.pinnedMessageId
@@ -111,12 +121,94 @@ export function MessengerThread({
       ? (getSystemUserNameByAuthId(entities, userId) ?? userId.slice(0, 8))
       : "Система";
 
-  useEffect(() => {
-    if (!stickToBottomRef.current) return;
+  useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [messages, chatId]);
+
+    const chatChanged = prevChatIdRef.current !== chatId;
+    if (chatChanged) {
+      prevChatIdRef.current = chatId;
+      stickToBottomRef.current = true;
+      prevLastMessageIdRef.current = null;
+      prevMessageCountRef.current = 0;
+      prevScrollHeightRef.current = 0;
+    }
+
+    const lastMessage = messages[messages.length - 1];
+    const lastId = lastMessage?.id ?? null;
+    const prevLastId = prevLastMessageIdRef.current;
+    const prevCount = prevMessageCountRef.current;
+    const prevHeight = prevScrollHeightRef.current;
+    const prepended =
+      prevCount > 0 &&
+      messages.length > prevCount &&
+      lastId != null &&
+      lastId === prevLastId;
+    const appended =
+      lastId != null && lastId !== prevLastId && messages.length > 0;
+    const ownNewMessage =
+      appended &&
+      lastMessage != null &&
+      lastMessage.authorId != null &&
+      lastMessage.authorId === sessionUser?.id;
+
+    if (prepended && prevHeight > 0) {
+      el.scrollTop += el.scrollHeight - prevHeight;
+    } else if (chatChanged || ownNewMessage || stickToBottomRef.current) {
+      el.scrollTop = el.scrollHeight;
+      stickToBottomRef.current = true;
+    }
+
+    prevLastMessageIdRef.current = lastId;
+    prevMessageCountRef.current = messages.length;
+    prevScrollHeightRef.current = el.scrollHeight;
+  }, [messages, chatId, sessionUser?.id, status, activeChat?.id]);
+
+  useEffect(() => {
+    const el = scrollerRef.current;
+    const content = threadContentRef.current;
+    if (!el || !content) return;
+
+    const keepBottomIfStuck = () => {
+      if (!stickToBottomRef.current) return;
+      el.scrollTop = el.scrollHeight;
+      prevScrollHeightRef.current = el.scrollHeight;
+    };
+
+    const resizeObserver = new ResizeObserver(keepBottomIfStuck);
+    resizeObserver.observe(el);
+    resizeObserver.observe(content);
+
+    return () => resizeObserver.disconnect();
+  }, [chatId, status, activeChat?.id, messages.length]);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimeoutRef.current != null) {
+        window.clearTimeout(highlightTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  function scrollToMessage(messageId: string) {
+    const el = document.getElementById(`messenger-msg-${messageId}`);
+    if (!el) {
+      toast.error("Сообщение ещё не загружено в ленту");
+      return;
+    }
+    stickToBottomRef.current = false;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedMessageId(messageId);
+    if (highlightTimeoutRef.current != null) {
+      window.clearTimeout(highlightTimeoutRef.current);
+    }
+    highlightTimeoutRef.current = window.setTimeout(() => {
+      setHighlightedMessageId((current) =>
+        current === messageId ? null : current,
+      );
+      highlightTimeoutRef.current = null;
+    }, 1600);
+  }
 
   if (!chatId || !activeChat) {
     return (
@@ -209,18 +301,35 @@ export function MessengerThread({
     const showAuthor = options.showAuthor && currentChat.kind === "group";
     const bodyText = message.body.trim();
     const hasBody = Boolean(bodyText);
+    const hasPoll = message.poll != null;
     const hasImages = message.attachments.some((item) =>
       isMessengerImageAttachment(item.mimeType, item.extension),
     );
-    const imageOnly = hasImages && !hasBody && !message.replyToId;
+    const imageOnly = hasImages && !hasBody && !hasPoll && !message.replyToId;
+    const copyText =
+      bodyText ||
+      (message.poll?.question ? `Опрос: ${message.poll.question}` : "");
+    const replyTarget = message.replyToId
+      ? (messages.find((item) => item.id === message.replyToId) ?? null)
+      : null;
+    const replyAuthorLabel = replyTarget
+      ? replyTarget.authorId === sessionUser?.id
+        ? "Вы"
+        : resolveName(replyTarget.authorId)
+      : "Сообщение";
+    const replyPreview = replyTarget
+      ? messengerReplyPreviewText(replyTarget)
+      : "Недоступно";
+    const isHighlighted = highlightedMessageId === message.id;
 
     return (
       <div
         id={`messenger-msg-${message.id}`}
         className={cn(
-          "group flex gap-2 px-3",
+          "group flex gap-2 px-3 transition-[background-color] duration-500",
           mine ? "flex-row-reverse" : "flex-row",
           options.groupStart ? "mt-3" : "mt-1",
+          isHighlighted && "rounded-2xl bg-primary/8",
         )}
       >
         {!mine && currentChat.kind === "group" ? (
@@ -243,7 +352,9 @@ export function MessengerThread({
         <div
           className={cn(
             "flex min-w-0 flex-col gap-1",
-            hasImages ? "w-[min(78%,22rem)]" : "max-w-[min(72%,26rem)]",
+            hasImages || hasPoll
+              ? "w-[min(78%,22rem)]"
+              : "max-w-[min(72%,26rem)]",
             mine ? "items-end" : "items-start",
           )}
         >
@@ -256,27 +367,42 @@ export function MessengerThread({
           <div className="relative max-w-full">
             <div
               className={cn(
-                "max-w-full rounded-2xl text-sm text-foreground",
+                "max-w-full rounded-2xl text-sm text-foreground transition-shadow duration-500",
                 hasImages && "overflow-hidden",
-                hasImages ? "w-full" : "w-fit min-w-[5.5rem]",
+                hasImages || hasPoll ? "w-full" : "w-fit min-w-[5.5rem]",
                 mine
                   ? "bg-[color-mix(in_oklab,var(--primary)_8%,var(--background))]"
                   : "bg-muted/70",
                 imageOnly ? "p-0" : "px-3.5 py-2",
                 hasImages && !imageOnly && "pb-0",
+                isHighlighted &&
+                  "ring-2 ring-primary/30 ring-offset-1 ring-offset-background",
               )}
             >
               {message.replyToId ? (
                 <button
                   type="button"
-                  className="mb-1.5 block w-full truncate rounded-lg border-l-2 border-foreground/25 bg-background/55 px-2 py-1 text-left text-[11px]"
-                  onClick={() => {
-                    document
-                      .getElementById(`messenger-msg-${message.replyToId}`)
-                      ?.scrollIntoView({ behavior: "smooth", block: "center" });
-                  }}
+                  className={cn(
+                    "mb-1 flex w-full min-w-0 items-stretch gap-1.5 rounded-md px-1.5 py-1 text-left transition-colors",
+                    mine
+                      ? "bg-background/45 hover:bg-background/70"
+                      : "bg-background/35 hover:bg-background/55",
+                  )}
+                  onClick={() => scrollToMessage(message.replyToId!)}
+                  aria-label={`Перейти к сообщению: ${replyAuthorLabel}`}
                 >
-                  Ответ на сообщение
+                  <span
+                    className="w-0.5 shrink-0 rounded-full bg-primary"
+                    aria-hidden
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[11px] font-semibold leading-tight text-primary">
+                      {replyAuthorLabel}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">
+                      {replyPreview}
+                    </span>
+                  </span>
                 </button>
               ) : null}
 
@@ -287,9 +413,15 @@ export function MessengerThread({
                 />
               ) : null}
 
+              {message.poll ? (
+                <div className={cn(hasBody && "mt-2")}>
+                  <MessengerPollBlock poll={message.poll} />
+                </div>
+              ) : null}
+
               <MessengerMessageAttachments
                 attachments={message.attachments}
-                hasBody={hasBody}
+                hasBody={hasBody || hasPoll}
                 flush={!imageOnly && hasImages}
                 onOpenFile={(storagePath, fileName) =>
                   void onOpenAttachment(storagePath, fileName)
@@ -344,17 +476,19 @@ export function MessengerThread({
                     <Reply className="size-3.5" />
                     Ответить
                   </DropdownMenuItem>
-                  <DropdownMenuItem
-                    onClick={() => {
-                      void copyTextToClipboard(message.body).then(
-                        () => toast.success("Скопировано"),
-                        () => toast.error("Не удалось скопировать"),
-                      );
-                    }}
-                  >
-                    <Copy className="size-3.5" />
-                    Копировать текст
-                  </DropdownMenuItem>
+                  {copyText ? (
+                    <DropdownMenuItem
+                      onClick={() => {
+                        void copyTextToClipboard(copyText).then(
+                          () => toast.success("Скопировано"),
+                          () => toast.error("Не удалось скопировать"),
+                        );
+                      }}
+                    >
+                      <Copy className="size-3.5" />
+                      Копировать текст
+                    </DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuItem
                     onClick={() => {
                       void pinMessengerMessage(currentChatId, message.id).catch(
@@ -371,7 +505,7 @@ export function MessengerThread({
                     Закрепить
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
-                  {mine ? (
+                  {mine && message.kind !== "poll" ? (
                     <DropdownMenuItem
                       onClick={() =>
                         setEditing({
@@ -612,15 +746,11 @@ export function MessengerThread({
         <button
           type="button"
           className="flex shrink-0 items-center gap-2 border-b border-border bg-muted/40 px-3 py-1.5 text-left text-xs"
-          onClick={() =>
-            document
-              .getElementById(`messenger-msg-${pinned.id}`)
-              ?.scrollIntoView({ behavior: "smooth", block: "center" })
-          }
+          onClick={() => scrollToMessage(pinned.id)}
         >
           <Pin className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">
-            {pinned.body || "Вложение"}
+            {messengerReplyPreviewText(pinned)}
           </span>
         </button>
       ) : null}
@@ -631,59 +761,61 @@ export function MessengerThread({
         onScroll={(event) => {
           const el = event.currentTarget;
           stickToBottomRef.current =
-            el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+            el.scrollHeight - el.scrollTop - el.clientHeight < 96;
           if (el.scrollTop < 40 && hasMore) {
             void loadOlderMessengerMessages();
           }
         }}
       >
-        {status === "loading" && messages.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center px-3 py-10">
-            <p className="text-sm text-muted-foreground">Загрузка…</p>
-          </div>
-        ) : messages.length === 0 ? (
-          <div className="flex flex-1 items-center justify-center px-3 py-10">
-            <p className="text-sm text-muted-foreground">
-              Напишите первое сообщение
-            </p>
-          </div>
-        ) : (
-          messages.map((message, index) => {
-            const day = messengerMessageDayKey(message.createdAt);
-            const prev = index > 0 ? messages[index - 1] : undefined;
-            const prevDay = prev
-              ? messengerMessageDayKey(prev.createdAt)
-              : null;
-            const showDay = Boolean(day && day !== prevDay);
-            const groupStart =
-              message.kind !== "system" &&
-              (showDay ||
-                !prev ||
-                prev.kind === "system" ||
-                prev.authorId !== message.authorId);
-            return (
-              <Fragment key={message.id}>
-                {showDay && day ? (
-                  <div
-                    className="mt-2 flex items-center gap-3 px-4 py-2 first:mt-0"
-                    role="separator"
-                    aria-label={formatMessengerDayLabel(day)}
-                  >
-                    <div className="h-px flex-1 bg-border" />
-                    <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
-                      {formatMessengerDayLabel(day)}
-                    </span>
-                    <div className="h-px flex-1 bg-border" />
-                  </div>
-                ) : null}
-                {renderMessage(message, {
-                  showAuthor: groupStart,
-                  groupStart,
-                })}
-              </Fragment>
-            );
-          })
-        )}
+        <div ref={threadContentRef} className="flex min-h-0 flex-1 flex-col">
+          {status === "loading" && messages.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center px-3 py-10">
+              <p className="text-sm text-muted-foreground">Загрузка…</p>
+            </div>
+          ) : messages.length === 0 ? (
+            <div className="flex flex-1 items-center justify-center px-3 py-10">
+              <p className="text-sm text-muted-foreground">
+                Напишите первое сообщение
+              </p>
+            </div>
+          ) : (
+            messages.map((message, index) => {
+              const day = messengerMessageDayKey(message.createdAt);
+              const prev = index > 0 ? messages[index - 1] : undefined;
+              const prevDay = prev
+                ? messengerMessageDayKey(prev.createdAt)
+                : null;
+              const showDay = Boolean(day && day !== prevDay);
+              const groupStart =
+                message.kind !== "system" &&
+                (showDay ||
+                  !prev ||
+                  prev.kind === "system" ||
+                  prev.authorId !== message.authorId);
+              return (
+                <Fragment key={message.id}>
+                  {showDay && day ? (
+                    <div
+                      className="mt-2 flex items-center gap-3 px-4 py-2 first:mt-0"
+                      role="separator"
+                      aria-label={formatMessengerDayLabel(day)}
+                    >
+                      <div className="h-px flex-1 bg-border" />
+                      <span className="shrink-0 rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground">
+                        {formatMessengerDayLabel(day)}
+                      </span>
+                      <div className="h-px flex-1 bg-border" />
+                    </div>
+                  ) : null}
+                  {renderMessage(message, {
+                    showAuthor: groupStart,
+                    groupStart,
+                  })}
+                </Fragment>
+              );
+            })
+          )}
+        </div>
       </div>
 
       <MessengerCompose editing={editing} onEditingChange={setEditing} />
@@ -748,4 +880,19 @@ function messengerAvatarTone(seed: string): string {
   return MESSENGER_AVATAR_TONES[
     Math.abs(hash) % MESSENGER_AVATAR_TONES.length
   ]!;
+}
+
+function messengerReplyPreviewText(message: MessengerMessage): string {
+  const body = message.body.trim();
+  if (body) return body;
+  if (message.poll?.question) return `Опрос: ${message.poll.question}`;
+  if (message.attachments.length === 0) return "Сообщение";
+  const images = message.attachments.filter((item) =>
+    isMessengerImageAttachment(item.mimeType, item.extension),
+  );
+  if (images.length === message.attachments.length) {
+    return images.length > 1 ? `Фото · ${images.length}` : "Фото";
+  }
+  const first = message.attachments[0];
+  return first?.fileName?.trim() || "Вложение";
 }

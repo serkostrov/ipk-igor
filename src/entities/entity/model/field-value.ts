@@ -115,8 +115,10 @@ import {
 type RecordRef = { entity: Entity; record: EntityRecord };
 
 /**
- * Journal «Учёт времени» + closed automation-task sessions for the host record.
- * `null` when neither source is available yet (no journal setup and hours not loaded).
+ * Hours on the host record for `timeHours` fields.
+ * When «Учёт времени» is configured, the journal is the source of truth
+ * (task timer sessions are mirrored into it). Otherwise fall back to closed
+ * automation-task session totals. `null` when neither source is ready.
  */
 function sumRecordCombinedTimeHours(
   entity: Entity,
@@ -124,9 +126,8 @@ function sumRecordCombinedTimeHours(
   entities: readonly Entity[],
 ): number | null {
   const journal = sumRecordTimeHours(entity, recordId, entities);
-  const automation = getAutomationTimeHours(entity.id, recordId);
-  if (journal == null && automation == null) return null;
-  return Math.round(((journal ?? 0) + (automation ?? 0)) * 100) / 100;
+  if (journal != null) return journal;
+  return getAutomationTimeHours(entity.id, recordId);
 }
 
 /** A stored value location (lookups resolve to the target field's cells). */

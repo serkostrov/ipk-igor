@@ -1,6 +1,7 @@
 import {
   explicitTabView,
   isAdminRole,
+  isFounderRole,
   isGeneralDirectorRole,
   type Role,
 } from "@/entities/access";
@@ -17,9 +18,7 @@ function normalizeRoleName(value: string): string {
 
 /** Owner-level roles: гендиректор and учредитель (not «ассистент учредителя»). */
 function isDealFinanceOwnerRole(role: Role | null | undefined): boolean {
-  if (isGeneralDirectorRole(role)) return true;
-  const name = normalizeRoleName(role?.name ?? "");
-  return name.includes("учредитель");
+  return isGeneralDirectorRole(role) || isFounderRole(role);
 }
 
 /**

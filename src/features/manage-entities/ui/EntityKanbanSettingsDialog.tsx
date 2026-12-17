@@ -26,14 +26,19 @@ import {
   getEntityFieldTypeLabel,
   getEntityKanbanCardFieldCandidates,
   getEntityKanbanGroupFields,
+  getEntityKanbanSumFields,
   normalizeEntityKanbanCardFieldIds,
   resolveEntityKanbanCardFields,
   resolveEntityKanbanFieldId,
+  resolveEntityKanbanSumFieldId,
   setEntityKanbanCardFields,
   setEntityKanbanField,
   setEntityKanbanShowFilters,
+  setEntityKanbanSumField,
   type Entity,
 } from "@/entities/entity";
+
+const KANBAN_SUM_NONE = "__none__";
 
 type EntityKanbanSettingsDialogProps = {
   open: boolean;
@@ -49,14 +54,20 @@ function KanbanSettingsForm({
   onClose: () => void;
 }) {
   const groupFields = getEntityKanbanGroupFields(entity);
+  const sumFields = getEntityKanbanSumFields(entity);
   const initialGroupFieldId = resolveEntityKanbanFieldId(
     entity.fields,
     entity.kanbanFieldId,
+  );
+  const initialSumFieldId = resolveEntityKanbanSumFieldId(
+    entity.fields,
+    entity.kanbanSumFieldId,
   );
 
   const [groupFieldId, setGroupFieldId] = useState(
     initialGroupFieldId ?? groupFields[0]?.id ?? "",
   );
+  const [sumFieldId, setSumFieldId] = useState(initialSumFieldId ?? "");
   const [cardFieldIds, setCardFieldIds] = useState<string[] | null>(
     entity.kanbanCardFieldIds,
   );
@@ -114,6 +125,7 @@ function KanbanSettingsForm({
   function handleSave() {
     if (!groupFieldId) return;
     setEntityKanbanField(entity.id, groupFieldId);
+    setEntityKanbanSumField(entity.id, sumFieldId || null);
     setEntityKanbanCardFields(entity.id, cardFieldIds);
     setEntityKanbanShowFilters(entity.id, showFilters);
     onClose();
@@ -121,6 +133,8 @@ function KanbanSettingsForm({
 
   const selectedGroupField =
     groupFields.find((field) => field.id === groupFieldId) ?? null;
+  const selectedSumField =
+    sumFields.find((field) => field.id === sumFieldId) ?? null;
 
   if (groupFields.length === 0) {
     return (
@@ -148,7 +162,7 @@ function KanbanSettingsForm({
       <DialogHeader className="gap-1">
         <DialogTitle>Настройки канбана</DialogTitle>
         <DialogDescription>
-          Колонки доски, фильтры и поля на карточке записи.
+          Колонки доски, сумма в колонках, фильтры и поля на карточке.
         </DialogDescription>
       </DialogHeader>
 
@@ -191,6 +205,40 @@ function KanbanSettingsForm({
               ))}
             </SelectContent>
           </Select>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="kanban-sum-field">Сумма в колонках</Label>
+          <Select
+            value={sumFieldId || KANBAN_SUM_NONE}
+            onValueChange={(value) => {
+              if (value == null) return;
+              setSumFieldId(value === KANBAN_SUM_NONE ? "" : value);
+            }}
+          >
+            <SelectTrigger id="kanban-sum-field" className="w-full">
+              <SelectValue placeholder="Не показывать">
+                {selectedSumField
+                  ? `${getEntityFieldDisplayName(selectedSumField)} · ${getEntityFieldTypeLabel(selectedSumField.type)}`
+                  : "Не показывать"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={KANBAN_SUM_NONE}>Не показывать</SelectItem>
+              {sumFields.map((field) => (
+                <SelectItem key={field.id} value={field.id}>
+                  {getEntityFieldDisplayName(field)}
+                  <span className="text-muted-foreground">
+                    {" · "}
+                    {getEntityFieldTypeLabel(field.type)}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-xs text-muted-foreground">
+            Итог выбранного числового поля под заголовком каждой колонки
+          </p>
         </div>
 
         <div className="flex flex-col gap-1.5">

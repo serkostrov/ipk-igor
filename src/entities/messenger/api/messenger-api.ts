@@ -8,12 +8,15 @@ import {
   normalizeChat,
   normalizeMember,
   normalizeMessage,
+  normalizePoll,
   normalizeReaction,
   type MessengerAttachment,
   type MessengerAttachmentMeta,
   type MessengerChat,
   type MessengerMember,
   type MessengerMessage,
+  type MessengerPoll,
+  type MessengerPollInput,
   type MessengerReaction,
 } from "../model/types";
 
@@ -34,7 +37,7 @@ async function countUnreadForChat(
     .from("messenger_messages")
     .select("id", { count: "exact", head: true })
     .eq("chat_id", chatId)
-    .eq("kind", "text")
+    .in("kind", ["text", "poll"])
     .is("deleted_at", null)
     .neq("author_id", authUserId);
   if (lastReadAt) {
@@ -184,6 +187,7 @@ export async function fetchMessagesPage(
 
   let attachments: MessengerAttachment[] = [];
   const reactionsByMessage = new Map<string, MessengerReaction[]>();
+  const pollsByMessage = new Map<string, MessengerPoll>();
   if (messageIds.length > 0) {
     const { data: attRows, error: attError } = await client
       .from("messenger_attachments")
@@ -212,6 +216,26 @@ export async function fetchMessagesPage(
         reactionsByMessage.set(messageId, list);
       }
     }
+
+    const { data: pollMap, error: pollError } = await client.rpc(
+      "messenger_polls_for_messages",
+      { p_message_ids: messageIds },
+    );
+    if (pollError) {
+      console.warn("[messenger] load polls failed", pollError.message);
+    } else if (
+      pollMap &&
+      typeof pollMap === "object" &&
+      !Array.isArray(pollMap)
+    ) {
+      for (const [messageId, raw] of Object.entries(
+        pollMap as Record<string, unknown>,
+      )) {
+        const poll = normalizePoll(raw);
+        if (!poll) continue;
+        pollsByMessage.set(messageId, poll);
+      }
+    }
   }
 
   const byMessage = new Map<string, MessengerAttachment[]>();
@@ -229,6 +253,7 @@ export async function fetchMessagesPage(
         raw,
         byMessage.get(id) ?? [],
         reactionsByMessage.get(id) ?? [],
+        pollsByMessage.get(id) ?? null,
       );
     })
     .filter((item): item is MessengerMessage => item != null)
@@ -465,20 +490,45 @@ export async function sendMessage(input: {
   body: string;
   replyToId?: string | null;
   files?: File[];
+  poll?: MessengerPollInput | null;
 }): Promise<string> {
   const client = requireClient();
   const metas: MessengerAttachmentMeta[] = [];
   for (const file of input.files ?? []) {
     metas.push(await uploadMessengerFile(input.chatId, file));
   }
+  const poll = input.poll
+    ? {
+        question: input.poll.question.trim(),
+        allow_multiple: input.poll.allowMultiple,
+        ends_at: input.poll.endsAt,
+        options: input.poll.options.map((item) => item.trim()).filter(Boolean),
+      }
+    : null;
   const { data, error } = await client.rpc("messenger_send_message", {
     p_chat_id: input.chatId,
     p_body: input.body,
     p_reply_to_id: input.replyToId ?? null,
     p_attachment_meta: metas.length > 0 ? metas : null,
+    p_poll: poll,
   });
   if (error) throw error;
   return String(data);
+}
+
+export async function voteMessengerPoll(
+  pollId: string,
+  optionIds: readonly string[],
+): Promise<MessengerPoll> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("messenger_vote_poll", {
+    p_poll_id: pollId,
+    p_option_ids: [...optionIds],
+  });
+  if (error) throw error;
+  const poll = normalizePoll(data);
+  if (!poll) throw new Error("Не удалось обновить опрос");
+  return poll;
 }
 
 export async function editMessage(

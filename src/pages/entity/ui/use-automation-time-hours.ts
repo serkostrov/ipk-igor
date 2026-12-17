@@ -4,9 +4,11 @@ import {
   claimAutomationTimeHoursIds,
   getAutomationTimeHours,
   getAutomationTimeHoursVersion,
+  getEntityTimeTracking,
   invalidateAutomationTimeHours,
   setAutomationTimeHours,
   subscribeAutomationTimeHours,
+  useEntityConfig,
   type Entity,
 } from "@/entities/entity";
 
@@ -18,15 +20,19 @@ export function entityHasAutomationTimeHoursField(
 }
 
 /**
- * Prefetch closed automation-task timer hours for visible host records so
- * `timeHours` fields can add them to the journal total synchronously.
+ * Prefetch hours for visible host records with `timeHours` fields.
+ * When «Учёт времени» is configured, the journal is the source of truth (the
+ * server mirrors closed task sessions into it), so only seed zeros. Otherwise
+ * loads automation session totals into the async cache.
  */
 export function useEnsureAutomationTimeHours(
-  entity: Pick<Entity, "id" | "fields"> | null | undefined,
+  entity: Pick<Entity, "id" | "fields" | "timeTracking"> | null | undefined,
   recordIds: readonly string[],
 ): void {
+  const { entities } = useEntityConfig();
   const enabled = entityHasAutomationTimeHoursField(entity);
   const entityId = entity?.id?.trim() ?? "";
+  const hasJournal = Boolean(entity && getEntityTimeTracking(entity, entities));
   const key = useMemo(() => {
     if (!enabled || !entityId) return "";
     return [...new Set(recordIds.map((id) => id.trim()).filter(Boolean))]
@@ -51,6 +57,16 @@ export function useEnsureAutomationTimeHours(
     let cancelled = false;
     void (async () => {
       try {
+        if (hasJournal) {
+          // Journal owns the total (the server mirrors closed task sessions
+          // into it); seed cache with 0 so the field is not stuck on «пусто».
+          if (cancelled) return;
+          const seeded = new Map<string, number>();
+          for (const id of missing) seeded.set(id, 0);
+          setAutomationTimeHours(entityId, seeded);
+          return;
+        }
+
         const hours = await fetchAutomationTaskTimeHoursByRecordIds({
           entityId,
           recordIds: missing,
@@ -76,5 +92,5 @@ export function useEnsureAutomationTimeHours(
         }
       }
     };
-  }, [entityId, key, version]);
+  }, [entityId, key, version, hasJournal]);
 }

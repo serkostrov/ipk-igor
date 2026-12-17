@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ExternalLink, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
+  EntityFileViewer,
   ensureEntityRecords,
   findLegalEntitiesEntity,
   useEntityConfig,
+  type EntityFileViewerItem,
 } from "@/entities/entity";
 import {
   downloadFeedFileBlob,
@@ -25,9 +27,11 @@ import { NewsFeedPollBlock } from "./NewsFeedPollBlock";
 function FeedAttachmentThumb({
   attachment,
   large,
+  onOpenImage,
 }: {
   attachment: FeedAttachment;
   large?: boolean;
+  onOpenImage?: (id: string) => void;
 }) {
   const [url, setUrl] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -53,11 +57,10 @@ function FeedAttachmentThumb({
 
   if (isImage && url) {
     return (
-      <a
-        href={url}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="block overflow-hidden rounded-xl border border-border/80 bg-muted/20"
+      <button
+        type="button"
+        onClick={() => onOpenImage?.(attachment.id)}
+        className="block w-full overflow-hidden rounded-xl border border-border/80 bg-muted/20 text-left outline-none transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-ring"
       >
         <img
           src={url}
@@ -68,7 +71,7 @@ function FeedAttachmentThumb({
               : "max-h-80 w-full object-cover"
           }
         />
-      </a>
+      </button>
     );
   }
 
@@ -147,6 +150,18 @@ export function NewsFeedPostContent({
   const fileAttachments = post.attachments.filter(
     (item) => !isFeedImageAttachment(item.mimeType, item.extension),
   );
+  const [viewerId, setViewerId] = useState<string | null>(null);
+  const viewerFiles = useMemo<EntityFileViewerItem[]>(
+    () =>
+      imageAttachments.map((item) => ({
+        id: item.id,
+        name: item.fileName,
+        mimeType: item.mimeType,
+        size: item.sizeBytes,
+        resolveUrl: () => getFeedFileUrl(item.storagePath),
+      })),
+    [imageAttachments],
+  );
 
   const TitleTag = titleAs;
 
@@ -215,6 +230,7 @@ export function NewsFeedPostContent({
               key={item.id}
               attachment={item}
               large={largeMedia}
+              onOpenImage={setViewerId}
             />
           ))}
         </div>
@@ -281,6 +297,16 @@ export function NewsFeedPostContent({
           canManage={post.canManage || isAdminViewer}
         />
       ) : null}
+
+      <EntityFileViewer
+        open={viewerId != null}
+        onOpenChange={(open) => {
+          if (!open) setViewerId(null);
+        }}
+        files={viewerFiles}
+        activeId={viewerId}
+        onActiveIdChange={setViewerId}
+      />
     </div>
   );
 }

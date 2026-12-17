@@ -6,7 +6,38 @@ export type MessengerMemberRole = "admin" | "member";
 
 export type MessengerMemberStatus = "active" | "left" | "removed";
 
-export type MessengerMessageKind = "text" | "system";
+export type MessengerMessageKind = "text" | "system" | "poll";
+
+export type MessengerPollOption = {
+  id: string;
+  label: string;
+  sortOrder: number;
+  voteCount: number;
+  selected: boolean;
+};
+
+export type MessengerPoll = {
+  id: string;
+  messageId: string;
+  question: string;
+  allowMultiple: boolean;
+  endsAt: string | null;
+  ended: boolean;
+  hasVoted: boolean;
+  showResults: boolean;
+  canVote: boolean;
+  totalVotes: number;
+  myOptionIds: string[];
+  options: MessengerPollOption[];
+};
+
+/** Draft poll configured in compose before send. */
+export type MessengerPollInput = {
+  question: string;
+  allowMultiple: boolean;
+  endsAt: string | null;
+  options: string[];
+};
 
 export type MessengerChat = {
   id: string;
@@ -77,6 +108,7 @@ export type MessengerMessage = {
   createdAt: string;
   attachments: MessengerAttachment[];
   reactions: MessengerReaction[];
+  poll: MessengerPoll | null;
 };
 
 export type MessengerDraft = {
@@ -152,16 +184,68 @@ export function normalizeReaction(
   };
 }
 
+export function normalizePoll(raw: unknown): MessengerPoll | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const row = raw as Record<string, unknown>;
+  const id = asString(row.id);
+  const messageId = asString(row.message_id ?? row.messageId);
+  const question = asString(row.question).trim();
+  if (!id || !messageId || !question) return null;
+
+  const optionsRaw = Array.isArray(row.options) ? row.options : [];
+  const options: MessengerPollOption[] = [];
+  for (const item of optionsRaw) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const option = item as Record<string, unknown>;
+    const optionId = asString(option.id);
+    const label = asString(option.label).trim();
+    if (!optionId || !label) continue;
+    options.push({
+      id: optionId,
+      label,
+      sortOrder: asNumber(option.sort_order ?? option.sortOrder),
+      voteCount: asNumber(option.vote_count ?? option.voteCount),
+      selected: asBool(option.selected),
+    });
+  }
+
+  const myRaw = Array.isArray(row.my_option_ids)
+    ? row.my_option_ids
+    : Array.isArray(row.myOptionIds)
+      ? row.myOptionIds
+      : [];
+  const myOptionIds = myRaw
+    .map((value) => (typeof value === "string" ? value.trim() : ""))
+    .filter(Boolean);
+
+  return {
+    id,
+    messageId,
+    question,
+    allowMultiple: asBool(row.allow_multiple ?? row.allowMultiple),
+    endsAt: asNullableString(row.ends_at ?? row.endsAt),
+    ended: asBool(row.ended),
+    hasVoted: asBool(row.has_voted ?? row.hasVoted),
+    showResults: asBool(row.show_results ?? row.showResults),
+    canVote: asBool(row.can_vote ?? row.canVote, true),
+    totalVotes: asNumber(row.total_votes ?? row.totalVotes),
+    myOptionIds,
+    options,
+  };
+}
+
 export function normalizeMessage(
   row: Record<string, unknown>,
   attachments: MessengerAttachment[] = [],
   reactions: MessengerReaction[] = [],
+  poll: MessengerPoll | null = null,
 ): MessengerMessage | null {
   const id = asString(row.id);
   const chatId = asString(row.chat_id ?? row.chatId);
   if (!id || !chatId) return null;
   const kindRaw = asString(row.kind, "text");
-  const kind: MessengerMessageKind = kindRaw === "system" ? "system" : "text";
+  const kind: MessengerMessageKind =
+    kindRaw === "system" ? "system" : kindRaw === "poll" ? "poll" : "text";
   return {
     id,
     chatId,
@@ -177,6 +261,7 @@ export function normalizeMessage(
     ),
     attachments,
     reactions,
+    poll: kind === "poll" ? poll : null,
   };
 }
 

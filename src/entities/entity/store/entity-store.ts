@@ -92,6 +92,7 @@ import {
   syncUsersRoleFieldOptions,
 } from "../model/system-entities";
 import { canMutateEntityRecord } from "../model/record-mutation-policy";
+import { ER_COLD_START } from "../model/er-cold-start";
 import { buildTimeTrackingJournalPlan } from "../model/time-tracking-setup";
 import { isEntityTableParentField } from "../model/table-hierarchy";
 import {
@@ -134,6 +135,7 @@ import {
   normalizeEntityTabKind,
   packEntityFieldGroupsByArea,
   resolveEntityKanbanFieldId,
+  resolveEntityKanbanSumFieldId,
   resolveEntityListDependencies,
   resolveEntityListFieldOptions,
 } from "../model/types";
@@ -414,7 +416,7 @@ function applyRemoteStructureDelete(entityId: string) {
 }
 
 function startRecordSync() {
-  if (stopRecordSync || !isSupabaseConfigured) return;
+  if (ER_COLD_START || stopRecordSync || !isSupabaseConfigured) return;
   stopRecordSync = subscribeEntityRecordChanges({
     onUpsert: applyRemoteRecordUpsert,
     onDelete: applyRemoteRecordDelete,
@@ -464,16 +466,18 @@ async function refreshFromRemote() {
     }
 
     let recordsByEntity: Record<string, EntityRecord[]> = {};
-    try {
-      recordsByEntity = await withTimeout(
-        fetchRecordsByEntityId(),
-        30_000,
-        "entity records refresh",
-      );
-    } catch (error: unknown) {
-      console.error("[entity] records refresh failed", error);
-      for (const entity of config.entities) {
-        recordsByEntity[entity.id] = entity.records;
+    if (!ER_COLD_START) {
+      try {
+        recordsByEntity = await withTimeout(
+          fetchRecordsByEntityId(),
+          30_000,
+          "entity records refresh",
+        );
+      } catch (error: unknown) {
+        console.error("[entity] records refresh failed", error);
+        for (const entity of config.entities) {
+          recordsByEntity[entity.id] = entity.records;
+        }
       }
     }
 
@@ -819,18 +823,33 @@ export async function initEntityConfig() {
       const structure = remote ?? cloneDefaultEntityConfig();
       const remoteEmpty =
         remote != null && remote.entities.length === 0 && isSupabaseConfigured;
-      let recordsByEntity: Record<string, EntityRecord[]> = {};
-      try {
-        recordsByEntity = await withTimeout(
-          fetchRecordsByEntityId(),
-          60_000,
-          "entity records",
-        );
-      } catch (recordsError: unknown) {
-        // Structure must still load if records schema lags (e.g. no created_by).
-        console.error("[entity] records load failed", recordsError);
-      }
       const ensured = ensureSystemEntities(structure.entities);
+      let recordsByEntity: Record<string, EntityRecord[]> = {};
+      if (ER_COLD_START) {
+        const usersEntity = getSystemUsersEntity(ensured.entities);
+        if (isSupabaseConfigured && usersEntity) {
+          try {
+            recordsByEntity[usersEntity.id] = await withTimeout(
+              fetchEntityRecordsForEntity(usersEntity.id),
+              30_000,
+              "system users records",
+            );
+          } catch (recordsError: unknown) {
+            console.error("[entity] system users load failed", recordsError);
+          }
+        }
+      } else {
+        try {
+          recordsByEntity = await withTimeout(
+            fetchRecordsByEntityId(),
+            60_000,
+            "entity records",
+          );
+        } catch (recordsError: unknown) {
+          // Structure must still load if records schema lags (e.g. no created_by).
+          console.error("[entity] records load failed", recordsError);
+        }
+      }
 
       // Drop orphaned records for entities removed by ensure (e.g. abandoned packs).
       if (isSupabaseConfigured && ensured.changed) {
@@ -1008,6 +1027,7 @@ export function addEntity(data: {
     kanbanFieldId: null,
     kanbanCardFieldIds: null,
     kanbanShowFilters: true,
+    kanbanSumFieldId: null,
     tableMassSelection: false,
     tableParentFieldId: null,
     tableSubgroupFieldId: null,
@@ -1681,6 +1701,10 @@ export function updateEntityField(
         groupFieldId,
         nextEntity.kanbanCardFieldIds,
       ),
+      kanbanSumFieldId: resolveEntityKanbanSumFieldId(
+        nextEntity.fields,
+        nextEntity.kanbanSumFieldId,
+      ),
     };
   });
 }
@@ -1927,6 +1951,10 @@ export function removeEntityField(entityId: string, fieldId: string) {
         groupFieldId,
         entity.kanbanCardFieldIds,
       ),
+      kanbanSumFieldId: resolveEntityKanbanSumFieldId(
+        nextFields,
+        entity.kanbanSumFieldId === fieldId ? null : entity.kanbanSumFieldId,
+      ),
     });
     const tableParentFieldId = resolveTableParentFieldIdForStore(
       withFields,
@@ -2023,6 +2051,16 @@ export function setEntityKanbanShowFilters(entityId: string, enabled: boolean) {
   mapEntity(entityId, (entity) => ({
     ...entity,
     kanbanShowFilters: enabled,
+  }));
+}
+
+export function setEntityKanbanSumField(
+  entityId: string,
+  fieldId: string | null,
+) {
+  mapEntity(entityId, (entity) => ({
+    ...entity,
+    kanbanSumFieldId: resolveEntityKanbanSumFieldId(entity.fields, fieldId),
   }));
 }
 
@@ -2349,6 +2387,7 @@ export function addEntityTabWithLinkedEntity(
     kanbanFieldId: null,
     kanbanCardFieldIds: null,
     kanbanShowFilters: true,
+    kanbanSumFieldId: null,
     tableMassSelection: false,
     tableParentFieldId: null,
     tableSubgroupFieldId: null,
@@ -2800,6 +2839,12 @@ export async function removeEntityTab(
               fields,
               groupFieldId,
               next.kanbanCardFieldIds,
+            ),
+            kanbanSumFieldId: resolveEntityKanbanSumFieldId(
+              fields,
+              next.kanbanSumFieldId === linkFieldId
+                ? null
+                : next.kanbanSumFieldId,
             ),
             records: next.records.map((record) => {
               if (!(linkFieldId in record.values)) return record;

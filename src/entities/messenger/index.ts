@@ -10,6 +10,9 @@ export type {
   MessengerMemberStatus,
   MessengerMessage,
   MessengerMessageKind,
+  MessengerPoll,
+  MessengerPollInput,
+  MessengerPollOption,
   MessengerReaction,
 } from "./model/types";
 export {
@@ -17,6 +20,7 @@ export {
   normalizeChat,
   normalizeMember,
   normalizeMessage,
+  normalizePoll,
   normalizeReaction,
 } from "./model/types";
 export {
@@ -109,6 +113,7 @@ export {
   setShowArchivedChats,
   startMessengerRealtime,
   stopMessengerRealtime,
+  submitMessengerPollVote,
   subscribeMessengerStore,
   toggleMessengerPanel,
   toggleMessengerReaction,

@@ -114,8 +114,11 @@ export type RolePermissions = {
   /** Delete automation task instances from the tasks list / page. */
   canDeleteAutomationTasks: boolean;
   /**
-   * Which automation tasks the role sees in the list / task page.
-   * `own` — assigned to the current user;
+   * Which automation tasks the role sees in the global list / inbox.
+   * Entity card «Задания автоматизации» shows all tasks on that record
+   * when the role has the tab. Opening a task also allows a linked record
+   * the role can view (even for `own`).
+   * `own` — list: assigned to the current user;
    * `department` — assignee or linked record in the viewer’s department;
    * `filter` — linked record matches `automationTasksScopeFilter`
    * on `automationTasksScopeEntityId`.
@@ -128,6 +131,8 @@ export type RolePermissions = {
   canAccessNotifications: boolean;
   /** Internal messenger («Чаты»). Default true for all roles. */
   canAccessMessenger: boolean;
+  /** Personal mail («Почта»). Default true for all roles. */
+  canAccessMail: boolean;
   /** System page «Лента». Default true for all roles. */
   canAccessNewsFeed: boolean;
   /** Create / publish posts in «Лента». Default false (admin true). */
@@ -165,6 +170,12 @@ export const ROLE_ADMIN_ID = "role-system-admin";
 export const ROLE_EMPLOYEE_ID = "role-system-employee";
 /** Canonical «Генеральный директор» role id (ЦИПК seed / TKP approval). */
 export const ROLE_GENERAL_DIRECTOR_ID = "role-general-director";
+/** Canonical «Учредитель» role id (Codex allowlist / production seed). */
+export const ROLE_FOUNDER_ID = "role-d7a00690-ba19-4c81-a997-4a473e91e13b";
+
+function normalizeRoleName(value: string): string {
+  return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+}
 
 /** True for the seeded GD role and any role named «генеральн…директор». */
 export function isGeneralDirectorRole(
@@ -172,8 +183,24 @@ export function isGeneralDirectorRole(
 ): boolean {
   if (!role) return false;
   if (role.id === ROLE_GENERAL_DIRECTOR_ID) return true;
-  const name = role.name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+  const name = normalizeRoleName(role.name);
   return name.includes("генеральн") && name.includes("директор");
+}
+
+/**
+ * True for the seeded founder role and any role named «учредитель».
+ * Excludes assistants («ассистент учредителя», «ассистен учредителя»).
+ */
+export function isFounderRole(
+  role: Pick<Role, "id" | "name"> | null | undefined,
+): boolean {
+  if (!role) return false;
+  if (role.id === ROLE_FOUNDER_ID) return true;
+  const name = normalizeRoleName(role.name);
+  if (!name.includes("учредитель")) return false;
+  // «ассистен» covers both «ассистент» and the typo «ассистен».
+  if (name.includes("ассистен")) return false;
+  return true;
 }
 
 export const SETTINGS_TAB_IDS: SettingsTabId[] = [
@@ -209,6 +236,7 @@ export function createAdminRole(): Role {
       automationTasksScope: "all",
       canAccessNotifications: true,
       canAccessMessenger: true,
+      canAccessMail: true,
       canAccessNewsFeed: true,
       canCreateNewsPosts: true,
       legalEntityIds: [],
@@ -234,6 +262,7 @@ export function createEmployeeRole(): Role {
       automationTasksScope: "own",
       canAccessNotifications: true,
       canAccessMessenger: true,
+      canAccessMail: true,
       canAccessNewsFeed: true,
       canCreateNewsPosts: false,
       legalEntityIds: [],

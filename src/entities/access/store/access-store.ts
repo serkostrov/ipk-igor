@@ -34,6 +34,7 @@ import {
 import {
   canEntity,
   canField,
+  canSettingsTab,
   canViewRecordForDataScope,
   canViewRecordForLegalEntitiesAllowingOwn,
   isAdminRole,
@@ -432,11 +433,25 @@ export async function initAccessConfig(authUserId?: string | null) {
   return initPromise;
 }
 
+const ROLES_MUTATION_DENIED = {
+  ok: false as const,
+  message: "Недостаточно прав для изменения ролей",
+};
+
+function assertCanMutateRoles(): RoleSaveResult | null {
+  if (!canSettingsTab(currentRole, "roles")) return ROLES_MUTATION_DENIED;
+  return null;
+}
+
 export function setRolesConfig(next: RolesConfig): Promise<RoleSaveResult> {
+  const denied = assertCanMutateRoles();
+  if (denied) return Promise.resolve(denied);
   return applyRoles(next, true);
 }
 
 export function upsertRole(role: Role): Promise<RoleSaveResult> {
+  const denied = assertCanMutateRoles();
+  if (denied) return Promise.resolve(denied);
   const exists = config.roles.some((item) => item.id === role.id);
   const roles = exists
     ? config.roles.map((item) => (item.id === role.id ? role : item))
@@ -446,6 +461,8 @@ export function upsertRole(role: Role): Promise<RoleSaveResult> {
 
 export function removeRole(roleId: string): Promise<RoleSaveResult> {
   if (roleId === ROLE_ADMIN_ID) return Promise.resolve({ ok: true });
+  const denied = assertCanMutateRoles();
+  if (denied) return Promise.resolve(denied);
   return applyRoles(
     { roles: config.roles.filter((role) => role.id !== roleId) },
     true,
@@ -453,6 +470,7 @@ export function removeRole(roleId: string): Promise<RoleSaveResult> {
 }
 
 export function cloneRole(roleId: string): Role | null {
+  if (assertCanMutateRoles()) return null;
   const source = config.roles.find((role) => role.id === roleId);
   if (!source) return null;
   const cloned: Role = {
@@ -480,6 +498,9 @@ export async function applyRolesImportPlan(input: {
   syncMode: RolesImportSyncMode;
   removedRoleIds?: readonly string[];
 }): Promise<ApplyRolesImportResult> {
+  if (assertCanMutateRoles()) {
+    throw new Error(ROLES_MUTATION_DENIED.message);
+  }
   const validPlans = input.plans.filter((plan) => !plan.hasErrors);
   const removedRoleIds =
     input.syncMode === "replace"

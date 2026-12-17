@@ -134,6 +134,7 @@ export {
   getEntityKanbanColumns,
   getEntityKanbanField,
   getEntityKanbanGroupFields,
+  getEntityKanbanSumFields,
   getEntityPathLabel,
   getEntityRecordKanbanColumnId,
   formatEntityListFieldValue,
@@ -151,6 +152,7 @@ export {
   normalizeEntityKanbanCardFieldIds,
   resolveEntityKanbanCardFields,
   resolveEntityKanbanFieldId,
+  resolveEntityKanbanSumFieldId,
   resolveEntityListFieldOptions,
   resolveEntityListFieldPresentation,
   resolveEntityListFieldSource,
@@ -171,6 +173,7 @@ export {
   groupEntityFields,
   isEntityFieldType,
   isEntityKanbanGroupField,
+  isEntityKanbanSumField,
   isEntitySummableFieldType,
   getEntityTabChecklistProgress,
   getEntityTabChecklistValueKey,
@@ -579,6 +582,7 @@ export {
 export { usePageRecordScope } from "./hooks/use-page-record-scope";
 export { useEnsureRecordsByIds } from "./hooks/use-ensure-records";
 export {
+  buildTimeEntryValues,
   canStartEntityTimer,
   findRunningTimer,
   getEntityTimeTracking,
@@ -906,6 +910,7 @@ export {
   setEntityKanbanCardFields,
   setEntityKanbanField,
   setEntityKanbanShowFilters,
+  setEntityKanbanSumField,
   setEntityCreatedAtSettings,
   setEntityTableMassSelection,
   setEntityTableParentField,
@@ -1013,3 +1018,50 @@ export {
   type TimelineGroupKind,
   type TimelineItem,
 } from "./model/timeline-group";
+
+export type {
+  ErAggregate,
+  ErByIdsOptions,
+  ErCellValue,
+  ErChangeEvent,
+  ErChangeScope,
+  ErEntityPermissions,
+  ErFieldAccess,
+  ErFilter,
+  ErFilterOp,
+  ErLabel,
+  ErLabels,
+  ErLinkedQuery,
+  ErLinkedResult,
+  ErOption,
+  ErOptionsQuery,
+  ErOptionsResult,
+  ErPageQuery,
+  ErPageResult,
+  ErRecordGetResult,
+  ErRecordView,
+  ErRecordsByIdsResult,
+  ErRelationFilter,
+  ErSort,
+  ErTotals,
+  ErViewerContext,
+} from "./model/er-types";
+export { erKeys, erQueryHash } from "./model/er-keys";
+export { erImpactEntityIds, erSourceEntityIds } from "./model/er-impact";
+export {
+  invalidateErEntityRecords,
+  invalidateErTable,
+  registerErInvalidationRule,
+  type ErInvalidationRule,
+} from "./model/er-invalidation";
+export {
+  RECORD_CHANGES_FLUSH_DEBOUNCE_MS,
+  createRecordChangesManager,
+  erScopeKey,
+  subscribeRecordChanges,
+  type RealtimeChannelLike,
+  type RealtimeClientLike,
+  type RecordChangesInvalidator,
+} from "./api/record-changes-manager";
+export { useRecordChanges } from "./hooks/use-record-changes";
+export { ER_COLD_START } from "./model/er-cold-start";

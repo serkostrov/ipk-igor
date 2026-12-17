@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { EntityFileViewer, type EntityFileViewerItem } from "@/entities/entity";
 import {
   formatFileSize,
   getMessengerFileUrl,
@@ -19,14 +20,36 @@ export function MessengerMessageAttachments({
   flush?: boolean;
   onOpenFile: (storagePath: string, fileName: string) => void;
 }) {
-  if (attachments.length === 0) return null;
+  const [viewerId, setViewerId] = useState<string | null>(null);
 
-  const images = attachments.filter((item) =>
-    isMessengerImageAttachment(item.mimeType, item.extension),
+  const images = useMemo(
+    () =>
+      attachments.filter((item) =>
+        isMessengerImageAttachment(item.mimeType, item.extension),
+      ),
+    [attachments],
   );
-  const files = attachments.filter(
-    (item) => !isMessengerImageAttachment(item.mimeType, item.extension),
+  const files = useMemo(
+    () =>
+      attachments.filter(
+        (item) => !isMessengerImageAttachment(item.mimeType, item.extension),
+      ),
+    [attachments],
   );
+
+  const viewerFiles = useMemo<EntityFileViewerItem[]>(
+    () =>
+      images.map((item) => ({
+        id: item.id,
+        name: item.fileName,
+        mimeType: item.mimeType,
+        size: item.sizeBytes,
+        resolveUrl: () => getMessengerFileUrl(item.storagePath),
+      })),
+    [images],
+  );
+
+  if (attachments.length === 0) return null;
 
   return (
     <div
@@ -50,6 +73,7 @@ export function MessengerMessageAttachments({
               key={item.storagePath}
               attachment={item}
               large={images.length === 1}
+              onOpen={() => setViewerId(item.id)}
               onFallbackDownload={() =>
                 onOpenFile(item.storagePath, item.fileName)
               }
@@ -81,6 +105,16 @@ export function MessengerMessageAttachments({
           ))}
         </div>
       ) : null}
+
+      <EntityFileViewer
+        open={viewerId != null}
+        onOpenChange={(open) => {
+          if (!open) setViewerId(null);
+        }}
+        files={viewerFiles}
+        activeId={viewerId}
+        onActiveIdChange={setViewerId}
+      />
     </div>
   );
 }
@@ -88,10 +122,12 @@ export function MessengerMessageAttachments({
 function MessengerImageAttachment({
   attachment,
   large,
+  onOpen,
   onFallbackDownload,
 }: {
   attachment: MessengerAttachment;
   large: boolean;
+  onOpen: () => void;
   onFallbackDownload: () => void;
 }) {
   const [url, setUrl] = useState<string | null>(null);
@@ -140,11 +176,10 @@ function MessengerImageAttachment({
   }
 
   return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
+    <button
+      type="button"
       title={attachment.fileName}
+      onClick={onOpen}
       className={cn(
         "block overflow-hidden bg-black/[0.03] outline-none ring-offset-background transition-opacity hover:opacity-95 focus-visible:ring-2 focus-visible:ring-ring",
         !large && "aspect-square",
@@ -162,6 +197,6 @@ function MessengerImageAttachment({
         )}
         onError={() => setFailed(true)}
       />
-    </a>
+    </button>
   );
 }
