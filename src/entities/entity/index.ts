@@ -1060,3 +1060,4 @@ export {
   type RecordChangesInvalidator,
 } from "./api/record-changes-manager";
 export { useRecordChanges } from "./hooks/use-record-changes";
+export { ER_COLD_START } from "./model/er-cold-start";
