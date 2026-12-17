@@ -610,18 +610,6 @@ export async function stopAutomationTaskTimeSession(
     seconds,
   };
 
-  // Mirror into host «Учёт времени» so the entity tab lists the same session.
-  try {
-    const { syncClosedAutomationTaskSessionToJournal } =
-      await import("../lib/sync-task-session-to-journal");
-    await syncClosedAutomationTaskSessionToJournal(closed);
-  } catch (error) {
-    console.error(
-      "[automation] mirror stopped session to journal failed",
-      error,
-    );
-  }
-
   return closed;
 }
 
@@ -656,17 +644,6 @@ export async function addAutomationTaskTimeSession(input: {
     endedAt: endedAt.toISOString(),
     seconds,
   };
-
-  try {
-    const { syncClosedAutomationTaskSessionToJournal } =
-      await import("../lib/sync-task-session-to-journal");
-    await syncClosedAutomationTaskSessionToJournal(closed);
-  } catch (error) {
-    console.error(
-      "[automation] mirror manual session to journal failed",
-      error,
-    );
-  }
 
   return closed;
 }

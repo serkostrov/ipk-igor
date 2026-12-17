@@ -357,11 +357,6 @@ export {
   type RunningAutomationTaskTimer,
 } from "./api/automation-tasks-api";
 export {
-  ensureAutomationSessionsMirroredForRecord,
-  journalEntryIdForAutomationSession,
-  syncClosedAutomationTaskSessionToJournal,
-} from "./lib/sync-task-session-to-journal";
-export {
   getRunningAutomationTimersVersion,
   notifyRunningAutomationTimersChanged,
   subscribeRunningAutomationTimers,
