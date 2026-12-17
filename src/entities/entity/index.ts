@@ -1014,3 +1014,33 @@ export {
   type TimelineGroupKind,
   type TimelineItem,
 } from "./model/timeline-group";
+
+export type {
+  ErAggregate,
+  ErByIdsOptions,
+  ErCellValue,
+  ErChangeEvent,
+  ErChangeScope,
+  ErEntityPermissions,
+  ErFieldAccess,
+  ErFilter,
+  ErFilterOp,
+  ErLabel,
+  ErLabels,
+  ErLinkedQuery,
+  ErLinkedResult,
+  ErOption,
+  ErOptionsQuery,
+  ErOptionsResult,
+  ErPageQuery,
+  ErPageResult,
+  ErRecordGetResult,
+  ErRecordView,
+  ErRecordsByIdsResult,
+  ErRelationFilter,
+  ErSort,
+  ErTotals,
+  ErViewerContext,
+} from "./model/er-types";
+export { erKeys, erQueryHash } from "./model/er-keys";
+export { erImpactEntityIds, erSourceEntityIds } from "./model/er-impact";
