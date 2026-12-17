@@ -495,10 +495,14 @@ export function canAccessHistory(role: Role | null | undefined): boolean {
   return role.permissions.canAccessHistory;
 }
 
-/** Уровень ДДС роли; null — роль не участвует в уровнях и видит всё. */
+/** Уровень ДДС роли; null — полный доступ (сисадмин или права без ограничений
+ *  по сущностям), уровневые ограничения не применяются. Роль без явного уровня
+ *  ограничена уровнем 1. */
 export function ddsLevel(role: Role | null | undefined): DdsLevel | null {
-  const level = role?.permissions.ddsLevel;
-  return isDdsLevel(level) ? level : null;
+  if (!role) return null;
+  if (isAdminRole(role) || role.permissions.entities === "*") return null;
+  const level = role.permissions.ddsLevel;
+  return isDdsLevel(level) ? level : 1;
 }
 
 export function canAccessAutomationTasks(

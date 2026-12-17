@@ -97,7 +97,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
 /** Select value of a role without a DDS level (an empty value is not allowed). */
 const DDS_LEVEL_NONE = "none";
 const DDS_LEVEL_OPTIONS: Array<{ value: string; label: string }> = [
-  { value: DDS_LEVEL_NONE, label: "Без уровня — видит всё" },
+  { value: DDS_LEVEL_NONE, label: "Без уровня — видит как уровень 1" },
   ...DDS_LEVELS.map((level) => ({
     value: String(level),
     label: DDS_LEVEL_LABELS[level],
@@ -1166,7 +1166,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
           </Select>
           <p className="text-[11px] text-muted-foreground">
             {ddsLevelValue === DDS_LEVEL_NONE
-              ? "Роль видит все версии операций, включая правки других уровней."
+              ? "Без явного уровня роль ограничена уровнем 1 — видит и правит операции 1-го уровня. Полный доступ (сисадмин, права без ограничений) уровней не учитывает."
               : "Свои операции роль правит на месте, операции нижнего уровня — исправлением; новые операции получают этот уровень."}
           </p>
         </div>
