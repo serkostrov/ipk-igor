@@ -1,6 +1,10 @@
+import { useEffect } from "react";
 import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { notifyError } from "@/shared/lib/notify";
 import { fetchDdsHiddenRecordIds } from "../api/registry-api";
+
+let reportedError: unknown;
 
 export type UseDdsHiddenRecordIdsInput = {
   /** The bound operations entity; re-reads when one of its records changes. */
@@ -30,7 +34,15 @@ export function useDdsHiddenRecordIds(
     });
     return ids.length > 0 ? new Set(ids) : null;
   }, [entity, enabled]);
-  if (query.status === "error") throw query.error;
+  // A failed read hides nothing (the generic views' access rules still hold)
+  // instead of falling out of React; every attempt is announced once.
+  useEffect(() => {
+    if (query.status !== "error" || reportedError === query.error) {
+      return;
+    }
+    reportedError = query.error;
+    notifyError("Не удалось загрузить скрытые операции журнала", query.error);
+  }, [query]);
 
   return query.status === "ready" ? query.value : null;
 }

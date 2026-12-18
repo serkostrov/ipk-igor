@@ -105,6 +105,21 @@ assertSame(
   [{}, {}, { level: 1 }, { level: 2 }],
   "outline levels match row depth",
 );
+
+// Round-trip through XLSX binary to verify Excel built-in numeric format (#,##0.00).
+const binary = XLSX.write(wb, {
+  type: "array",
+  bookType: "xlsx",
+}) as Uint8Array;
+const parsed = XLSX.read(binary, { type: "array", cellNF: true });
+const parsedSheet = parsed.Sheets["Отчёт ДДС"];
+for (const addr of ["B2", "C2", "B3", "C3"]) {
+  const cell = parsedSheet[addr] as XLSX.CellObject | undefined;
+  assertSame(cell?.t, "n", `${addr} is stored as Excel numeric type`);
+  assertSame(cell?.z, "#,##0.00", `${addr} uses Excel numeric format #,##0.00`);
+}
+assertSame(parsedSheet["B4"], undefined, "empty cell stays blank");
+
 assertSame(
   ddsReportExportFileName({
     scale: "month",

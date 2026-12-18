@@ -108,6 +108,7 @@ function normalizeCatalogs(
       id: article.id,
       name: article.name,
       isTransfer: article.isTransfer === true,
+      parentId: article.parentId ?? null,
       parentName: article.parentName ?? null,
     })),
     legalEntities: catalogs?.legalEntities ?? [],
@@ -565,6 +566,7 @@ export async function fetchDdsArticleOptions(
     id: option.id ?? "",
     name: option.name ?? "Без названия",
     isTransfer: option.isTransfer === true,
+    parentId: option.parentId ?? null,
     parentName: option.parentName ?? null,
   }));
 }

@@ -253,6 +253,8 @@ export type DdsPickerWalletOption = DdsRegistryWalletOption & {
 export type DdsRegistryArticleOption = DdsRegistryOption & {
   /** Article of the kind «Перевод между счетами». */
   isTransfer: boolean;
+  /** Parent article record id (null for a root article). */
+  parentId: string | null;
   /** Name of the parent article (null for a root article). */
   parentName: string | null;
 };
