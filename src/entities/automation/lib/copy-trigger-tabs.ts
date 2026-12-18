@@ -68,9 +68,11 @@ async function cloneRecordEntries(options: {
 }): Promise<EntityTabRecordEntry[]> {
   const { entries, targetEntityId, targetRecordId, targetTabId } = options;
   const next: EntityTabRecordEntry[] = [];
+  const idMap = new Map<string, string>();
 
   for (const entry of entries) {
     const noteId = crypto.randomUUID();
+    idMap.set(entry.id, noteId);
     const attachments: EntityTabRecordAttachment[] = [];
     for (const file of entry.attachments) {
       const attachmentId = crypto.randomUUID();
@@ -106,7 +108,13 @@ async function cloneRecordEntries(options: {
     });
   }
 
-  return next;
+  return next.map((entry, index) => {
+    const sourceReplyToId = entries[index]?.replyToId ?? null;
+    return {
+      ...entry,
+      replyToId: sourceReplyToId ? (idMap.get(sourceReplyToId) ?? null) : null,
+    };
+  });
 }
 
 async function cloneFileEntries(options: {

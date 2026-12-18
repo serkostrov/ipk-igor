@@ -1,9 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ExternalLink,
   Link2,
   Paperclip,
   Pencil,
+  Reply,
   Trash2,
   X,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { getPersonInitials } from "@/shared/lib/person";
 import {
   isEmptyRichText,
+  richTextToPlainText,
   serializeRichTextValue,
 } from "@/shared/lib/rich-text";
 import {
@@ -75,6 +77,20 @@ function noteHasContent(payload: NoteDraftPayload) {
     payload.attachments.length > 0 ||
     payload.links.length > 0
   );
+}
+
+function noteDomId(tabId: string, entryId: string) {
+  return `record-note-${tabId}-${entryId}`;
+}
+
+function notePreviewText(entry: EntityTabRecordEntry): string {
+  const plain = richTextToPlainText(entry.text).trim();
+  if (plain) return plain;
+  const fileName = entry.attachments[0]?.name?.trim();
+  if (fileName) return fileName;
+  const link = entry.links[0];
+  if (link) return link.title?.trim() || link.url;
+  return "Комментарий";
 }
 
 async function uploadPendingFiles(options: {
@@ -367,6 +383,49 @@ function NoteAttachmentsBar({
   );
 }
 
+function NoteReplyQuote({
+  authorLabel,
+  preview,
+  onOpen,
+}: {
+  authorLabel: string;
+  preview: string;
+  onOpen?: () => void;
+}) {
+  const content = (
+    <>
+      <span className="w-0.5 shrink-0 rounded-full bg-primary" aria-hidden />
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[11px] font-semibold leading-tight text-primary">
+          {authorLabel}
+        </span>
+        <span className="mt-0.5 block truncate text-[11px] leading-tight text-muted-foreground">
+          {preview}
+        </span>
+      </span>
+    </>
+  );
+
+  if (!onOpen) {
+    return (
+      <div className="mb-2 flex min-w-0 items-stretch gap-1.5 rounded-md bg-background/70 px-1.5 py-1">
+        {content}
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className="mb-2 flex w-full min-w-0 items-stretch gap-1.5 rounded-md bg-background/70 px-1.5 py-1 text-left transition-colors hover:bg-background"
+      onClick={onOpen}
+      aria-label={`Перейти к комментарию: ${authorLabel}`}
+    >
+      {content}
+    </button>
+  );
+}
+
 function NoteItem({
   entry,
   authorName,
@@ -375,6 +434,10 @@ function NoteItem({
   recordId,
   tabId,
   canManage,
+  highlighted,
+  replyQuote,
+  onReply,
+  onOpenReply,
   onSave,
   onRemove,
 }: {
@@ -386,6 +449,14 @@ function NoteItem({
   tabId: string;
   /** Author (or moderator) may edit / delete this note. */
   canManage: boolean;
+  highlighted: boolean;
+  replyQuote: {
+    authorLabel: string;
+    preview: string;
+    available: boolean;
+  } | null;
+  onReply: () => void;
+  onOpenReply: () => void;
   onSave: (payload: NoteDraftPayload) => Promise<void>;
   onRemove: () => Promise<void>;
 }) {
@@ -475,7 +546,15 @@ function NoteItem({
   }
 
   return (
-    <li className="group/note rounded-xl border border-border/70 bg-muted/20 px-3.5 py-3">
+    <li
+      id={noteDomId(tabId, entry.id)}
+      className={cn(
+        "group/note scroll-mt-4 rounded-xl border px-3.5 py-3 transition-[background-color,box-shadow,border-color] duration-500",
+        highlighted
+          ? "border-primary/40 bg-primary/8 shadow-[0_0_0_1px_color-mix(in_oklab,var(--primary)_22%,transparent)]"
+          : "border-border/70 bg-muted/20",
+      )}
+    >
       <div className="flex items-start gap-2.5">
         <span
           aria-hidden
@@ -494,38 +573,53 @@ function NoteItem({
                 {entry.editedAt ? " · изменено" : ""}
               </span>
             </p>
-            {editing || !canManage ? null : (
+            {editing ? null : (
               <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover/note:opacity-100 focus-within:opacity-100">
                 <Button
                   type="button"
                   variant="ghost"
                   size="icon-xs"
                   className="text-muted-foreground"
-                  aria-label="Изменить запись"
-                  onClick={() => {
-                    setText(entry.text);
-                    setMentions(entry.mentions ?? []);
-                    setAttachments(entry.attachments);
-                    setLinks(entry.links);
-                    setPending([]);
-                    setRemovedPaths([]);
-                    setError(null);
-                    setEditing(true);
-                  }}
+                  aria-label="Ответить"
+                  title="Ответить"
+                  onClick={onReply}
                 >
-                  <Pencil className="size-3.5" />
+                  <Reply className="size-3.5" />
                 </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-xs"
-                  className="text-muted-foreground hover:text-destructive"
-                  aria-label="Удалить запись"
-                  disabled={busy}
-                  onClick={() => void remove()}
-                >
-                  <Trash2 className="size-3.5" />
-                </Button>
+                {canManage ? (
+                  <>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="text-muted-foreground"
+                      aria-label="Изменить запись"
+                      onClick={() => {
+                        setText(entry.text);
+                        setMentions(entry.mentions ?? []);
+                        setAttachments(entry.attachments);
+                        setLinks(entry.links);
+                        setPending([]);
+                        setRemovedPaths([]);
+                        setError(null);
+                        setEditing(true);
+                      }}
+                    >
+                      <Pencil className="size-3.5" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      className="text-muted-foreground hover:text-destructive"
+                      aria-label="Удалить запись"
+                      disabled={busy}
+                      onClick={() => void remove()}
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  </>
+                ) : null}
               </div>
             )}
           </div>
@@ -633,6 +727,13 @@ function NoteItem({
             </div>
           ) : (
             <div className="mt-0.5 flex flex-col gap-2">
+              {replyQuote ? (
+                <NoteReplyQuote
+                  authorLabel={replyQuote.authorLabel}
+                  preview={replyQuote.preview}
+                  onOpen={replyQuote.available ? onOpenReply : undefined}
+                />
+              ) : null}
               {entry.text ? (
                 <RecordMentionText
                   text={entry.text}
@@ -683,9 +784,15 @@ export function RecordNotesEditor({
   const currentUserRecordId = useCurrentUserRecordId();
   const valueKey = getEntityTabRecordsValueKey(tab.id);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const highlightTimeoutRef = useRef<number | null>(null);
   const entries = useMemo(
     () => parseEntityTabRecordEntries(record.values[valueKey]),
     [record.values, valueKey],
+  );
+  const entriesById = useMemo(
+    () => new Map(entries.map((entry) => [entry.id, entry])),
+    [entries],
   );
   const shown = limit != null ? entries.slice(0, limit) : entries;
   const rest = limit != null ? Math.max(0, entries.length - shown.length) : 0;
@@ -695,16 +802,63 @@ export function RecordNotesEditor({
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [replyToId, setReplyToId] = useState<string | null>(null);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const replyTarget = replyToId ? (entriesById.get(replyToId) ?? null) : null;
   const canSave =
     !busy &&
     (!isEmptyRichText(draft) || links.length > 0 || pending.length > 0);
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimeoutRef.current != null) {
+        window.clearTimeout(highlightTimeoutRef.current);
+      }
+    };
+  }, []);
 
   function resetComposer() {
     setDraft("");
     setLinks([]);
     setPending([]);
+    setReplyToId(null);
     // Remount TipTap — controlled clear alone can leave lists/nodes on screen.
     setComposerKey((key) => key + 1);
+  }
+
+  function replyAuthorLabel(entry: EntityTabRecordEntry) {
+    if (entry.authorId && entry.authorId === currentUserRecordId) return "Вы";
+    return getSystemUserName(entities, entry.authorId) ?? "Без автора";
+  }
+
+  function focusComposer() {
+    window.requestAnimationFrame(() => {
+      const root = composerRef.current;
+      if (!root) return;
+      root.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      root
+        .querySelector<HTMLElement>("[contenteditable='true']")
+        ?.focus({ preventScroll: true });
+    });
+  }
+
+  function startReply(entry: EntityTabRecordEntry) {
+    setReplyToId(entry.id);
+    focusComposer();
+  }
+
+  function scrollToNote(entryId: string) {
+    const node = document.getElementById(noteDomId(tab.id, entryId));
+    if (!node) return;
+    node.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedId(entryId);
+    if (highlightTimeoutRef.current != null) {
+      window.clearTimeout(highlightTimeoutRef.current);
+    }
+    highlightTimeoutRef.current = window.setTimeout(() => {
+      setHighlightedId(null);
+      highlightTimeoutRef.current = null;
+    }, 1600);
   }
 
   async function persist(
@@ -756,6 +910,8 @@ export function RecordNotesEditor({
     const text = serializeRichTextValue(draft);
     const draftLinks = links;
     const draftPending = pending;
+    const pendingReplyToId =
+      replyToId && entriesById.has(replyToId) ? replyToId : null;
     if (!text && draftLinks.length === 0 && draftPending.length === 0) return;
     const noteId = crypto.randomUUID();
     // Clear immediately so the field never keeps the sent text while saving.
@@ -778,6 +934,7 @@ export function RecordNotesEditor({
         editedAt: null,
         attachments,
         links: draftLinks,
+        replyToId: pendingReplyToId,
       };
       await updateEntityRecord(entity.id, record.id, {
         ...record.values,
@@ -797,6 +954,7 @@ export function RecordNotesEditor({
       setDraft(text);
       setLinks(draftLinks);
       setPending(draftPending);
+      setReplyToId(pendingReplyToId);
       setComposerKey((key) => key + 1);
       setError(
         err instanceof Error ? err.message : "Не удалось сохранить запись",
@@ -835,6 +993,7 @@ export function RecordNotesEditor({
     if (target) {
       void deleteAttachmentObjects(target.attachments);
     }
+    if (replyToId === entryId) setReplyToId(null);
     await persist(entries.filter((entry) => entry.id !== entryId));
   }
 
@@ -844,20 +1003,43 @@ export function RecordNotesEditor({
         <p className="text-sm text-muted-foreground">Записей пока нет.</p>
       ) : (
         <ul className="flex flex-col gap-2">
-          {shown.map((entry) => (
-            <NoteItem
-              key={entry.id}
-              entry={entry}
-              entities={entities}
-              entityId={entity.id}
-              recordId={record.id}
-              tabId={tab.id}
-              authorName={getSystemUserName(entities, entry.authorId)}
-              canManage={canManageEntry(entry)}
-              onSave={(payload) => handleEdit(entry.id, payload)}
-              onRemove={() => handleRemove(entry.id)}
-            />
-          ))}
+          {shown.map((entry) => {
+            const replyParent = entry.replyToId
+              ? (entriesById.get(entry.replyToId) ?? null)
+              : null;
+            return (
+              <NoteItem
+                key={entry.id}
+                entry={entry}
+                entities={entities}
+                entityId={entity.id}
+                recordId={record.id}
+                tabId={tab.id}
+                authorName={getSystemUserName(entities, entry.authorId)}
+                canManage={canManageEntry(entry)}
+                highlighted={highlightedId === entry.id}
+                replyQuote={
+                  entry.replyToId
+                    ? {
+                        authorLabel: replyParent
+                          ? replyAuthorLabel(replyParent)
+                          : "Комментарий",
+                        preview: replyParent
+                          ? notePreviewText(replyParent)
+                          : "Недоступно",
+                        available: replyParent != null,
+                      }
+                    : null
+                }
+                onReply={() => startReply(entry)}
+                onOpenReply={() => {
+                  if (entry.replyToId) scrollToNote(entry.replyToId);
+                }}
+                onSave={(payload) => handleEdit(entry.id, payload)}
+                onRemove={() => handleRemove(entry.id)}
+              />
+            );
+          })}
           {rest > 0 ? (
             <li className="text-center text-[11px] text-muted-foreground">
               и ещё {rest}
@@ -867,22 +1049,59 @@ export function RecordNotesEditor({
       )}
 
       <div
+        ref={composerRef}
         className={cn(
           "flex flex-col gap-2.5",
           !compact && "border-t border-border/70 pt-4",
           compact && "rounded-lg border border-border/70 bg-background p-3",
         )}
       >
+        {replyTarget ? (
+          <div className="flex items-center gap-2 rounded-md bg-muted/60 px-2 py-1.5 text-xs">
+            <Reply className="size-3.5 shrink-0 text-primary" />
+            <button
+              type="button"
+              className="min-w-0 flex-1 text-left"
+              onClick={() => scrollToNote(replyTarget.id)}
+            >
+              <p className="font-medium text-primary">
+                Ответ · {replyAuthorLabel(replyTarget)}
+              </p>
+              <p className="truncate text-foreground">
+                {notePreviewText(replyTarget)}
+              </p>
+            </button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="size-6"
+              onClick={() => setReplyToId(null)}
+              aria-label="Отменить ответ"
+            >
+              <X className="size-3.5" />
+            </Button>
+          </div>
+        ) : null}
         <RecordMentionTextarea
           key={composerKey}
           value={draft}
           entities={entities}
-          placeholder="Добавить запись… @имя · файлы · ссылки"
+          placeholder={
+            replyTarget
+              ? "Написать ответ… @имя · файлы · ссылки"
+              : "Добавить запись… @имя · файлы · ссылки"
+          }
           editorClassName={compact ? "min-h-20" : "min-h-24"}
           hint={null}
           disabled={busy}
           onChange={setDraft}
           onKeyDown={(event) => {
+            if (event.key === "Escape" && replyToId) {
+              event.preventDefault();
+              setReplyToId(null);
+              return;
+            }
             if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
               event.preventDefault();
               void handleSave();
