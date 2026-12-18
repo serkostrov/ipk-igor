@@ -1,5 +1,6 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { notifyError } from "@/shared/lib/notify";
 import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
 import { fetchDdsRegistryPage } from "../api/registry-api";
 import {
@@ -36,10 +37,14 @@ export type UseDdsRegistryResult = {
   hasOperations: boolean;
   loading: boolean;
   displayedDateSort: DdsRegistryDateSort | null;
+  /** The failed read of the current page; null when it is fine. */
+  error: unknown;
   reload: () => void;
 };
 
 const ZERO_TOTALS: DdsRegistryTotals = { income: 0, expense: 0, net: 0 };
+
+let reportedError: unknown;
 
 /**
  * One page of the DDS register, keyed on the filter + page so paging and
@@ -67,7 +72,18 @@ export function useDdsRegistry(
     );
     return { ...result, dateSort };
   }, [filter, page, pageSize, entity, dateSort, reloadTick]);
-  if (query.status === "error") throw query.error;
+
+  // A failed read stays on the page as an alert instead of falling out of
+  // React (there is no error boundary above the view). Every attempt is
+  // announced once — the «Подробнее» holds the technical error.
+  useEffect(() => {
+    if (query.status !== "error" || reportedError === query.error) {
+      return;
+    }
+    reportedError = query.error;
+    notifyError("Не удалось загрузить журнал ДДС", query.error);
+  }, [query]);
+  const error = query.status === "error" ? query.error : null;
 
   const ready = query.status === "ready" ? query.value : null;
 
@@ -82,6 +98,7 @@ export function useDdsRegistry(
     hasOperations: ready?.hasOperations ?? false,
     loading: query.status !== "ready",
     displayedDateSort: ready?.dateSort ?? null,
+    error,
     reload,
   };
 }

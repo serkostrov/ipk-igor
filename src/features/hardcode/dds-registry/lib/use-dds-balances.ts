@@ -1,4 +1,6 @@
+import { useEffect } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { notifyError } from "@/shared/lib/notify";
 import { fromDayNumber } from "@/shared/lib/business-days";
 import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
 import {
@@ -29,6 +31,9 @@ export type UseDdsWalletBalancesInput = {
   dateTo: string | null;
 };
 
+let reportedBalancesError: unknown;
+let reportedTimelineError: unknown;
+
 /**
  * Wallet balances for the register's period. Only the wallet and legal-entity
  * filters narrow the panel, so the other register filters never re-read it.
@@ -56,7 +61,15 @@ export function useDdsWalletBalances(input: UseDdsWalletBalancesInput): {
       dateTo,
     );
   }, [entity, walletKey, legalKey, dateFrom, dateTo]);
-  if (query.status === "error") throw query.error;
+  // A failed read keeps the previous balances (or an empty panel) instead of
+  // falling out of React; every attempt is announced once.
+  useEffect(() => {
+    if (query.status !== "error" || reportedBalancesError === query.error) {
+      return;
+    }
+    reportedBalancesError = query.error;
+    notifyError("Не удалось загрузить остатки кошельков", query.error);
+  }, [query]);
 
   return query.status === "ready"
     ? { balances: query.value, loading: false }
@@ -113,7 +126,15 @@ export function useDdsWalletTimelineBalances(
       periodColumns.map((column) => column.key),
     );
   }, [entity, columnSpec, enabled]);
-  if (query.status === "error") throw query.error;
+  // Same as the wallet balances above: a failed read keeps the previous
+  // strips on screen and is announced once.
+  useEffect(() => {
+    if (query.status !== "error" || reportedTimelineError === query.error) {
+      return;
+    }
+    reportedTimelineError = query.error;
+    notifyError("Не удалось загрузить балансы периодов", query.error);
+  }, [query]);
 
   return query.status === "ready"
     ? { balances: query.value, loading: false }
