@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, Search } from "lucide-react";
+import { Check, ChevronDown, Minus, Search } from "lucide-react";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
@@ -17,11 +17,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui/select";
+import {
+  buildHierarchicalFilterItems,
+  getHierarchicalCheckState,
+  toggleHierarchicalOption,
+} from "./dds-filter-tree";
 
 /** The «Все» choice of a DDS filter. */
 export const DDS_FILTER_ALL = "__all";
 
-export type DdsFilterOption = { id: string; name: string };
+export type DdsFilterOption = {
+  id: string;
+  name: string;
+  parentId?: string | null;
+};
 
 /** Compact «все» select of the DDS views with a reset cross of its own. */
 export function DdsFilterSelect({
@@ -120,19 +129,20 @@ export function DdsMultiFilterSelect({
   }, [values.length, selectedNames, allLabel]);
 
   const searchable = options.length > 8;
-  const visibleOptions = useMemo(() => {
-    const trimmed = query.trim().toLowerCase();
-    if (!trimmed) return options;
-    return options.filter((option) =>
-      option.name.toLowerCase().includes(trimmed),
-    );
-  }, [options, query]);
+  const { items: visibleItems, isHierarchical } = useMemo(
+    () => buildHierarchicalFilterItems(options, query),
+    [options, query],
+  );
 
   const allVisibleSelected =
-    visibleOptions.length > 0 &&
-    visibleOptions.every((option) => selectedSet.has(option.id));
+    visibleItems.length > 0 &&
+    visibleItems.every((item) => selectedSet.has(item.option.id));
 
   function toggleOption(id: string) {
+    if (isHierarchical) {
+      onChange(toggleHierarchicalOption(options, values, id));
+      return;
+    }
     if (selectedSet.has(id)) {
       onChange(values.filter((item) => item !== id));
     } else {
@@ -142,7 +152,7 @@ export function DdsMultiFilterSelect({
 
   function selectAllVisible() {
     const merged = new Set(values);
-    for (const option of visibleOptions) merged.add(option.id);
+    for (const item of visibleItems) merged.add(item.option.id);
     onChange([...merged]);
   }
 
@@ -190,7 +200,10 @@ export function DdsMultiFilterSelect({
         <PopoverContent
           align="start"
           sideOffset={6}
-          className="w-[240px] gap-2 p-2"
+          className={cn(
+            "gap-2 p-2",
+            isHierarchical ? "w-[280px]" : "w-[240px]",
+          )}
         >
           {searchable ? (
             <div className="relative">
@@ -212,7 +225,7 @@ export function DdsMultiFilterSelect({
             <button
               type="button"
               className="font-medium text-primary transition-colors hover:text-primary/80 disabled:pointer-events-none disabled:opacity-40"
-              disabled={visibleOptions.length === 0 || allVisibleSelected}
+              disabled={visibleItems.length === 0 || allVisibleSelected}
               onClick={selectAllVisible}
             >
               Выбрать все
@@ -228,35 +241,49 @@ export function DdsMultiFilterSelect({
           </div>
 
           <div className="flex max-h-60 flex-col gap-0.5 overflow-y-auto pr-0.5">
-            {visibleOptions.length === 0 ? (
+            {visibleItems.length === 0 ? (
               <p className="px-2 py-2 text-center text-xs text-muted-foreground">
                 Ничего не найдено
               </p>
             ) : (
-              visibleOptions.map((option) => {
-                const checked = selectedSet.has(option.id);
+              visibleItems.map((item) => {
+                const { option, depth, descendantIds } = item;
+                const checkState = isHierarchical
+                  ? getHierarchicalCheckState(item, selectedSet)
+                  : selectedSet.has(option.id)
+                    ? "checked"
+                    : "unchecked";
+                const isActive = checkState !== "unchecked";
                 return (
                   <button
                     key={option.id}
                     type="button"
                     role="option"
-                    aria-selected={checked}
+                    aria-selected={isActive}
+                    title={option.name}
                     onClick={() => toggleOption(option.id)}
+                    style={
+                      depth > 0 ? { paddingLeft: 8 + depth * 14 } : undefined
+                    }
                     className={cn(
                       "flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-xs transition-colors hover:bg-accent hover:text-accent-foreground",
-                      checked && "font-medium",
+                      (isActive || descendantIds.length > 0) && "font-medium",
                     )}
                   >
                     <span
                       className={cn(
                         "flex size-3.5 shrink-0 items-center justify-center rounded-[3px] border",
-                        checked
+                        isActive
                           ? "border-primary bg-primary text-primary-foreground"
                           : "border-muted-foreground/40 bg-background",
                       )}
                       aria-hidden
                     >
-                      {checked ? <Check className="size-2.5" /> : null}
+                      {checkState === "checked" ? (
+                        <Check className="size-2.5" />
+                      ) : checkState === "indeterminate" ? (
+                        <Minus className="size-2.5" />
+                      ) : null}
                     </span>
                     <span className="min-w-0 flex-1 truncate">
                       {option.name}
