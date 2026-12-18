@@ -16,6 +16,7 @@ import {
   Download,
   Eye,
   Pencil,
+  RefreshCw,
   Search,
   Split,
   Trash2,
@@ -39,6 +40,7 @@ import {
 } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
+import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
@@ -353,7 +355,8 @@ export function DdsRegisterView({
   const canUpdate = canEntity(role, entity.id, "update");
   const canDelete = canEntity(role, entity.id, "delete");
   const settingsQuery = useAsyncValue(loadDdsSettings, []);
-  if (settingsQuery.status === "error") throw settingsQuery.error;
+  // A failed settings read degrades to the unbound state (like the report),
+  // it never falls out of React.
   const settings =
     settingsQuery.status === "ready" ? settingsQuery.value : null;
   const operationFields = useMemo(
@@ -1069,32 +1072,53 @@ export function DdsRegisterView({
         </>
       )}
 
-      {/* One scroll for both directions, with the column headers kept on top. */}
-      <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs [scrollbar-gutter:stable]">
-        <DdsRegisterTable
-          entity={entity}
-          lines={lines}
-          columns={columns}
-          visibleColumnKeys={visibleColumnKeys}
-          dateSort={registry.displayedDateSort}
-          onToggleDateSort={toggleDateSort}
-          sorting={sortPending}
-          loading={registry.loading}
-          expanded={expanded}
-          onToggle={toggleLine}
-          selectedKey={selectedKey}
-          onSelect={setSelectedKey}
-          onMoveLine={
-            canUpdate && reorderMode && !sortPending
-              ? (input) => void handleMoveLine(input)
-              : undefined
-          }
-          prevRecordId={registry.prevRecordId}
-          nextRecordId={registry.nextRecordId}
-          moving={moving}
-          rowActions={rowActions}
-        />
-      </div>
+      {/* A failed read stays as an alert with a retry — the page itself keeps
+          working, like in the DDS report. */}
+      {registry.error != null ? (
+        <div className="flex min-h-0 flex-1 flex-col justify-center overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+          <div className="flex flex-col items-center gap-3 p-6">
+            <Alert title="Не удалось загрузить журнал ДДС.">
+              Попробуйте ещё раз — если ошибка повторяется, загляните в
+              «Подробнее» в уведомлении.
+            </Alert>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={registry.reload}
+            >
+              <RefreshCw className="size-3.5" />
+              Повторить
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs [scrollbar-gutter:stable]">
+          <DdsRegisterTable
+            entity={entity}
+            lines={lines}
+            columns={columns}
+            visibleColumnKeys={visibleColumnKeys}
+            dateSort={registry.displayedDateSort}
+            onToggleDateSort={toggleDateSort}
+            sorting={sortPending}
+            loading={registry.loading}
+            expanded={expanded}
+            onToggle={toggleLine}
+            selectedKey={selectedKey}
+            onSelect={setSelectedKey}
+            onMoveLine={
+              canUpdate && reorderMode && !sortPending
+                ? (input) => void handleMoveLine(input)
+                : undefined
+            }
+            prevRecordId={registry.prevRecordId}
+            nextRecordId={registry.nextRecordId}
+            moving={moving}
+            rowActions={rowActions}
+          />
+        </div>
+      )}
 
       <ConfirmDialog
         open={pendingDelete !== null}
