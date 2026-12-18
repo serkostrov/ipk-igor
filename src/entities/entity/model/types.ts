@@ -1153,6 +1153,8 @@ export type EntityTabRecordEntry = {
   attachments: EntityTabRecordAttachment[];
   links: EntityTabRecordLink[];
   mentions?: EntityTabRecordMention[];
+  /** Id of the note this entry replies to; `null` for a top-level comment. */
+  replyToId?: string | null;
 };
 
 /** Folder/file entries on a `kind: "files"` tab (metadata on the parent record). */
@@ -1360,6 +1362,10 @@ export function parseEntityTabRecordEntries(
         const mentions = Array.isArray(record.mentions)
           ? parseEntityTabRecordMentions(record.mentions, rawText)
           : undefined;
+        const replyToId =
+          typeof record.replyToId === "string" && record.replyToId.trim()
+            ? record.replyToId.trim()
+            : null;
         return {
           id,
           text,
@@ -1369,6 +1375,7 @@ export function parseEntityTabRecordEntries(
           attachments,
           links,
           mentions,
+          replyToId,
         };
       })
       .filter((item): item is EntityTabRecordEntry => item != null);
@@ -1427,6 +1434,7 @@ export function serializeEntityTabRecordEntries(
       if (entry.attachments.length > 0) next.attachments = entry.attachments;
       if (entry.links.length > 0) next.links = entry.links;
       if (entry.mentions?.length) next.mentions = entry.mentions;
+      if (entry.replyToId) next.replyToId = entry.replyToId;
       return next;
     }),
   );
