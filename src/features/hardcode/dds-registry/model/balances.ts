@@ -149,10 +149,15 @@ function buildWalletRows(wallet: DdsWalletBalance): {
   }
   // Wallet turnover (income/expense): the wallet's own operations, each once
   // by its side — the server counts them in `totals` when it has the field;
-  // older servers keep the own-cash part sum. Opening/closing always stay the
-  // physical own-cash balances (р/с + депозит).
+  // older servers keep the own-cash part sum. Opening stays the own-cash
+  // balance (р/с + депозит); closing follows the row's own arithmetic
+  // (начало + приход − расход), so the wallet row reads as a coherent
+  // statement — with deposit or credit parts the physical own-cash closing
+  // would not match the row's turnover figures.
   const ownCash = ownCashFromPartMap(byPart);
   const totals = wallet.totals;
+  const income = totals ? totals.income : ownCash.income;
+  const expense = totals ? totals.expense : ownCash.expense;
   return {
     row: {
       key: wallet.id,
@@ -162,9 +167,9 @@ function buildWalletRows(wallet: DdsWalletBalance): {
       count: 0,
       cashFlow: {
         opening: ownCash.opening,
-        income: totals ? totals.income : ownCash.income,
-        expense: totals ? totals.expense : ownCash.expense,
-        closing: ownCash.closing,
+        income,
+        expense,
+        closing: (ownCash.opening ?? 0) + income - expense,
       },
     },
     partRows,
