@@ -514,7 +514,11 @@ export {
   isViewerProjectTaskSetter,
   viewerMayEditProjectTaskRecord,
 } from "./model/project-task-edit-policy";
-export { isOwnTabRecordsOnlyPatch } from "./model/tab-records-mutation";
+export {
+  entityTabRecordsPatch,
+  isOwnTabRecordsOnlyPatch,
+} from "./model/tab-records-mutation";
+export { persistEntityTabRecordEntries } from "./lib/persist-tab-records";
 export {
   findParentVisibilityLinks,
   listChildLinkFieldsToParent,

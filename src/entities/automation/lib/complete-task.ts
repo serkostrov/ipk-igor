@@ -10,7 +10,6 @@ import {
   getEntityConfig,
   getEntityFieldDisplayName,
   resolveEntityFieldLabel,
-  getEntityTabRecordsValueKey,
   getEntityValueContext,
   isDeptCalculationsEntity,
   isEntityComputedFieldType,
@@ -18,9 +17,8 @@ import {
   isEntityRelationGroupsFilled,
   notifyRecordMentions,
   parseEntityListValueIds,
-  parseEntityTabRecordEntries,
+  persistEntityTabRecordEntries,
   resolveEntityListFieldOptions,
-  serializeEntityTabRecordEntries,
   setEntityRecordValuesLocal,
   isTaskFormWriteActive,
   runAsTaskFormWrite,
@@ -115,8 +113,6 @@ async function appendOutcomeFieldComments(
   }
   if (lines.length === 0) return;
 
-  const valueKey = getEntityTabRecordsValueKey(notesTab.id);
-  const existing = parseEntityTabRecordEntries(record.values[valueKey]);
   const entry: EntityTabRecordEntry = {
     id: crypto.randomUUID(),
     text: lines.join("\n"),
@@ -126,9 +122,15 @@ async function appendOutcomeFieldComments(
     attachments: [],
     links: [],
   };
-  await updateEntityRecord(entity.id, record.id, {
-    ...record.values,
-    [valueKey]: serializeEntityTabRecordEntries([entry, ...existing]),
+  await persistEntityTabRecordEntries({
+    entity,
+    recordId: record.id,
+    tabId: notesTab.id,
+    fallbackValues: record.values,
+    mutate: (current) => [
+      entry,
+      ...current.filter((item) => item.id !== entry.id),
+    ],
   });
   await notifyRecordMentions({
     entities: getEntityConfig().entities,
@@ -223,10 +225,6 @@ async function appendRelatedOutcomeFieldComments(
     if (bucket.lines.length === 0) continue;
     const notesTab = bucket.entity.tabs.find(isEntityRecordsTab);
     if (!notesTab) continue;
-    const valueKey = getEntityTabRecordsValueKey(notesTab.id);
-    const existing = parseEntityTabRecordEntries(
-      bucket.record.values[valueKey],
-    );
     const entry: EntityTabRecordEntry = {
       id: crypto.randomUUID(),
       text: bucket.lines.join("\n"),
@@ -236,9 +234,15 @@ async function appendRelatedOutcomeFieldComments(
       attachments: [],
       links: [],
     };
-    await updateEntityRecord(bucket.entity.id, bucket.record.id, {
-      ...bucket.record.values,
-      [valueKey]: serializeEntityTabRecordEntries([entry, ...existing]),
+    await persistEntityTabRecordEntries({
+      entity: bucket.entity,
+      recordId: bucket.record.id,
+      tabId: notesTab.id,
+      fallbackValues: bucket.record.values,
+      mutate: (current) => [
+        entry,
+        ...current.filter((item) => item.id !== entry.id),
+      ],
     });
     await notifyRecordMentions({
       entities: getEntityConfig().entities,
