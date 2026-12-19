@@ -13,6 +13,7 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { cn } from "@/shared/lib/cn";
+import { getErrorMessage } from "@/shared/lib/error-message";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { getPersonInitials } from "@/shared/lib/person";
 import {
@@ -32,7 +33,6 @@ import {
   formatEntityFileSize,
   getEntityTabRecordsValueKey,
   parseEntityTabRecordEntries,
-  serializeEntityTabRecordEntries,
   type Entity,
   type EntityRecord,
   type EntityTab,
@@ -41,8 +41,8 @@ import {
   type EntityTabRecordLink,
   type EntityTabRecordMention,
 } from "../model/types";
+import { persistEntityTabRecordEntries } from "../lib/persist-tab-records";
 import { useCurrentUserRecordId, useEntityConfig } from "../hooks/use-entity";
-import { updateEntityRecord } from "../store/entity-store";
 import { EntityFileThumb } from "./EntityFileThumb";
 import { EntityFileViewer } from "./EntityFileViewer";
 import { RecordMentionText } from "./RecordMentionText";
@@ -514,9 +514,7 @@ function NoteItem({
       setRemovedPaths([]);
       setEditing(false);
     } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Не удалось сохранить запись",
-      );
+      setError(getErrorMessage(err, "Не удалось сохранить запись"));
     } finally {
       setBusy(false);
     }
@@ -529,9 +527,7 @@ function NoteItem({
     try {
       await onRemove();
     } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Не удалось удалить запись",
-      );
+      setError(getErrorMessage(err, "Не удалось удалить запись"));
     } finally {
       setBusy(false);
     }
@@ -862,7 +858,7 @@ export function RecordNotesEditor({
   }
 
   async function persist(
-    next: EntityTabRecordEntry[],
+    mutate: (current: EntityTabRecordEntry[]) => EntityTabRecordEntry[],
     mention?: {
       text: string;
       previousText?: string;
@@ -873,9 +869,12 @@ export function RecordNotesEditor({
     setBusy(true);
     setError(null);
     try {
-      await updateEntityRecord(entity.id, record.id, {
-        ...record.values,
-        [valueKey]: serializeEntityTabRecordEntries(next),
+      await persistEntityTabRecordEntries({
+        entity,
+        recordId: record.id,
+        tabId: tab.id,
+        fallbackValues: record.values,
+        mutate,
       });
       if (mention && !isEmptyRichText(mention.text)) {
         await notifyRecordMentions({
@@ -891,9 +890,7 @@ export function RecordNotesEditor({
         });
       }
     } catch (err: unknown) {
-      setError(
-        err instanceof Error ? err.message : "Не удалось сохранить запись",
-      );
+      setError(getErrorMessage(err, "Не удалось сохранить запись"));
       throw err;
     } finally {
       setBusy(false);
@@ -936,9 +933,15 @@ export function RecordNotesEditor({
         links: draftLinks,
         replyToId: pendingReplyToId,
       };
-      await updateEntityRecord(entity.id, record.id, {
-        ...record.values,
-        [valueKey]: serializeEntityTabRecordEntries([entry, ...entries]),
+      await persistEntityTabRecordEntries({
+        entity,
+        recordId: record.id,
+        tabId: tab.id,
+        fallbackValues: record.values,
+        mutate: (current) => [
+          entry,
+          ...current.filter((item) => item.id !== entry.id),
+        ],
       });
       if (text) {
         await notifyRecordMentions({
@@ -956,9 +959,7 @@ export function RecordNotesEditor({
       setPending(draftPending);
       setReplyToId(pendingReplyToId);
       setComposerKey((key) => key + 1);
-      setError(
-        err instanceof Error ? err.message : "Не удалось сохранить запись",
-      );
+      setError(getErrorMessage(err, "Не удалось сохранить запись"));
     } finally {
       setBusy(false);
     }
@@ -967,18 +968,19 @@ export function RecordNotesEditor({
   async function handleEdit(entryId: string, payload: NoteDraftPayload) {
     const previous = entries.find((item) => item.id === entryId);
     await persist(
-      entries.map((entry) =>
-        entry.id === entryId
-          ? {
-              ...entry,
-              text: payload.text,
-              attachments: payload.attachments,
-              links: payload.links,
-              mentions: payload.mentions,
-              editedAt: new Date().toISOString(),
-            }
-          : entry,
-      ),
+      (current) =>
+        current.map((entry) =>
+          entry.id === entryId
+            ? {
+                ...entry,
+                text: payload.text,
+                attachments: payload.attachments,
+                links: payload.links,
+                mentions: payload.mentions,
+                editedAt: new Date().toISOString(),
+              }
+            : entry,
+        ),
       {
         text: payload.text,
         previousText: previous?.text ?? "",
@@ -994,7 +996,7 @@ export function RecordNotesEditor({
       void deleteAttachmentObjects(target.attachments);
     }
     if (replyToId === entryId) setReplyToId(null);
-    await persist(entries.filter((entry) => entry.id !== entryId));
+    await persist((current) => current.filter((entry) => entry.id !== entryId));
   }
 
   return (
