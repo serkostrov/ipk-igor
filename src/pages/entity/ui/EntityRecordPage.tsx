@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import { AsyncValue } from "@/shared/ui/async-value";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useMemo, useState, type ReactNode } from "react";
@@ -110,7 +111,11 @@ import {
   useEntityConfig,
   useEntityForRecord,
   useEntityValueContext,
+  isMeetingRecord,
+  isTaskMeetingTabVisibleOnRecord,
   isViewerProjectTaskSetter,
+  resolveTaskMeetingHeaderField,
+  taskMeetingSaveBlockReason,
   viewerMayEditProjectTaskRecord,
   type Entity,
   type EntityField,
@@ -1457,7 +1462,9 @@ function EntityRecordContent({
       : undefined;
   const nameField = entity.fields.find((field) => isEntityNameField(field));
   const headerField = useMemo(() => {
-    const field = getEntityHeaderField(entity);
+    const field =
+      resolveTaskMeetingHeaderField(entity) ??
+      getEntityHeaderField(entity);
     if (!field || !isEntityFieldVisibleOnRecord(field)) return null;
     if (!canField(role, entity.id, field.id, "view")) return null;
     if (
@@ -1557,6 +1564,7 @@ function EntityRecordContent({
         : withStagePayments;
     return scoped.filter((tab) => {
       if (!isEntityTabVisibleOnRecord(tab)) return false;
+      if (!isTaskMeetingTabVisibleOnRecord(entity, record, tab)) return false;
       if (
         isEntityTabWithLinkedEntity(tab) &&
         tab.linkedEntityId &&
@@ -1573,7 +1581,7 @@ function EntityRecordContent({
     entity,
     projectGanttVisibility.ganttReviewOnly,
     projectGanttVisibility.showGanttTab,
-    record.values,
+    record,
     role,
     tkpCostVisibility.showCommercialPricing,
   ]);
@@ -1648,6 +1656,14 @@ function EntityRecordContent({
     if (!canField(role, entity.id, fieldId, "edit")) return;
     const field = entity.fields.find((item) => item.id === fieldId);
     if (!field) return;
+    const nextValues = { ...record.values, [fieldId]: optionId };
+    if (isMeetingRecord(entity)) {
+      const reason = taskMeetingSaveBlockReason(entity, nextValues);
+      if (reason) {
+        toast.error(reason);
+        return;
+      }
+    }
     void requestListChange(entity, record, field, optionId);
   }
 

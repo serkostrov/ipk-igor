@@ -515,6 +515,21 @@ export {
   viewerMayEditProjectTaskRecord,
 } from "./model/project-task-edit-policy";
 export {
+  applyTaskMeetingInsertDefaults,
+  canCreateFromTaskMeetingTab,
+  finalizeTaskMeetingLinkedCreate,
+  isMeetingEntity,
+  isMeetingRecord,
+  isTaskMeetingCreateOnlyTab,
+  isTaskMeetingTabVisibleOnRecord,
+  isTaskMeetingTracker,
+  MEETINGS_TAB_NAME,
+  recordBelongsToTaskMeetingTab,
+  resolveTaskMeetingHeaderField,
+  taskMeetingSaveBlockReason,
+  taskMeetingTabPresets,
+} from "./model/task-meeting";
+export {
   entityTabRecordsPatch,
   isOwnTabRecordsOnlyPatch,
 } from "./model/tab-records-mutation";

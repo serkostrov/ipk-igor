@@ -97,6 +97,13 @@ import {
   useCurrentUserRecordId,
   useEntityConfig,
   useEntityValueContext,
+  canCreateFromTaskMeetingTab,
+  finalizeTaskMeetingLinkedCreate,
+  isMeetingEntity,
+  isTaskMeetingCreateOnlyTab,
+  isTaskMeetingTracker,
+  recordBelongsToTaskMeetingTab,
+  taskMeetingTabPresets,
   viewerMayEditProjectTaskRecord,
   type Entity,
   type EntityField,
@@ -2216,11 +2223,6 @@ export function RecordEntityTabPanel({
    * Dept-calc table: name-based browse/head defaults stay add-locked unless
    * Role Editor grants `update` (correction mode).
    */
-  const canAddLinked =
-    !hostBlocksLinkedEdit &&
-    canCreate &&
-    !tab.disableCreate &&
-    !deptCalcHardReadOnly;
   /** View-only chrome when neither create nor update is allowed. */
   const viewOnlyChrome = hostBlocksLinkedEdit || (!canUpdate && !canCreate);
   const parentLinkFieldId =
@@ -2264,6 +2266,23 @@ export function RecordEntityTabPanel({
   }, [hostEntity, isSelfRef, linkedEntity, parentRecordId]);
   const parentRecord =
     parentRecordValue.status === "ready" ? parentRecordValue.value : null;
+  const meetingHost =
+    hostEntity != null &&
+    (isTaskMeetingTracker(hostEntity) || isMeetingEntity(hostEntity));
+  const meetingTabAllowsCreate =
+    !meetingHost ||
+    (parentRecord != null &&
+      canCreateFromTaskMeetingTab({
+        hostEntity,
+        hostRecord: parentRecord,
+        tab,
+      }));
+  const canAddLinked =
+    !hostBlocksLinkedEdit &&
+    canCreate &&
+    !tab.disableCreate &&
+    !deptCalcHardReadOnly &&
+    meetingTabAllowsCreate;
   // Stable reference: an inline `{ entity, record }` here re-creates every render
   // and would re-fire the dialog's async GIP overlay in an infinite setValues loop.
   const softFillParent = useMemo(
@@ -2299,7 +2318,17 @@ export function RecordEntityTabPanel({
     // Preserve caller order (link collection, then extras).
     const linked = ids
       .map((id) => byId.get(id))
-      .filter((record): record is EntityRecord => record != null);
+      .filter((record): record is EntityRecord => record != null)
+      .filter((record) =>
+        hostEntity
+          ? recordBelongsToTaskMeetingTab({
+              hostEntity,
+              tab,
+              linkedEntity,
+              record,
+            })
+          : true,
+      );
     const sessionId = getSessionUser()?.id ?? null;
     let rows = linked;
     if (restrictDeptToOwn && isDeptCalculationsEntity(linkedEntity)) {
@@ -2391,7 +2420,13 @@ export function RecordEntityTabPanel({
 
   const dialogTitle =
     dialogRecord === "new"
-      ? `Новый ${entityLabel}`
+      ? tab.name === "Встречи"
+        ? "Новая встреча"
+        : tab.name === "Задачи по итогам"
+          ? "Новая задача"
+          : tab.name === "Подзадачи по итогам"
+            ? "Новая подзадача"
+            : `Новый ${entityLabel}`
       : dialogRecord
         ? "Редактировать запись"
         : "";
@@ -2527,6 +2562,14 @@ export function RecordEntityTabPanel({
     dialogRecord === "new"
       ? {
           ...(createPresetValues ?? {}),
+          ...(hostEntity && parentRecord
+            ? taskMeetingTabPresets({
+                hostEntity,
+                hostRecord: parentRecord,
+                tab,
+                linkedEntity,
+              })
+            : {}),
           ...(parentLinkFieldId ? { [parentLinkFieldId]: parentRecordId } : {}),
           ...(createHierarchy && tableParentField
             ? {
@@ -2560,7 +2603,11 @@ export function RecordEntityTabPanel({
     if (atSingleRecordLimit || !canAddLinked) return;
     setCreateHierarchy(null);
     // Without a parent link field there is nothing to «pick existing» against.
-    if (ownsLinkedRecords || !parentLinkFieldId) {
+    if (
+      ownsLinkedRecords ||
+      !parentLinkFieldId ||
+      isTaskMeetingCreateOnlyTab(tab)
+    ) {
       setDialogRecord("new");
       return;
     }
@@ -2921,7 +2968,7 @@ export function RecordEntityTabPanel({
             onOpenRelation={onOpenRelation}
             onSubmit={async (values, meta) => {
               if (dialogRecord === "new" && atSingleRecordLimit) return;
-              const nextValues = parentLinkFieldId
+              const linkedValues = parentLinkFieldId
                 ? {
                     ...values,
                     [parentLinkFieldId]: serializeEntityRelationIds([
@@ -2934,6 +2981,16 @@ export function RecordEntityTabPanel({
                     ]),
                   }
                 : values;
+              const nextValues =
+                dialogRecord === "new" && hostEntity && parentRecord
+                  ? finalizeTaskMeetingLinkedCreate({
+                      hostEntity,
+                      hostRecord: parentRecord,
+                      tab,
+                      linkedEntity,
+                      values: linkedValues,
+                    })
+                  : linkedValues;
               if (dialogRecord === "new") {
                 if (!canCreate) return;
                 const created = await createEntityRecordsWithUserSpawn(

@@ -51,6 +51,10 @@ import type { Entity, EntityField, EntityRecord } from "./types";
 
 const VIEWER_MIGRATION = "20261218172001_er_20_viewer.sql";
 const VISIBILITY_MIGRATION = "20261218192001_er_30_visibility.sql";
+const TASK_MEETINGS_MIGRATION = "20261220220000_task_meetings.sql";
+const TASK_MEETING_GUARDS_MIGRATION = "20261221003000_task_meeting_guards.sql";
+const TASK_MEETINGS_ENTITY_MIGRATION =
+  "20261221020000_task_meetings_separate_entity.sql";
 
 const UID_ADMIN = "11111111-1111-4111-8111-111111111111";
 const UID_MANAGER = "22222222-2222-4222-8222-222222222222";
@@ -1516,7 +1520,13 @@ const WORLD1_ROLES: Role[] = [
 ];
 
 async function verifyWorld1() {
-  const db = await newPgLite([VIEWER_MIGRATION, VISIBILITY_MIGRATION]);
+  const db = await newPgLite([
+    VIEWER_MIGRATION,
+    VISIBILITY_MIGRATION,
+    TASK_MEETINGS_MIGRATION,
+    TASK_MEETING_GUARDS_MIGRATION,
+    TASK_MEETINGS_ENTITY_MIGRATION,
+  ]);
   try {
     await seedWorld(db, WORLD1_ENTITIES, WORLD1_ROLES, WORLD1_MENU);
 
@@ -2231,7 +2241,13 @@ async function verifyWorld1() {
 // =========================================================================
 
 async function verifyProdShapeWithoutCommercialGroup() {
-  const db = await newPgLite([VIEWER_MIGRATION, VISIBILITY_MIGRATION]);
+  const db = await newPgLite([
+    VIEWER_MIGRATION,
+    VISIBILITY_MIGRATION,
+    TASK_MEETINGS_MIGRATION,
+    TASK_MEETING_GUARDS_MIGRATION,
+    TASK_MEETINGS_ENTITY_MIGRATION,
+  ]);
   try {
     const P_DEPT = "prod-ent-dept";
     const P_LEGAL = "prod-ent-legal";
