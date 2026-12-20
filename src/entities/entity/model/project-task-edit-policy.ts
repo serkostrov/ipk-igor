@@ -10,6 +10,10 @@ import {
   parseEntityRelationIds,
 } from "./field";
 import { SYSTEM_USERS_ENTITY_ID } from "./system-entities";
+import {
+  findMeetingOrganizerField,
+  isMeetingEntity,
+} from "./task-meeting";
 import type { Entity, EntityField, EntityRecord } from "./types";
 
 /** Known CRM id for entity «Задачи». */
@@ -88,12 +92,27 @@ export function isViewerProjectTaskSetter(
     currentUserRecordId?: string | null;
   },
 ): boolean | null {
-  if (!isProjectTasksEntity(entity)) return null;
-  const setter = findProjectTaskSetterField(entity);
-  if (!setter) return null;
+  const meeting = isMeetingEntity(entity);
+  if (!meeting && !isProjectTasksEntity(entity)) return null;
 
   const viewerIds = viewerIdentityIds(options);
   if (viewerIds.size === 0) return false;
+
+  if (meeting) {
+    const organizer = findMeetingOrganizerField(entity);
+    if (!organizer) return false;
+    const organizerIds = parseEntityRelationIds(
+      record.values[organizer.id] ?? "",
+    );
+    if (organizerIds.length > 0) {
+      return organizerIds.some((id) => viewerIds.has(id));
+    }
+    const createdBy = record.createdBy?.trim() ?? "";
+    return Boolean(createdBy && viewerIds.has(createdBy));
+  }
+
+  const setter = findProjectTaskSetterField(entity);
+  if (!setter) return null;
 
   const setterIds = parseEntityRelationIds(record.values[setter.id] ?? "");
   if (setterIds.length > 0) {

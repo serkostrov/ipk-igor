@@ -51,6 +51,8 @@ import {
   isEntityInternal,
   isEntityNameField,
   isValidEntityEmail,
+  resolveTaskMeetingHeaderField,
+  taskMeetingSaveBlockReason,
   normalizeEntityFieldInputValue,
   parseEntityFieldFileValue,
   parseEntityListValueIds,
@@ -214,6 +216,7 @@ function canSubmitRecord(
     return raw.trim().length > 0;
   });
   if (!fieldsOk) return false;
+  if (taskMeetingSaveBlockReason(entity, values)) return false;
   // Upload UI / __tab_files__ seeding are create-only — do not gate edit.
   if (!requireCreateUpload) return true;
   if (!entity.createUpload?.required) return true;
@@ -464,6 +467,7 @@ function EntityRecordForm({
   const needsPassword = requireAccountPassword && !isEdit;
   const showPasswordField =
     needsPassword || (allowAccountPasswordReset && isEdit);
+  const meetingBlockReason = taskMeetingSaveBlockReason(entity, displayValues);
   const canSubmit =
     canSubmitRecord(
       entity,
@@ -473,6 +477,7 @@ function EntityRecordForm({
       draftRecordId,
       !isEdit,
     ) &&
+    !meetingBlockReason &&
     (!needsPassword || password.length >= 6) &&
     (!showPasswordField ||
       !isEdit ||
@@ -483,7 +488,9 @@ function EntityRecordForm({
     [visibleFields],
   );
   const headerField = useMemo(() => {
-    const field = getEntityHeaderField(entity);
+    const field =
+      resolveTaskMeetingHeaderField(entity) ??
+      getEntityHeaderField(entity);
     if (
       !field ||
       hiddenFieldIds?.has(field.id) ||
@@ -823,6 +830,11 @@ function EntityRecordForm({
         ) : null}
       </div>
 
+      {meetingBlockReason ? (
+        <p className="text-sm text-destructive" role="alert">
+          {meetingBlockReason}
+        </p>
+      ) : null}
       {submitError ? (
         <p className="text-sm text-destructive" role="alert">
           {submitError}

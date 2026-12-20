@@ -67,6 +67,10 @@ import {
   collectLookupSoftFillPatchesFromRelated,
 } from "../model/field-value";
 import {
+  applyTaskMeetingInsertDefaults,
+  taskMeetingSaveBlockReason,
+} from "../model/task-meeting";
+import {
   clearLinkedFieldLookupCache,
   getEntityRecordById,
   getEntityRecords,
@@ -3767,9 +3771,19 @@ async function insertRecord(
   const withFilesDefaults = entity
     ? applyEntityFilesTabDefaults(entity, withFieldDefaults)
     : withFieldDefaults;
-  const withDefaults = entity
-    ? applyKanbanListDefault(entity, withFilesDefaults)
+  const withMeetingDefaults = entity
+    ? applyTaskMeetingInsertDefaults(entity, withFilesDefaults)
     : withFilesDefaults;
+  const withDefaults = entity
+    ? applyKanbanListDefault(entity, withMeetingDefaults)
+    : withMeetingDefaults;
+  if (entity) {
+    const meetingReason = taskMeetingSaveBlockReason(entity, withDefaults);
+    if (meetingReason) {
+      notifyError(meetingReason);
+      throw new Error(meetingReason);
+    }
+  }
   const requestedId = options?.id?.trim();
   const record = normalizeEntityRecord({
     id: requestedId || createId("record"),
@@ -4047,6 +4061,13 @@ async function saveRecord(
   // (setField, files tab, upload). Keep the merge local so other fields survive.
   const previousValues = existing.values;
   const mergedValues = { ...previousValues, ...values };
+  if (entity) {
+    const meetingReason = taskMeetingSaveBlockReason(entity, mergedValues);
+    if (meetingReason) {
+      notifyError(meetingReason);
+      throw new Error(meetingReason);
+    }
+  }
 
   // DB-first: persist the patch, then reflect it locally. On failure we throw
   // before touching the store, so there is nothing to roll back.
