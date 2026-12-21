@@ -13,6 +13,7 @@ import {
 } from "@/shared/lib/rich-text";
 import type { EntityCondition, EntityValueKind } from "./condition";
 import { getEntityDeadlineState } from "./deadline";
+import { isTaskOverdueDeadlineField } from "./task-overdue";
 import {
   ENTITY_DEPENDENCY_TYPE_LABELS,
   ENTITY_LIST_OTHER_OPTION_ID,
@@ -3701,11 +3702,17 @@ export function resolveEntityFieldDefaultValue(
 }
 
 /** Field renders through `RecordValue` (computed value, progress, deadline, file). */
-export function isRecordValueDecorated(field: EntityField) {
+export function isRecordValueDecorated(
+  field: EntityField,
+  entity?: Pick<Entity, "name" | "namePlural" | "fields">,
+) {
   return (
     field.numberDisplay === "progress" ||
     field.numberSignColor != null ||
     (field.type === "datetime" && field.deadline != null) ||
+    (entity != null &&
+      field.type === "datetime" &&
+      isTaskOverdueDeadlineField(entity, field)) ||
     field.type === "formula" ||
     field.type === "rollup" ||
     field.type === "timeHours" ||

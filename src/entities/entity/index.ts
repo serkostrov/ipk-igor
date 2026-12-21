@@ -432,9 +432,31 @@ export {
   getEntityDeadlineLabel,
   getEntityDeadlineState,
   isEntityDeadlineDone,
+  isEntityDeadlineExemptFromOverdue,
   type EntityDeadlineState,
   type EntityDeadlineStatus,
 } from "./model/deadline";
+export {
+  findTaskDeadlineField,
+  findTaskStatusField,
+  getTaskDeadlineSortKey,
+  hostIdsWithOverdueSubtasks,
+  isTaskDeadlinePassed,
+  isTaskOverdueDeadlineField,
+  isTaskOverdueSubjectEntity,
+  isTaskRecordOverdue,
+  isTaskStatusExemptFromOverdue,
+  isTaskStatusSubmittedForReview,
+  isTaskTrackerSubtasksEntity,
+  sortTaskRecordsByOverdue,
+  TASK_ASSIGNEE_FIELD_NAME,
+  TASK_DEADLINE_FIELD_NAME,
+  TASK_HAS_OVERDUE_SUBTASK_LABEL,
+  TASK_OVERDUE_LABEL,
+  TASK_SETTER_FIELD_NAME,
+  TASK_STATUS_FIELD_NAME,
+  TASK_TITLE_FIELD_NAME,
+} from "./model/task-overdue";
 export {
   createEmptyDatetimeRestrictions,
   getDatetimeRestrictionMinDate,
@@ -704,6 +726,7 @@ export {
   retainBrowseFilterOptionIds,
 } from "./model/browse-filter-options";
 export { DeadlineChip } from "./ui/DeadlineChip";
+export { TaskOverdueChip } from "./ui/TaskOverdueChip";
 export { ProgressValue } from "./ui/ProgressValue";
 export { RecordValue } from "./ui/RecordValue";
 export { RecordFileValue } from "./ui/RecordFileValue";
