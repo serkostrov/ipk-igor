@@ -817,6 +817,7 @@ export {
   ensureTkpGipDepartmentInGroupsValue,
   serializeTkpStageDepartmentPairs,
   unionTkpStageDepartmentGroupsValues,
+  findDeptCalculationParentLinkFields,
   findDeptCalculationUserFields,
   findDeptCalculationsGroupsField,
   findGipDepartmentRecordId,

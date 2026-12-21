@@ -749,6 +749,36 @@ export function findDeptCalculationUserFields(entity: Entity): {
   return { manager, performer };
 }
 
+/**
+ * Child→parent link fields for «Расчёты отделов».
+ * `parentEntityId` is often unset in live schemas — still treat a relation to
+ * the known parent host (linked tab / heal parent) as the belonging link.
+ * SQL mirror: `deptcalc_resolve_bindings().parentLinkFieldIds` (parent = «Разбор ТКП»).
+ */
+export function findDeptCalculationParentLinkFields(
+  entity: Pick<Entity, "fields" | "parentEntityId">,
+  parentEntity?: Pick<Entity, "id"> | null,
+): EntityField[] {
+  const owned = getEntityParentLinkField(entity);
+  const parentId =
+    parentEntity?.id?.trim() || entity.parentEntityId?.trim() || "";
+  const result: EntityField[] = [];
+  const seen = new Set<string>();
+  for (const field of entity.fields) {
+    if (field.type !== "relation" && field.type !== "belonging") continue;
+    const targetId = getEntityRelationTargetId(field);
+    if (!targetId) continue;
+    const isParent =
+      field.id === owned?.id ||
+      field.type === "belonging" ||
+      (parentId !== "" && targetId === parentId);
+    if (!isParent || seen.has(field.id)) continue;
+    seen.add(field.id);
+    result.push(field);
+  }
+  return result;
+}
+
 export function findDeptCalculationsGroupsField(
   entity: Entity,
 ): EntityField | null {
