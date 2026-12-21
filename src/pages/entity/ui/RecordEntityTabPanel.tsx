@@ -102,7 +102,11 @@ import {
   isMeetingEntity,
   isTaskMeetingCreateOnlyTab,
   isTaskMeetingTracker,
+  isTaskOverdueSubjectEntity,
+  isTaskRecordOverdue,
   recordBelongsToTaskMeetingTab,
+  sortTaskRecordsByOverdue,
+  TaskOverdueChip,
   taskMeetingTabPresets,
   viewerMayEditProjectTaskRecord,
   type Entity,
@@ -289,7 +293,7 @@ function NestedRecordFieldValue({
       />
     );
   }
-  if (isRecordValueDecorated(field)) {
+  if (isRecordValueDecorated(field, entity)) {
     return (
       <RecordValue
         ctx={valueContext}
@@ -369,6 +373,7 @@ function RecordsTableFieldCell({
   isGroupStart = false,
   isGroupEnd = false,
   leading = null,
+  trailing = null,
   emphasize = false,
   onOpenRecord,
   linkRecord = false,
@@ -385,6 +390,8 @@ function RecordsTableFieldCell({
   isGroupEnd?: boolean;
   /** Content before the value (e.g. hierarchy expand control). */
   leading?: ReactNode;
+  /** Content after the value (e.g. overdue chip). */
+  trailing?: ReactNode;
   emphasize?: boolean;
   onOpenRecord?: (record: EntityRecord) => void;
   /** First column: real href for middle-click / open in new tab. */
@@ -422,7 +429,7 @@ function RecordsTableFieldCell({
           multiple={listPresentation.listMultiple}
           showColors={listPresentation.listUseColors}
         />
-      ) : isRecordValueDecorated(field) ? (
+      ) : isRecordValueDecorated(field, entity) ? (
         <RecordValue
           ctx={valueContext}
           entity={entity}
@@ -474,13 +481,14 @@ function RecordsTableFieldCell({
           elbowTopPx={18}
         />
       ) : null}
-      {leading ? (
+      {leading || trailing ? (
         <div
           className="flex min-w-0 items-center gap-1.5"
           style={indent ? { paddingLeft: contentPadPx } : undefined}
         >
           {leading}
           <div className="min-w-0 flex-1">{value}</div>
+          {trailing}
         </div>
       ) : (
         <div
@@ -534,6 +542,7 @@ function RecordsTable({
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
   const role = useCurrentRole();
+  const trackerOverdueList = isTaskOverdueSubjectEntity(entity);
   const [draftColumnPercents, setDraftColumnPercents] = useState<
     number[] | null
   >(null);
@@ -1096,11 +1105,32 @@ function RecordsTable({
                 if (parentRecord && nestedTarget) {
                   const nestedLabel = nestedTarget.label.trim() || "Связанные";
                   const showEmptyAdd = expanded && nestedCount === 0;
+                  const parentOverdue =
+                    trackerOverdueList &&
+                    isTaskRecordOverdue(entity, parentRecord, {
+                      entities: valueContext.entities,
+                      today: valueContext.today,
+                    });
+                  const parentHasOverdueSubtask =
+                    trackerOverdueList &&
+                    !parentOverdue &&
+                    isTaskOverdueSubjectEntity(nestedTarget.entity) &&
+                    (visibleNested ?? []).some(
+                      (child) =>
+                        parseEntityRelationIds(
+                          child.values[nestedTarget.parentLinkFieldId],
+                        ).includes(parentRecord.id) &&
+                        isTaskRecordOverdue(nestedTarget.entity, child, {
+                          entities: valueContext.entities,
+                          today: valueContext.today,
+                        }),
+                    );
                   return (
                     <Fragment key={`group:${groupId}`}>
                       <TableRow
                         className={cn(
                           "border-border/70 hover:bg-muted/35",
+                          parentOverdue && "bg-destructive/[0.04]",
                           onOpenRecord && "cursor-pointer",
                           expanded && "border-b-transparent",
                         )}
@@ -1134,6 +1164,11 @@ function RecordsTable({
                                     </span>
                                   ) : null}
                                 </span>
+                              ) : null
+                            }
+                            trailing={
+                              index === 0 && parentHasOverdueSubtask ? (
+                                <TaskOverdueChip kind="hasOverdueSubtask" />
                               ) : null
                             }
                           />
@@ -1320,12 +1355,21 @@ function RecordsTable({
                 const showAddAfter =
                   isLastChild && Boolean(onCreateNestedChild) && nestedTarget;
                 const restColSpan = Math.max(columns.length - 1, 0);
+                const nestedOverdue = isTaskRecordOverdue(
+                  nestedEntity,
+                  row.record,
+                  {
+                    entities: valueContext.entities,
+                    today: valueContext.today,
+                  },
+                );
 
                 return (
                   <Fragment key={`nested:${row.record.id}`}>
                     <TableRow
                       className={cn(
                         "group/nested cursor-pointer border-border/70 hover:bg-muted/40",
+                        nestedOverdue && "bg-destructive/[0.04]",
                         isLastChild && !showAddAfter
                           ? "border-b-border/70"
                           : "border-b-transparent",
@@ -1343,12 +1387,14 @@ function RecordsTable({
                           elbowTopPx={18}
                         />
                         <div className="relative ml-8 min-w-0 py-0.5">
-                          <span
-                            className="block truncate text-sm font-medium text-foreground"
-                            title={title}
-                          >
-                            {title}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span
+                              className="block min-w-0 truncate text-sm font-medium text-foreground"
+                              title={title}
+                            >
+                              {title}
+                            </span>
+                          </div>
                           {nestedFields.length > 0 && restColSpan === 0 ? (
                             <div className="mt-1.5">
                               <NestedRecordFieldsStrip
@@ -1470,11 +1516,18 @@ function RecordsTable({
                   </button>
                 ) : null;
 
+              const recordOverdue =
+                trackerOverdueList &&
+                isTaskRecordOverdue(entity, record, {
+                  entities: valueContext.entities,
+                  today: valueContext.today,
+                });
               return (
                 <TableRow
                   key={rowKey}
                   className={cn(
                     "border-border/70 hover:bg-muted/35",
+                    recordOverdue && "bg-destructive/[0.04]",
                     onOpenRecord && "cursor-pointer",
                   )}
                   onClick={
@@ -1704,7 +1757,7 @@ function RecordCardFieldValue({
             </RecordLink>
           ))}
         </div>
-      ) : isRecordValueDecorated(field) ? (
+      ) : isRecordValueDecorated(field, entity) ? (
         <RecordValue
           ctx={valueContext}
           entity={entity}
@@ -2503,26 +2556,31 @@ export function RecordEntityTabPanel({
     filterPrefs.hiddenFilterFieldIds,
   );
 
-  const filteredRecords = useMemo(
-    () =>
-      records.filter(
-        (record) =>
-          recordMatchesSearch(
-            linkedValueContext,
-            linkedEntity,
-            record,
-            search,
-          ) &&
-          recordMatchesFilters(
-            linkedValueContext,
-            linkedEntity,
-            record,
-            filterFields,
-            filters,
-          ),
-      ),
-    [filterFields, filters, linkedEntity, linkedValueContext, records, search],
-  );
+  const filteredRecords = useMemo(() => {
+    const filtered = records.filter(
+      (record) =>
+        recordMatchesSearch(
+          linkedValueContext,
+          linkedEntity,
+          record,
+          search,
+        ) &&
+        recordMatchesFilters(
+          linkedValueContext,
+          linkedEntity,
+          record,
+          filterFields,
+          filters,
+        ),
+    );
+    if (isTaskOverdueSubjectEntity(linkedEntity)) {
+      return sortTaskRecordsByOverdue(linkedEntity, filtered, {
+        entities: linkedValueContext.entities,
+        today: linkedValueContext.today,
+      });
+    }
+    return filtered;
+  }, [filterFields, filters, linkedEntity, linkedValueContext, records, search]);
 
   const showTableChrome =
     recordsDisplay === "table" &&

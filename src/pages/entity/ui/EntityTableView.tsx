@@ -68,14 +68,19 @@ import {
   findEntityManagerUserField,
   flattenEntityTableHierarchyRows,
   getSystemUserName,
+  hostIdsWithOverdueSubtasks,
   isEntityTableRelationGroupsNestedSubgroup,
   isEntityTableSelfHierarchyField,
+  isTaskOverdueSubjectEntity,
+  isTaskRecordOverdue,
   parseEntityTableParentGroupIds,
   parseEntityTableRelationGroupsNestedIds,
   resolveEntityTableHierarchyGroupRecord,
   resolveEntityTableNestedTarget,
   resolveEntityTableParentField,
   resolveEntityTableSubgroupField,
+  sortTaskRecordsByOverdue,
+  TaskOverdueChip,
   updateEntityRecord,
   updateEntityTableColumnWidths,
   filterDeptCalculationRecordsForAssignee,
@@ -151,6 +156,7 @@ import {
 
 /** Stable identity for the loading fallback so renders don't churn. */
 const EMPTY_NESTED_COUNT_BY_HOST = new Map<string, number>();
+const EMPTY_OVERDUE_HOST_IDS = new Set<string>();
 const EMPTY_DEPT_CALCULATION_RECORDS: EntityRecord[] = [];
 
 const dataTableHeadClass =
@@ -477,15 +483,30 @@ function EntityTableViewInner({
     }
     return map;
   }, [pendingTasksResult]);
-  const nestedChildCountByHostValue = useAsyncValue(async () => {
-    if (!nestedTarget) return countNestedChildrenByHost(null);
+  const nestedChildMetaValue = useAsyncValue(async () => {
+    if (!nestedTarget) {
+      return {
+        counts: EMPTY_NESTED_COUNT_BY_HOST,
+        overdueHosts: EMPTY_OVERDUE_HOST_IDS,
+      };
+    }
     const visible = await readVisibleEntityRecords(nestedTarget.entity);
-    return countNestedChildrenByHost(nestedTarget, visible);
-  }, [nestedTarget]);
+    return {
+      counts: await countNestedChildrenByHost(nestedTarget, visible),
+      overdueHosts: hostIdsWithOverdueSubtasks(nestedTarget, visible, {
+        entities,
+      }),
+    };
+  }, [entities, nestedTarget]);
   const nestedChildCountByHost =
-    nestedChildCountByHostValue.status === "ready"
-      ? nestedChildCountByHostValue.value
+    nestedChildMetaValue.status === "ready"
+      ? nestedChildMetaValue.value.counts
       : EMPTY_NESTED_COUNT_BY_HOST;
+  const hostsWithOverdueSubtasks =
+    nestedChildMetaValue.status === "ready"
+      ? nestedChildMetaValue.value.overdueHosts
+      : EMPTY_OVERDUE_HOST_IDS;
+  const trackerOverdueList = isTaskOverdueSubjectEntity(entity);
   const subgroupRelationGroupsDepth: 0 | 1 =
     isEntityTableRelationGroupsNestedSubgroup(parentField, subgroupField)
       ? 1
@@ -575,41 +596,43 @@ function EntityTableViewInner({
     effectivePage = 1;
   }
 
-  const matchedRecords = useMemo(
-    () =>
-      sortEntityRecords(
-        valueContext,
-        entity,
-        records.filter(
-          (record) =>
-            recordMatchesSearch(
-              valueContext,
-              entity,
-              record,
-              search,
-              hiddenFieldIds,
-            ) &&
-            recordMatchesFilters(
-              valueContext,
-              entity,
-              record,
-              filterFields,
-              filters,
-            ),
+  const matchedRecords = useMemo(() => {
+    const filtered = records.filter(
+      (record) =>
+        recordMatchesSearch(
+          valueContext,
+          entity,
+          record,
+          search,
+          hiddenFieldIds,
+        ) &&
+        recordMatchesFilters(
+          valueContext,
+          entity,
+          record,
+          filterFields,
+          filters,
         ),
-        sort,
-      ),
-    [
-      entity,
-      filterFields,
-      filters,
-      hiddenFieldIds,
-      records,
-      search,
-      sort,
-      valueContext,
-    ],
-  );
+    );
+    const sorted = sortEntityRecords(valueContext, entity, filtered, sort);
+    if (!sort && trackerOverdueList) {
+      return sortTaskRecordsByOverdue(entity, sorted, {
+        entities: valueContext.entities,
+        today: valueContext.today,
+      });
+    }
+    return sorted;
+  }, [
+    entity,
+    filterFields,
+    filters,
+    hiddenFieldIds,
+    records,
+    search,
+    sort,
+    trackerOverdueList,
+    valueContext,
+  ]);
 
   const filteredRecords = matchedRecords;
 
@@ -1636,6 +1659,16 @@ function EntityTableViewInner({
                       !(isSelfHierarchy && hierarchyExpanded);
                     const hierarchyPadPx =
                       hierarchyContentPadPx(hierarchyDepth);
+                    const recordOverdue =
+                      trackerOverdueList &&
+                      isTaskRecordOverdue(entity, record, {
+                        entities: valueContext.entities,
+                        today: valueContext.today,
+                      });
+                    const hasOverdueSubtask =
+                      trackerOverdueList &&
+                      !recordOverdue &&
+                      hostsWithOverdueSubtasks.has(record.id);
                     const toggleRecordExpand = () => {
                       setExpandedHierarchyIds((prev) => {
                         const next = new Set(prev);
@@ -1650,6 +1683,7 @@ function EntityTableViewInner({
                         className={cn(
                           "border-border/70",
                           hierarchyInOpenGroup && "overflow-visible",
+                          recordOverdue && "bg-destructive/[0.04]",
                           rowSelected && "bg-primary/5",
                           onOpenRecord && "cursor-pointer hover:bg-muted/35",
                           rowSelected && onOpenRecord && "hover:bg-primary/8",
@@ -1797,7 +1831,9 @@ function EntityTableViewInner({
                                         hierarchyHasChildren)) &&
                                     "overflow-hidden",
                                   index === 0 &&
-                                    isSelfHierarchy &&
+                                    (isSelfHierarchy ||
+                                      recordOverdue ||
+                                      hasOverdueSubtask) &&
                                     "flex items-center gap-1.5",
                                 )}
                                 style={
@@ -2073,7 +2109,7 @@ function EntityTableViewInner({
                                     >
                                       {cellTitle}
                                     </a>
-                                  ) : isRecordValueDecorated(field) ? (
+                                  ) : isRecordValueDecorated(field, entity) ? (
                                     index === 0 && onOpenRecord ? (
                                       <RecordLink
                                         entityId={entity.id}
@@ -2157,6 +2193,9 @@ function EntityTableViewInner({
                                     </span>
                                   )}
                                 </div>
+                                {index === 0 && hasOverdueSubtask ? (
+                                  <TaskOverdueChip kind="hasOverdueSubtask" />
+                                ) : null}
                               </div>
                             </TableCell>
                           );
