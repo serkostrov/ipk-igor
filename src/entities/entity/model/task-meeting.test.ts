@@ -135,7 +135,12 @@ const meetings = entity("Встреча", "Встречи", [
         color: "#000",
         parentOptionId: null,
       },
-      { id: "opt-held", name: "Проведена", color: "#000", parentOptionId: null },
+      {
+        id: "opt-held",
+        name: "Проведена",
+        color: "#000",
+        parentOptionId: null,
+      },
     ],
   }),
   field({
@@ -157,8 +162,18 @@ const meetings = entity("Встреча", "Встречи", [
     type: "relation",
     relationEntityId: tracker.id,
   }),
-  field({ id: "start", name: "Начало", type: "datetime", datetimeWithTime: true }),
-  field({ id: "end", name: "Окончание", type: "datetime", datetimeWithTime: true }),
+  field({
+    id: "start",
+    name: "Начало",
+    type: "datetime",
+    datetimeWithTime: true,
+  }),
+  field({
+    id: "end",
+    name: "Окончание",
+    type: "datetime",
+    datetimeWithTime: true,
+  }),
   field({ id: "outcomes", name: "Итоги", type: "textarea" }),
 ]);
 

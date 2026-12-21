@@ -1463,8 +1463,7 @@ function EntityRecordContent({
   const nameField = entity.fields.find((field) => isEntityNameField(field));
   const headerField = useMemo(() => {
     const field =
-      resolveTaskMeetingHeaderField(entity) ??
-      getEntityHeaderField(entity);
+      resolveTaskMeetingHeaderField(entity) ?? getEntityHeaderField(entity);
     if (!field || !isEntityFieldVisibleOnRecord(field)) return null;
     if (!canField(role, entity.id, field.id, "view")) return null;
     if (

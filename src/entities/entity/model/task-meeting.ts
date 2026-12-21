@@ -347,9 +347,7 @@ export function taskMeetingSaveBlockReason(
   return null;
 }
 
-export function findMeetingOrganizerField(
-  entity: Entity,
-): EntityField | null {
+export function findMeetingOrganizerField(entity: Entity): EntityField | null {
   const field = findEntityFieldByName(entity, MEETING_ORGANIZER_FIELD_NAME);
   if (!field) return null;
   if (field.type !== "relation" && field.type !== "belonging") return null;
