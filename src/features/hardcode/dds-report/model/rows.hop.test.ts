@@ -147,6 +147,27 @@ const REPORT: DdsReportData = {
           closing: [130, 130, 140],
           ids: [["o1", "o2", "o3"], [], ["o5"]],
         },
+        deposit: {
+          opening: [70, 90, 90],
+          income: [0, 20, 0],
+          expense: [0, 0, 0],
+          closing: [70, 90, 90],
+          ids: [[], ["o8"], []],
+        },
+        overdraft: {
+          opening: [10, 15, 15],
+          income: [5, 0, 0],
+          expense: [0, 0, 0],
+          closing: [15, 15, 15],
+          ids: [["o9"], [], []],
+        },
+        factoring: {
+          opening: [20, 20, 20],
+          income: [0, 0, 0],
+          expense: [5, 0, 0],
+          closing: [15, 20, 20],
+          ids: [[], [], ["o10"]],
+        },
       },
       // Two safes of the wallet; the rest of р/с lies in neither.
       safes: [
@@ -280,7 +301,28 @@ assert(
   closing.values.every((value, index) => value === [130, 130, 130, 140][index]),
   `the closings: ${JSON.stringify(closing.values)}`,
 );
-assert(row("bal:opening").values[NOV] === 100, "the caption sums the wallets");
+// The wallet row is the statement: р/с + used credit; the deposit stands
+// beside it as its own line and stays out of the row.
+assert(
+  row("bal:opening:w-1").values.every(
+    (value, index) => value === [130, 165, 130, 165][index],
+  ),
+  `the wallet row: ${JSON.stringify(row("bal:opening:w-1").values)}`,
+);
+assert(
+  row("bal:closing:w-1").values.every(
+    (value, index) => value === [160, 165, 165, 175][index],
+  ),
+  `the wallet row on end: ${JSON.stringify(row("bal:closing:w-1").values)}`,
+);
+assert(
+  row("bal:opening:w-1:deposit").values[NOV] === 70,
+  "the deposit keeps its own line",
+);
+assert(
+  row("bal:opening").values[NOV] === 130,
+  "the caption sums wallets over р/с + credit, no deposit",
+);
 
 // --- the safes break the settlement account down, «Без сейфа» closes the gap
 const SAFE_A_OPENING = [60, 80, 60, 80];
