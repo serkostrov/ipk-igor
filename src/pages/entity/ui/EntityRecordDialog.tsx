@@ -489,8 +489,7 @@ function EntityRecordForm({
   );
   const headerField = useMemo(() => {
     const field =
-      resolveTaskMeetingHeaderField(entity) ??
-      getEntityHeaderField(entity);
+      resolveTaskMeetingHeaderField(entity) ?? getEntityHeaderField(entity);
     if (
       !field ||
       hiddenFieldIds?.has(field.id) ||

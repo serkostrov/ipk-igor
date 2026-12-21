@@ -10,10 +10,7 @@ import {
   parseEntityRelationIds,
 } from "./field";
 import { SYSTEM_USERS_ENTITY_ID } from "./system-entities";
-import {
-  findMeetingOrganizerField,
-  isMeetingEntity,
-} from "./task-meeting";
+import { findMeetingOrganizerField, isMeetingEntity } from "./task-meeting";
 import type { Entity, EntityField, EntityRecord } from "./types";
 
 /** Known CRM id for entity «Задачи». */
