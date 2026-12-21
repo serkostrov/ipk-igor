@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Clock, ClockPlus, Pencil, Play, Square, Trash2 } from "lucide-react";
 import { useCanEntity } from "@/entities/access";
 import { useNow } from "@/shared/hooks/use-now";
@@ -17,17 +17,17 @@ import {
   TableRow,
 } from "@/shared/ui/table";
 import {
-  ensureEntityTimeTracking,
   formatEntityComputedNumber,
   getEntityTimeTracking,
   getSystemUserName,
-  listRecordTimeEntries,
+  parseDatetimeByKind,
   removeEntityRecord,
   useEntityConfig,
+  useTimerSessionsPage,
   type Entity,
   type EntityRecord,
   type EntityTab,
-  type EntityTimeEntryRow,
+  type TimerSessionRow,
 } from "@/entities/entity";
 import { EditTimeEntryDialog } from "./EditTimeEntryDialog";
 import { TimeEntryDialog } from "./TimeEntryDialog";
@@ -45,9 +45,42 @@ function formatCellDatetime(date: Date | null) {
   return formatDatetimeDisplay(toLocalDatetime(date)) || "—";
 }
 
-function entryDurationMs(row: EntityTimeEntryRow, nowMs: number) {
+type PanelRow = {
+  kind: "journal" | "task";
+  id: string;
+  taskName: string | null;
+  employeeId: string | null;
+  startedAt: Date | null;
+  endedAt: Date | null;
+  hours: number | null;
+  seconds: number | null;
+  comment: string | null;
+  running: boolean;
+};
+
+function toPanelRow(row: TimerSessionRow): PanelRow {
+  return {
+    kind: row.kind,
+    id: row.id,
+    taskName: row.taskName,
+    employeeId: row.employeeId,
+    startedAt: row.startedAt
+      ? parseDatetimeByKind(row.startedAt, row.kind)
+      : null,
+    endedAt: row.endedAt ? parseDatetimeByKind(row.endedAt, row.kind) : null,
+    hours: row.hours,
+    seconds: row.seconds,
+    comment: row.comment,
+    running: row.running,
+  };
+}
+
+function entryDurationMs(row: PanelRow, nowMs: number) {
   if (row.running && row.startedAt) {
     return Math.max(0, nowMs - row.startedAt.getTime());
+  }
+  if (row.seconds != null) {
+    return row.seconds * 1000;
   }
   if (row.hours != null && Number.isFinite(row.hours)) {
     return Math.round(row.hours * 3_600_000);
@@ -58,13 +91,7 @@ function entryDurationMs(row: EntityTimeEntryRow, nowMs: number) {
   return 0;
 }
 
-function DurationCell({
-  row,
-  nowMs,
-}: {
-  row: EntityTimeEntryRow;
-  nowMs: number;
-}) {
+function DurationCell({ row, nowMs }: { row: PanelRow; nowMs: number }) {
   if (row.running && row.startedAt) {
     return (
       <span className="font-medium tabular-nums text-foreground">
@@ -96,30 +123,23 @@ export function RecordTimeSessionsTabPanel({
   const timers = useRecordTimers(entity);
   const now = useNow(1000);
   const [manualOpen, setManualOpen] = useState(false);
-  const [editRow, setEditRow] = useState<EntityTimeEntryRow | null>(null);
-  const [deleteRow, setDeleteRow] = useState<EntityTimeEntryRow | null>(null);
-
-  useEffect(() => {
-    if (getEntityTimeTracking(entity, entities)) return;
-    ensureEntityTimeTracking(entity.id);
-  }, [entity, entities]);
+  const [editRow, setEditRow] = useState<PanelRow | null>(null);
+  const [deleteRow, setDeleteRow] = useState<PanelRow | null>(null);
 
   const setup = getEntityTimeTracking(entity, entities);
   const entryEntityId = setup?.entryEntity.id ?? "";
   const canEdit = useCanEntity(entryEntityId, "update");
   const canDelete = useCanEntity(entryEntityId, "delete");
 
-  const entries = useMemo(
-    () => listRecordTimeEntries(entity, record.id, entities),
-    [entity, record.id, entities],
-  );
+  const sessions = useTimerSessionsPage(entity, record.id);
+  const entries = useMemo(() => sessions.rows.map(toPanelRow), [sessions.rows]);
 
   const totalMs = useMemo(() => {
     if (!entries) return 0;
     return entries.reduce((sum, row) => sum + entryDurationMs(row, now), 0);
   }, [entries, now]);
 
-  const count = entries?.length ?? 0;
+  const count = entries.length;
   const running = timers.runningRecordId === record.id ? timers.running : null;
   const canStart = timers.canStart(record);
   const showActions = Boolean(setup) && (canEdit || canDelete);
@@ -139,7 +159,7 @@ export function RecordTimeSessionsTabPanel({
               {tab.name}
             </h2>
           </div>
-          {entries ? (
+          {!sessions.isPending ? (
             <p className="text-xs text-muted-foreground">
               {count > 0 ? (
                 <>
@@ -207,7 +227,7 @@ export function RecordTimeSessionsTabPanel({
         ) : null}
       </div>
 
-      {!entries ? (
+      {sessions.isPending ? (
         <p className="rounded-lg border border-dashed border-border/70 px-3 py-8 text-center text-sm text-muted-foreground">
           Подготавливаем учёт времени…
         </p>
@@ -243,7 +263,7 @@ export function RecordTimeSessionsTabPanel({
                   : null;
                 return (
                   <TableRow
-                    key={row.entry.id}
+                    key={row.id}
                     className={cn(row.running && "bg-primary/[0.03]")}
                   >
                     <TableCell className="pl-3 text-sm font-medium text-foreground">
@@ -269,9 +289,9 @@ export function RecordTimeSessionsTabPanel({
                       <DurationCell row={row} nowMs={now} />
                     </TableCell>
                     <TableCell className="max-w-[16rem] truncate text-sm text-muted-foreground">
-                      {row.comment || "—"}
+                      {row.comment || row.taskName || "—"}
                     </TableCell>
-                    {showActions ? (
+                    {showActions && row.kind === "journal" ? (
                       <TableCell className="pr-2">
                         <div className="flex items-center justify-end gap-0.5">
                           {canEdit && !row.running ? (
@@ -336,7 +356,7 @@ export function RecordTimeSessionsTabPanel({
         confirmLabel="Удалить"
         onConfirm={async () => {
           if (!deleteRow || !setup) return;
-          await removeEntityRecord(setup.entryEntity.id, deleteRow.entry.id);
+          await removeEntityRecord(setup.entryEntity.id, deleteRow.id);
         }}
       />
     </section>

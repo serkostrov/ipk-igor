@@ -1,5 +1,16 @@
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { extractIsoDate, listBusinessDays } from "@/shared/lib/business-days";
 import { parseLocalDatetime } from "@/shared/lib/datetime";
+import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
+import { useSessionUser } from "@/entities/session";
+import {
+  getRunningAutomationTimersVersion,
+  subscribeRunningAutomationTimers,
+} from "../../automation/model/running-automation-timers-store";
+import { useRecordChanges } from "../hooks/use-record-changes";
+import { useEntityConfig } from "../hooks/use-entity";
+import type { ErChangeScope } from "../model/er-types";
 import {
   parseEntityDecimal,
   serializeEntityDecimal,
@@ -15,6 +26,7 @@ import {
   type EntityRecord,
   type EntityTimeTracking,
 } from "./types";
+import { erQueryHash } from "./er-keys";
 import { getEntityValueContext } from "./field-value";
 
 function normalizeStatusLabel(value: string): string {
@@ -353,4 +365,261 @@ export function planManualTimeEntries({
     overLimitDays,
     totalHours: Math.round(days.length * hoursPerDay * 100) / 100,
   };
+}
+
+// ============================================================================
+// Таймеры из базы (B-02). Чтения стора выше остаются до A-22, новые экраны
+// читают RPC timer_* из миграции 20261222120002_timer_reads.
+// ============================================================================
+
+/** One row of `timer_my_running()`: a journal or a task timer in flight. */
+export type RunningTimerRow =
+  | {
+      kind: "journal";
+      /** The tracked entity («Задача», «Подзадача задачника», …). */
+      entityId: string;
+      recordId: string;
+      /** The journal entry holding the timer. */
+      journalEntryId: string;
+      /** Local wall time of the entry (`ГГГГ-ММ-ДДТЧЧ:ММ:СС`). */
+      startedAt: string;
+      /** Label of the tracked record, resolved on the server. */
+      recordLabel: string | null;
+    }
+  | {
+      kind: "task";
+      taskId: string;
+      sessionId: string;
+      taskName: string;
+      /** UTC instant (`ГГГГ-ММ-ДДТЧЧ:ММ:СС.мсZ`). */
+      startedAt: string;
+    };
+
+export type TimerSessionRow = {
+  kind: "journal" | "task";
+  /** Journal record id or task time session id. */
+  id: string;
+  taskId: string | null;
+  sessionId: string | null;
+  taskName: string | null;
+  employeeId: string | null;
+  startedAt: string | null;
+  endedAt: string | null;
+  hours: number | null;
+  seconds: number | null;
+  comment: string | null;
+  running: boolean;
+};
+
+export type TimerSessionsPageData = {
+  rows: TimerSessionRow[];
+  total: number;
+  hasMore: boolean;
+};
+
+/**
+ * Datetime of a timer row: journal entries store the user's local wall time,
+ * task sessions store a UTC instant.
+ */
+export function parseDatetimeByKind(
+  value: string,
+  kind: "journal" | "task",
+): Date | null {
+  if (kind === "task") {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+  return parseLocalDatetime(value);
+}
+
+/** `timer_my_running` RPC: running journal and task timers of the viewer. */ async function fetchTimerRunning(): Promise<
+  RunningTimerRow[]
+> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase.rpc("timer_my_running");
+  if (error) throw new Error(error.message);
+  return (data?.running ?? []) as RunningTimerRow[];
+}
+
+/** `timer_sessions_page` RPC: sessions of one record, newest first. */
+async function fetchTimerSessionsPage(
+  entityId: string,
+  recordId: string,
+  offset: number,
+  limit: number,
+): Promise<TimerSessionsPageData> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { rows: [], total: 0, hasMore: false };
+  }
+  const { data, error } = await supabase.rpc("timer_sessions_page", {
+    p_entity_id: entityId,
+    p_record_id: recordId,
+    p_offset: offset,
+    p_limit: limit,
+  });
+  if (error) throw new Error(error.message);
+  return {
+    rows: (data?.rows ?? []) as TimerSessionRow[],
+    total: data?.total ?? 0,
+    hasMore: data?.hasMore === true,
+  };
+}
+
+/** `timer_logged_hours_by_day` RPC: the viewer's hours per local day. */
+async function fetchTimerLoggedHoursByDay(
+  entryEntityId: string,
+  from: string,
+  to: string,
+): Promise<Record<string, number>> {
+  if (!isSupabaseConfigured || !supabase) return {};
+  const { data, error } = await supabase.rpc("timer_logged_hours_by_day", {
+    p_entry_entity_id: entryEntityId,
+    p_from: from,
+    p_to: to,
+  });
+  if (error) throw new Error(error.message);
+  return (data ?? {}) as Record<string, number>;
+}
+
+export const timerKeys = {
+  all: (uid: string | null) => ["timer", uid] as const,
+  running: (uid: string | null) => ["timer", uid, "running"] as const,
+  sessions: (
+    uid: string | null,
+    recordId: string,
+    query: Record<string, unknown>,
+  ) => ["timer", uid, "sessions", recordId, erQueryHash(query)] as const,
+  logged: (
+    uid: string | null,
+    entryEntityId: string,
+    from: string,
+    to: string,
+  ) => ["timer", uid, "logged", entryEntityId, from, to] as const,
+};
+
+/**
+ * Идущие таймеры зрителя — обе разновидности одним запросом. Журнальные
+ * записи всех конфигураций timeTracking и открытые сессии заданий приходят
+ * с сервера; стор записей не читается.
+ */
+export function useRunningTimers(): {
+  rows: RunningTimerRow[];
+  isPending: boolean;
+  isError: boolean;
+} {
+  const queryClient = useQueryClient();
+  const sessionUser = useSessionUser();
+  const uid = sessionUser?.id ?? null;
+  const { entities } = useEntityConfig();
+
+  // Журналы всех конфигураций timeTracking: их изменения перечитывают таймеры.
+  const journalEntityIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const entity of entities) {
+      const setup = getEntityTimeTracking(entity, entities);
+      if (setup) ids.add(setup.entryEntity.id);
+    }
+    return [...ids];
+  }, [entities]);
+
+  const scopes = useMemo(() => {
+    const list: ErChangeScope[] = journalEntityIds.map((entityId) => ({
+      kind: "records",
+      entityId,
+    }));
+    if (uid) {
+      list.push({
+        kind: "table",
+        table: "automation_task_time_sessions",
+        filter: `user_id=eq.${uid}`,
+      });
+    }
+    return list;
+  }, [journalEntityIds, uid]);
+
+  const invalidate = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: timerKeys.all(uid) });
+  }, [queryClient, uid]);
+
+  // Realtime: вставки/правки журналов и сессий заданий (в холодном режиме —
+  // единственная реактивность; таблица сессий попадает в публикацию в A-12a).
+  useRecordChanges(scopes, invalidate);
+
+  // Мост на локальные мутации таймера задания (старт/стоп в файлах потока C
+  // сигналят этим стором; файлы C не правятся).
+  const version = useSyncExternalStore(
+    subscribeRunningAutomationTimers,
+    getRunningAutomationTimersVersion,
+    getRunningAutomationTimersVersion,
+  );
+  useEffect(invalidate, [version, invalidate]);
+
+  const query = useQuery({
+    queryKey: timerKeys.running(uid),
+    queryFn: fetchTimerRunning,
+    enabled: isSupabaseConfigured,
+  });
+
+  return {
+    rows: query.data ?? [],
+    isPending: query.isPending,
+    isError: query.isError,
+  };
+}
+
+/** Сессии одной записи («Учёт времени»), newest first, постранично. */
+export function useTimerSessionsPage(
+  entity: Pick<Entity, "id" | "timeTracking">,
+  recordId: string,
+  limit = 200,
+): {
+  rows: TimerSessionRow[];
+  total: number;
+  hasMore: boolean;
+  isPending: boolean;
+  isError: boolean;
+} {
+  const sessionUser = useSessionUser();
+  const uid = sessionUser?.id ?? null;
+  const { entities } = useEntityConfig();
+  const setup = getEntityTimeTracking(entity, entities);
+  const entryEntityId = setup?.entryEntity.id ?? "";
+
+  const query = useQuery({
+    queryKey: timerKeys.sessions(uid, recordId, {
+      entryEntityId,
+      offset: 0,
+      limit,
+    }),
+    queryFn: () => fetchTimerSessionsPage(entity.id, recordId, 0, limit),
+    enabled: isSupabaseConfigured && entryEntityId !== "",
+  });
+
+  return {
+    rows: query.data?.rows ?? [],
+    total: query.data?.total ?? 0,
+    hasMore: query.data?.hasMore ?? false,
+    isPending: query.isPending,
+    isError: query.isError,
+  };
+}
+
+/** Часы зрителя по дням одного журнала — лимит суток ручного ввода. */
+export function useTimerLoggedHoursByDay(
+  entryEntityId: string,
+  from: string,
+  to: string,
+): { loggedByDay: Map<string, number>; isPending: boolean } {
+  const sessionUser = useSessionUser();
+  const uid = sessionUser?.id ?? null;
+  const query = useQuery({
+    queryKey: timerKeys.logged(uid, entryEntityId, from, to),
+    queryFn: () => fetchTimerLoggedHoursByDay(entryEntityId, from, to),
+    enabled: isSupabaseConfigured && entryEntityId !== "" && Boolean(uid),
+  });
+  const loggedByDay = useMemo(
+    () => new Map(Object.entries(query.data ?? {})),
+    [query.data],
+  );
+  return { loggedByDay, isPending: query.isPending };
 }
