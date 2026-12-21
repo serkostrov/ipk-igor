@@ -1,5 +1,8 @@
 import { WALLET_PARTS } from "../../dds/wallet-parts";
-import { partDisplayLabel } from "../../dds/wallet-summary/balance-engine";
+import {
+  partDisplayLabel,
+  WALLET_ROW_PARTS,
+} from "../../dds/wallet-summary/balance-engine";
 import { ddsReportScaleNoun, type DdsReportColumn } from "./periods";
 import type {
   DdsReportArticle,
@@ -639,15 +642,18 @@ export function buildDdsReportRows(input: {
     const block: DdsReportRow[] = [];
     if (report.wallets.length === 0) return block;
 
-    // The wallet holds its own cash: the settlement account and the deposit.
+    // The wallet row is the statement: the settlement account plus the used
+    // credit (overdraft, factoring). The deposit stands beside it as its own
+    // line — the same set the balance panel's wallet row reads over.
     const walletDirections = report.wallets.map((wallet) => {
-      const ownCash = [wallet.parts.main, wallet.parts.deposit].flatMap(
-        (part) => (part ? [part[metric]] : []),
-      );
+      const rowParts = WALLET_ROW_PARTS.flatMap((part) => {
+        const balance = wallet.parts[part];
+        return balance ? [balance[metric]] : [];
+      });
       const amounts =
-        ownCash.length > 0
-          ? ownCash[0].map((_, index) =>
-              ownCash.reduce((sum, balance) => sum + balance[index], 0),
+        rowParts.length > 0
+          ? rowParts[0].map((_, index) =>
+              rowParts.reduce((sum, balance) => sum + balance[index], 0),
             )
           : null;
       return directionOf(amounts, wallet.ids, count);
