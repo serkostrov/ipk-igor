@@ -2,6 +2,7 @@ import type { EntityAggregateRow } from "@/entities/entity";
 import {
   cashFlowFromParts,
   ownCashFromPartMap,
+  walletRowFromPartMap,
 } from "../../dds/wallet-summary/balance-engine";
 import type {
   DdsWalletCashFlow,
@@ -147,17 +148,14 @@ function buildWalletRows(wallet: DdsWalletBalance): {
       cashFlow,
     });
   }
-  // Wallet turnover (income/expense): the wallet's own operations, each once
-  // by its side — the server counts them in `totals` when it has the field;
-  // older servers keep the own-cash part sum. Opening stays the own-cash
-  // balance (р/с + депозит); closing follows the row's own arithmetic
-  // (начало + приход − расход), so the wallet row reads as a coherent
-  // statement — with deposit or credit parts the physical own-cash closing
-  // would not match the row's turnover figures.
-  const ownCash = ownCashFromPartMap(byPart);
+  // The wallet row is a statement of the settlement account and the used
+  // credit: р/с + овердрафт + факторинг. The deposit stands beside it as its
+  // own line and stays out of the row — the server's `totals` sums the same
+  // set; a server without `totals` keeps the same sum read from the parts.
+  const rowCash = walletRowFromPartMap(byPart);
   const totals = wallet.totals;
-  const income = totals ? totals.income : ownCash.income;
-  const expense = totals ? totals.expense : ownCash.expense;
+  const income = totals ? totals.income : rowCash.income;
+  const expense = totals ? totals.expense : rowCash.expense;
   return {
     row: {
       key: wallet.id,
@@ -166,10 +164,10 @@ function buildWalletRows(wallet: DdsWalletBalance): {
       totals: {},
       count: 0,
       cashFlow: {
-        opening: ownCash.opening,
+        opening: rowCash.opening,
         income,
         expense,
-        closing: (ownCash.opening ?? 0) + income - expense,
+        closing: (rowCash.opening ?? 0) + income - expense,
       },
     },
     partRows,
