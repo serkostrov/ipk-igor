@@ -164,7 +164,39 @@ export type EntityValueContext = {
   formulaCache: Map<string, FormulaValue>;
   rollupCache: Map<string, number | null>;
   pending: Set<string>;
+  /** Record id → fieldId → computed value. Present only in server-backed contexts. */
+  serverCells?: ReadonlyMap<string, ReadonlyMap<string, FormulaValue>>;
+  /** Record id → fieldId → record ids (lookup → relations). */
+  serverCellIds?: ReadonlyMap<string, ReadonlyMap<string, readonly string[]>>;
+  /** Record id → fieldId → server error code for failed computed cells. */
+  serverCellErrors?: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  /** `"server"` (display) reads formula cells from the server; `"local"` (form preview) recomputes them. */
+  formulaSource?: "server" | "local";
 };
+
+function shouldUseServerCell(
+  ctx: EntityValueContext,
+  field: EntityField,
+): boolean {
+  if (!ctx.serverCells) return false;
+  if (!isEntityComputedFieldType(field.type)) return false;
+  if (
+    (field.type === "formula" || field.type === "numberSum") &&
+    ctx.formulaSource === "local"
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function readServerCell(
+  ctx: EntityValueContext,
+  record: EntityRecord,
+  field: EntityField,
+): FormulaValue {
+  if (ctx.serverCellErrors?.get(record.id)?.has(field.id)) return null;
+  return ctx.serverCells?.get(record.id)?.get(field.id) ?? null;
+}
 
 const LOOKUP_DEPTH_LIMIT = 4;
 const EMPTY_RECORDS: readonly EntityRecord[] = [];
@@ -238,6 +270,7 @@ export function getEntityPreviewValueContext(
 ): EntityValueContext {
   return {
     ...ctx,
+    ...(ctx.serverCells ? { formulaSource: "local" as const } : {}),
     formulaCache: new Map(),
     rollupCache: new Map(),
     pending: new Set(),
@@ -829,6 +862,11 @@ export function isEntityComputedAutoValueEmpty(
   record: EntityRecord,
   field: EntityField,
 ): boolean {
+  if (shouldUseServerCell(ctx, field)) {
+    const val = readServerCell(ctx, record, field);
+    if (val == null) return true;
+    return typeof val === "string" ? val.trim().length === 0 : false;
+  }
   switch (field.type) {
     case "lookup": {
       const parts = resolveRecordFieldCells(ctx, entity, record, field)
@@ -1406,6 +1444,17 @@ export function getRecordFieldNumber(
   record: EntityRecord,
   field: EntityField,
 ): number | null {
+  if (shouldUseServerCell(ctx, field)) {
+    if (field.type === "formula" && isEntityFormulaDateField(field)) {
+      return null;
+    }
+    const value = readServerCell(ctx, record, field);
+    if (typeof value === "number") {
+      return Number.isFinite(value) ? value : null;
+    }
+    if (typeof value === "boolean") return value ? 1 : 0;
+    return null;
+  }
   switch (field.type) {
     case "number":
     case "text": {
@@ -1490,6 +1539,10 @@ export function getRecordFieldIds(
     );
   }
   if (field.type === "lookup") {
+    if (ctx.serverCells || ctx.serverCellIds) {
+      const ids = ctx.serverCellIds?.get(record.id)?.get(field.id);
+      return ids ? [...ids] : [];
+    }
     const entities = ctx.entities ?? [];
     const lookup = field.lookup;
     if (lookup) {
@@ -1674,6 +1727,9 @@ export function getRecordFieldFormulaValue(
   record: EntityRecord,
   field: EntityField,
 ): FormulaValue {
+  if (shouldUseServerCell(ctx, field)) {
+    return readServerCell(ctx, record, field);
+  }
   switch (field.type) {
     case "number":
     case "numberSum":
@@ -2238,6 +2294,47 @@ export function formatRecordFieldValue(
   record: EntityRecord,
   field: EntityField,
 ): string {
+  if (shouldUseServerCell(ctx, field)) {
+    if (ctx.serverCellErrors?.get(record.id)?.has(field.id)) return "—";
+    const value = readServerCell(ctx, record, field);
+    if (value == null) return "—";
+    if (typeof value === "number") {
+      if (!Number.isFinite(value)) return "—";
+      const targetField =
+        field.type === "lookup"
+          ? resolveEntityLookupTarget(entity, field, ctx.entities)?.field
+          : null;
+      const decimals =
+        field.type === "formula"
+          ? field.formula?.decimals
+          : field.type === "rollup"
+            ? field.rollup?.decimals
+            : field.type === "lookup"
+              ? (targetField?.formula?.decimals ??
+                targetField?.rollup?.decimals ??
+                targetField?.decimals ??
+                field.decimals)
+              : field.decimals;
+      const unitSuffix =
+        field.type === "lookup"
+          ? (field.unitSuffix ?? targetField?.unitSuffix)
+          : field.unitSuffix;
+      return formatEntityComputedNumber(
+        value,
+        normalizeEntityNumberDecimals(decimals),
+        unitSuffix,
+      );
+    }
+    if (typeof value === "boolean") return value ? "Да" : "Нет";
+    if (
+      field.type === "formula" ||
+      getEntityFieldValueKind(entity, field, ctx.entities) === "date"
+    ) {
+      const isoDate = extractIsoDate(value);
+      if (isoDate) return formatDateDisplay(isoDate);
+    }
+    return value.trim() || "—";
+  }
   switch (field.type) {
     case "numberSum": {
       const summed = formatEntityNumberSumDisplay(field, record.values);
