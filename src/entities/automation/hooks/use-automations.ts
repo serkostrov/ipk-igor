@@ -1,14 +1,6 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
-import { useSessionUser } from "@/entities/session";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import {
-  fetchOpenAutomationTaskTimeSessionsForUser,
-  type RunningAutomationTaskTimer,
-} from "../api/automation-tasks-api";
-import {
-  getRunningAutomationTimersVersion,
-  subscribeRunningAutomationTimers,
-} from "../model/running-automation-timers-store";
+import type { RunningAutomationTaskTimer } from "../api/automation-tasks-api";
+import { useRunningTimers, type RunningTimerRow } from "@/entities/entity";
 import {
   getAutomationConfig,
   getAutomationError,
@@ -16,8 +8,6 @@ import {
   initAutomationConfig,
   subscribeAutomationConfig,
 } from "../store/automation-store";
-
-const EMPTY_RUNNING_TIMERS: RunningAutomationTaskTimer[] = [];
 
 export function useAutomationConfig() {
   return useSyncExternalStore(
@@ -56,25 +46,22 @@ export function useAutomationError() {
 }
 
 /**
- * Open automation-task timers for the signed-in user (sidebar floating cards).
- * Reloads on start/stop via `notifyRunningAutomationTimersChanged`.
+ * Open automation-task timers for the signed-in user (sidebar floating
+ * cards). A view over the shared running-timers query (B-02): the task rows
+ * of `timer_my_running`, reloaded on start/stop and realtime events.
  */
 export function useRunningAutomationTimers(): RunningAutomationTaskTimer[] {
-  const sessionUser = useSessionUser();
-  const userId = sessionUser?.id ?? null;
-  const version = useSyncExternalStore(
-    subscribeRunningAutomationTimers,
-    getRunningAutomationTimersVersion,
-    getRunningAutomationTimersVersion,
+  const timers = useRunningTimers();
+  return timers.rows.flatMap((row: RunningTimerRow) =>
+    row.kind === "task"
+      ? [
+          {
+            sessionId: row.sessionId,
+            taskId: row.taskId,
+            taskName: row.taskName,
+            startedAt: new Date(row.startedAt),
+          },
+        ]
+      : [],
   );
-  const result = useAsyncValue(async () => {
-    if (!userId) return EMPTY_RUNNING_TIMERS;
-    try {
-      return await fetchOpenAutomationTaskTimeSessionsForUser(userId);
-    } catch {
-      return EMPTY_RUNNING_TIMERS;
-    }
-  }, [userId, version]);
-
-  return result.status === "ready" ? result.value : EMPTY_RUNNING_TIMERS;
 }

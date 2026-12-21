@@ -16,12 +16,12 @@ import {
   addManualTimeEntries,
   formatEntityComputedNumber,
   getEntityTimeTracking,
-  getLoggedHoursByDay,
   normalizeEntityDecimalInput,
   parseEntityDecimal,
   planManualTimeEntries,
   useCurrentUserRecordId,
   useEntityConfig,
+  useTimerLoggedHoursByDay,
   type Entity,
   type EntityRecord,
 } from "@/entities/entity";
@@ -56,19 +56,25 @@ function TimeEntryForm({
   const [error, setError] = useState<string | null>(null);
 
   const hoursPerDay = parseEntityDecimal(hours);
+  // Часы по дням читает сервер (timer_logged_hours_by_day): в холодном режиме
+  // лимит суток продолжает работать (B-02).
+  const { loggedByDay, isPending: loggedPending } = useTimerLoggedHoursByDay(
+    setup?.entryEntity.id ?? "",
+    dateFrom,
+    dateTo || dateFrom,
+  );
   const plan =
-    setup && userRecordId && Number.isFinite(hoursPerDay) && hoursPerDay > 0
+    setup &&
+    userRecordId &&
+    !loggedPending &&
+    Number.isFinite(hoursPerDay) &&
+    hoursPerDay > 0
       ? planManualTimeEntries({
           dateFrom,
           dateTo: dateTo || dateFrom,
           hoursPerDay,
           dailyLimitHours: setup.config.dailyLimitHours,
-          loggedByDay: getLoggedHoursByDay(
-            setup.entryEntity,
-            setup.config,
-            userRecordId,
-            entities,
-          ),
+          loggedByDay,
         })
       : null;
   const limit = setup?.config.dailyLimitHours ?? 0;
