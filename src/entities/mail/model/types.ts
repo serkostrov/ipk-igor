@@ -1,6 +1,6 @@
 export type MailProvider = "imap";
 export type MailAccountStatus = "connected" | "error" | "disconnected";
-export type MailFolder = "inbox" | "sent";
+export type MailFolder = "inbox" | "sent" | "spam";
 
 export type MailAddress = {
   email: string;

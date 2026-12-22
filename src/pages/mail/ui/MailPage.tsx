@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PenLine, PlugZap, RefreshCw, Trash2, Unplug } from "lucide-react";
+import { PlugZap, RefreshCw, Trash2, Unplug } from "lucide-react";
 import { toast } from "sonner";
 import {
   deleteMailThread,
@@ -311,54 +311,35 @@ export function MailPage({
           })}
         </aside>
 
-        <section className="flex min-h-72 w-full shrink-0 flex-col border-b border-border lg:min-h-0 lg:w-80 lg:border-r lg:border-b-0">
-          <div className="flex items-center gap-2 border-b border-border px-3 py-2">
-            <div className="flex min-w-0 flex-1 gap-2">
-              {(["inbox", "sent"] as const).map((item) => (
-                <Button
-                  key={item}
-                  type="button"
-                  size="sm"
-                  variant={folder === item ? "default" : "outline"}
-                  onClick={() => setFolder(item)}
-                >
-                  {item === "inbox" ? "Входящие" : "Отправленные"}
-                </Button>
-              ))}
-            </div>
-            <Button
-              type="button"
-              size="icon-sm"
-              disabled={!selected || selected.status !== "connected"}
-              aria-label="Написать"
-              title="Написать"
-              onClick={() => setCompose({ mode: "new", message: null })}
-            >
-              <PenLine className="size-3.5" />
-            </Button>
-          </div>
-          {threads.status === "loading" ? (
-            <p className="p-4 text-sm text-muted-foreground">Загрузка…</p>
-          ) : threads.status === "error" ? (
-            <p className="p-4 text-sm text-destructive">{threads.error}</p>
-          ) : (
-            <MailThreadList
-              threads={threads.threads}
-              selectedId={threadId}
-              checkedIds={checkedIds}
-              onCheckedChange={setCheckedIds}
-              onSelect={(id) => setThreadPick({ scope: threadScope, id })}
-              onDelete={(thread) => setDeleteTargets([thread])}
-              onDeleteChecked={() => {
-                const selectedThreads = threads.threads.filter((thread) =>
-                  checkedIds.includes(thread.id),
-                );
-                if (selectedThreads.length > 0) {
-                  setDeleteTargets(selectedThreads);
-                }
-              }}
-            />
-          )}
+        <section className="flex min-h-72 w-full shrink-0 flex-col border-b border-border lg:min-h-0 lg:w-[22rem] lg:border-r lg:border-b-0">
+          <MailThreadList
+            threads={threads.status === "ready" ? threads.threads : []}
+            selectedId={threadId}
+            checkedIds={checkedIds}
+            folder={folder}
+            composeDisabled={!selected || selected.status !== "connected"}
+            onFolderChange={setFolder}
+            onCompose={() => setCompose({ mode: "new", message: null })}
+            onCheckedChange={setCheckedIds}
+            onSelect={(id) => setThreadPick({ scope: threadScope, id })}
+            onDelete={(thread) => setDeleteTargets([thread])}
+            onDeleteChecked={() => {
+              const selectedThreads = threads.threads.filter((thread) =>
+                checkedIds.includes(thread.id),
+              );
+              if (selectedThreads.length > 0) {
+                setDeleteTargets(selectedThreads);
+              }
+            }}
+            emptyText={
+              threads.status === "loading"
+                ? "Загрузка…"
+                : threads.status === "error"
+                  ? threads.error
+                  : "Писем нет"
+            }
+            emptyError={threads.status === "error"}
+          />
         </section>
 
         <section className="flex min-h-0 min-w-0 flex-1 flex-col">
