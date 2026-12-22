@@ -22,6 +22,12 @@ const SINGLE_STAGE = loadMigration(
 const REGISTRY_ON_ENTER = loadMigration(
   "20261222150000_payment_registry_on_distribution_enter.sql",
 );
+const REGISTRY_STATUSES = loadMigration(
+  "20261222160000_payment_registry_statuses.sql",
+);
+const FOUNDER_DECISION = loadMigration(
+  "20261222170000_payment_founder_distribution_decision.sql",
+);
 
 const db = await newPgLite(["20261220120000_payment_request_payments.sql"]);
 
@@ -287,6 +293,63 @@ const afterAgain = await db.query<{ n: number }>(
 );
 assert(afterAgain.rows[0]?.n === 1, "second write on distribution does not duplicate the registry");
 
+await db.exec(REGISTRY_STATUSES);
+await db.exec(REGISTRY_STATUSES);
+
+const statusField = await db.query<{
+  id: string;
+  source: string | null;
+  fixed: boolean;
+  names: string;
+  hidden_paid: boolean;
+}>(
+  `select
+     f ->> 'id' as id,
+     nullif(f ->> 'listSourceFieldId', '') as source,
+     coalesce((f ->> 'listFixed')::boolean, false) as fixed,
+     (
+       select string_agg(opt ->> 'name', ' | ' order by ord)
+       from jsonb_array_elements(f -> 'listOptions') with ordinality as t(opt, ord)
+     ) as names,
+     exists (
+       select 1
+       from jsonb_array_elements(f -> 'listOptions') opt
+       where opt ->> 'name' = 'Оплачено'
+         and coalesce((opt ->> 'hiddenByDefault')::boolean, false)
+         and coalesce((opt ->> 'final')::boolean, false)
+     ) as hidden_paid
+   from public.entities e
+   cross join lateral jsonb_array_elements(e.definition -> 'fields') f
+   where e.id = $1
+     and f ->> 'name' = 'Статус'`,
+  [paymentId],
+);
+assert(statusField.rows[0]?.id, "registry status field exists");
+assert(statusField.rows[0]?.source == null, "registry status is not sourced from the request");
+assert(statusField.rows[0]?.fixed === true, "registry status is display-only");
+assert(
+  statusField.rows[0]?.names === "На распределении | Ожидает оплаты | Оплачено",
+  "registry has the three statuses",
+);
+assert(statusField.rows[0]?.hidden_paid === true, "paid registry rows can be hidden");
+
+const enteredStatus = await db.query<{ name: string }>(
+  `select opt ->> 'name' as name
+   from public.entity_records r
+   join public.entities e on e.id = r.entity_id
+   cross join lateral jsonb_array_elements(e.definition -> 'fields') f
+   cross join lateral jsonb_array_elements(f -> 'listOptions') opt
+   where r.entity_id = $1
+     and public.prp_first_id(r.field_values ->> $2) = 'req-enter'
+     and f ->> 'id' = $3
+     and opt ->> 'id' = public.prp_first_id(r.field_values ->> $3)`,
+  [paymentId, link, statusField.rows[0]!.id],
+);
+assert(
+  enteredStatus.rows[0]?.name === "На распределении",
+  "registry row on distribution is «На распределении»",
+);
+
 await db.query(
   `update public.entity_records
    set field_values = field_values || jsonb_build_object($1::text, '100')
@@ -327,6 +390,91 @@ assert(
 assert(
   byId.get(result.newRequestId!)?.stage === "opt-pay",
   "new request is «В оплате»",
+);
+
+const splitStatuses = await db.query<{ request_id: string; name: string }>(
+  `select
+     public.prp_first_id(r.field_values ->> $2) as request_id,
+     opt ->> 'name' as name
+   from public.entity_records r
+   join public.entities e on e.id = r.entity_id
+   cross join lateral jsonb_array_elements(e.definition -> 'fields') f
+   cross join lateral jsonb_array_elements(f -> 'listOptions') opt
+   where r.entity_id = $1
+     and f ->> 'name' = 'Статус'
+     and opt ->> 'id' = public.prp_first_id(r.field_values ->> (f ->> 'id'))
+     and public.prp_first_id(r.field_values ->> $2) in ('req-1', $3)`,
+  [paymentId, link, result.newRequestId],
+);
+const statusByRequest = new Map(
+  splitStatuses.rows.map((row) => [row.request_id, row.name]),
+);
+assert(
+  statusByRequest.get("req-1") === "На распределении",
+  "remainder registry stays «На распределении»",
+);
+assert(
+  statusByRequest.get(result.newRequestId!) === "Ожидает оплаты",
+  "split registry row is «Ожидает оплаты»",
+);
+
+await db.query(
+  `update public.entity_records
+   set field_values = field_values || '{"f-stage":"opt-paid"}'::jsonb
+   where id = $1`,
+  [result.newRequestId],
+);
+const paidStatus = await db.query<{ name: string }>(
+  `select opt ->> 'name' as name
+   from public.entity_records r
+   join public.entities e on e.id = r.entity_id
+   cross join lateral jsonb_array_elements(e.definition -> 'fields') f
+   cross join lateral jsonb_array_elements(f -> 'listOptions') opt
+   where r.entity_id = $1
+     and public.prp_first_id(r.field_values ->> $2) = $3
+     and f ->> 'name' = 'Статус'
+     and opt ->> 'id' = public.prp_first_id(r.field_values ->> (f ->> 'id'))`,
+  [paymentId, link, result.newRequestId],
+);
+assert(
+  paidStatus.rows[0]?.name === "Оплачено",
+  "finished payment task marks the registry row «Оплачено»",
+);
+
+await db.exec(FOUNDER_DECISION);
+await db.exec(FOUNDER_DECISION);
+
+await db.query(
+  `insert into public.entity_records (id, entity_id, field_values)
+   values (
+     'req-direct-pay',
+     'entity-request',
+     '{"f-name":"Сразу в оплату","f-stage":"opt-draft","f-net":"25","f-date":"2026-12-22"}'::jsonb
+   )`,
+);
+await db.query(
+  `update public.entity_records
+   set field_values = field_values || '{"f-stage":"opt-pay"}'::jsonb
+   where id = 'req-direct-pay'`,
+);
+const directPay = await db.query<{ n: number; name: string | null }>(
+  `select
+     count(*)::int as n,
+     min(opt ->> 'name') as name
+   from public.entity_records r
+   join public.entities e on e.id = r.entity_id
+   cross join lateral jsonb_array_elements(e.definition -> 'fields') f
+   cross join lateral jsonb_array_elements(f -> 'listOptions') opt
+   where r.entity_id = $1
+     and public.prp_first_id(r.field_values ->> $2) = 'req-direct-pay'
+     and f ->> 'name' = 'Статус'
+     and opt ->> 'id' = public.prp_first_id(r.field_values ->> (f ->> 'id'))`,
+  [paymentId, link],
+);
+assert(directPay.rows[0]?.n === 1, "straight «В оплату» creates the registry row");
+assert(
+  directPay.rows[0]?.name === "Ожидает оплаты",
+  "straight «В оплату» marks the registry «Ожидает оплаты»",
 );
 
 const sourceLink = await db.query<{ src: string }>(

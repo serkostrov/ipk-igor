@@ -1,9 +1,20 @@
 import { useMemo, useState } from "react";
-import { Check, Trash2 } from "lucide-react";
-import { formatMailDate, type MailThread } from "@/entities/mail";
+import { Check, PenLine, Trash2 } from "lucide-react";
+import {
+  formatMailDate,
+  type MailFolder,
+  type MailThread,
+} from "@/entities/mail";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { cn } from "@/shared/lib/cn";
+
+const MAIL_FOLDERS: { id: MailFolder; label: string }[] = [
+  { id: "inbox", label: "Входящие" },
+  { id: "sent", label: "Отправленные" },
+  { id: "spam", label: "Спам" },
+];
 
 function MailSelectCheckbox({
   checked,
@@ -52,18 +63,30 @@ export function MailThreadList({
   threads,
   selectedId,
   checkedIds,
+  folder,
+  composeDisabled,
+  onFolderChange,
+  onCompose,
   onSelect,
   onCheckedChange,
   onDeleteChecked,
   onDelete,
+  emptyText = "Писем нет",
+  emptyError = false,
 }: {
   threads: MailThread[];
   selectedId: string | null;
   checkedIds: string[];
+  folder: MailFolder;
+  composeDisabled?: boolean;
+  onFolderChange: (folder: MailFolder) => void;
+  onCompose: () => void;
   onSelect: (threadId: string) => void;
   onCheckedChange: (ids: string[]) => void;
   onDeleteChecked?: () => void;
   onDelete?: (thread: MailThread) => void;
+  emptyText?: string | null;
+  emptyError?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const visible = useMemo(() => {
@@ -110,13 +133,48 @@ export function MailThreadList({
   }
 
   return (
-    <div className="flex min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex flex-col gap-2 p-3">
-        <Input
-          value={query}
-          placeholder="Поиск по теме и адресу"
-          onChange={(event) => setQuery(event.target.value)}
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          <Input
+            value={query}
+            placeholder="Поиск по теме и адресу"
+            className="min-w-[9rem] flex-1"
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <Button
+            type="button"
+            size="sm"
+            className="shrink-0"
+            disabled={composeDisabled}
+            onClick={onCompose}
+          >
+            <PenLine className="size-3.5" />
+            Написать
+          </Button>
+        </div>
+        <Tabs
+          value={folder}
+          onValueChange={(value) => {
+            if (value === "inbox" || value === "sent" || value === "spam") {
+              onFolderChange(value);
+            }
+          }}
+        >
+          <div className="overflow-x-auto">
+            <TabsList className="inline-flex h-9 w-max min-w-full">
+              {MAIL_FOLDERS.map((item) => (
+                <TabsTrigger
+                  key={item.id}
+                  value={item.id}
+                  className="shrink-0 px-2.5 text-xs"
+                >
+                  {item.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </div>
+        </Tabs>
         <div className="flex items-center gap-2">
           <MailSelectCheckbox
             checked={allVisibleChecked}
@@ -145,7 +203,15 @@ export function MailThreadList({
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {visible.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">Писем нет</p>
+          <p
+            className={
+              emptyError
+                ? "px-4 py-6 text-sm text-destructive"
+                : "px-4 py-6 text-sm text-muted-foreground"
+            }
+          >
+            {emptyText || "Писем нет"}
+          </p>
         ) : (
           visible.map((thread) => {
             const checked = checkedSet.has(thread.id);

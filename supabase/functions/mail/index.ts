@@ -172,7 +172,7 @@ const MAX_SEND = 10 * 1024 * 1024;
 const MAX_SYNC_SOURCE = 700_000;
 
 export type Addr = { email: string; name: string | null };
-export type MailFolder = "inbox" | "sent";
+export type MailFolder = "inbox" | "sent" | "spam";
 export type SyncCursor = {
   imap?: Record<string, { uidValidity: number; lastUid: number }>;
 };
@@ -858,7 +858,7 @@ async function openImapCached(secret: MailSecret): Promise<ImapClient> {
     imapClientOptions(secret, {
       connectionTimeout: 10000,
       greetingTimeout: 10000,
-      socketTimeout: 15000,
+      socketTimeout: 25000,
     }),
   );
   await client.connect();
@@ -882,24 +882,36 @@ async function fetchUidMetas(
   return metas;
 }
 
-async function fetchUidSource(
+async function fetchUidSources(
   client: ImapClient,
-  uid: number,
-): Promise<ImapFetched | null> {
+  uids: number[],
+): Promise<Map<number, ImapFetched>> {
+  const sources = new Map<number, ImapFetched>();
+  if (uids.length === 0) return sources;
+  // Один FETCH на пачку: повторные одиночные команды на edge обрывались после первого письма.
   for await (const item of client.fetch(
-    String(uid),
-    {
-      source: { maxLength: MAX_SYNC_SOURCE + 1 },
-      uid: true,
-      flags: true,
-      size: true,
-      envelope: true,
-    },
+    uids.join(","),
+    { source: true, uid: true, flags: true, size: true, envelope: true },
     { uid: true },
   )) {
-    return item;
+    const uid = asUid(item.uid);
+    if (uid > 0) sources.set(uid, item);
   }
-  return null;
+  return sources;
+}
+
+async function readMailboxTip(
+  client: ImapClient,
+  exists: number,
+  uidNext: number,
+): Promise<number> {
+  if (uidNext > 1) return uidNext - 1;
+  if (exists <= 0) return 0;
+  let tip = 0;
+  for await (const item of client.fetch(String(exists), { uid: true })) {
+    tip = Math.max(tip, asUid(item.uid));
+  }
+  return tip;
 }
 
 function sourceByteLength(item: ImapFetched): number {
@@ -933,26 +945,23 @@ async function loadStoredUids(
   return stored;
 }
 
-async function materializeUid(
+async function materializeFetched(
   account: AccountRow,
-  client: ImapClient,
   box: { path: string; folder: MailFolder },
   uid: number,
   meta: ImapFetched | undefined,
+  item: ImapFetched | undefined,
   simpleParser: MailParserFn,
 ): Promise<NormalizedMessage | null> {
-  const size = Number(meta?.size ?? 0);
-  if (size > MAX_SYNC_SOURCE) {
-    return stubFetchedMail(account, box, meta ?? { uid });
-  }
-  const item = await fetchUidSource(client, uid);
-  if (!item) return meta ? stubFetchedMail(account, box, meta) : null;
+  const size = Number(item?.size ?? meta?.size ?? 0);
   if (
-    Number(item.size ?? size) > MAX_SYNC_SOURCE ||
-    sourceByteLength(item) > MAX_SYNC_SOURCE
+    !(size > 0) ||
+    size > MAX_SYNC_SOURCE ||
+    (item && sourceByteLength(item) > MAX_SYNC_SOURCE)
   ) {
-    return stubFetchedMail(account, box, item);
+    return meta || item ? stubFetchedMail(account, box, item ?? meta ?? { uid }) : null;
   }
+  if (!item?.source) return null;
   try {
     const normalized = await parseFetchedMail(
       account,
@@ -984,7 +993,8 @@ async function listTailUids(
 
 /**
  * Одна папка в уже открытой IMAP-сессии.
- * catchUp — подтянуть хвост. Иначе UID > lastUid, плюс хвост на случай пропуска.
+ * Первый заход только запоминает текущий UID и не тянет историю.
+ * Дальше забираем лишь письма новее курсора.
  * Крупные письма не качаем целиком: из‑за них edge worker обрывает весь sync.
  */
 async function pullMailboxOnClient(
@@ -995,7 +1005,6 @@ async function pullMailboxOnClient(
   cursor: SyncCursor,
   perBox: number,
   simpleParser: MailParserFn,
-  catchUp: boolean,
 ): Promise<NormalizedMessage[]> {
   let lock: ImapLock | null = null;
   const messages: NormalizedMessage[] = [];
@@ -1006,84 +1015,89 @@ async function pullMailboxOnClient(
     const uidNext = asUid(client.mailbox?.uidNext);
     const previous = cursor.imap?.[box.path];
     const previousValidity = asUidValidity(previous?.uidValidity);
-    let lastUid =
+    const lastUid =
       previous && previousValidity === validity && previousValidity > 0
         ? asUid(previous.lastUid)
         : 0;
-
-    const needCatchUp = catchUp || lastUid <= 0;
-    let maxUid = lastUid;
 
     if (exists <= 0) {
       cursor.imap![box.path] = { uidValidity: validity, lastUid: 0 };
       return messages;
     }
 
-    const tailUids = await listTailUids(client, exists, perBox);
-    const tailMax = tailUids.reduce((max, uid) => Math.max(max, uid), 0);
-
-    let targetUids: number[] = [];
-    if (needCatchUp) {
-      targetUids = [...tailUids];
-    } else {
-      const rangeEnd =
-        uidNext > lastUid + 1 ? String(uidNext - 1) : "*";
-      const found = await client.search(
-        { uid: `${lastUid + 1}:${rangeEnd}` },
-        { uid: true },
-      );
-      const searched = Array.isArray(found)
-        ? found.map((uid) => asUid(uid)).filter((uid) => uid > lastUid)
-        : [];
-      const fromTail = tailUids.filter((uid) => uid > lastUid);
-      // Хвост нужен целиком: курсор мог обогнать письмо, которого нет в CRM.
-      targetUids = [...new Set([...searched, ...fromTail, ...tailUids])];
+    // Нет курсора или сменился uidValidity: фиксируем текущую вершину ящика.
+    if (lastUid <= 0) {
+      cursor.imap![box.path] = {
+        uidValidity: validity,
+        lastUid: await readMailboxTip(client, exists, uidNext),
+      };
+      return messages;
     }
 
-    targetUids.sort((a, b) => a - b);
-    const stored = await loadStoredUids(
-      admin,
-      account.id,
-      box.path,
-      targetUids,
+    const rangeEnd = uidNext > lastUid + 1 ? String(uidNext - 1) : "*";
+    const found = await client.search(
+      { uid: `${lastUid + 1}:${rangeEnd}` },
+      { uid: true },
     );
-    const fresh = targetUids.filter((uid) => uid > lastUid);
-    const missing = targetUids.filter((uid) => !stored.has(uid));
-    const toFetch = [
-      ...missing.filter((uid) => uid > lastUid).slice(0, perBox),
-      ...missing.filter((uid) => uid <= lastUid),
-    ];
+    let newUids = Array.isArray(found)
+      ? found.map((uid) => asUid(uid)).filter((uid) => uid > lastUid)
+      : [];
+    if (!Array.isArray(found)) {
+      const tailUids = await listTailUids(client, exists, perBox);
+      newUids = tailUids.filter((uid) => uid > lastUid);
+    }
+    newUids = [...new Set(newUids)].sort((a, b) => a - b);
 
+    if (newUids.length === 0) {
+      cursor.imap![box.path] = {
+        uidValidity: validity,
+        lastUid: Math.max(lastUid, uidNext > 1 ? uidNext - 1 : lastUid),
+      };
+      return messages;
+    }
+
+    const stored = await loadStoredUids(admin, account.id, box.path, newUids);
+    const toFetch = newUids.filter((uid) => !stored.has(uid)).slice(0, perBox);
     const fetchedOk = new Set<number>();
+
     if (toFetch.length > 0) {
       const metas = await fetchUidMetas(client, toFetch);
+      const smallUids = toFetch.filter((uid) => {
+        const size = Number(metas.get(uid)?.size ?? 0);
+        return size > 0 && size <= MAX_SYNC_SOURCE;
+      });
+      let sources = new Map<number, ImapFetched>();
+      let sourceFailed = false;
       try {
-        for (const uid of toFetch) {
-          const normalized = await materializeUid(
-            account,
-            client,
-            box,
-            uid,
-            metas.get(uid),
-            simpleParser,
-          );
-          if (!normalized) continue;
-          messages.push(normalized);
-          fetchedOk.add(uid);
-        }
+        sources = await fetchUidSources(client, smallUids);
       } catch (error) {
         if (!isNoConnection(error)) throw error;
-        if (messages.length === 0) throw error;
+        sourceFailed = true;
+      }
+      for (const uid of toFetch) {
+        const size = Number(metas.get(uid)?.size ?? 0);
+        if (sourceFailed && size > 0 && size <= MAX_SYNC_SOURCE) continue;
+        const normalized = await materializeFetched(
+          account,
+          box,
+          uid,
+          metas.get(uid),
+          sources.get(uid),
+          simpleParser,
+        );
+        if (!normalized) continue;
+        messages.push(normalized);
+        fetchedOk.add(uid);
       }
     }
 
-    // Курсор двигаем только по непрерывной цепочке уже лежащих в CRM писем.
-    for (const uid of fresh) {
+    let maxUid = lastUid;
+    for (const uid of newUids) {
       if (stored.has(uid) || fetchedOk.has(uid)) maxUid = uid;
       else break;
     }
-    if (fresh.every((uid) => stored.has(uid) || fetchedOk.has(uid))) {
-      maxUid = Math.max(maxUid, tailMax, lastUid);
+    if (newUids.every((uid) => stored.has(uid) || fetchedOk.has(uid))) {
+      maxUid = Math.max(maxUid, uidNext > 1 ? uidNext - 1 : maxUid);
     }
     cursor.imap![box.path] = {
       uidValidity: validity,
@@ -1104,7 +1118,6 @@ async function pullImap(
   account: AccountRow,
   secret: MailSecret,
   limit: number,
-  catchUp = false,
   onMailbox?: (
     messages: NormalizedMessage[],
     cursor: SyncCursor,
@@ -1139,6 +1152,12 @@ async function pullImap(
           box.specialUse === "\\Sent" || /sent|отправлен/i.test(box.path),
       );
       if (sent) selected.push({ path: sent.path, folder: "sent" });
+      const spam = boxes.find(
+        (box) =>
+          box.specialUse === "\\Junk" ||
+          /(^|[/.])(spam|junk|спам)$/i.test(box.path),
+      );
+      if (spam) selected.push({ path: spam.path, folder: "spam" });
     } catch (error) {
       if (!isNoConnection(error)) throw error;
       softError = error;
@@ -1155,7 +1174,6 @@ async function pullImap(
           cursor,
           perBox,
           simpleParser,
-          catchUp,
         );
         opened += 1;
         messages.push(...batch);
@@ -1389,20 +1407,13 @@ export async function syncAccount(
   assertImapAccount(account);
   try {
     const secret = await readSecret(admin, account.id);
-    // Seed-only курсор оставлял CRM пустым — при 0 тредов догружаем хвост.
-    const { count } = await admin
-      .from("mail_threads")
-      .select("id", { count: "exact", head: true })
-      .eq("account_id", account.id);
-    const catchUp = (count ?? 0) === 0;
     let fetched = 0;
     let savedCount = 0;
     const pulled = await pullImap(
       admin,
       account,
       secret,
-      Math.min(limit, catchUp ? 20 : 15),
-      catchUp,
+      Math.min(limit, 20),
       async (batch, cursor) => {
         fetched += batch.length;
         const saved = await saveMessages(admin, account, batch);
