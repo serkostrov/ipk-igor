@@ -5,7 +5,10 @@ import {
   markNotificationRead,
   type Notification,
 } from "@/entities/notification";
-import { useVisibleNotifications } from "../lib/use-visible-notifications";
+import {
+  useErNotificationUnreadCount,
+  useNotificationInboxPage,
+} from "@/entities/notification";
 import { useEntityConfig } from "@/entities/entity";
 import { NOTIFICATIONS_ITEM_ID } from "@/entities/menu";
 import { AppLocationLink, MenuLink } from "@/shared/ui/app-location-link";
@@ -24,11 +27,11 @@ export function NotificationBell({
   onOpenRecord?: (entityId: string, recordId: string) => void;
   onOpenTasks?: () => void;
 }) {
-  const inbox = useVisibleNotifications();
-  const unread = inbox.filter((item) => item.readAt == null).length;
+  const unread = useErNotificationUnreadCount() ?? 0;
+  const inboxPage = useNotificationInboxPage(8);
   const { entities } = useEntityConfig();
   const [open, setOpen] = useState(false);
-  const recent = inbox.slice(0, 8);
+  const recent = inboxPage.rows.slice(0, 8);
 
   function handleOpen(item: Notification) {
     if (item.readAt == null) {

@@ -71,3 +71,8 @@ export {
   useNotificationStatus,
   useUnreadNotificationCount,
 } from "./hooks/use-notifications";
+export {
+  useNotificationInboxPage,
+  useNotificationUnreadCount as useErNotificationUnreadCount,
+  useNotificationInvalidations,
+} from "./hooks/use-notification-page";
