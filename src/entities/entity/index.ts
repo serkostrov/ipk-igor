@@ -1115,3 +1115,31 @@ export {
 } from "./api/record-changes-manager";
 export { useRecordChanges } from "./hooks/use-record-changes";
 export { ER_COLD_START } from "./model/er-cold-start";
+export {
+  ErError,
+  callEr,
+  erViewerContext,
+  erRecordsPage,
+  erRecordGet,
+  erRecordsByIds,
+  erRecordsLinked,
+  erRecordOptions,
+  erRecordsExport,
+} from "./api/er-api";
+export { ER_OFFLINE_UID } from "./hooks/use-er-uid";
+export { useErViewer } from "./hooks/use-er-viewer";
+export { useErRecordsPage } from "./hooks/use-er-records-page";
+export { useErRecord } from "./hooks/use-er-record";
+export { useErRecordsByIds } from "./hooks/use-er-records-by-ids";
+export { useErRecordsLinked } from "./hooks/use-er-records-linked";
+export { useErOptions } from "./hooks/use-er-options";
+export { useErDisplayValueContext } from "./hooks/use-er-display-value-context";
+export {
+  erOptionsLoader,
+  type ErOptionsLoader,
+} from "./model/er-options-loader";
+export {
+  createServerValueContext,
+  toEntityRecord,
+  type ErRecordSource,
+} from "./model/server-value-context";
