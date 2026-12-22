@@ -39,8 +39,8 @@ import {
   getSystemUsersEntity,
   SYSTEM_USERS_FIELD_ROLE_ID,
 } from "../model/system-entities";
+import { erOptionsLoader } from "../model/er-options-loader";
 import {
-  getRelationRecordOptions,
   isEntityNameField,
   parseEntityListValueIds,
   parseEntityRelationIds,
@@ -244,7 +244,7 @@ function ConditionValueEditor({
       return (
         <RelationSelect
           multiple
-          options={getRelationRecordOptions(entity, entities)}
+          loadOptions={erOptionsLoader(entity.id)}
           value={serializeEntityRelationIds(condition.values ?? [])}
           placeholder="Выберите записи"
           aria-label="Записи"
@@ -288,7 +288,7 @@ function ConditionValueEditor({
       return (
         <RelationSelect
           multiple
-          options={getRelationRecordOptions(target)}
+          loadOptions={erOptionsLoader(target?.id ?? null)}
           value={serializeEntityRelationIds(condition.values ?? [])}
           placeholder="Выберите записи"
           aria-label="Записи"
@@ -313,7 +313,7 @@ function ConditionValueEditor({
       return (
         <RelationSelect
           multiple
-          options={getRelationRecordOptions(target)}
+          loadOptions={erOptionsLoader(target?.id ?? null)}
           value={serializeEntityRelationIds(condition.values ?? [])}
           placeholder={`Выберите ${target?.namePlural.trim() || "записи"}`}
           aria-label="Записи"

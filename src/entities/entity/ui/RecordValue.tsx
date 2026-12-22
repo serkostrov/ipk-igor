@@ -1,7 +1,7 @@
 import { cn } from "@/shared/lib/cn";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
 import { RecordLink } from "@/shared/ui/app-location-link";
-import { resolveRecordValueOpenTargets } from "../lib/record-value-open-targets";
+import { resolveRecordValueOpenTargetsWithSource } from "./resolve-record-value-open-targets";
 import { getEntityDeadlineState } from "../model/deadline";
 import {
   formatRecordFieldValue,
@@ -123,12 +123,13 @@ export function RecordValue({
     !multiline &&
     !(field.type === "datetime" && (field.deadline || taskDeadlineField))
   ) {
-    const openTargets = resolveRecordValueOpenTargets(
+    const openTargets = resolveRecordValueOpenTargetsWithSource(
       entity,
       record,
       field,
       ctx.entities ?? [],
       text,
+      ctx,
     );
     if (openTargets.length > 0) {
       // `className` from callers often includes `text-foreground` — keep
@@ -181,13 +182,7 @@ export function RecordValue({
         today: ctx.today,
       });
     const state = field.deadline
-      ? getEntityDeadlineState(
-          entity,
-          record,
-          field,
-          ctx.entities,
-          ctx.today,
-        )
+      ? getEntityDeadlineState(entity, record, field, ctx.entities, ctx.today)
       : null;
     return (
       <span

@@ -373,6 +373,8 @@ export function EntityBrowseFilters({
   fields,
   entities = [],
   scopeRecords = [],
+  /** Id-наборы из серверной страницы (facets) — вместо скана scopeRecords (B-05). */
+  facetValueIds,
   search,
   onSearchChange,
   filters,
@@ -391,6 +393,11 @@ export function EntityBrowseFilters({
    * Relation/list filters only offer values present on these records.
    */
   scopeRecords?: readonly EntityRecord[];
+  /**
+   * Server page facets (B-05): fieldId → distinct id над видимым множеством.
+   * Когда переданы — скан `scopeRecords` не выполняется.
+   */
+  facetValueIds?: Record<string, string[]>;
   search: string;
   onSearchChange: (value: string) => void;
   filters: EntityFiltersState;
@@ -408,19 +415,21 @@ export function EntityBrowseFilters({
   const usedValueIdsByField = useMemo(() => {
     const map = new Map<string, Set<string>>();
     for (const field of fields) {
-      const used = collectDistinctBrowseFilterValueIds(
-        valueContext,
-        entity,
-        field,
-        scopeRecords,
-      );
+      const used = facetValueIds
+        ? new Set(facetValueIds[field.id] ?? [])
+        : collectDistinctBrowseFilterValueIds(
+            valueContext,
+            entity,
+            field,
+            scopeRecords,
+          );
       for (const id of getEntityFilterListOptionIds(filters[field.id])) {
         used.add(id);
       }
       map.set(field.id, used);
     }
     return map;
-  }, [entity, fields, filters, scopeRecords, valueContext]);
+  }, [entity, fields, filters, facetValueIds, scopeRecords, valueContext]);
 
   const ensureRelationIds = useMemo(() => {
     const ids = new Set<string>();

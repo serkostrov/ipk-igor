@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { canEntity, useCurrentRole } from "@/entities/access";
 import {
   ENTITY_NAME_FIELD_NAME,
-  fetchEntityRecordsByFieldContains,
   useEntityConfig,
+  useErRecordsPage,
 } from "@/entities/entity";
 import {
   linkMailRecord,
@@ -32,38 +32,33 @@ export function MailCrmLinks({
   );
   const [entityId, setEntityId] = useState("");
   const [query, setQuery] = useState("");
-  const [hits, setHits] = useState<{ id: string; label: string }[]>([]);
-  const [busy, setBusy] = useState(false);
   const selected = entityId || readable[0]?.id || "";
 
-  async function search() {
-    const entity = readable.find((item) => item.id === selected);
-    const field = entity?.fields.find(
-      (item) => item.name === ENTITY_NAME_FIELD_NAME,
-    );
-    if (!entity || !field || query.trim().length < 2) {
-      setHits([]);
-      return;
-    }
-    setBusy(true);
-    try {
-      const rows = await fetchEntityRecordsByFieldContains(
-        entity.id,
-        field.id,
-        query.trim(),
-      );
-      setHits(
-        rows.slice(0, 8).map((row) => ({
-          id: row.id,
-          label: row.values[field.id]?.trim() || row.id,
-        })),
-      );
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Поиск не удался");
-    } finally {
-      setBusy(false);
-    }
-  }
+  // Поиск по подстроке имени — серверная страница записей (B-04): строки не
+  // попадают в стор.
+  const page = useErRecordsPage(
+    selected || null,
+    useMemo(
+      () =>
+        query.trim().length >= 2 ? { search: query.trim(), limit: 8 } : null,
+      [query],
+    ),
+  );
+  const nameFieldId = useMemo(
+    () =>
+      readable
+        .find((item) => item.id === selected)
+        ?.fields.find((item) => item.name === ENTITY_NAME_FIELD_NAME)?.id ??
+      null,
+    [readable, selected],
+  );
+  const hits = useMemo(() => {
+    if (!page.data || !nameFieldId) return [];
+    return page.data.items.map((item) => ({
+      id: item.id,
+      label: item.values[nameFieldId]?.trim() || item.id,
+    }));
+  }, [page.data, nameFieldId]);
 
   return (
     <section className="border-t border-border px-4 py-3">
@@ -118,7 +113,7 @@ export function MailCrmLinks({
         className="mt-3 flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
-          void search();
+          void page.refetch();
         }}
       >
         <select
@@ -126,7 +121,7 @@ export function MailCrmLinks({
           value={selected}
           onChange={(event) => {
             setEntityId(event.target.value);
-            setHits([]);
+            setQuery("");
           }}
         >
           {readable.map((entity) => (
@@ -141,7 +136,7 @@ export function MailCrmLinks({
             placeholder="Название записи"
             onChange={(event) => setQuery(event.target.value)}
           />
-          <Button type="submit" variant="outline" disabled={busy}>
+          <Button type="submit" variant="outline" disabled={page.isFetching}>
             Найти
           </Button>
         </div>
@@ -161,7 +156,6 @@ export function MailCrmLinks({
                     label: hit.label,
                   })
                     .then(() => {
-                      setHits([]);
                       setQuery("");
                       onChanged();
                     })
