@@ -33,12 +33,6 @@ function mailStatusError(text: string | null): string | null {
   return text;
 }
 
-function isSoftSyncError(text: string): boolean {
-  return /connection not available|Unexpected close|WorkerRequestCancelled|cancelled by supervisor/i.test(
-    text,
-  );
-}
-
 export function MailPage({
   onOpenRecord,
 }: {
@@ -98,9 +92,9 @@ export function MailPage({
       } catch (reason: unknown) {
         const text =
           reason instanceof Error ? reason.message : "Синхронизация не удалась";
-        if (!options?.silent && !isSoftSyncError(text)) {
+        if (!options?.silent) {
           toast.error(
-            /connection not available|Unexpected close|оборвал соединение/i.test(
+            /connection not available|Unexpected close|оборвал соединение|WorkerRequestCancelled|cancelled by supervisor/i.test(
               text,
             )
               ? "Почтовый сервер оборвал соединение. Нажмите «Обновить» ещё раз"

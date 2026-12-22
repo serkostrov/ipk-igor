@@ -4,14 +4,12 @@ import { useCurrentRole } from "@/entities/access";
 import {
   collectDeptCalculationSiblingRecords,
   collectTkpStageDepartmentPairs,
-  createEntityDraftRecord,
   findDeptCalculationsGroupsField,
   getEntityFieldDisplayName,
   getEntityListParentField,
   getVisibleListOptions,
   isDeptCalculationsEntity,
   isEntityNameField,
-  isEntityFieldVisibleByConditions,
   parseEntityListValueIds,
   resolveEntityListFieldPresentation,
   serializeTkpStageDepartmentPairs,
@@ -554,20 +552,6 @@ export function TaskRelatedAskFields({
                 !(values[row.valueKey] ?? "").trim()
               ) {
                 relatedMerged[groupsField.id] = group.mergedGroupsValue;
-              }
-              const relatedDraft = createEntityDraftRecord(
-                relatedMerged,
-                group.relatedRecordId,
-              );
-              if (
-                !isEntityFieldVisibleByConditions(
-                  ctx,
-                  relatedEntity,
-                  relatedDraft,
-                  field,
-                )
-              ) {
-                return null;
               }
               const parentValue = parentField
                 ? (relatedMerged[parentField.id] ?? "")

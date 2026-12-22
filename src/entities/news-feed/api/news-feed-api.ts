@@ -201,11 +201,13 @@ export async function downloadFeedFileBlob(storagePath: string): Promise<Blob> {
 export async function addFeedComment(
   postId: string,
   body: string,
+  replyToId?: string | null,
 ): Promise<FeedComment> {
   const client = requireClient();
   const { data, error } = await client.rpc("feed_add_comment", {
     p_post_id: postId,
     p_body: body,
+    p_reply_to_id: replyToId?.trim() || null,
   });
   if (error) throw error;
   const comment = normalizeFeedComment(data);

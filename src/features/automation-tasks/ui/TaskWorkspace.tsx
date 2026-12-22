@@ -777,19 +777,14 @@ function TaskWorkspaceBody({
     }
     return ids;
   })();
+  // Ask fields are requested by the automation itself — show them even when
+  // the record card hides the field via visibilityConditions (e.g. «Проект»
+  // only when «Тип заявки» is already «Для работы по проекту»).
   const fields = !entity
     ? []
     : formVisibleFieldIds
         .map((fieldId) => entity.fields.find((field) => field.id === fieldId))
-        .filter((field): field is EntityField => field != null)
-        .filter((field) =>
-          isEntityFieldVisibleByConditions(
-            previewContext,
-            entity,
-            formDraft,
-            field,
-          ),
-        );
+        .filter((field): field is EntityField => field != null);
 
   const formViewFieldIds = (() => {
     const ids = [...templateAsk.viewFieldIds];
@@ -855,16 +850,6 @@ function TaskWorkspaceBody({
     const field = entity?.fields.find((item) => item.id === fieldId);
     if (!field) return false;
     if (!entity || !record) return true;
-    if (
-      !isEntityFieldVisibleByConditions(
-        previewContext,
-        entity,
-        formDraft,
-        field,
-      )
-    ) {
-      return false;
-    }
     return !isTaskAskFieldFilled(field, values[fieldId] ?? "", {
       ctx: previewContext,
       entity,
@@ -1044,16 +1029,6 @@ function TaskWorkspaceBody({
       // Deleted fields are ignored (purged from config on entity field remove).
       if (!field) return false;
       if (!record) return true;
-      if (
-        !isEntityFieldVisibleByConditions(
-          previewContext,
-          entity,
-          formDraft,
-          field,
-        )
-      ) {
-        return false;
-      }
       return !isTaskAskFieldFilled(field, values[fieldId] ?? "", {
         ctx: previewContext,
         entity,

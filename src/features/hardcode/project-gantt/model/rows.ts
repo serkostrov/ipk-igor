@@ -31,6 +31,8 @@ export type ProjectGanttRow = {
   role: string;
   dependencyLabels: string[];
   dependencyIds: string[];
+  isCritical?: boolean;
+  isMilestone?: boolean;
 };
 
 export type ProjectGanttTimeline = {
@@ -60,6 +62,7 @@ export const PROJECT_GANTT_OVERDUE_COLOR = "#dc2626";
 export const PROJECT_GANTT_DONE_COLOR = "#16a34a";
 export const PROJECT_GANTT_ACTIVE_COLOR = "#2563eb";
 export const PROJECT_GANTT_NEUTRAL_COLOR = "#64748b";
+export const PROJECT_GANTT_CRITICAL_COLOR = "#b45309";
 
 export function formatWorkItemDependencyLabel(
   name: string | null | undefined,
@@ -308,6 +311,8 @@ export function buildProjectGanttRows(
     const dependencies = incoming.get(item.id) ?? [];
     const itemRowId = `work_item:${item.id}`;
     const itemOverdue = isBeforeIso(item.endDate, today) && !item.isDone;
+    const isCritical = Boolean(item.isCritical);
+    const isMilestone = Boolean(item.isMilestone);
     rows.push({
       id: itemRowId,
       sourceId: item.id,
@@ -319,12 +324,14 @@ export function buildProjectGanttRows(
       endDate: item.endDate,
       plannedHours: item.plannedHours ?? null,
       status: item.status,
-      statusColor: projectGanttStatusColor({
-        status: item.status,
-        statusColor: item.statusColor,
-        isDone: item.isDone,
-        isOverdue: itemOverdue,
-      }),
+      statusColor: isCritical
+        ? PROJECT_GANTT_CRITICAL_COLOR
+        : projectGanttStatusColor({
+            status: item.status,
+            statusColor: item.statusColor,
+            isDone: item.isDone,
+            isOverdue: itemOverdue,
+          }),
       isDone: item.isDone,
       isOverdue: itemOverdue,
       assignee: personNames(item.assignees),
@@ -334,6 +341,8 @@ export function buildProjectGanttRows(
           `${WORK_ITEM_DEPENDENCY_TYPE_LABELS[dependency.dependencyType]}: ${labels.get(dependency.predecessorWorkItemId) ?? "Задача без названия · Без отдела"}`,
       ),
       dependencyIds: dependencies.map((dependency) => dependency.id),
+      isCritical,
+      isMilestone,
     });
     for (const task of subtasksByWorkItem.get(item.id) ?? []) {
       const taskOverdue = isBeforeIso(task.dueDate, today) && !task.isDone;
@@ -615,14 +624,14 @@ export function buildProjectGanttTicks(
 }
 
 export function projectGanttBarPosition(
-  row: Pick<ProjectGanttRow, "startDate" | "endDate">,
+  row: Pick<ProjectGanttRow, "startDate" | "endDate" | "isMilestone">,
   timeline: ProjectGanttTimeline,
 ): { left: number; width: number; milestone: boolean } | null {
   const start = isoDayToNumber(row.startDate ?? row.endDate ?? "");
   const end = isoDayToNumber(row.endDate ?? row.startDate ?? "");
   const timelineStart = isoDayToNumber(timeline.startDate);
   if (start == null || end == null || timelineStart == null) return null;
-  const milestone = !row.startDate || !row.endDate;
+  const milestone = Boolean(row.isMilestone) || !row.startDate || !row.endDate;
   return {
     left: (start - timelineStart) * timeline.pixelsPerDay,
     width: milestone

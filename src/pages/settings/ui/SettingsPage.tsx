@@ -1,4 +1,11 @@
-import { useEffect, useMemo, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { MenuSettings } from "@/features/customize-menu";
 import { EntitySettings } from "@/features/manage-entities";
@@ -8,6 +15,7 @@ import { AutomationSettings } from "@/features/manage-automations";
 import { NotificationSettings } from "@/features/manage-notifications";
 import { RoleSettings } from "@/features/manage-roles";
 import { TimesheetSettings } from "@/features/hardcode/project-timesheet";
+import { ScheduleSettings } from "@/features/hardcode/project-schedule";
 import { DdsSettings } from "@/features/hardcode/finance-dashboards/ui/DdsSettings";
 import { WorkCalendarSettings } from "@/features/manage-work-calendar";
 import { CodexSettings, fetchCodexStatus } from "@/features/connect-codex";
@@ -66,6 +74,9 @@ function SettingsTabsList({ tabs }: { tabs: SettingsTab[] }) {
         {tabs.includes("timesheet") ? (
           <TabsTrigger value="timesheet">Табель</TabsTrigger>
         ) : null}
+        {tabs.includes("schedule") ? (
+          <TabsTrigger value="schedule">График</TabsTrigger>
+        ) : null}
         {tabs.includes("finance") ? (
           <TabsTrigger value="finance">ДДС</TabsTrigger>
         ) : null}
@@ -116,6 +127,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canNotifications = useCanSettingsTab("notifications");
   const canRoles = useCanSettingsTab("roles");
   const canTimesheet = useCanSettingsTab("timesheet");
+  const canSchedule = useCanSettingsTab("schedule");
   const canFinance = useCanSettingsTab("finance");
   const canPaymentCalendar = useCanSettingsTab("payment-calendar");
   const canCalendar = useCanSettingsTab("calendar");
@@ -161,6 +173,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "notifications") return canNotifications;
       if (tab === "roles") return canRoles;
       if (tab === "timesheet") return canTimesheet;
+      if (tab === "schedule") return canSchedule;
       if (tab === "finance") return canFinance;
       if (tab === "payment-calendar") return canPaymentCalendar;
       if (tab === "calendar") return canCalendar;
@@ -175,6 +188,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canNotifications,
     canRoles,
     canTimesheet,
+    canSchedule,
     canFinance,
     canPaymentCalendar,
     canCalendar,
@@ -196,8 +210,20 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     location.type === "settings" && location.tab === "entities"
       ? (location.entityTabId ?? null)
       : null;
+  /**
+   * Entity id chosen in this visit before the URL catches up.
+   * URL wins over storage, so a stale id would otherwise bounce the
+   * fallback write until history.replaceState hits the browser limit.
+   */
+  const [pickedEntityId, setPickedEntityId] = useState<string | null>(null);
+  const urlEntityIdRef = useRef(urlEntityId);
+  useEffect(() => {
+    if (urlEntityIdRef.current === urlEntityId) return;
+    urlEntityIdRef.current = urlEntityId;
+    setPickedEntityId(null);
+  }, [urlEntityId]);
   /** Keep selection across tabs / navigation — URL when present, else storage. */
-  const selectedEntityId = urlEntityId ?? storedEntityId;
+  const selectedEntityId = pickedEntityId ?? urlEntityId ?? storedEntityId;
   const selectedEntityTabId =
     urlEntityId && urlEntityId === selectedEntityId
       ? (urlEntityTabId ?? storedEntityTabId)
@@ -242,6 +268,45 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (location.entityTabId) setStoredEntityTabId(location.entityTabId);
     }
   }, [location, tabs, setStoredTab, setStoredEntityId, setStoredEntityTabId]);
+
+  const handleSelectedEntityIdChange = useCallback(
+    (entityId: string) => {
+      setPickedEntityId(entityId);
+      setStoredEntityId(entityId);
+      setStoredEntityTabId(null);
+      // Only sync URL while «Сущности» is active — otherwise a
+      // still-mounted panel bounces navigation from Меню/…
+      if (location.type !== "settings" || location.tab !== "entities") {
+        return;
+      }
+      replace(
+        settingsLocation({
+          tab: "entities",
+          entityId,
+        }),
+      );
+    },
+    [location, replace, setStoredEntityId, setStoredEntityTabId],
+  );
+
+  const handleSelectedEntityTabIdChange = useCallback(
+    (entityId: string, entityTabId: string) => {
+      setPickedEntityId(entityId);
+      setStoredEntityId(entityId);
+      setStoredEntityTabId(entityTabId);
+      if (location.type !== "settings" || location.tab !== "entities") {
+        return;
+      }
+      replace(
+        settingsLocation({
+          tab: "entities",
+          entityId,
+          entityTabId,
+        }),
+      );
+    },
+    [location, replace, setStoredEntityId, setStoredEntityTabId],
+  );
 
   if ((!canAccess && !canCodex) || tabs.length === 0 || !activeTab) {
     return (
@@ -310,41 +375,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
                 onOpenEntity={onOpenEntity}
                 selectedEntityId={selectedEntityId}
                 selectedEntityTabId={selectedEntityTabId}
-                onSelectedEntityIdChange={(entityId) => {
-                  setStoredEntityId(entityId);
-                  setStoredEntityTabId(null);
-                  // Only sync URL while «Сущности» is active — otherwise a
-                  // still-mounted panel bounces navigation from Меню/…
-                  if (
-                    location.type !== "settings" ||
-                    location.tab !== "entities"
-                  ) {
-                    return;
-                  }
-                  replace(
-                    settingsLocation({
-                      tab: "entities",
-                      entityId,
-                    }),
-                  );
-                }}
-                onSelectedEntityTabIdChange={(entityId, entityTabId) => {
-                  setStoredEntityId(entityId);
-                  setStoredEntityTabId(entityTabId);
-                  if (
-                    location.type !== "settings" ||
-                    location.tab !== "entities"
-                  ) {
-                    return;
-                  }
-                  replace(
-                    settingsLocation({
-                      tab: "entities",
-                      entityId,
-                      entityTabId,
-                    }),
-                  );
-                }}
+                onSelectedEntityIdChange={handleSelectedEntityIdChange}
+                onSelectedEntityTabIdChange={handleSelectedEntityTabIdChange}
               />
             </SettingsTabPanel>
           </TabsContent>
@@ -392,6 +424,17 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
           >
             <SettingsTabPanel>
               <TimesheetSettings leading={<SettingsTabsList tabs={tabs} />} />
+            </SettingsTabPanel>
+          </TabsContent>
+        ) : null}
+
+        {canSchedule ? (
+          <TabsContent
+            value="schedule"
+            className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+          >
+            <SettingsTabPanel>
+              <ScheduleSettings leading={<SettingsTabsList tabs={tabs} />} />
             </SettingsTabPanel>
           </TabsContent>
         ) : null}

@@ -10,7 +10,6 @@ import {
 } from "@/entities/automation";
 import {
   collectTkpStageDepartmentPairs,
-  createEntityDraftRecord,
   filterDeptCalculationRecordsForAssignee,
   findDeptCalculationsGroupsField,
   getCurrentUserRecordId,
@@ -21,7 +20,6 @@ import {
   getEntityRecordTitle,
   getEntityValueContext,
   isDeptCalculationsEntity,
-  isEntityFieldVisibleByConditions,
   isEntityNameField,
   normalizeEntityFieldInputValue,
   resolveEditableDeptCalculationRecordIds,
@@ -815,7 +813,6 @@ export async function validateRelatedAskRequired(options: {
     triggerEntity,
     entities,
     triggerRecordId,
-    ctx,
     assigneeUserId = null,
     assigneeUserIds = null,
     leadParent = null,
@@ -967,39 +964,6 @@ export async function validateRelatedAskRequired(options: {
         relatedRecordId,
         ask.fieldId,
       );
-      if (ctx) {
-        const relatedRecord = await getEntityRecordById(
-          resolved.relatedEntity,
-          relatedRecordId,
-        );
-        const relatedMerged = {
-          ...(relatedRecord?.values ?? {}),
-          [ask.fieldId]: values[key] ?? "",
-        };
-        // Merge other draft keys for this related record when present.
-        for (const other of fieldAccess.relatedVisibleFields) {
-          if (other.fieldId === ask.fieldId) continue;
-          const otherKey = relatedAskValueKey(
-            resolved.scopeKey,
-            relatedRecordId,
-            other.fieldId,
-          );
-          if (otherKey in values) {
-            relatedMerged[other.fieldId] = values[otherKey] ?? "";
-          }
-        }
-        const draft = createEntityDraftRecord(relatedMerged, relatedRecordId);
-        if (
-          !isEntityFieldVisibleByConditions(
-            ctx,
-            resolved.relatedEntity,
-            draft,
-            field,
-          )
-        ) {
-          continue;
-        }
-      }
       if (
         !isFieldFilled(
           field,

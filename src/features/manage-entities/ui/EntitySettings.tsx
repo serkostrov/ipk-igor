@@ -24,9 +24,9 @@ import {
   commitEntitySchemaEdit,
   ensureEntitySchemaVersion,
   getEntitySchemaEditSession,
-  getVisibleEntities,
   isEntityInternal,
   isEntitySchemaEditDirty,
+  isEntitySubEntity,
   isSystemEntity,
   removeEntity,
   sortEntitiesByMenuOrder,
@@ -298,14 +298,21 @@ export function EntitySettings({
     string | null
   >(null);
 
+  const menuEntityIds = getEntityLinkedMenuItemIds({ entries });
+  const menuEntityIdSet = new Set(menuEntityIds);
+  // Sub-entities stay out of the list, except those promoted into the menu
+  // (their page opens schema settings by id).
   const entities = sortEntitiesByMenuOrder(
-    getVisibleEntities(config.entities),
-    getEntityLinkedMenuItemIds({ entries }),
+    config.entities.filter(
+      (entity) => !isEntitySubEntity(entity) || menuEntityIdSet.has(entity.id),
+    ),
+    menuEntityIds,
   );
   const selected =
     entities.find((entity) => entity.id === selectedEntityId) ??
     entities[0] ??
     null;
+  const selectedId = selected?.id ?? null;
 
   const editing = selected != null && schemaEdit?.entityId === selected.id;
   const dirty = editing && isEntitySchemaEditDirty();
@@ -313,10 +320,10 @@ export function EntitySettings({
   // Sync URL when falling back to the first entity (no id in history yet).
   useEffect(() => {
     if (status === "idle" || status === "loading") return;
-    if (!selected || !onSelectedEntityIdChange) return;
-    if (selectedEntityId === selected.id) return;
-    onSelectedEntityIdChange(selected.id);
-  }, [status, selected, selectedEntityId, onSelectedEntityIdChange]);
+    if (!selectedId || !onSelectedEntityIdChange) return;
+    if (selectedEntityId === selectedId) return;
+    onSelectedEntityIdChange(selectedId);
+  }, [status, selectedId, selectedEntityId, onSelectedEntityIdChange]);
 
   // Leaving the page / unmount: persist dirty schema so switching settings
   // tabs (which unmounts this panel) does not silently discard work.
