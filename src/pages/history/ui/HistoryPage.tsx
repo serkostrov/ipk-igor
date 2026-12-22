@@ -1,11 +1,8 @@
 import { useState } from "react";
+import { getRelationRecordOptions } from "@/entities/entity";
+import { readVisibleEntityRecords } from "@/entities/access";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import {
-  canEntity,
-  readVisibleEntityRecords,
-  useCurrentRole,
-  useRoles,
-} from "@/entities/access";
+import { canEntity, useCurrentRole, useRoles } from "@/entities/access";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
@@ -20,7 +17,6 @@ import {
 import { addCalendarDays, todayIsoDate } from "@/shared/lib/business-days";
 import type { HistoryPathTab } from "@/shared/lib/navigation";
 import {
-  getRelationRecordOptions,
   getEntityDisplayName,
   getSystemUsersEntity,
   RelationSelect,
@@ -28,7 +24,6 @@ import {
   parseEntityRelationIds,
   useEntityConfig,
   useEntityValueContext,
-  usePageRecordScope,
 } from "@/entities/entity";
 import { RecordHistoryTable } from "./RecordHistoryTable";
 import { EntityHistoryTable } from "./EntityHistoryTable";
@@ -128,9 +123,6 @@ export function HistoryPage({
       ids.has(option.id),
     );
   }, [entity, role]);
-  // Load records for the filtered entity (+ Users for actor names). Events
-  // referencing other entities fall back to id-priming via the value context.
-  usePageRecordScope([entityId, users?.id ?? ""]);
   if (userOptions.status === "error") throw userOptions.error;
   if (recordOptions.status === "error") throw recordOptions.error;
   const query = { from, to, actorId, entityId: entityId || undefined };
