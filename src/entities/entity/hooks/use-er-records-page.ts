@@ -8,6 +8,8 @@ import { erRecordsPage } from "../api/er-api";
 import { erSourceEntityIds } from "../model/er-impact";
 import { erKeys, erQueryHash } from "../model/er-keys";
 import type { ErPageQuery, ErPageResult } from "../model/er-types";
+import { toEntityRecord } from "../model/server-value-context";
+import type { Entity } from "../model/types";
 import { useEntityConfig } from "./use-entity";
 import { ER_DISABLED_KEY, useErUid } from "./use-er-uid";
 import { useRecordChanges } from "./use-record-changes";
@@ -40,4 +42,12 @@ export function useErRecordsPage(
       (options?.enabled ?? true),
     placeholderData: keepPreviousData,
   });
+}
+
+/** Sample record for settings previews — first row of the server page. */
+export function useFirstEntityRecord(entity: Entity | null | undefined) {
+  const query = useMemo<ErPageQuery>(() => ({ limit: 1 }), []);
+  const { data } = useErRecordsPage(entity?.id ?? null, query);
+  const view = data?.items[0];
+  return useMemo(() => (view ? toEntityRecord(view) : undefined), [view]);
 }
