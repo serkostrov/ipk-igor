@@ -7,8 +7,6 @@ import {
   useSyncExternalStore,
 } from "react";
 import {
-  SYSTEM_USERS_ENTITY_ID,
-  appendEntityRecord,
   ensureCurrentUserProfile,
   initEntityConfig,
   isEntityInternal,
@@ -20,6 +18,8 @@ import {
   type Entity,
   type EntityStatus,
 } from "@/entities/entity";
+import { queryClient } from "@/shared/api/query-client";
+import { useErViewer, useRecordChanges } from "@/entities/entity";
 import { initMenuConfig, useMenuConfig, useMenuStatus } from "@/entities/menu";
 import { initAutomationConfig } from "@/entities/automation";
 import { initNotificationConfig } from "@/entities/notification";
@@ -149,7 +149,26 @@ export function AppShell() {
   // Always start closed: menu/entity stores default to `loading` and must be
   // initialized (including offline defaults when Supabase env is missing).
   const [bootstrapped, setBootstrapped] = useState(false);
+  const [entityConfigError, setEntityConfigError] = useState(false);
   const buildOutdated = useAppBuildOutdated();
+  const viewer = useErViewer();
+
+  /** Повторная загрузка структур сущностей после ошибки (экран с кнопкой). */
+  const retryEntityConfig = useCallback(() => {
+    setEntityConfigError(false);
+    setBootstrapped(false);
+    const gen = ++bootstrapGenRef.current;
+    void (async () => {
+      try {
+        await initEntityConfig();
+        if (bootstrapGenRef.current === gen) setBootstrapped(true);
+      } catch (error: unknown) {
+        console.error("[app] entity bootstrap retry failed", error);
+        if (bootstrapGenRef.current === gen) setEntityConfigError(true);
+        if (bootstrapGenRef.current === gen) setBootstrapped(true);
+      }
+    })();
+  }, []);
 
   useEffect(() => {
     startAppBuildVersionWatcher();
@@ -164,6 +183,19 @@ export function AppShell() {
   // Profile can land after the roles catalog. Stay on `/` until the role is
   // known, unless bootstrap already finished and there is still no role.
   const waitingForRole = authUserId != null && role == null;
+
+  // Смена роли/юрлиц зрителя — полный сброс кэша серверных данных (B-03, E1).
+  useEffect(() => {
+    void queryClient.invalidateQueries();
+  }, [role?.id]);
+
+  // Системный документ (роли и настройки) изменён — серверные данные устарели.
+  useRecordChanges(
+    useMemo(() => [{ kind: "table", table: "app_documents" } as const], []),
+    () => {
+      void queryClient.invalidateQueries({ queryKey: ["er"] });
+    },
+  );
 
   const accessResolved = useMemo((): AppLocation => {
     if (location.type === "home") {
@@ -268,31 +300,26 @@ export function AppShell() {
           void initWorkCalendarConfig();
         }
 
-        await withTimeout(
-          initEntityConfig().catch((error: unknown) => {
-            console.error("[app] entity bootstrap failed", error);
-          }),
-          4_000,
-        );
+        // Без таймаута: ошибка структур — явный экран с повтором (B-03),
+        // а не вход с пустой конфигурацией.
+        await initEntityConfig().catch((error: unknown) => {
+          console.error("[app] entity bootstrap failed", error);
+          if (bootstrapGenRef.current === gen) setEntityConfigError(true);
+        });
 
+        // Профиль создаётся на сервере при первом входе; записи в стор больше
+        // нет — профиль приходит из useErViewer (B-03, I0).
         if (isSupabaseConfigured && authUserId) {
           const user = getSessionUser();
           try {
-            await withTimeout(
-              ensureCurrentUserProfile({
-                authUserId,
-                email: user?.email ?? null,
-                fullName:
-                  typeof user?.user_metadata?.full_name === "string"
-                    ? user.user_metadata.full_name
-                    : null,
-              }).then((profile) => {
-                if (profile && bootstrapGenRef.current === gen) {
-                  appendEntityRecord(SYSTEM_USERS_ENTITY_ID, profile);
-                }
-              }),
-              3_000,
-            );
+            await ensureCurrentUserProfile({
+              authUserId,
+              email: user?.email ?? null,
+              fullName:
+                typeof user?.user_metadata?.full_name === "string"
+                  ? user.user_metadata.full_name
+                  : null,
+            });
           } catch (error: unknown) {
             console.error("[session] ensure user profile failed", error);
           }
@@ -356,12 +383,40 @@ export function AppShell() {
 
   const activeId = locationToMenuId(accessResolved);
 
+  // Профиль/роль приходит из `er_viewer_context` (react-query): без ответа —
+  // загрузка; ошибка зрителя — «Нет доступа» вместо вечного спиннера (B-03).
+  const viewerLoading =
+    isSupabaseConfigured && authUserId != null && viewer.isPending;
+  const viewerError =
+    isSupabaseConfigured && authUserId != null && viewer.isError;
+
   // `/` stays on the loading screen until the address is the chosen page,
   // so child pages never read the entry route as their own URL.
-  if (!bootstrapped || location.type === "home") {
+  if (
+    !bootstrapped ||
+    entityConfigError ||
+    viewerLoading ||
+    viewerError ||
+    location.type === "home"
+  ) {
     return (
-      <div className="flex min-h-svh items-center justify-center bg-background">
-        <p className="text-sm text-muted-foreground">Загрузка…</p>
+      <div className="flex min-h-svh flex-col items-center justify-center gap-4 bg-background">
+        {entityConfigError ? (
+          <>
+            <p className="text-sm font-medium text-foreground">
+              Не удалось загрузить конфигурацию
+            </p>
+            <Button type="button" variant="outline" onClick={retryEntityConfig}>
+              Повторить
+            </Button>
+          </>
+        ) : viewerError ? (
+          <p className="text-sm text-muted-foreground">
+            Нет доступа. Обратитесь к администратору.
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">Загрузка…</p>
+        )}
       </div>
     );
   }

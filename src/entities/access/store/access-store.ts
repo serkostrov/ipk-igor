@@ -1,4 +1,7 @@
 import { isSupabaseConfigured } from "@/shared/api/supabase";
+import { queryClient } from "@/shared/api/query-client";
+import { erKeys } from "@/entities/entity";
+import { erRecordGet } from "@/entities/entity/api/er-api";
 import { getErrorMessage } from "@/shared/lib/error-message";
 import {
   SYSTEM_USERS_ENTITY_ID,
@@ -6,7 +9,6 @@ import {
   findSystemUserByAuthId,
   getCurrentUserRecordId,
   getEntityConfig,
-  getEntityValueContext,
   parseEntityListValueIds,
   matchesTaskFormMutationAllowance,
   setEntityRecordMutationGuard,
@@ -35,8 +37,6 @@ import {
   canEntity,
   canField,
   canSettingsTab,
-  canViewRecordForDataScope,
-  canViewRecordForLegalEntitiesAllowingOwn,
   isAdminRole,
 } from "../model/permissions";
 import {
@@ -96,31 +96,42 @@ function installRecordMutationGuard() {
     const entity = entities.find((item) => item.id === entityId);
     if (!entity) return false;
     const currentUserRecordId = getCurrentUserRecordId();
-    const scopeOptions = {
-      entities,
-      authUserId: currentAuthUserId,
-      currentUserRecordId,
-      valueContext: getEntityValueContext(entities, currentUserRecordId),
-    };
-    if (
-      !(await canViewRecordForDataScope(
-        currentRole,
-        entity,
-        record,
-        scopeOptions,
-      ))
-    ) {
+
+    // Запись-уровень решает сервер (`er_record_get` → permissions): ответ
+    // карточки из кэша или свежий запрос. forbidden / not_found / сеть — запрет.
+    if (!currentAuthUserId) return false;
+    const viewer = queryClient.getQueryData(
+      erKeys.viewer(currentAuthUserId),
+    ) as { authUserId: string | null } | undefined;
+    const recordUserId = viewer?.authUserId ?? currentAuthUserId;
+    if (!recordUserId) return false;
+    const cached = queryClient.getQueryData(
+      erKeys.record(recordUserId, record.id),
+    ) as
+      | {
+          status: "ok" | "not_found" | "forbidden";
+          permissions: { canUpdate: boolean; canDelete: boolean };
+        }
+      | undefined;
+    let recordPermissions = cached?.permissions ?? null;
+    let recordStatus = cached?.status ?? null;
+    if (!cached) {
+      try {
+        const fresh = await erRecordGet(record.id);
+        queryClient.setQueryData(erKeys.record(recordUserId, record.id), fresh);
+        recordPermissions = fresh.permissions;
+        recordStatus = fresh.status;
+      } catch {
+        // Сеть недоступна — запись запрещена (не пропускаем молча).
+        return false;
+      }
+    }
+    if (recordStatus === "forbidden" || recordStatus === "not_found") {
       return false;
     }
-    if (
-      !(await canViewRecordForLegalEntitiesAllowingOwn(
-        currentRole,
-        entity,
-        record,
-        scopeOptions,
-      ))
-    ) {
-      return false;
+    if (recordPermissions) {
+      if (action === "update" && !recordPermissions.canUpdate) return false;
+      if (action === "delete" && !recordPermissions.canDelete) return false;
     }
     if (action === "update" && context?.patch) {
       for (const [fieldId, nextValue] of Object.entries(context.patch)) {
@@ -188,12 +199,13 @@ function resolveCurrentRole(authUserId: string | null): Role | null {
     return isSupabaseConfigured ? null : admin;
   }
 
-  const entities = getEntityConfig().entities;
-  const profile = findSystemUserByAuthId(entities, authUserId);
-  // Users records not loaded yet — deny (do not elevate to employee `entities:"*"`).
-  if (!profile) return null;
+  // Роль решает сервер (`er_viewer_context`): читаем ответ из кэша react-query
+  // (его кладёт useErViewer; подписка на кэш ниже перечитывает роль).
+  const viewer = queryClient.getQueryData(erKeys.viewer(authUserId)) as
+    { roleId: string | null } | undefined;
+  if (!viewer) return null;
 
-  const roleId = resolveProfileRoleId(profile.values);
+  const roleId = viewer.roleId?.trim() ?? "";
   if (!roleId) {
     // Empty role field: least-privilege session until ensureProfileRole assigns.
     return employee;
@@ -201,6 +213,16 @@ function resolveCurrentRole(authUserId: string | null): Role | null {
   const found = config.roles.find((role) => role.id === roleId) ?? null;
   // Unknown id must not silently become Employee (full CRUD via entities:"*").
   return found;
+}
+
+// Ответ зрителя прилетел/обновился — перечитать роль из его roleId.
+if (isSupabaseConfigured) {
+  queryClient.getQueryCache().subscribe((event) => {
+    const key = event.query.queryKey;
+    if (event.type === "updated" && key[0] === "er" && key[2] === "viewer") {
+      refreshCurrentRole();
+    }
+  });
 }
 
 /** Persist plain role id when the Users field still holds list encoding. */
