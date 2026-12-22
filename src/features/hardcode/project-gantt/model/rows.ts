@@ -9,7 +9,8 @@ import {
 } from "./contracts";
 
 export type ProjectGanttScale = "day" | "week" | "month";
-export type ProjectGanttRowKind = "project" | "stage" | "work_item" | "subtask";
+export type ProjectGanttRowKind =
+  "project" | "stage" | "department" | "work_item" | "subtask";
 export type ProjectGanttFilterState =
   "all" | "active" | "done" | "overdue" | "undated";
 
@@ -29,6 +30,7 @@ export type ProjectGanttRow = {
   isOverdue: boolean;
   assignee: string;
   role: string;
+  departmentName: string | null;
   dependencyLabels: string[];
   dependencyIds: string[];
   isCritical?: boolean;
@@ -44,6 +46,12 @@ export type ProjectGanttTimeline = {
 };
 
 export type ProjectGanttTick = { date: string; label: string; left: number };
+export type ProjectGanttMonthBand = {
+  key: string;
+  label: string;
+  left: number;
+  width: number;
+};
 
 const MS_PER_DAY = 86_400_000;
 const MAX_TIMELINE_WIDTH = 50_000;
@@ -249,9 +257,55 @@ function makeStageRow(
     isOverdue,
     assignee: "—",
     role: "Этап проекта",
+    departmentName: null,
     dependencyLabels: [],
     dependencyIds: [],
   };
+}
+
+function workItemDepartmentLabel(item: {
+  departmentName: string | null;
+  departmentId: string | null;
+}): string | null {
+  const label = item.departmentName?.trim() || item.departmentId?.trim() || "";
+  return label || null;
+}
+
+function groupWorkItemsByDepartment<
+  T extends { departmentName: string | null; departmentId: string | null },
+>(items: readonly T[]): Array<{ key: string; name: string; items: T[] }> {
+  const groups: Array<{ key: string; name: string; items: T[] }> = [];
+  const indexByKey = new Map<string, number>();
+  for (const item of items) {
+    const label = workItemDepartmentLabel(item);
+    const key = label ?? "__none__";
+    const existing = indexByKey.get(key);
+    if (existing == null) {
+      indexByKey.set(key, groups.length);
+      groups.push({
+        key,
+        name: label ?? "Без отдела",
+        items: [item],
+      });
+    } else {
+      groups[existing]!.items.push(item);
+    }
+  }
+  return groups;
+}
+
+function dateRangeOf(
+  items: readonly { startDate: string | null; endDate: string | null }[],
+): { startDate: string | null; endDate: string | null } {
+  let startDate: string | null = null;
+  let endDate: string | null = null;
+  for (const item of items) {
+    const start = item.startDate ?? item.endDate;
+    const end = item.endDate ?? item.startDate;
+    if (start && (!startDate || start < startDate)) startDate = start;
+    if (end && (!endDate || end > endDate)) endDate = end;
+  }
+  return { startDate, endDate };
 }
 
 export function buildProjectGanttRows(
@@ -286,9 +340,22 @@ export function buildProjectGanttRows(
         .filter(Boolean)
         .join(", ") || "Не назначен",
     role: "ГИП / менеджер",
+    departmentName: null,
     dependencyLabels: [],
     dependencyIds: [],
   });
+
+  const projectRange = dateRangeOf(snapshot.workItems);
+  const projectRow = rows[0]!;
+  if (projectRange.startDate) {
+    projectRow.startDate =
+      !projectRow.startDate || projectRange.startDate < projectRow.startDate
+        ? projectRange.startDate
+        : projectRow.startDate;
+  }
+  if (projectRange.endDate) {
+    projectRow.endDate = projectRange.endDate;
+  }
 
   const subtasksByWorkItem = new Map<string | null, typeof snapshot.subtasks>();
   for (const task of snapshot.subtasks) {
@@ -306,19 +373,21 @@ export function buildProjectGanttRows(
 
   const appendWorkItem = (
     item: (typeof snapshot.workItems)[number],
-    stageRowId: string,
+    parentRowId: string,
+    depth: number,
   ) => {
     const dependencies = incoming.get(item.id) ?? [];
     const itemRowId = `work_item:${item.id}`;
     const itemOverdue = isBeforeIso(item.endDate, today) && !item.isDone;
     const isCritical = Boolean(item.isCritical);
     const isMilestone = Boolean(item.isMilestone);
+    const departmentName = workItemDepartmentLabel(item);
     rows.push({
       id: itemRowId,
       sourceId: item.id,
       kind: "work_item",
-      parentId: stageRowId,
-      depth: 2,
+      parentId: parentRowId,
+      depth,
       name: item.name,
       startDate: item.startDate,
       endDate: item.endDate,
@@ -336,6 +405,7 @@ export function buildProjectGanttRows(
       isOverdue: itemOverdue,
       assignee: personNames(item.assignees),
       role: personRoles(item.assignees, item.departmentName),
+      departmentName,
       dependencyLabels: dependencies.map(
         (dependency) =>
           `${WORK_ITEM_DEPENDENCY_TYPE_LABELS[dependency.dependencyType]}: ${labels.get(dependency.predecessorWorkItemId) ?? "Задача без названия · Без отдела"}`,
@@ -351,7 +421,7 @@ export function buildProjectGanttRows(
         sourceId: task.id,
         kind: "subtask",
         parentId: itemRowId,
-        depth: 3,
+        depth: depth + 1,
         name: task.title,
         startDate: null,
         endDate: task.dueDate,
@@ -367,9 +437,55 @@ export function buildProjectGanttRows(
         isOverdue: taskOverdue,
         assignee: task.assignee?.name ?? "Не назначен",
         role: task.assignee?.role ?? "Исполнитель",
+        departmentName: null,
         dependencyLabels: [],
         dependencyIds: [],
       });
+    }
+  };
+
+  const appendStageItems = (
+    stageRowId: string,
+    items: typeof snapshot.workItems,
+  ) => {
+    const groups = groupWorkItemsByDepartment(items);
+    const useDepartments = groups.some((group) => group.key !== "__none__");
+    if (!useDepartments) {
+      for (const item of items) appendWorkItem(item, stageRowId, 2);
+      return;
+    }
+    for (const group of groups) {
+      const range = dateRangeOf(group.items);
+      const departmentRowId = `department:${stageRowId}:${group.key}`;
+      const groupDone = group.items.every((item) => item.isDone);
+      rows.push({
+        id: departmentRowId,
+        sourceId: group.key,
+        kind: "department",
+        parentId: stageRowId,
+        depth: 2,
+        name: group.name,
+        startDate: range.startDate,
+        endDate: range.endDate,
+        plannedHours: null,
+        status: groupDone ? "Завершён" : "В работе",
+        statusColor: projectGanttStatusColor({
+          status: groupDone ? "Завершён" : "В работе",
+          statusColor: null,
+          isDone: groupDone,
+          isOverdue: false,
+        }),
+        isDone: groupDone,
+        isOverdue: false,
+        assignee: "—",
+        role: "Отдел",
+        departmentName: group.name,
+        dependencyLabels: [],
+        dependencyIds: [],
+      });
+      for (const item of group.items) {
+        appendWorkItem(item, departmentRowId, 3);
+      }
     }
   };
 
@@ -385,7 +501,17 @@ export function buildProjectGanttRows(
         today,
       ),
     );
-    for (const item of items) appendWorkItem(item, stageRowId);
+    const stageRow = rows[rows.length - 1];
+    if (stageRow?.kind === "stage" && items.length > 0) {
+      const range = dateRangeOf(items);
+      if (!stageRow.startDate && range.startDate) {
+        stageRow.startDate = range.startDate;
+      }
+      if (!stageRow.endDate && range.endDate) {
+        stageRow.endDate = range.endDate;
+      }
+    }
+    appendStageItems(stageRowId, items);
   }
 
   const unassignedItems = workItemsByStage.get(null) ?? [];
@@ -401,7 +527,7 @@ export function buildProjectGanttRows(
         today,
       ),
     );
-    for (const item of unassignedItems) appendWorkItem(item, stageRowId);
+    appendStageItems(stageRowId, unassignedItems);
     if (orphanSubtasks.length > 0) {
       const itemRowId = "work_item:unassigned";
       const groupDone = orphanSubtasks.every((task) => task.isDone);
@@ -426,6 +552,7 @@ export function buildProjectGanttRows(
         isOverdue: false,
         assignee: "—",
         role: "Системная группа",
+        departmentName: null,
         dependencyLabels: [],
         dependencyIds: [],
       });
@@ -452,6 +579,7 @@ export function buildProjectGanttRows(
           isOverdue: taskOverdue,
           assignee: task.assignee?.name ?? "Не назначен",
           role: task.assignee?.role ?? "Исполнитель",
+          departmentName: null,
           dependencyLabels: [],
           dependencyIds: [],
         });
@@ -478,7 +606,7 @@ export function filterProjectGanttRows(
       filters.assignee === "all" || row.assignee === filters.assignee;
     const searchMatches =
       !search ||
-      [row.name, row.status, row.assignee, row.role, ...row.dependencyLabels]
+      [row.name, row.status, row.assignee, row.role, row.departmentName ?? ""]
         .join(" ")
         .toLocaleLowerCase("ru")
         .includes(search);
@@ -602,16 +730,15 @@ export function buildProjectGanttTicks(
   while (cursor <= end) {
     const date = new Date(cursor * MS_PER_DAY);
     if (scale !== "month" || date.getUTCDate() === 1 || cursor === start) {
+      const dayMonth = `${String(date.getUTCDate()).padStart(2, "0")}.${String(date.getUTCMonth() + 1).padStart(2, "0")}`;
       const label =
-        scale === "day"
-          ? `${String(date.getUTCDate()).padStart(2, "0")}.${String(date.getUTCMonth() + 1).padStart(2, "0")}`
-          : scale === "week"
-            ? `Нед. ${String(date.getUTCDate()).padStart(2, "0")}.${String(date.getUTCMonth() + 1).padStart(2, "0")}`
-            : new Intl.DateTimeFormat("ru-RU", {
-                month: "short",
-                year: "numeric",
-                timeZone: "UTC",
-              }).format(date);
+        scale === "month"
+          ? new Intl.DateTimeFormat("ru-RU", {
+              month: "short",
+              year: "numeric",
+              timeZone: "UTC",
+            }).format(date)
+          : dayMonth;
       ticks.push({
         date: dayNumberToIso(cursor),
         label,
@@ -621,6 +748,53 @@ export function buildProjectGanttTicks(
     cursor += step;
   }
   return ticks;
+}
+
+export function buildProjectGanttMonthBands(
+  timeline: ProjectGanttTimeline,
+): ProjectGanttMonthBand[] {
+  const start = isoDayToNumber(timeline.startDate);
+  const end = isoDayToNumber(timeline.endDate);
+  if (start == null || end == null || end < start) return [];
+
+  const bands: ProjectGanttMonthBand[] = [];
+  let cursor = start;
+  while (cursor <= end) {
+    const date = new Date(cursor * MS_PER_DAY);
+    const year = date.getUTCFullYear();
+    const month = date.getUTCMonth();
+    const monthEnd = Math.min(
+      end,
+      Date.UTC(
+        month === 11 ? year + 1 : year,
+        month === 11 ? 0 : month + 1,
+        1,
+      ) /
+        MS_PER_DAY -
+        1,
+    );
+    bands.push({
+      key: `${year}-${String(month + 1).padStart(2, "0")}`,
+      label: (() => {
+        const raw = new Intl.DateTimeFormat("ru-RU", {
+          month: "long",
+          year: "numeric",
+          timeZone: "UTC",
+        }).format(date);
+        return raw.charAt(0).toLocaleUpperCase("ru-RU") + raw.slice(1);
+      })(),
+      left: (cursor - start) * timeline.pixelsPerDay,
+      width: (monthEnd - cursor + 1) * timeline.pixelsPerDay,
+    });
+    cursor = monthEnd + 1;
+  }
+  return bands;
+}
+
+export function defaultCollapsedProjectGanttGroupIds(
+  rows: readonly ProjectGanttRow[],
+): string[] {
+  return rows.filter((row) => row.kind === "department").map((row) => row.id);
 }
 
 export function projectGanttBarPosition(
@@ -670,7 +844,7 @@ export function projectGanttScaleLabel(scale: ProjectGanttScale): string {
   return scale === "day" ? "День" : scale === "week" ? "Неделя" : "Месяц";
 }
 
-export const PROJECT_GANTT_ROW_HEIGHT = 44;
+export const PROJECT_GANTT_ROW_HEIGHT = 48;
 
 export function projectGanttOffsetDays(from: string, to: string): number {
   const fromDay = isoDayToNumber(from);

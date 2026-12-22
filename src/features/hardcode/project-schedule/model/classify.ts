@@ -1,4 +1,6 @@
 import {
+  matchKitCode,
+  SCHEDULE_KITS,
   type ScheduleDocumentType,
   type ScheduleTaskType,
 } from "./catalog";
@@ -21,11 +23,16 @@ export function classifyScheduleTaskName(
   options?: {
     departmentKits?: readonly string[];
     departmentSections?: readonly string[];
+    catalogKits?: readonly string[];
   },
 ): ClassifiedTask {
   const raw = name.trim();
   const text = raw.toLocaleLowerCase("ru").replace(/\s+/g, " ");
-  const kits = options?.departmentKits ?? [];
+  const kits = [
+    ...(options?.departmentKits ?? []),
+    ...(options?.departmentSections ?? []),
+    ...(options?.catalogKits ?? SCHEDULE_KITS),
+  ];
 
   if (includesAny(text, ["экспертиз"])) {
     return {
@@ -159,11 +166,7 @@ export function classifyScheduleTaskName(
     documentType !== "Прочее" ||
     includesAny(text, ["разработка", "оформление тома", "спецраздел"])
   ) {
-    const kitCode =
-      kits.find((kit) => {
-        const k = kit.toLocaleLowerCase("ru");
-        return text.includes(` ${k}`) || text.endsWith(k) || text.includes(k);
-      }) ?? null;
+    const kitCode = matchKitCode(raw, kits);
     return {
       taskType: "documentation",
       documentType: documentType === "Прочее" ? "РД" : documentType,

@@ -1,12 +1,14 @@
 import * as XLSX from "xlsx";
 import {
-  DEFAULT_DURATIONS,
-  MILESTONE_WAIT_BUSINESS_DAYS,
+  departmentDisplayName,
   normalizeDepartmentCode,
   resolveStageCode,
-  SCHEDULE_DEPARTMENTS,
 } from "./catalog";
 import { classifyScheduleTaskName } from "./classify";
+import {
+  blankScheduleSettings,
+  type ScheduleSettingsConfig,
+} from "./settings";
 import type { ScheduleImportRow } from "./types";
 
 export type ParsedDepartmentBlock = {
@@ -23,10 +25,18 @@ function parseDepartmentHeader(value: string): string {
   return value.replace(/^Отдел\s+/i, "").trim();
 }
 
+function settingsOrDefault(
+  settings?: ScheduleSettingsConfig,
+): ScheduleSettingsConfig {
+  return settings ?? blankScheduleSettings();
+}
+
 /** Parse sheet-like rows: «Отдел …» → tasks → Комплекты/Разделы. */
 export function parseDepartmentTaskBlocks(
   lines: readonly (readonly (string | number | null | undefined)[])[],
+  settings?: ScheduleSettingsConfig,
 ): ParsedDepartmentBlock[] {
+  const config = settingsOrDefault(settings);
   const blocks: ParsedDepartmentBlock[] = [];
   let current: ParsedDepartmentBlock | null = null;
 
@@ -46,16 +56,16 @@ export function parseDepartmentTaskBlocks(
     if (/^отдел(?:\s|$)/i.test(head)) {
       pushCurrent();
       const raw = parseDepartmentHeader(head);
-      const code = normalizeDepartmentCode(raw) ?? raw;
+      const code = normalizeDepartmentCode(raw, config.departments) ?? raw;
       current = {
         departmentRaw: raw,
         departmentCode: code,
-        departmentName:
-          SCHEDULE_DEPARTMENTS.find((d) => d.code === code)?.name ?? raw,
+        departmentName: departmentDisplayName(code, config.departments) || raw,
         tasks: [],
         kits: [],
         sections: [],
-        unknownDepartment: normalizeDepartmentCode(raw) == null,
+        unknownDepartment:
+          normalizeDepartmentCode(raw, config.departments) == null,
       };
       continue;
     }
@@ -83,18 +93,22 @@ export function parseDepartmentTaskBlocks(
 
 export function blocksToImportRows(
   blocks: readonly ParsedDepartmentBlock[],
+  settings?: ScheduleSettingsConfig,
 ): ScheduleImportRow[] {
+  const config = settingsOrDefault(settings);
+  const catalogKits = config.kits.map((kit) => kit.code);
   const rows: ScheduleImportRow[] = [];
   for (const block of blocks) {
     for (const taskName of block.tasks) {
       const classified = classifyScheduleTaskName(taskName, {
         departmentKits: block.kits,
         departmentSections: block.sections,
+        catalogKits,
       });
       const isMilestone = classified.isMilestone;
       const duration = isMilestone
-        ? MILESTONE_WAIT_BUSINESS_DAYS
-        : DEFAULT_DURATIONS[classified.taskType];
+        ? config.milestoneWaitBusinessDays
+        : config.defaultDurations[classified.taskType];
       rows.push({
         sourceLine: taskName,
         departmentCode: block.departmentCode,
@@ -108,6 +122,7 @@ export function blocksToImportRows(
           departmentCode: block.departmentCode,
           taskType: classified.taskType,
           name: taskName,
+          departments: config.departments,
         }),
         durationBusinessDays: duration,
         isMilestone,
@@ -118,14 +133,21 @@ export function blocksToImportRows(
   return rows;
 }
 
-export function parseDepartmentTasksCsv(text: string): ScheduleImportRow[] {
+export function parseDepartmentTasksCsv(
+  text: string,
+  settings?: ScheduleSettingsConfig,
+): ScheduleImportRow[] {
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.split(/;|\t|,/).map((cell) => cell.trim()));
-  return blocksToImportRows(parseDepartmentTaskBlocks(lines));
+  return blocksToImportRows(parseDepartmentTaskBlocks(lines, settings), settings);
 }
 
-export function parseDepartmentTasksXlsx(buffer: ArrayBuffer): ScheduleImportRow[] {
+export function parseDepartmentTasksXlsx(
+  buffer: ArrayBuffer,
+  settings?: ScheduleSettingsConfig,
+): ScheduleImportRow[] {
+  const config = settingsOrDefault(settings);
   const workbook = XLSX.read(buffer, { type: "array" });
   const allBlocks: ParsedDepartmentBlock[] = [];
   for (const sheetName of workbook.SheetNames) {
@@ -136,12 +158,15 @@ export function parseDepartmentTasksXlsx(buffer: ArrayBuffer): ScheduleImportRow
       defval: null,
       raw: false,
     });
-    const blocks = parseDepartmentTaskBlocks(rows);
+    const blocks = parseDepartmentTaskBlocks(rows, config);
     if (blocks.length === 0) {
       // Sheet named as department with plain task list
       const code =
-        normalizeDepartmentCode(sheetName) ??
-        normalizeDepartmentCode(sheetName.replace(/^Отдел\s+/i, ""));
+        normalizeDepartmentCode(sheetName, config.departments) ??
+        normalizeDepartmentCode(
+          sheetName.replace(/^Отдел\s+/i, ""),
+          config.departments,
+        );
       const tasks: string[] = [];
       let kits: string[] = [];
       let sections: string[] = [];
@@ -171,9 +196,9 @@ export function parseDepartmentTasksXlsx(buffer: ArrayBuffer): ScheduleImportRow
         allBlocks.push({
           departmentRaw: sheetName,
           departmentCode: code ?? sheetName,
-          departmentName:
-            SCHEDULE_DEPARTMENTS.find((d) => d.code === code)?.name ??
-            sheetName,
+          departmentName: code
+            ? departmentDisplayName(code, config.departments)
+            : sheetName,
           tasks,
           kits,
           sections,
@@ -184,7 +209,7 @@ export function parseDepartmentTasksXlsx(buffer: ArrayBuffer): ScheduleImportRow
       allBlocks.push(...blocks);
     }
   }
-  return blocksToImportRows(allBlocks);
+  return blocksToImportRows(allBlocks, config);
 }
 
 export function classificationRate(rows: readonly ScheduleImportRow[]): number {

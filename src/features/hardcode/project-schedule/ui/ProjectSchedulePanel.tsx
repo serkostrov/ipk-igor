@@ -7,10 +7,7 @@ import { ProjectGanttView } from "../../project-gantt/ui/ProjectGanttView";
 import { fetchProjectScheduleSlice } from "../api/schedule-api";
 import { DependencyMatrix } from "./DependencyMatrix";
 import { ScheduleImportWizard } from "./ScheduleImportWizard";
-import {
-  ScheduleToolbar,
-  type ScheduleViewMode,
-} from "./ScheduleToolbar";
+import { ScheduleToolbar, type ScheduleViewMode } from "./ScheduleToolbar";
 
 export function ProjectSchedulePanel({
   projectEntityId,
@@ -44,9 +41,7 @@ export function ProjectSchedulePanel({
     } catch (error) {
       console.error(error);
       toast.error(
-        error instanceof Error
-          ? error.message
-          : "Не удалось загрузить график",
+        error instanceof Error ? error.message : "Не удалось загрузить график",
       );
       return null;
     }
@@ -66,7 +61,8 @@ export function ProjectSchedulePanel({
     (dep) => dep.source === "auto_rule",
   );
   const showImport =
-    importOverride ?? (!hasWorkItems && canEdit && sliceValue.status === "ready");
+    importOverride ??
+    (!hasWorkItems && canEdit && sliceValue.status === "ready");
 
   if (sliceValue.status === "loading" && !comparison) {
     return <Loader block label="Загрузка графика…" />;
@@ -77,9 +73,7 @@ export function ProjectSchedulePanel({
       <ScheduleImportWizard
         projectEntityId={projectEntityId}
         projectRecordId={projectRecordId}
-        onCancel={
-          hasWorkItems ? () => setImportOverride(false) : undefined
-        }
+        onCancel={hasWorkItems ? () => setImportOverride(false) : undefined}
         onImported={() => {
           setImportOverride(false);
           setMode("gantt");

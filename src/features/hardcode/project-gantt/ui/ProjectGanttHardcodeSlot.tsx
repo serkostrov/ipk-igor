@@ -27,11 +27,13 @@ export function ProjectGanttHardcodeSlot({
   const canEditSchedule = visibility.canEditSchedule && !readOnly;
 
   return (
-    <ProjectSchedulePanel
-      projectEntityId={entity.id}
-      projectRecordId={record.id}
-      canEdit={canEditSchedule}
-      scopeDepartmentId={visibility.scopeDepartmentId}
-    />
+    <div className="flex min-h-0 flex-1 flex-col">
+      <ProjectSchedulePanel
+        projectEntityId={entity.id}
+        projectRecordId={record.id}
+        canEdit={canEditSchedule}
+        scopeDepartmentId={visibility.scopeDepartmentId}
+      />
+    </div>
   );
 }

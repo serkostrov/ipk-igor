@@ -12,8 +12,6 @@ import {
   SelectValue,
 } from "@/shared/ui/select";
 import {
-  SCHEDULE_DEPARTMENTS,
-  SCHEDULE_DOCUMENT_TYPES,
   SCHEDULE_TASK_TYPE_LABELS,
   SCHEDULE_TASK_TYPES,
 } from "../model/catalog";
@@ -22,8 +20,11 @@ import {
   parseDepartmentTasksCsv,
   parseDepartmentTasksXlsx,
 } from "../model/parse-department-tasks";
+import { blankScheduleSettings } from "../model/settings";
 import type { ScheduleImportRow } from "../model/types";
 import { commitProjectScheduleImport } from "../api/schedule-api";
+import { fetchScheduleSettings } from "../api/schedule-settings-api";
+import { useAsyncValue } from "@/shared/hooks/use-async-value";
 
 export function ScheduleImportWizard({
   projectEntityId,
@@ -40,8 +41,29 @@ export function ScheduleImportWizard({
   const [startDate, setStartDate] = useState(todayIsoDate());
   const [busy, setBusy] = useState(false);
   const [fileName, setFileName] = useState<string | null>(null);
+  const settingsLoad = useAsyncValue(() => fetchScheduleSettings(), []);
+  const settings =
+    settingsLoad.status === "ready"
+      ? settingsLoad.value
+      : blankScheduleSettings();
 
   const rate = useMemo(() => classificationRate(rows), [rows]);
+  const unknownDepartments = useMemo(
+    () =>
+      [
+        ...new Set(
+          rows
+            .filter(
+              (row) =>
+                !settings.departments.some(
+                  (dept) => dept.code === row.departmentCode,
+                ),
+            )
+            .map((row) => row.departmentName || row.departmentCode),
+        ),
+      ],
+    [rows, settings.departments],
+  );
 
   const onFile = async (file: File | null) => {
     if (!file) return;
@@ -50,9 +72,9 @@ export function ScheduleImportWizard({
       const lower = file.name.toLowerCase();
       let next: ScheduleImportRow[] = [];
       if (lower.endsWith(".csv") || lower.endsWith(".txt")) {
-        next = parseDepartmentTasksCsv(await file.text());
+        next = parseDepartmentTasksCsv(await file.text(), settings);
       } else if (lower.endsWith(".xlsx") || lower.endsWith(".xls")) {
-        next = parseDepartmentTasksXlsx(await file.arrayBuffer());
+        next = parseDepartmentTasksXlsx(await file.arrayBuffer(), settings);
       } else {
         toast.error("Поддерживаются XLSX и CSV. PDF — в следующем релизе.");
         return;
@@ -145,6 +167,13 @@ export function ScheduleImportWizard({
         ) : null}
       </div>
 
+      {unknownDepartments.length > 0 ? (
+        <p className="text-sm text-amber-700 dark:text-amber-400">
+          Неизвестные отделы: {unknownDepartments.join(", ")}. Укажите отдел из
+          справочника или добавьте его в настройках графика.
+        </p>
+      ) : null}
+
       {rows.length > 0 ? (
         <div className="min-h-0 flex-1 overflow-auto rounded-lg border border-border">
           <table className="w-full min-w-[900px] border-collapse text-left text-sm">
@@ -167,15 +196,15 @@ export function ScheduleImportWizard({
                   <td className="px-2 py-1.5 align-top">
                     <Select
                       value={
-                        SCHEDULE_DEPARTMENTS.some(
+                        settings.departments.some(
                           (d) => d.code === row.departmentCode,
                         )
                           ? row.departmentCode
-                          : SCHEDULE_DEPARTMENTS[0]!.code
+                          : ""
                       }
                       onValueChange={(value) => {
                         if (!value) return;
-                        const dept = SCHEDULE_DEPARTMENTS.find(
+                        const dept = settings.departments.find(
                           (d) => d.code === value,
                         );
                         updateRow(index, {
@@ -190,7 +219,7 @@ export function ScheduleImportWizard({
                         </SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        {SCHEDULE_DEPARTMENTS.map((dept) => (
+                        {settings.departments.map((dept) => (
                           <SelectItem
                             key={dept.code}
                             value={dept.code}
@@ -255,9 +284,13 @@ export function ScheduleImportWizard({
                         <SelectValue>{row.documentType}</SelectValue>
                       </SelectTrigger>
                       <SelectContent>
-                        {SCHEDULE_DOCUMENT_TYPES.map((type) => (
-                          <SelectItem key={type} value={type} label={type}>
-                            {type}
+                        {settings.documentTypes.map((type) => (
+                          <SelectItem
+                            key={type.code}
+                            value={type.code}
+                            label={type.name}
+                          >
+                            {type.name}
                           </SelectItem>
                         ))}
                       </SelectContent>

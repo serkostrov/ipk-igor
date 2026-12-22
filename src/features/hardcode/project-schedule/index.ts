@@ -23,6 +23,8 @@ export {
   SCHEDULE_LINK_RULE_LABELS,
   SCHEDULE_DOCUMENT_TYPES,
   SCHEDULE_STAGES,
+  SCHEDULE_KITS,
+  SCHEDULE_STAGE_TEMPLATES,
   normalizeDepartmentCode,
   scheduleLinkRuleLabel,
   classifyScheduleTaskName,

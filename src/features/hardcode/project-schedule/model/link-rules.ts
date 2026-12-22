@@ -3,6 +3,15 @@
  * Used for unit tests and client-side preview; SQL remains source of truth at commit.
  */
 
+import {
+  resolveAssignmentTargetDepartment,
+  SCHEDULE_DEPARTMENTS,
+  SCHEDULE_STAGE_TEMPLATES,
+  type ScheduleDepartmentRef,
+  type ScheduleStageTemplate,
+} from "./catalog";
+import { orderDepartmentTasksByTemplates } from "./stage-templates";
+
 export type LinkRuleTask = {
   id: string;
   name: string;
@@ -12,6 +21,12 @@ export type LinkRuleTask = {
   rowOrder: number;
 };
 
+export type LinkRuleOptions = {
+  rdToPdLagBusinessDays?: number;
+  departments?: readonly ScheduleDepartmentRef[];
+  stageTemplates?: readonly ScheduleStageTemplate[];
+};
+
 export type GeneratedLink = {
   predecessorId: string;
   successorId: string;
@@ -19,32 +34,37 @@ export type GeneratedLink = {
   lagBusinessDays: number;
 };
 
-function byDeptOrder(tasks: readonly LinkRuleTask[]): LinkRuleTask[] {
-  return [...tasks].sort(
-    (a, b) =>
-      (a.departmentId ?? "").localeCompare(b.departmentId ?? "", "ru") ||
-      a.rowOrder - b.rowOrder ||
-      a.id.localeCompare(b.id),
-  );
-}
-
-function parseAssignmentTarget(name: string): string | null {
-  if (/МРО/i.test(name)) return "МРО";
-  if (/ОАиС/i.test(name)) return "ОАиС";
-  if (/ЭТО/i.test(name)) return "ЭТО";
-  if (/ООВиК/i.test(name)) return "ООВиК";
-  if (/ОВК|ОВиК/i.test(name)) return "ОВК";
-  if (/АСО/i.test(name)) return "АСО";
-  if (/СМО/i.test(name)) return "СМО";
-  if (/(^|[^А-Яа-яA-Za-z])ГП([^А-Яа-яA-Za-z]|$)/i.test(name)) return "ГП";
-  return null;
+function byDeptOrder(
+  tasks: readonly LinkRuleTask[],
+  templates: readonly ScheduleStageTemplate[],
+): LinkRuleTask[] {
+  const byDept = new Map<string, LinkRuleTask[]>();
+  const loose: LinkRuleTask[] = [];
+  for (const task of tasks) {
+    if (!task.departmentId) {
+      loose.push(task);
+      continue;
+    }
+    const list = byDept.get(task.departmentId) ?? [];
+    list.push(task);
+    byDept.set(task.departmentId, list);
+  }
+  const result: LinkRuleTask[] = [...loose];
+  for (const dept of [...byDept.keys()].sort((a, b) => a.localeCompare(b, "ru"))) {
+    result.push(
+      ...orderDepartmentTasksByTemplates(byDept.get(dept) ?? [], templates),
+    );
+  }
+  return result;
 }
 
 export function generateScheduleLinks(
   tasks: readonly LinkRuleTask[],
-  options?: { rdToPdLagBusinessDays?: number },
+  options?: LinkRuleOptions,
 ): GeneratedLink[] {
   const lag = options?.rdToPdLagBusinessDays ?? 0;
+  const departments = options?.departments ?? SCHEDULE_DEPARTMENTS;
+  const templates = options?.stageTemplates ?? SCHEDULE_STAGE_TEMPLATES;
   const links: GeneratedLink[] = [];
   const add = (
     pred: string | undefined | null,
@@ -71,9 +91,9 @@ export function generateScheduleLinks(
     });
   };
 
-  // Rule 1: sequential within department
+  // Rule 1: intra-department sequence follows stage templates (ТЗ §5.3 / §6.3)
   let prev: LinkRuleTask | null = null;
-  for (const task of byDeptOrder(tasks)) {
+  for (const task of byDeptOrder(tasks, templates)) {
     if (!task.departmentId) continue;
     if (prev && prev.departmentId === task.departmentId) {
       add(prev.id, task.id, "rule_1");
@@ -95,8 +115,11 @@ export function generateScheduleLinks(
 
   // Rule 3: assignment → target department start
   for (const assignment of tasks.filter((t) => t.taskType === "assignment")) {
-    const target = parseAssignmentTarget(assignment.name);
-    if (!target) continue;
+    const target = resolveAssignmentTargetDepartment(
+      assignment.name,
+      departments,
+    );
+    if (!target || target === assignment.departmentId) continue;
     const start = byDeptOrder(
       tasks.filter(
         (t) =>
@@ -106,6 +129,7 @@ export function generateScheduleLinks(
             t.taskType === "design_study" ||
             t.taskType === "documentation"),
       ),
+      templates,
     )[0];
     add(assignment.id, start?.id, "rule_3");
   }
@@ -116,6 +140,7 @@ export function generateScheduleLinks(
       tasks.filter(
         (t) => t.departmentId === dept && t.taskType === "customer_approval",
       ),
+      templates,
     )[0];
     if (!gate) continue;
     for (const assignment of tasks.filter(
@@ -153,6 +178,7 @@ export function generateScheduleLinks(
   // Rule 6
   const rdGp = byDeptOrder(
     tasks.filter((t) => t.departmentId === "ГП" && t.documentType === "РД"),
+    templates,
   )[0];
   if (rdGp) {
     for (const assignment of tasks.filter(
@@ -189,6 +215,7 @@ export function generateScheduleLinks(
   // Rule 8
   const gipRemarks = byDeptOrder(
     tasks.filter((t) => t.departmentId === "ГИП" && t.taskType === "remarks"),
+    templates,
   )[0];
   for (const expertise of tasks.filter((t) => t.taskType === "expertise")) {
     add(gipRemarks?.id, expertise.id, "rule_8");
