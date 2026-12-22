@@ -28,10 +28,12 @@ import {
 import {
   blankContractPaymentSettings,
   blankPaymentRequestSettings,
+  blankPaymentSplitSettings,
   fetchPaymentSettingsForEdit,
   savePaymentSettings,
   type ContractPaymentSettings,
   type PaymentRequestSettings,
+  type PaymentSplitSettings,
 } from "../../deal-card/model/contract-payment-settings";
 import { fetchDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import {
@@ -249,6 +251,9 @@ export function PaymentCalendarSettings({ leading }: { leading?: ReactNode }) {
   const requestEntity = byId(draft.requestEntityId ?? "");
   const requestConfig: PaymentRequestSettings =
     draft.request ?? blankPaymentRequestSettings();
+  const paymentEntity = byId(draft.paymentEntityId ?? "");
+  const paymentConfig: PaymentSplitSettings =
+    draft.payment ?? blankPaymentSplitSettings();
 
   const patchStage = (patch: Partial<ContractPaymentSettings["stage"]>) =>
     setDraft({ ...draft, stage: { ...draft.stage, ...patch } });
@@ -266,6 +271,11 @@ export function PaymentCalendarSettings({ leading }: { leading?: ReactNode }) {
     setDraft({
       ...draft,
       request: { ...requestConfig, ...patch },
+    });
+  const patchPayment = (patch: Partial<PaymentSplitSettings>) =>
+    setDraft({
+      ...draft,
+      payment: { ...paymentConfig, ...patch },
     });
 
   const requestStageField = requestEntity?.fields.find(
@@ -821,8 +831,8 @@ export function PaymentCalendarSettings({ leading }: { leading?: ReactNode }) {
       </Section>
 
       <Section
-        title="Заявки на оплату (плановые выбытия)"
-        description="Опционально. Утверждённые заявки с заполненной согласованной датой попадают в плановую секцию календаря по своей статье затрат."
+        title="Заявки на оплату"
+        description="Заявка остаётся потолком суммы. В календарь попадают оплаты, а статья, юрлицо и контрагент читаются с заявки."
       >
         <Row label="Сущность заявок на оплату">
           <EntitySelect
@@ -993,6 +1003,76 @@ export function PaymentCalendarSettings({ leading }: { leading?: ReactNode }) {
             </div>
           </>
         ) : null}
+      </Section>
+
+      <Section
+        title="Оплаты заявок (плановые выбытия)"
+        description="Одна строка календаря — одна оплата. Дата, стадия и сумма берутся с оплаты."
+      >
+        <Row label="Сущность оплат">
+          <EntitySelect
+            entities={entities}
+            value={draft.paymentEntityId ?? ""}
+            onChange={(id) =>
+              setDraft({
+                ...draft,
+                paymentEntityId: id || undefined,
+                payment: id ? paymentConfig : undefined,
+              })
+            }
+          />
+        </Row>
+        <FieldRow
+          label="Связь с заявкой"
+          entity={paymentEntity}
+          entities={entities}
+          value={paymentConfig.requestLink}
+          types={RELATION_TYPES}
+          targetEntityId={draft.requestEntityId}
+          onChange={(id) => patchPayment({ requestLink: id })}
+        />
+        <FieldRow
+          label="Плановая дата оплаты"
+          entity={paymentEntity}
+          entities={entities}
+          value={paymentConfig.date}
+          types={DATE_TYPES}
+          onChange={(id) => patchPayment({ date: id })}
+        />
+        <FieldRow
+          label="Стадия оплаты"
+          entity={paymentEntity}
+          entities={entities}
+          value={paymentConfig.stage}
+          types={LIST_TYPES}
+          onChange={(id) =>
+            patchPayment({ stage: id, planStages: [], paidStages: [] })
+          }
+        />
+        <FieldRow
+          label="Сумма без НДС"
+          entity={paymentEntity}
+          entities={entities}
+          value={paymentConfig.net}
+          types={NUMBER_TYPES}
+          onChange={(id) => patchPayment({ net: id })}
+        />
+        <FieldRow
+          label="Сумма с НДС"
+          entity={paymentEntity}
+          entities={entities}
+          value={paymentConfig.gross}
+          types={NUMBER_TYPES}
+          onChange={(id) => patchPayment({ gross: id })}
+        />
+        <FieldRow
+          label="НДС"
+          entity={paymentEntity}
+          entities={entities}
+          value={paymentConfig.vat}
+          types={NUMBER_TYPES}
+          onChange={(id) => patchPayment({ vat: id })}
+        />
       </Section>
     </div>
   );

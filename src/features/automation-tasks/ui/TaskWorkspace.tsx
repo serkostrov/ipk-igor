@@ -102,12 +102,14 @@ import { applyRelatedAskFieldChange } from "../lib/apply-related-ask-field-chang
 import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
   findTkpCalcDeadlineField,
+  isPaymentDistributionSplitTask,
   isTkpCommercialPriceFormAutomationTask,
   isTkpDepartmentHeadRole,
   isTkpFinalCostReviewAutomationTask,
   isTkpGipFillAutomationTask,
   isTkpSendToCustomerAutomationTask,
   maybeEnsureDeptCalculationGipForTask,
+  PaymentDistributionSplitPanel,
   readTkpGipExecutionDurationDays,
   resolveTkpCalcDeadlineMaxIso,
   TkpGipExecutionDurationAsk,
@@ -309,6 +311,16 @@ function TaskWorkspaceBody({
         taskName: task.name,
       }),
     [entity, task.entityId, task.name, task.triggerOptionId],
+  );
+  const isPaymentSplitTask = useMemo(
+    () =>
+      isPaymentDistributionSplitTask({
+        entityId: task.entityId,
+        templateId: task.templateId,
+        triggerOptionId: task.triggerOptionId,
+        taskName: task.name,
+      }),
+    [task.entityId, task.name, task.templateId, task.triggerOptionId],
   );
   // Editable «Общий срок выполнения работ» only on GIP fill.
   // Chief approve shows the same value read-only inside «Расчёт ГИПа».
@@ -1363,6 +1375,14 @@ function TaskWorkspaceBody({
           forceShow
           fullyApproved
           onCompleted={onCompleted}
+        />
+      ) : null}
+
+      {isPaymentSplitTask && entity && record ? (
+        <PaymentDistributionSplitPanel
+          entity={entity}
+          record={record}
+          readOnly={busy}
         />
       ) : null}
 

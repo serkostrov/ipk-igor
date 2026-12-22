@@ -132,18 +132,21 @@ import {
   isDeptCalculationsEntity,
   isProjectGanttHardcodeTab,
   isProjectsEntity,
+  isPaymentRegistryActionsHardcodeTab,
   isStagePaymentsHardcodeTab,
   isTkpPriceHardcodeTab,
   ProjectGanttHardcodeSlot,
   resolveDealCardVisibility,
   resolveProjectGanttVisibility,
   resolveTkpReviewCostVisibility,
+  PaymentRegistryActionsSlot,
   StagePaymentsHardcodeSlot,
   TkpReviewHardcodeSlot,
   useEnsureLeadTkpDepartments,
   useEnsureTkpFinanceIndicators,
   withDealCardHardcodeTabs,
   withProjectGanttHardcodeTab,
+  withPaymentRegistryActionsHardcodeTab,
   withStagePaymentsHardcodeTab,
   withTkpPriceHardcodeTab,
   type ReceiptDraft,
@@ -1555,12 +1558,16 @@ function EntityRecordContent({
       dealCardVisibility.showFinance,
     );
     const withStagePayments = withStagePaymentsHardcodeTab(withDeal, entity);
+    const withRegistryActions = withPaymentRegistryActionsHardcodeTab(
+      withStagePayments,
+      entity,
+    );
     // «Только график» — только на сущности «Проекты». На «Разбор ТКП» иначе
     // схлопываются все вкладки (в т.ч. «Расчёты отделов») у рук. отделов.
     const scoped =
       projectGanttVisibility.ganttReviewOnly && isProjectsEntity(entity)
-        ? withStagePayments.filter((tab) => isProjectGanttHardcodeTab(tab))
-        : withStagePayments;
+        ? withRegistryActions.filter((tab) => isProjectGanttHardcodeTab(tab))
+        : withRegistryActions;
     return scoped.filter((tab) => {
       if (!isEntityTabVisibleOnRecord(tab)) return false;
       if (!isTaskMeetingTabVisibleOnRecord(entity, record, tab)) return false;
@@ -1571,6 +1578,8 @@ function EntityRecordContent({
       ) {
         return false;
       }
+      // The tab is not in the saved role matrix yet.
+      if (isPaymentRegistryActionsHardcodeTab(tab)) return true;
       if (!isRoleConfigurableTab(tab)) return true;
       return canTab(role, entity.id, tab.id, "view");
     });
@@ -1832,6 +1841,18 @@ function EntityRecordContent({
                       record={record}
                       readOnly={!canUpdate}
                       onOpenRelation={onOpenRelation}
+                    />
+                  </TabsContent>
+                );
+              }
+
+              if (isPaymentRegistryActionsHardcodeTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <PaymentRegistryActionsSlot
+                      entity={entity}
+                      record={record}
+                      readOnly={!canUpdate}
                     />
                   </TabsContent>
                 );
