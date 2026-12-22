@@ -283,7 +283,7 @@ export type DealProfitabilityInput = {
   actualRevenue: number | null;
   /** Contract stages without VAT — base for support manager / retro. */
   contractWithoutVat: number | null;
-  /** Completed («Оплачено») requests of the deal. */
+  /** Completed («Оплачено») payments of the deal, or requests before the split. */
   actualExpenses: DealExpenseTotals;
   manual: DealManualInputs;
   /** Hand-entered values of any calculation row, per column. */

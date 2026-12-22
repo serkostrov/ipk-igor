@@ -40,6 +40,13 @@ const ACT_KEYS = [
   "Акты",
 ] as const;
 const REQUEST_KEYS = ["Заявка на оплату", "Заявки на оплату"] as const;
+const PAYMENT_KEYS = [
+  "Оплата",
+  "Оплаты",
+  "Оплаты заявок",
+  "Реестр платежа",
+  "Реестр платежей",
+] as const;
 
 export function isDealsEntity(
   entity: Pick<Entity, "id" | "name" | "namePlural">,
@@ -64,6 +71,7 @@ export type DealCardSources = {
   stage: Entity | null;
   act: Entity | null;
   request: Entity | null;
+  payment: Entity | null;
   dds: Entity | null;
   article: Entity | null;
   project: Entity | null;
@@ -91,6 +99,17 @@ export function resolveDealCardSources(
     stage: byId(paymentSettings?.stageEntityId),
     act: byKeys(ACT_KEYS),
     request: byKeys(REQUEST_KEYS),
+    payment:
+      byId(paymentSettings?.paymentEntityId) ??
+      entities.find((entity) => {
+        if (!entityMatches(entity, PAYMENT_KEYS)) return false;
+        const requestId = byKeys(REQUEST_KEYS)?.id;
+        const parentId = entity.parentEntityId?.trim() || "";
+        // Ordinary root «Оплата», or legacy owned child of the request.
+        if (!parentId) return true;
+        return Boolean(requestId) && parentId === requestId;
+      }) ??
+      null,
     dds: byId(paymentSettings?.ddsEntityId),
     article: byId(paymentSettings?.articleEntityId),
     project: entities.find((entity) => isProjectsEntity(entity)) ?? null,
@@ -103,6 +122,7 @@ export function listDealCardSourceIds(sources: DealCardSources): string[] {
     sources.stage,
     sources.act,
     sources.request,
+    sources.payment,
     sources.dds,
     sources.article,
     sources.project,

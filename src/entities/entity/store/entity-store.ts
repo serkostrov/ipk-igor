@@ -283,6 +283,24 @@ export async function ensureRecordsByIds(
   }
 }
 
+/**
+ * Re-read records by id after a server-side write. Unlike `ensureRecordsByIds`,
+ * rows already in the store are fetched again so amounts and stages stay current.
+ */
+export async function refreshRecordsByIds(
+  ids: readonly string[],
+): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  const unique = [
+    ...new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0)),
+  ];
+  if (unique.length === 0) return;
+  const grouped = await fetchRecordsByIdsGrouped(unique);
+  for (const [entityId, records] of grouped) {
+    mergeLoadedEntityRecords(entityId, records);
+  }
+}
+
 function notify() {
   listeners.forEach((listener) => listener());
 }

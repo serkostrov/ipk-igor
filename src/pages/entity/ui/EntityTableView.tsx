@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Pencil,
   Plus,
+  Scissors,
   Table2,
   Trash2,
 } from "lucide-react";
@@ -115,7 +116,9 @@ import { getSessionUser } from "@/entities/session";
 import {
   isDeptCalculationsEntity,
   isDeptCalculationsHardReadOnly,
+  isPaymentRegistryEntity,
   isTkpDepartmentHeadRole,
+  PaymentRegistrySplitDialog,
   resolveDdsAmountToneClass,
 } from "@/features/hardcode";
 import {
@@ -407,6 +410,8 @@ function EntityTableViewInner({
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
   const canDelete = useCanEntity(entity.id, "delete");
+  const canUpdate = useCanEntity(entity.id, "update");
+  const showRegistrySplit = isPaymentRegistryEntity(entity) && canUpdate;
   usePrefetchEntitySchemaVersions(entity.id, records);
   const automationTimeRecordIds = useMemo(
     () => records.map((record) => record.id),
@@ -440,6 +445,7 @@ function EntityTableViewInner({
   );
   const [page, setPage] = useState(1);
   const [pendingDelete, setPendingDelete] = useState<EntityRecord | null>(null);
+  const [splitRecord, setSplitRecord] = useState<EntityRecord | null>(null);
   const [pendingBulkDelete, setPendingBulkDelete] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   /** Hierarchy groups start collapsed; ids here are expanded by the user. */
@@ -2241,6 +2247,20 @@ function EntityTableViewInner({
                                 {hierarchyMeta?.childCount ?? 0}
                               </span>
                             ) : null}
+                            {showRegistrySplit &&
+                            (canMutateRecord?.(record) ?? true) ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                className="size-7 text-foreground"
+                                aria-label="Дробление"
+                                title="Дробление"
+                                onClick={() => setSplitRecord(record)}
+                              >
+                                <Scissors className="size-3.5" />
+                              </Button>
+                            ) : null}
                             {onEditRecord &&
                             (canMutateRecord?.(record) ?? true) ? (
                               <Button
@@ -2386,6 +2406,16 @@ function EntityTableViewInner({
           </>
         )}
       </div>
+
+      <PaymentRegistrySplitDialog
+        open={splitRecord != null}
+        onOpenChange={(open) => {
+          if (!open) setSplitRecord(null);
+        }}
+        entity={entity}
+        record={splitRecord}
+        readOnly={!canUpdate}
+      />
 
       <RecordDeleteConfirmDialog
         open={pendingDelete != null}

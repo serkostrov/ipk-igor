@@ -1039,6 +1039,7 @@ export {
   getEntityRecordsLinkedByField,
   getEntityRecordsByFieldText,
   primeEntityRecordsByIds,
+  refreshEntityRecordsByIds,
 } from "./model/record-queries";
 export { resolveEntityRecordClosure } from "./model/record-closure";
 export { getRecordPrimeVersion } from "./model/record-prime-store";

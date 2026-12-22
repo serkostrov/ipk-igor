@@ -36,8 +36,9 @@ export function buildDealCardView(data: DealCardData): DealCardView {
   const actualRevenue = resolveActualRevenue(
     signedActs.map((act) => act.amountWithoutVat),
   );
+  const expenseRows = data.payments.length > 0 ? data.payments : data.requests;
   const paidExpenses = sumExpensesByCategory(
-    data.requests.filter((request) => request.paid),
+    expenseRows.filter((row) => row.paid),
   );
   const profitabilityInput = {
     plannedRevenue: plannedRevenue.amount,

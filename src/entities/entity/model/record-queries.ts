@@ -153,6 +153,18 @@ export async function primeEntityRecordsByIds(
   await ensureRecordsByIds(unique);
 }
 
+/** Re-fetch records by id and replace the store copies with the server rows. */
+export async function refreshEntityRecordsByIds(
+  ids: readonly string[],
+): Promise<void> {
+  const unique = [
+    ...new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0)),
+  ];
+  if (unique.length === 0) return;
+  const { refreshRecordsByIds } = await import("../store/entity-store");
+  await refreshRecordsByIds(unique);
+}
+
 /**
  * Records whose field text equals `value` (case-insensitive), without
  * loading the rest of the entity.

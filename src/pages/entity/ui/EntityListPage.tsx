@@ -78,6 +78,8 @@ import {
   DdsReportView,
   isDeptCalculationsEntity,
   isDeptCalculationsHardReadOnly,
+  isPaymentRegistryEntity,
+  PaymentRegistryWalletBalances,
   notifyPaymentCalendarDdsChanged,
   saveDdsCorrection,
   useDdsHiddenRecordIds,
@@ -612,7 +614,7 @@ export function EntityListPage({
               }
             : undefined,
       };
-      return hasEntityPageLayout(currentEntity) ? (
+      const table = hasEntityPageLayout(currentEntity) ? (
         <EntityBoardView
           {...tableProps}
           chromeCollapsed={boardChromeCollapsed}
@@ -620,6 +622,13 @@ export function EntityListPage({
         />
       ) : (
         <EntityTableView {...tableProps} />
+      );
+      if (!isPaymentRegistryEntity(currentEntity)) return table;
+      return (
+        <div className="flex min-h-0 flex-1 flex-col gap-3">
+          <PaymentRegistryWalletBalances />
+          {table}
+        </div>
       );
     }
     if (view === "timeline") {

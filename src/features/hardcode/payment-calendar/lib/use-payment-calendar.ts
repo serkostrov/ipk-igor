@@ -139,6 +139,7 @@ export function usePaymentCalendar(
     void sources?.deal;
     void sources?.dds;
     void sources?.request;
+    void sources?.payment;
     if (!canQueryServer) return null;
     return fetchPaymentCalendarSlice(
       { userId: getCurrentUserRecordId() },
@@ -156,6 +157,7 @@ export function usePaymentCalendar(
     sources?.deal,
     sources?.dds,
     sources?.request,
+    sources?.payment,
     dealId,
     stageId,
     openForDdsId,

@@ -1,5 +1,18 @@
 export { getPaymentRequestDraftSummary } from "./payment-requests/model/draft-summary";
 export {
+  isPaymentDistributionSplitTask,
+  isPaymentRegistryEntity,
+  isPaymentRequestEntity,
+} from "./payment-requests/model/match";
+export {
+  isPaymentRegistryActionsHardcodeTab,
+  withPaymentRegistryActionsHardcodeTab,
+} from "./payment-requests/model/registry-actions-tab";
+export { PaymentDistributionSplitPanel } from "./payment-requests/ui/PaymentDistributionSplitPanel";
+export { PaymentRegistryActionsSlot } from "./payment-requests/ui/PaymentRegistryActionsSlot";
+export { PaymentRegistrySplitDialog } from "./payment-requests/ui/PaymentRegistrySplitDialog";
+export { PaymentRegistryWalletBalances } from "./payment-requests/ui/PaymentRegistryWalletBalances";
+export {
   applyPaymentRequestRelationCascade,
   isPaymentRequestRelationCascadeField,
 } from "./payment-requests/model/relation-cascade";
