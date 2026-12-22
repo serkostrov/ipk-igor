@@ -14,7 +14,7 @@ import {
   type EntityFieldType,
   type EntityListOption,
   type EntityNumberDecimals,
-  type RelationRecordOption,
+  type ErOptionsLoader,
 } from "@/entities/entity";
 import {
   SettingLabel,
@@ -37,8 +37,8 @@ type DefaultValueSettingsProps = {
   decimals?: EntityNumberDecimals;
   /** `daysCount` field settings (ask kind / default kind). */
   daysCountConfig?: EntityDaysCountConfig | null;
-  /** Relation target options (records of the linked entity). */
-  relationOptions?: RelationRecordOption[];
+  /** Reads the records of the linked entity (`er_record_options`). */
+  loadOptions?: ErOptionsLoader;
   relationMultiple?: boolean;
   /** Target is Users — offer «Текущий пользователь». */
   relationToUsers?: boolean;
@@ -77,7 +77,7 @@ export function DefaultValueSettings({
   listUseColors = false,
   decimals = 2,
   daysCountConfig = null,
-  relationOptions = [],
+  loadOptions,
   relationMultiple = false,
   relationToUsers = false,
   description = DESCRIPTION,
@@ -189,7 +189,7 @@ export function DefaultValueSettings({
         {isCurrentUser ? null : (
           <RelationSelect
             id="entity-field-default"
-            options={relationOptions}
+            loadOptions={loadOptions}
             value={raw}
             multiple={multiple}
             placeholder="Не заполнять"
