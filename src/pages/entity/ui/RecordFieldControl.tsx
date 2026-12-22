@@ -10,7 +10,7 @@ import { Loader2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { readVisibleEntityRecords, useCurrentRole } from "@/entities/access";
+import { readVisibleEntityRecords } from "@/entities/access";
 import {
   applyEntityFieldValue,
   applyRelationAutofill,
@@ -32,9 +32,7 @@ import {
   getEntityDisplayName,
   getEntityFieldDisplayName,
   getEntityRelationTargetId,
-  getRelationFieldOptions,
   getRelationNestedParentField,
-  getRelationRecordOptions,
   isEntityComputedAutoValueEmpty,
   isEntityComputedFieldType,
   isEntityFieldManualInputEnabled,
@@ -67,6 +65,7 @@ import {
   type EntityRecord,
   type EntityRelationGroupsMode,
   type EntityValueContext,
+  erOptionsLoader,
 } from "@/entities/entity";
 import { extractIsoDate } from "@/shared/lib/business-days";
 import { TemplateFieldInput } from "@/features/manage-automations/ui/TemplateFieldInput";
@@ -248,33 +247,6 @@ function getComputedSourceCaption(
 function RequiredMark({ required }: { required?: boolean }) {
   if (!required) return null;
   return <span className="text-destructive"> *</span>;
-}
-
-/** Filtered options plus already selected records that the filter hides. */
-function getRelationControlOptions(
-  ctx: EntityValueContext,
-  entity: Entity,
-  field: EntityField,
-  values: Record<string, string | undefined>,
-  recordId: string,
-  target: Entity | null,
-  entities: readonly Entity[],
-) {
-  const options = getRelationFieldOptions(ctx, entity, values, field, recordId);
-  const nestedParent = getRelationNestedParentField(entity, field, entities);
-  // Parent required for nested cascade — don't keep orphans when it's empty.
-  if (
-    nestedParent &&
-    parseEntityRelationIds(values[nestedParent.id]).length === 0
-  ) {
-    return options;
-  }
-  const known = new Set(options.map((option) => option.id));
-  const selected = new Set(parseEntityRelationIds(values[field.id]));
-  const hidden = getRelationRecordOptions(target).filter(
-    (option) => selected.has(option.id) && !known.has(option.id),
-  );
-  return hidden.length > 0 ? [...options, ...hidden] : options;
 }
 
 /**
@@ -481,18 +453,6 @@ export function RecordFieldControl({
   const relationDisabledHint = nestedParentField
     ? `Сначала выберите «${getEntityFieldDisplayName(nestedParentField)}»`
     : undefined;
-  const role = useCurrentRole();
-  const visibleRelationIds = useAsyncValue(async () => {
-    if (bypassCatalogAcl) return null;
-    if (field.type !== "relation" && field.type !== "belonging") return null;
-    const catalog =
-      field.type === "belonging"
-        ? (entities.find((item) => item.id === entity.id) ?? entity)
-        : target;
-    if (!catalog || !role) return new Set<string>();
-    const visible = await readVisibleEntityRecords(catalog);
-    return new Set(visible.map((record) => record.id));
-  }, [bypassCatalogAcl, entities, entity, field.type, role, target]);
 
   const labelNode = (
     <Label htmlFor={id}>
@@ -873,31 +833,13 @@ export function RecordFieldControl({
         ) : (
           <RelationSelect
             id={id}
-            options={(() => {
-              const options = getRelationControlOptions(
-                ctx,
-                entity,
-                field,
-                values,
-                recordId,
-                belongingTarget,
-                entities,
-              );
-              // Task write / bypass: relationFilter already scopes the catalog
-              // (e.g. templates by department) — do not re-cut by data-scope.
-              if (bypassCatalogAcl) return options;
-              // While ACL visibility loads, keep filter-matched options visible
-              // (selected-only would flash «Ничего не найдено» on create).
-              if (visibleRelationIds.status !== "ready") return options;
-              const allowed = visibleRelationIds.value;
-              if (!allowed) return options;
-              const selected = new Set(
-                parseEntityRelationIds(relationParentEmpty ? "" : value),
-              );
-              return options.filter(
-                (option) => allowed.has(option.id) || selected.has(option.id),
-              );
-            })()}
+            loadOptions={erOptionsLoader(
+              (field.type === "belonging" ? entity.id : target?.id) ?? null,
+              {
+                relationFilter: field.relationFilter ?? null,
+                getForm: () => ({ values: stringValues, recordId }),
+              },
+            )}
             value={relationParentEmpty ? "" : value}
             multiple={isRelationFieldMultiValueInput(field, { creating })}
             disabled={relationParentEmpty}
