@@ -144,8 +144,7 @@ export function MailThreadList({
           />
           <Button
             type="button"
-            size="sm"
-            className="shrink-0"
+            className="h-9 shrink-0"
             disabled={composeDisabled}
             onClick={onCompose}
           >
@@ -161,14 +160,10 @@ export function MailThreadList({
             }
           }}
         >
-          <div className="overflow-x-auto">
-            <TabsList className="inline-flex h-9 w-max min-w-full">
+          <div className="min-w-0 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <TabsList variant="line" className="w-max max-w-none">
               {MAIL_FOLDERS.map((item) => (
-                <TabsTrigger
-                  key={item.id}
-                  value={item.id}
-                  className="shrink-0 px-2.5 text-xs"
-                >
+                <TabsTrigger key={item.id} value={item.id}>
                   {item.label}
                 </TabsTrigger>
               ))}
