@@ -15,7 +15,7 @@ import {
   useNotificationInboxStatus,
   type Notification,
 } from "@/entities/notification";
-import { useVisibleNotifications } from "../lib/use-visible-notifications";
+import { useNotificationInboxPage } from "@/entities/notification";
 import { useEnsureRecordsByIds, useEntityConfig } from "@/entities/entity";
 import { AppLocationLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
@@ -32,7 +32,8 @@ export function NotificationInbox({
   onOpenRecord?: (entityId: string, recordId: string) => void;
   onOpenTasks?: () => void;
 }) {
-  const inbox = useVisibleNotifications();
+  const inboxPage = useNotificationInboxPage(200);
+  const inbox = inboxPage.rows;
   const status = useNotificationInboxStatus();
   const { entities } = useEntityConfig();
   const [filter, setFilter] = useState<"all" | "unread">("all");
