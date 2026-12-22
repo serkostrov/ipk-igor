@@ -25,7 +25,7 @@ import {
 } from "../model/conditions";
 import { useRoles } from "@/entities/access";
 import {
-  getRelationRecordOptions,
+  erOptionsLoader,
   getSystemUsersEntity,
   parseEntityRelationIds,
   serializeEntityRelationIds,
@@ -371,7 +371,6 @@ function LeafAssigneeEditor({
 }: LeafEditorProps) {
   const roles = useRoles();
   const usersEntity = getSystemUsersEntity(entities);
-  const userOptions = getRelationRecordOptions(usersEntity);
   const source = assigneeSourceKind(value);
   const sourceLabels = AUTOMATION_ASSIGNEE_SOURCE_LABELS[mode];
   const fanOut = fanOutLabels();
@@ -685,7 +684,7 @@ function LeafAssigneeEditor({
             </Label>
           ) : null}
           <RelationSelect
-            options={userOptions}
+            loadOptions={erOptionsLoader(usersEntity?.id ?? null)}
             value={serializeEntityRelationIds(value.userIds)}
             multiple
             placeholder="Выберите пользователей"
