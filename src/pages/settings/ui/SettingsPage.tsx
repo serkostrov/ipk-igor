@@ -54,7 +54,7 @@ function parseStoredSettingsTab(value: unknown): SettingsTab | null {
 
 function SettingsTabsList({ tabs }: { tabs: SettingsTab[] }) {
   return (
-    <div className="min-w-0 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+    <div className="min-w-0 shrink-0 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <TabsList variant="line" className="w-max max-w-none">
         {tabs.includes("menu") ? (
           <TabsTrigger value="menu">Меню</TabsTrigger>

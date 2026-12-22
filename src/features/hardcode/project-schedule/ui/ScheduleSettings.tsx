@@ -74,10 +74,16 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
     }
   };
 
+  const tabs = leading ? (
+    <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 shrink-0 items-center bg-background px-1 pb-3">
+      <div className="min-w-0 flex-1">{leading}</div>
+    </div>
+  ) : null;
+
   if (load.status === "loading" && !draft) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {leading}
+        {tabs}
         <Loader block label="Загрузка настроек графика…" />
       </div>
     );
@@ -86,7 +92,7 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
   if (load.status === "error" && !draft) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {leading}
+        {tabs}
         <Alert variant="destructive">
           Не удалось загрузить настройки графика. Проверьте, что миграция
           `schedule_settings` применена.
@@ -97,7 +103,7 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-6">
-      {leading}
+      {tabs}
 
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
