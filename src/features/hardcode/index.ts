@@ -277,6 +277,19 @@ export {
   type ProjectGanttVisibility,
 } from "./project-gantt";
 export {
+  ProjectSchedulePanel,
+  ScheduleImportWizard,
+  ScheduleSettings,
+  DependencyMatrix,
+  commitProjectScheduleImport,
+  generateProjectScheduleLinks,
+  fetchProjectScheduleSlice,
+  parseDepartmentTasksXlsx,
+  classifyScheduleTaskName,
+  generateScheduleLinks,
+  calculateScheduleCpm,
+} from "./project-schedule";
+export {
   CONTRACT_STAGE_ENTITY_KEYS,
   DealCardHardcodeSlot,
   DealFinanceSummary,

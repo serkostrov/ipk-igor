@@ -62,6 +62,7 @@ export type FeedComment = {
   id: string;
   authorId: string;
   body: string;
+  replyToId: string | null;
   editedAt: string | null;
   createdAt: string;
 };
@@ -267,6 +268,7 @@ export function normalizeFeedComment(value: unknown): FeedComment | null {
     id,
     authorId,
     body: asString(row.body),
+    replyToId: asNullableString(row.reply_to_id),
     editedAt: asNullableString(row.edited_at),
     createdAt,
   };

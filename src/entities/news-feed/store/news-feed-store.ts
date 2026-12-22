@@ -213,8 +213,12 @@ export async function deleteNewsFeedPost(postId: string): Promise<void> {
   removePost(postId);
 }
 
-export async function createNewsFeedComment(postId: string, body: string) {
-  const comment = await addFeedComment(postId, body);
+export async function createNewsFeedComment(
+  postId: string,
+  body: string,
+  replyToId?: string | null,
+) {
+  const comment = await addFeedComment(postId, body, replyToId);
   posts = posts.map((post) => {
     if (post.id !== postId) return post;
     return {
@@ -243,7 +247,11 @@ export async function removeNewsFeedComment(postId: string, commentId: string) {
   await deleteFeedComment(commentId);
   posts = posts.map((post) => {
     if (post.id !== postId) return post;
-    const comments = post.comments.filter((item) => item.id !== commentId);
+    const comments = post.comments
+      .filter((item) => item.id !== commentId)
+      .map((item) =>
+        item.replyToId === commentId ? { ...item, replyToId: null } : item,
+      );
     return {
       ...post,
       comments,

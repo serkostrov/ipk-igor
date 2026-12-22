@@ -874,7 +874,7 @@ function RecordHeaderField({
       label={label || undefined}
       title={empty ? undefined : label ? `${label}: ${display}` : display}
     >
-      {isRecordValueDecorated(field) ? (
+      {isRecordValueDecorated(field, entity) ? (
         <RecordValue
           ctx={ctx}
           entity={entity}
@@ -933,7 +933,7 @@ function RecordFieldDisplay({
 }) {
   const accessibleName = getEntityFieldDisplayName(field);
   const label = hideLabel ? undefined : accessibleName;
-  if (isRecordValueDecorated(field)) {
+  if (isRecordValueDecorated(field, entity)) {
     const lookupTarget = resolveEntityLookupTarget(entity, field, entities);
     const tall =
       field.type === "relationGroups" ||
@@ -1578,6 +1578,11 @@ function EntityRecordContent({
       ) {
         return false;
       }
+      // Hardcode «График» is gated only by resolveProjectGanttVisibility
+      // (explicitTabView / role-name defaults). A second canTab() pass would
+      // hide it for roles whose tabs matrix was saved before this tab existed
+      // (missing key ⇒ canTab deny), contradicting explicitTabView(null) = keep default.
+      if (isProjectGanttHardcodeTab(tab)) return true;
       // The tab is not in the saved role matrix yet.
       if (isPaymentRegistryActionsHardcodeTab(tab)) return true;
       if (!isRoleConfigurableTab(tab)) return true;

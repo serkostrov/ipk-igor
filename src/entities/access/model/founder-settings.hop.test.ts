@@ -31,6 +31,7 @@ const BLOCKED: SettingsTabId[] = ["menu", "entities", "roles", "automations"];
 const ALLOWED: SettingsTabId[] = [
   "notifications",
   "timesheet",
+  "schedule",
   "finance",
   "payment-calendar",
   "calendar",

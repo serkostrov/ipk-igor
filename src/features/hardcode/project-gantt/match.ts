@@ -20,14 +20,26 @@ function entityMatches(
   );
 }
 
-export const PROJECT_GANTT_ENTITY_KEYS = ["Проекты", "Проект"] as const;
+export const PROJECT_GANTT_ENTITY_KEYS = [
+  "Проекты",
+  "Проект",
+  "Projects",
+  "Project",
+] as const;
 
 export const PROJECT_GANTT_TASKS_ENTITY_KEYS = ["Задачи", "Задача"] as const;
 
 export function isProjectsEntity(
   entity: Pick<Entity, "id" | "name" | "namePlural">,
 ): boolean {
-  return entityMatches(entity, PROJECT_GANTT_ENTITY_KEYS);
+  if (entityMatches(entity, PROJECT_GANTT_ENTITY_KEYS)) return true;
+  // Soft fallback: plural/name is exactly the projects catalog label.
+  const names = [entity.name, entity.namePlural].map((value) =>
+    normalizeName(value),
+  );
+  return names.some(
+    (value) => value === "проекты" || value === "projects",
+  );
 }
 
 export function isProjectTasksEntity(

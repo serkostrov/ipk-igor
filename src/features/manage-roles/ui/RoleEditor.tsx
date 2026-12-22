@@ -61,6 +61,7 @@ import {
   type EntityCondition,
 } from "@/entities/entity";
 import { hardcodeRoleTabs } from "@/features/hardcode/role-tabs";
+import { isProjectGanttHardcodeTab } from "@/features/hardcode/project-gantt";
 import {
   AUTOMATION_TASKS_ITEM_ID,
   CHATS_ITEM_ID,
@@ -89,6 +90,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   notifications: "Уведомления",
   roles: "Роли",
   timesheet: "Табель",
+  schedule: "График",
   finance: "ДДС",
   "payment-calendar": "Платёжный календарь",
   calendar: "Календарь",
@@ -1012,9 +1014,14 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
     } else {
       // Explicit matrix: missing configurable tabs stay denied until granted
       // (salary / tariff must not appear as allowed by omission).
+      // Exception: hardcode «График» defaults to visible (legacy product default).
       tabs = { ...current.tabs };
       for (const tab of configurable) {
-        if (!tabs[tab.id]) tabs[tab.id] = { view: false, edit: false };
+        if (!tabs[tab.id]) {
+          tabs[tab.id] = isProjectGanttHardcodeTab(tab)
+            ? { view: true, edit: true }
+            : { view: false, edit: false };
+        }
       }
     }
     tabs[tabId] = {
@@ -2033,9 +2040,10 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                             const access = allTabs
                               ? { view: true, edit: true }
                               : (tabMap?.[tab.id] ?? {
-                                  // Explicit matrix: omitted tab = deny.
-                                  view: false,
-                                  edit: false,
+                                  // Explicit matrix: omitted tab = deny,
+                                  // except hardcode «График» (product default on).
+                                  view: isProjectGanttHardcodeTab(tab),
+                                  edit: isProjectGanttHardcodeTab(tab),
                                 });
                             const kindLabel = getEntityTabKindLabel(tab.kind);
                             const title =

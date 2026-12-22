@@ -33,6 +33,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   notifications: "Уведомления",
   roles: "Роли",
   timesheet: "Табель",
+  schedule: "График",
   finance: "ДДС",
   "payment-calendar": "Платёжный календарь",
   calendar: "Календарь",

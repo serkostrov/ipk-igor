@@ -96,6 +96,7 @@ export type SettingsTabId =
   | "notifications"
   | "roles"
   | "timesheet"
+  | "schedule"
   | "finance"
   | "payment-calendar"
   | "calendar";
@@ -210,6 +211,7 @@ export const SETTINGS_TAB_IDS: SettingsTabId[] = [
   "notifications",
   "roles",
   "timesheet",
+  "schedule",
   "finance",
   "payment-calendar",
   "calendar",
