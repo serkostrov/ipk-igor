@@ -685,8 +685,7 @@ export function EntityListPage({
     return (
       <EntityKanbanView
         entity={currentEntity}
-        records={viewRecords}
-        hiddenOptionIds={scope.showHidden ? null : scope.hiddenOptionIds}
+        ddsHiddenRecordIds={ddsHiddenRecordIds ?? undefined}
         hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
         title={title}
         onOpenRecord={canOpenRecord ? openRecordLocal : undefined}
