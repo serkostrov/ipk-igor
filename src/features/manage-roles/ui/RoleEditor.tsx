@@ -47,7 +47,7 @@ import {
   findParentVisibilityLinks,
   getEntityFieldDisplayName,
   getEntityTabKindLabel,
-  getRelationRecordOptions,
+  erOptionsLoader,
   entitySupportsDepartmentScope,
   getRoleConfigurableTabs,
   isEntitySubEntity,
@@ -887,10 +887,6 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
     () => findLegalEntitiesEntity(entities),
     [entities],
   );
-  const legalEntityOptions = useMemo(
-    () => getRelationRecordOptions(legalEntitiesEntity, entities),
-    [legalEntitiesEntity, entities],
-  );
   const legalEntityValue = serializeEntityRelationIds(
     role.permissions.legalEntityIds ?? [],
   );
@@ -1098,7 +1094,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
             <RelationSelect
               id="role-legal-entities"
               multiple
-              options={legalEntityOptions}
+              loadOptions={erOptionsLoader(legalEntitiesEntity?.id ?? null)}
               value={legalEntityValue}
               placeholder="Все юрлица"
               aria-label="Юрлица роли"

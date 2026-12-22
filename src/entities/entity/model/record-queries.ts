@@ -32,12 +32,6 @@ export async function getEntityRecordById(
     ?.records.find((record) => record.id === recordId);
 }
 
-export async function getFirstEntityRecord(
-  entity: Entity | null | undefined,
-): Promise<EntityRecord | undefined> {
-  return entity?.records[0];
-}
-
 export async function getEntityRecordsByIds(
   entity: Entity,
   recordIds: readonly string[],

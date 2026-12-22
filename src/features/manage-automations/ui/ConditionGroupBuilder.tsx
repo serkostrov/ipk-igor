@@ -28,7 +28,6 @@ import {
   getEntityRelationTargetId,
   getEntityTabFilesValueKey,
   getRelationGroupsLeafEntityId,
-  getRelationRecordOptions,
   isEntityFilesTab,
   isEntityRelationLikeFieldType,
   parseEntityListValueIds,
@@ -44,6 +43,7 @@ import {
   type Entity,
   type EntityField,
   type EntityTab,
+  erOptionsLoader,
 } from "@/entities/entity";
 import { cn } from "@/shared/lib/cn";
 
@@ -540,7 +540,7 @@ function ConditionValueControl({
       return (
         <RelationSelect
           multiple={!single}
-          options={getRelationRecordOptions(target)}
+          loadOptions={erOptionsLoader(target?.id ?? null)}
           value={serializeEntityRelationIds(valueIds)}
           placeholder={
             single
@@ -564,7 +564,7 @@ function ConditionValueControl({
       return (
         <RelationSelect
           multiple={!single}
-          options={getRelationRecordOptions(target)}
+          loadOptions={erOptionsLoader(target?.id ?? null)}
           value={serializeEntityRelationIds(valueIds)}
           placeholder={single ? "Выберите запись" : "Выберите записи"}
           aria-label="Значение условия"

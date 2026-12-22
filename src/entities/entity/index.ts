@@ -614,12 +614,12 @@ export {
   useEntityConfig,
   useEntityError,
   useEntityForRecord,
-  useFirstEntityRecord,
   useEntityStatus,
   useEntityValueContext,
   usePrefetchEntitySchemaVersions,
   useRunningTimer,
 } from "./hooks/use-entity";
+export { useFirstEntityRecord } from "./hooks/use-er-records-page";
 export { usePageRecordScope } from "./hooks/use-page-record-scope";
 export { useEnsureRecordsByIds } from "./hooks/use-ensure-records";
 export {
@@ -1029,7 +1029,6 @@ export {
 } from "./model/schema-version";
 export {
   clearLinkedFieldLookupCache,
-  getFirstEntityRecord,
   getEntityRecords,
   getEntityOwningRecord,
   getEntityRecordById,

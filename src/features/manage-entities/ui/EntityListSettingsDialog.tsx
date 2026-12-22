@@ -1,5 +1,6 @@
 import {
   Children,
+  useMemo,
   useRef,
   useState,
   type DragEvent,
@@ -47,7 +48,6 @@ import {
   getEntityFieldDisplayName,
   getEntityFieldTypeLabel,
   getEntityListDependencyCandidates,
-  getEntityListDependencyParentValues,
   getEntityListParentField,
   getEntityRelationTargetId,
   moveEntityListOption,
@@ -56,10 +56,12 @@ import {
   updateEntityField,
   updateEntityListOption,
   useEntityConfig,
+  useErOptions,
   type Entity,
   type EntityField,
   type EntityListDependencyParentValue,
   type EntityListOption,
+  type ErOptionsQuery,
 } from "@/entities/entity";
 import {
   createUsersRoleFromListOption,
@@ -69,6 +71,7 @@ import {
   reorderUsersRolesFromListOptions,
   updateUsersRoleFromListOption,
 } from "../lib/users-role-list";
+import { listDependencyParentValues } from "./list-dependency-parent-values";
 
 const NO_DEPENDENCY = "__none__";
 
@@ -1135,9 +1138,24 @@ export function EntityListSettingsDialog({
   const dependencyCandidates = isRoleCatalog
     ? []
     : getEntityListDependencyCandidates(entity, field.id);
-  const parentValues = getEntityListDependencyParentValues(
+  const parentRelationTargetId = parentField
+    ? getEntityRelationTargetId(parentField)
+    : null;
+  const parentRelationTarget = parentRelationTargetId
+    ? (entities.find((item) => item.id === parentRelationTargetId) ?? null)
+    : null;
+  const parentOptionsQuery = useMemo<ErOptionsQuery>(
+    () => ({ search: null, limit: 100 }),
+    [],
+  );
+  const parentOptions = useErOptions(
+    parentField?.type === "relation" ? parentRelationTargetId : null,
+    parentOptionsQuery,
+  );
+  const parentValues = listDependencyParentValues(
     parentField,
     entities,
+    parentOptions.data,
   );
   const parentValueIds = new Set(parentValues.map((item) => item.id));
   const unassignedOptions = dependsOnFieldId
@@ -1147,12 +1165,6 @@ export function EntityListSettingsDialog({
           !parentValueIds.has(option.parentOptionId),
       )
     : listOptions;
-  const parentRelationTargetId = parentField
-    ? getEntityRelationTargetId(parentField)
-    : null;
-  const parentRelationTarget = parentRelationTargetId
-    ? (entities.find((item) => item.id === parentRelationTargetId) ?? null)
-    : null;
 
   function closeEditor() {
     setEditor({ mode: "closed" });
@@ -1542,57 +1554,65 @@ export function EntityListSettingsDialog({
 
             <div className="flex flex-col gap-2">
               {dependsOnFieldId && parentField ? (
-                <>
-                  {parentValues.map((parentValue) => {
-                    const sectionOptions = listOptions.filter(
-                      (option) => option.parentOptionId === parentValue.id,
-                    );
-                    return (
-                      <ParentOptionBranch
-                        key={parentValue.id}
-                        parentValue={parentValue}
-                        showColors={listUseColors}
-                        options={sectionOptions}
-                        editor={editor}
-                        drag={drag}
-                        onCreate={() =>
-                          setEditor({
-                            mode: "create",
-                            parentOptionId: parentValue.id,
-                          })
-                        }
-                        onEdit={(option) => setEditor({ mode: "edit", option })}
-                        onDelete={deleteOption}
-                        onCancelEditor={closeEditor}
-                        onSaveCreate={(data) =>
-                          saveCreateOption(data, parentValue.id)
-                        }
-                        onSaveEdit={saveEditOption}
-                      />
-                    );
-                  })}
+                parentField.type === "relation" && parentOptions.isPending ? (
+                  <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                    Загрузка…
+                  </p>
+                ) : (
+                  <>
+                    {parentValues.map((parentValue) => {
+                      const sectionOptions = listOptions.filter(
+                        (option) => option.parentOptionId === parentValue.id,
+                      );
+                      return (
+                        <ParentOptionBranch
+                          key={parentValue.id}
+                          parentValue={parentValue}
+                          showColors={listUseColors}
+                          options={sectionOptions}
+                          editor={editor}
+                          drag={drag}
+                          onCreate={() =>
+                            setEditor({
+                              mode: "create",
+                              parentOptionId: parentValue.id,
+                            })
+                          }
+                          onEdit={(option) =>
+                            setEditor({ mode: "edit", option })
+                          }
+                          onDelete={deleteOption}
+                          onCancelEditor={closeEditor}
+                          onSaveCreate={(data) =>
+                            saveCreateOption(data, parentValue.id)
+                          }
+                          onSaveEdit={saveEditOption}
+                        />
+                      );
+                    })}
 
-                  {parentValues.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
-                      {parentField.type === "relation"
-                        ? parentRelationTarget
-                          ? `Сначала создайте записи в «${parentRelationTarget.namePlural || parentRelationTarget.name}».`
-                          : `Укажите сущность для поля связи «${getEntityFieldDisplayName(parentField)}».`
-                        : `Сначала добавьте варианты в поле «${getEntityFieldDisplayName(parentField)}».`}
-                    </div>
-                  ) : null}
+                    {parentValues.length === 0 ? (
+                      <div className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+                        {parentField.type === "relation"
+                          ? parentRelationTarget
+                            ? `Сначала создайте записи в «${parentRelationTarget.namePlural || parentRelationTarget.name}».`
+                            : `Укажите сущность для поля связи «${getEntityFieldDisplayName(parentField)}».`
+                          : `Сначала добавьте варианты в поле «${getEntityFieldDisplayName(parentField)}».`}
+                      </div>
+                    ) : null}
 
-                  <UnassignedOptionsSection
-                    showColors={listUseColors}
-                    options={unassignedOptions}
-                    editor={editor}
-                    drag={drag}
-                    onEdit={(option) => setEditor({ mode: "edit", option })}
-                    onDelete={deleteOption}
-                    onCancelEditor={closeEditor}
-                    onSaveEdit={saveEditOption}
-                  />
-                </>
+                    <UnassignedOptionsSection
+                      showColors={listUseColors}
+                      options={unassignedOptions}
+                      editor={editor}
+                      drag={drag}
+                      onEdit={(option) => setEditor({ mode: "edit", option })}
+                      onDelete={deleteOption}
+                      onCancelEditor={closeEditor}
+                      onSaveEdit={saveEditOption}
+                    />
+                  </>
+                )
               ) : (
                 <>
                   {listOptions.length === 0 && editor.mode === "closed" ? (

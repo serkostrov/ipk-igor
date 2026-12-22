@@ -49,7 +49,7 @@ import {
   isSystemEntityField,
   normalizeEntitySumFieldIds,
   getEntityRelationTargetId,
-  getRelationRecordOptions,
+  erOptionsLoader,
   resolveEntityListFieldOptions,
   resolveEntityListFieldPresentation,
   resolveEntityLookupTarget,
@@ -1799,8 +1799,8 @@ function EntityFieldForm({
       ? resolveEntityListFieldPresentation(field, entities)
       : null;
   const relationToUsers = relationTarget?.systemKey === SYSTEM_ENTITY_KEY_USERS;
-  const relationDefaultOptions = useMemo(
-    () => (relationTarget ? getRelationRecordOptions(relationTarget) : []),
+  const relationDefaultLoadOptions = useMemo(
+    () => erOptionsLoader(relationTarget?.id ?? null),
     [relationTarget],
   );
   const formulaIsDate =
@@ -1855,11 +1855,8 @@ function EntityFieldForm({
           );
         })()
       : relationTarget;
-  const computedDefaultRelationOptions = useMemo(
-    () =>
-      computedDefaultRelationTarget
-        ? getRelationRecordOptions(computedDefaultRelationTarget)
-        : [],
+  const computedDefaultRelationLoadOptions = useMemo(
+    () => erOptionsLoader(computedDefaultRelationTarget?.id ?? null),
     [computedDefaultRelationTarget],
   );
   const computedDefaultRelationToUsers =
@@ -2678,7 +2675,7 @@ function EntityFieldForm({
                           typeSettings.daysCount)
                         : null
                     }
-                    relationOptions={computedDefaultRelationOptions}
+                    loadOptions={computedDefaultRelationLoadOptions}
                     relationMultiple={
                       defaultValueControlType === "belonging"
                         ? false
@@ -2742,7 +2739,7 @@ function EntityFieldForm({
                     listUseColors={listPresentation?.listUseColors ?? false}
                     decimals={decimals}
                     daysCountConfig={typeSettings.daysCount}
-                    relationOptions={relationDefaultOptions}
+                    loadOptions={relationDefaultLoadOptions}
                     relationMultiple={
                       effectiveType === "belonging" ? false : relationMultiple
                     }
