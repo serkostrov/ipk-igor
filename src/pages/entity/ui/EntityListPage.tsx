@@ -31,6 +31,7 @@ import {
   resolveEntityDefaultView,
   resolveEntityTableParentField,
   resolveEntityTableSubgroupField,
+  useEntityConfig,
   usePageRecordScope,
   viewerMayEditProjectTaskRecord,
   type Entity,
@@ -103,6 +104,7 @@ import {
 } from "./ReportCellRecordsDialog";
 import { HiddenRecordsBar } from "./HiddenRecordsBar";
 import { useEntityRecordScope } from "./use-entity-record-scope";
+import { useEntityTablePage } from "./use-entity-table-page";
 import { parseTimelineScale, type TimelineScale } from "../lib/timeline-layout";
 
 function PageHeader({
@@ -182,6 +184,7 @@ export function EntityListPage({
   entity,
   onOpenRelation,
 }: EntityListPageProps) {
+  const { entities } = useEntityConfig();
   const entityId = entity.id;
   const isInternal = isEntityInternal(entity);
   const { ready: pageRecordsReady } = usePageRecordScope([entityId]);
@@ -201,6 +204,17 @@ export function EntityListPage({
         : scope.records,
     [scope.records, ddsHiddenRecordIds],
   );
+  // Контейнер данных таблицы (B-05): поиск/фильтры/сортировка/страница —
+  // на сервере. Канбан и таймлайн пока читают скоуп (их перевод — B-07).
+  const parentField = resolveEntityTableParentField(entity);
+  const subgroupField = resolveEntityTableSubgroupField(entity);
+  const tablePage = useEntityTablePage({
+    entity,
+    entities,
+    enabled: !ddsRegisterBound,
+    ddsHiddenRecordIds: ddsHiddenRecordIds ?? undefined,
+    hierarchy: Boolean(parentField || subgroupField),
+  });
   const location = useAppLocation();
   const { go, replace, openRecord } = useAppNavigate();
   const locationState = useAppLocationState();
@@ -509,8 +523,18 @@ export function EntityListPage({
         {addAction}
       </div>
     ) : null;
-  const hiddenRecordsAction =
-    scope.hiddenCount > 0 ? <HiddenRecordsBar scope={scope} /> : undefined;
+  const serverTable = activeView === "table" && !showDdsRegister;
+  const hiddenRecordsAction = serverTable ? (
+    tablePage.hiddenCount > 0 || tablePage.showHidden ? (
+      <HiddenRecordsBar
+        count={tablePage.hiddenCount}
+        showHidden={tablePage.showHidden}
+        onToggle={tablePage.setShowHidden}
+      />
+    ) : undefined
+  ) : scope.hiddenCount > 0 ? (
+    <HiddenRecordsBar scope={scope} />
+  ) : undefined;
   const timelineScaleAction =
     activeView === "timeline" && !showDdsReport ? (
       <TimelineScaleTabs value={timelineScale} onChange={setTimelineScale} />
@@ -596,6 +620,7 @@ export function EntityListPage({
       const tableProps = {
         entity: currentEntity,
         records: viewRecords,
+        serverPage: tablePage,
         title,
         columnResizeMode,
         hiddenColumnIds: columnPrefs.hiddenColumnIds,

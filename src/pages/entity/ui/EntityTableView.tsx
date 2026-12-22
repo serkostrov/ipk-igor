@@ -52,6 +52,7 @@ import {
   formatRecordFieldValue,
   getEntityForRecord,
   isEntityNameField,
+  isEntityNumericFieldType,
   isEntityTableDisplayColumnNumeric,
   isRecordValueDecorated,
   ListSelect,
@@ -156,6 +157,7 @@ import {
   roleHiddenFieldIds,
   usePersistedEntityBrowseFilters,
 } from "./EntityBrowseFilters";
+import type { EntityTablePage } from "./use-entity-table-page";
 
 /** Stable identity for the loading fallback so renders don't churn. */
 const EMPTY_NESTED_COUNT_BY_HOST = new Map<string, number>();
@@ -269,6 +271,12 @@ type EntityTableViewProps = {
   entity: Entity;
   /** Records in scope (quick filter, hidden options) before search and filters. */
   records: EntityRecord[];
+  /**
+   * Серверная страница (B-05): строки/итоги/фасеты из `er_records_page`;
+   * поиск, фильтры, сортировка и страница читаются из неё же. Без неё —
+   * прежний клиентский пайплайн по `records`.
+   */
+  serverPage?: EntityTablePage | null;
   title: string;
   /** Pencil — quick edit dialog. */
   onEditRecord?: (record: EntityRecord) => void;
@@ -395,7 +403,8 @@ export function EntityTableView(props: EntityTableViewProps) {
 
 function EntityTableViewInner({
   entity,
-  records,
+  records: propRecords,
+  serverPage: serverPageProp = null,
   title,
   onEditRecord,
   canMutateRecord,
@@ -408,7 +417,12 @@ function EntityTableViewInner({
   hiddenFilterFieldIds,
 }: EntityTableViewProps) {
   const { entities } = useEntityConfig();
-  const valueContext = useDisplayValueContext(entity);
+  const server = serverPageProp;
+  const localValueContext = useDisplayValueContext(entity);
+  const valueContext = server ? server.valueContext : localValueContext;
+  // Серверные строки перекрывают записи скоупа: все нижние потребители
+  // (иерархия, суммы групп, выделение, префетчи) читают их как `records`.
+  const records = server ? server.rows : propRecords;
   const canDelete = useCanEntity(entity.id, "delete");
   const canUpdate = useCanEntity(entity.id, "update");
   const showRegistrySplit = isPaymentRegistryEntity(entity) && canUpdate;
@@ -421,8 +435,16 @@ function EntityTableViewInner({
   // Relation labels for growing targets are primed centrally by
   // `useEntityValueContext`, so names resolve even for records not kept locally.
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
-  const { search, setSearch, filters, setFilters } =
-    usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
+  const {
+    search: localSearch,
+    setSearch: localSetSearch,
+    filters: localFilters,
+    setFilters: localSetFilters,
+  } = usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
+  const search = server ? server.search : localSearch;
+  const setSearch = server ? server.setSearch : localSetSearch;
+  const filters = server ? server.filters : localFilters;
+  const setFilters = server ? server.setFilters : localSetFilters;
   /** Live widths while dragging / after materialize; null = use field config. */
   const [draftColumnPercents, setDraftColumnPercents] = useState<
     number[] | null
@@ -433,17 +455,23 @@ function EntityTableViewInner({
   const tableRef = useRef<HTMLTableElement | null>(null);
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const [dataAreaWidthPx, setDataAreaWidthPx] = useState(0);
-  const [sort, setSort] = useLocalStorageState(
+  const [localSort, localSetSort] = useLocalStorageState(
     `entity-table-sort:${entity.id}`,
     parseEntityRecordSort,
     null,
   );
-  const [pageSize, setPageSize] = useLocalStorageState(
+  const [localPageSize, localSetPageSize] = useLocalStorageState(
     ENTITY_TABLE_PAGE_SIZE_STORAGE_KEY,
     parseEntityTablePageSize,
     DEFAULT_ENTITY_TABLE_PAGE_SIZE,
   );
-  const [page, setPage] = useState(1);
+  const [localPage, localSetPage] = useState(1);
+  const sort = server ? server.sort : localSort;
+  const setSort = server ? server.setSort : localSetSort;
+  const pageSize = server ? server.pageSize : localPageSize;
+  const setPageSize = server ? server.setPageSize : localSetPageSize;
+  const page = server ? server.page : localPage;
+  const setPage = server ? server.setPage : localSetPage;
   const [pendingDelete, setPendingDelete] = useState<EntityRecord | null>(null);
   const [splitRecord, setSplitRecord] = useState<EntityRecord | null>(null);
   const [pendingBulkDelete, setPendingBulkDelete] = useState(false);
@@ -603,6 +631,18 @@ function EntityTableViewInner({
   }
 
   const matchedRecords = useMemo(() => {
+    if (server) {
+      // Сортировка «просрочки» задач остаётся клиентским fallback при явно
+      // не выбранной сортировке — по строкам страницы (на PROD задач меньше
+      // одной страницы; для многостраничных порядок локален — заметка в отчёте).
+      if (!sort && trackerOverdueList) {
+        return sortTaskRecordsByOverdue(entity, server.rows, {
+          entities: valueContext.entities,
+          today: valueContext.today,
+        });
+      }
+      return server.rows;
+    }
     const filtered = records.filter(
       (record) =>
         recordMatchesSearch(
@@ -635,6 +675,7 @@ function EntityTableViewInner({
     hiddenFieldIds,
     records,
     search,
+    server,
     sort,
     trackerOverdueList,
     valueContext,
@@ -732,10 +773,17 @@ function EntityTableViewInner({
     );
   }, [hierarchyRows, isSelfHierarchy]);
 
-  const total = hierarchyRootRows
-    ? hierarchyRootRows.length
-    : filteredRecords.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const total = server
+    ? hierarchyRootRows
+      ? hierarchyRootRows.length
+      : server.filteredCount
+    : hierarchyRootRows
+      ? hierarchyRootRows.length
+      : filteredRecords.length;
+  const totalPages =
+    server && !hierarchyRows
+      ? Math.max(1, Math.ceil(server.filteredCount / pageSize))
+      : Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(effectivePage, totalPages);
 
   const pagedHierarchyRows = useMemo(() => {
@@ -759,10 +807,12 @@ function EntityTableViewInner({
     ? pagedHierarchyRows.flatMap((row) =>
         row.kind === "record" ? [row.record] : [],
       )
-    : filteredRecords.slice(
-        (currentPage - 1) * pageSize,
-        currentPage * pageSize,
-      );
+    : server
+      ? records
+      : filteredRecords.slice(
+          (currentPage - 1) * pageSize,
+          currentPage * pageSize,
+        );
 
   const hierarchyMetaById = useMemo(() => {
     if (!pagedHierarchyRows) return null;
@@ -894,14 +944,18 @@ function EntityTableViewInner({
     return <FieldEmptyState title={title} />;
   }
 
-  const totalRecords =
-    totalRecordCount.status === "ready"
+  const totalRecords = server
+    ? server.totals.visible
+    : totalRecordCount.status === "ready"
       ? totalRecordCount.value
       : records.length;
-  const isFiltered =
-    records.length !== totalRecords ||
-    search.trim().length > 0 ||
-    filterFields.some((field) => isEntityFilterActive(filters[field.id]));
+  const isFiltered = server
+    ? server.totals.filtered !== server.totals.visible ||
+      search.trim().length > 0 ||
+      filterFields.some((field) => isEntityFilterActive(filters[field.id]))
+    : records.length !== totalRecords ||
+      search.trim().length > 0 ||
+      filterFields.some((field) => isEntityFilterActive(filters[field.id]));
   const emptyMessage = isFiltered
     ? "Нет записей по выбранным фильтрам"
     : "Пока нет записей";
@@ -915,9 +969,8 @@ function EntityTableViewInner({
   const showTotalsRow = totalColumns.length > 0 && filteredRecords.length > 0;
   const columnTotals = showTotalsRow
     ? Object.fromEntries(
-        totalColumns.map((column) => [
-          column.id,
-          filteredRecords.reduce(
+        totalColumns.map((column) => {
+          const clientSum = filteredRecords.reduce(
             (sum, record) =>
               sum +
               (getEntityTableDisplayColumnNumber(
@@ -927,8 +980,19 @@ function EntityTableViewInner({
                 column,
               ) ?? 0),
             0,
-          ),
-        ]),
+          );
+          if (!server) return [column.id, clientSum];
+          // Серверная сумма по всему отфильтрованному множеству; если ядро
+          // не смогло посчитать (null) — клиентская по загруженным строкам.
+          const fieldId = column.fields.find(
+            (item) =>
+              isEntityNumericFieldType(item.type) && item.includeInTotal,
+          )?.id;
+          const aggregate = fieldId
+            ? server.aggregates[`total:${fieldId}`]
+            : null;
+          return [column.id, aggregate ?? clientSum];
+        }),
       )
     : {};
 
@@ -1259,7 +1323,8 @@ function EntityTableViewInner({
             entity={entity}
             fields={filterFields}
             entities={entities}
-            scopeRecords={records}
+            scopeRecords={server ? [] : records}
+            facetValueIds={server?.facets}
             search={search}
             onSearchChange={setSearch}
             filters={filters}
@@ -1267,6 +1332,13 @@ function EntityTableViewInner({
           />
         </div>
       )}
+
+      {server && hierarchyRows && server.filteredCount > records.length ? (
+        <p className="shrink-0 text-xs text-muted-foreground">
+          Показаны первые {records.length.toLocaleString("ru-RU")} записей —
+          уточните поиск или фильтры.
+        </p>
+      ) : null}
 
       {columnResizeMode ? (
         <p className="shrink-0 text-xs text-muted-foreground">
