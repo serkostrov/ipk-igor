@@ -40,7 +40,7 @@ const DEBOUNCE_MS = 300;
 const HIERARCHY_LIMIT = 1000;
 
 /** Фильтры таблицы → `ErFilter` ядра (таблица маппинга из карточки B-05). */
-function filtersToEr(
+export function filtersToEr(
   filters: EntityFiltersState,
   filterFields: readonly EntityField[],
 ): ErFilter[] {

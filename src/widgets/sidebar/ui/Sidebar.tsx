@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { queryClient } from "@/shared/api/query-client";
 import {
   ChevronDown,
   LogOut,
@@ -844,6 +845,7 @@ export function Sidebar({
               variant="ghost"
               size="icon-sm"
               onClick={() => {
+                queryClient.clear();
                 void signOut();
               }}
               aria-label="Выйти"
@@ -876,6 +878,7 @@ export function Sidebar({
               variant="ghost"
               size="icon-sm"
               onClick={() => {
+                queryClient.clear();
                 void signOut();
               }}
               aria-label="Выйти"
