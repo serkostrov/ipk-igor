@@ -9,11 +9,10 @@
 -- created record ids. `complete_automation_task` (setField) passes it.
 --
 -- Not ported yet (no usage on TEST, recorded in C-09 notes):
---   * lookup → relationGroups bridge (`{{lookup@n.field}}`) → '';
---   * record names built from `nameTemplate` → «Без названия» until the kernel
---     label function (A-11 `er_labels`) replaces `automation_action_record_label`.
+--   * lookup → relationGroups bridge (`{{lookup@n.field}}`) → ''.
 --
--- Depends on the kernel definition helpers (A-07 `20261218172001_er_20_viewer`).
+-- Depends on the kernel: definition helpers (A-07 `er_20_viewer`) and record
+-- labels (A-11 `er_60_labels`, `er_record_label_text`).
 
 -- ---- relationGroups values (relation-groups.ts) ----------------------------
 
@@ -350,52 +349,24 @@ $$;
 
 -- ---- labels (resolveRelationRecordLabel) -----------------------------------
 
--- One record of `p_entity_id`: name field value, else «Без названия».
--- TODO(A-11): switch to `er_labels` — it also expands `nameTemplate`.
+-- One record of `p_entity_id` (kernel label, `nameTemplate` included);
+-- a record missing from that entity → «Без названия», as on the client.
 create or replace function public.automation_action_record_label(
   p_entity_id text,
   p_record_id text
 )
 returns text
-language plpgsql
+language sql
 stable
 security definer
 set search_path = public
 as $$
-declare
-  v_def jsonb := public.er_entity_def(p_entity_id);
-  v_values jsonb;
-  v_name_field_id text;
-  v_name text;
-begin
-  select er.field_values
-  into v_values
-  from public.entity_records er
-  where er.id = p_record_id
-    and er.entity_id = p_entity_id;
-  if not found then
-    return 'Без названия';
-  end if;
-
-  select f ->> 'id'
-  into v_name_field_id
-  from jsonb_array_elements(public.er_entity_fields(v_def)) with ordinality as x(f, ord)
-  where jsonb_typeof(f -> 'locked') = 'boolean' and (f -> 'locked')::boolean
-  order by x.ord
-  limit 1;
-  if v_name_field_id is null then
-    return 'Без названия';
-  end if;
-
-  v_name := coalesce(
-    nullif(btrim(coalesce(v_values ->> v_name_field_id, ''), E' \t\r\n'), ''),
-    nullif(btrim(coalesce(v_def ->> 'nameTemplate', ''), E' \t\r\n'), '')
-  );
-  if v_name is null or v_name ~ '\{\{[^}]+\}\}' then
-    return 'Без названия';
-  end if;
-  return v_name;
-end;
+  select coalesce((
+    select public.er_record_label_text(er.entity_id, er.field_values)
+    from public.entity_records er
+    where er.id = p_record_id
+      and er.entity_id = p_entity_id
+  ), 'Без названия');
 $$;
 
 -- resolveRelationRecordLabel(target, value): labels of every id, ', '-joined.

@@ -31,35 +31,38 @@ import {
 } from "../__sql_tests__/automation-sql";
 import { resolveAutomationActionValue } from "../model/action-values";
 
-const MIGRATION = "20261221150000_automation_resolve_action_value_paths.sql";
-const KERNEL = "20261218172001_er_20_viewer.sql";
+const MIGRATION = "20261222130003_automation_resolve_action_value_paths.sql";
 
-const ACTION_VALUE_FUNCTIONS: readonly AutomationSqlFunction[] = [
-  ["er_relation_ids", KERNEL],
-  ["er_entity_def", KERNEL],
-  ["er_entity_fields", KERNEL],
-  ["er_field_def", KERNEL],
-  ["er_field_relation_target", KERNEL],
-  ...[
-    "automation_action_json_id",
-    "automation_action_groups_node",
-    "automation_action_groups_parse",
-    "automation_action_groups_text",
-    "automation_action_groups_ids",
-    "automation_action_looks_like_record_id",
-    "automation_action_groups_from_ids",
-    "automation_action_groups_coerce",
-    "automation_action_groups_merge",
-    "automation_action_record_label",
-    "automation_action_relation_label",
-    "automation_action_groups_level_entity",
-    "automation_action_tab_record_ids",
-    "automation_action_copied_value",
-    "automation_action_nested_value",
-    "automation_action_path_value",
-    "automation_resolve_action_value",
-  ].map((name) => [name, MIGRATION] as const),
+/** Kernel up to record labels (`er_record_label_text`), applied whole. */
+const KERNEL_MIGRATIONS = [
+  "20261217203001_er_10_formula.sql",
+  "20261218172001_er_20_viewer.sql",
+  "20261218192001_er_30_visibility.sql",
+  "20261221140001_er_50_cells.sql",
+  "20261221150001_er_40_conditions.sql",
+  "20261221161001_er_60_labels.sql",
 ];
+
+/** The migration's functions; its `do` block is checked separately. */
+const ACTION_VALUE_FUNCTIONS: readonly AutomationSqlFunction[] = [
+  "automation_action_json_id",
+  "automation_action_groups_node",
+  "automation_action_groups_parse",
+  "automation_action_groups_text",
+  "automation_action_groups_ids",
+  "automation_action_looks_like_record_id",
+  "automation_action_groups_from_ids",
+  "automation_action_groups_coerce",
+  "automation_action_groups_merge",
+  "automation_action_record_label",
+  "automation_action_relation_label",
+  "automation_action_groups_level_entity",
+  "automation_action_tab_record_ids",
+  "automation_action_copied_value",
+  "automation_action_nested_value",
+  "automation_action_path_value",
+  "automation_resolve_action_value",
+].map((name) => [name, MIGRATION] as const);
 
 // ---- world -----------------------------------------------------------------
 
@@ -238,6 +241,19 @@ const CUSTOMER = entity(
   ],
 );
 
+/** Name from `nameTemplate` (kernel `er_record_label_text`). */
+const CONTRACT: Entity = {
+  ...entity(
+    "ent-contract",
+    [nameField("ct-name"), field("ct-number", "text")],
+    [
+      record("contract-1", { "ct-name": "", "ct-number": "15" }),
+      record("contract-2", { "ct-name": "Рамочный", "ct-number": "16" }),
+    ],
+  ),
+  nameTemplate: "Договор №{{ct-number}}",
+};
+
 const LEAD = entity(
   "ent-lead",
   [
@@ -254,6 +270,7 @@ const LEAD = entity(
     ]),
     relation("l-orphan", null),
     relation("l-parent", "ent-lead"),
+    relation("l-contracts", "ent-contract", true),
   ],
   [
     record("lead-0", { "l-name": "Лид Ноль" }),
@@ -271,6 +288,7 @@ const LEAD = entity(
       "l-groups-field": groupsJson([["stage-r", ["dept-3"]]]),
       "l-orphan": "person-1",
       "l-parent": "lead-0",
+      "l-contracts": "contract-1,contract-2",
     }),
     record("lead-2", { "l-name": "", "l-parent": "lead-1" }),
     record("lead-3", { "l-name": "Лид Три", "l-parent": "lead-1" }),
@@ -308,7 +326,7 @@ const PLAIN = entity(
   [record("plain-1", { "pl-text": "x" })],
 );
 
-const ENTITIES = [PERSON, DEPT, STAGE, CUSTOMER, LEAD, CALC, PLAIN];
+const ENTITIES = [PERSON, DEPT, STAGE, CUSTOMER, CONTRACT, LEAD, CALC, PLAIN];
 
 // ---- cases -----------------------------------------------------------------
 
@@ -414,6 +432,11 @@ const CASES: Case[] = [
     value: "{{l-stages}}",
     values: { "l-stages": '["stage-p","stage-404"]' },
   },
+  {
+    id: "copy-template-names",
+    value: "{{l-contracts}}",
+  },
+  { id: "path-template-names", value: "{{l-contracts.__record__}}" },
   {
     id: "copy-record-of-other-entity",
     value: "{{l-customer}}",
@@ -621,7 +644,12 @@ async function seed(db: Awaited<ReturnType<typeof newPgLite>>) {
       "INSERT INTO public.entities (id, definition, created_at) VALUES ($1, $2::jsonb, $3::timestamptz)",
       [
         item.id,
-        JSON.stringify({ id: item.id, fields: item.fields, tabs: item.tabs }),
+        JSON.stringify({
+          id: item.id,
+          fields: item.fields,
+          tabs: item.tabs,
+          nameTemplate: item.nameTemplate,
+        }),
         at(),
       ],
     );
@@ -684,7 +712,7 @@ async function checkCompleteTaskPatch(
 }
 
 async function main() {
-  const db = await newPgLite();
+  const db = await newPgLite(KERNEL_MIGRATIONS);
   const failures: string[] = [];
   try {
     await seed(db);
