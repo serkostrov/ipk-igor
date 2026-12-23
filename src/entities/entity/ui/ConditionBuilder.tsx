@@ -252,7 +252,7 @@ function ConditionValueEditor({
       return (
         <RelationSelect
           multiple
-          options={getRelationRecordOptions(users, entities)}
+          loadOptions={erOptionsLoader(users?.id ?? null)}
           value={serializeEntityRelationIds(condition.values ?? [])}
           placeholder="Выберите пользователей"
           aria-label="Пользователи"

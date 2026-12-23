@@ -767,7 +767,9 @@ export function EntityKanbanView({
             ),
           ]
         : built;
-    return withRelation.filter((column) => !hiddenColumnIds?.includes(column.id));
+    return withRelation.filter(
+      (column) => !hiddenColumnIds?.includes(column.id),
+    );
   }, [
     entity,
     entities,

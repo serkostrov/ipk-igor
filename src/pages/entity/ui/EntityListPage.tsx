@@ -529,7 +529,9 @@ export function EntityListPage({
       </div>
     ) : null;
   const serverTable = activeView === "table" && !showDdsRegister;
-  const hiddenRecordsAction = isPaymentRegistryEntity(currentEntity) ? undefined : serverTable ? (
+  const hiddenRecordsAction = isPaymentRegistryEntity(
+    currentEntity,
+  ) ? undefined : serverTable ? (
     tablePage.hiddenCount > 0 || tablePage.showHidden ? (
       <HiddenRecordsBar
         count={tablePage.hiddenCount}
