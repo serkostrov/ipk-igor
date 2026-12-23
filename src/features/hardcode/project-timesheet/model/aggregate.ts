@@ -1,4 +1,5 @@
 import type {
+  ProjectTimesheetAutomationGroup,
   ProjectTimesheetDayTotal,
   ProjectTimesheetEmployee,
   ProjectTimesheetEntry,
@@ -9,6 +10,7 @@ import type {
   ProjectTimesheetTotal,
   TimesheetColumn,
 } from "./contracts";
+import { isAutomationTimesheetSession } from "./config";
 
 const MOSCOW_OFFSET = "+03:00";
 const WEEKDAYS = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"] as const;
@@ -32,6 +34,8 @@ export type TimesheetAggregationOptions = {
   pageSize: number;
   accessScope: ProjectTimesheetPayload["access"]["scope"];
   columns: TimesheetColumn[];
+  /** Entity id → display name, for automation group labels. */
+  entityNames: Record<string, string>;
 };
 
 export function latestProjectTaskAcceptances(
@@ -511,6 +515,7 @@ function groupEmployees(
       sessionCount: 0,
       days: [],
       rows: [],
+      automationGroups: [],
     };
     current.plannedHours += row.plannedHours ?? 0;
     current.durationSeconds += row.durationSeconds;
@@ -524,20 +529,132 @@ function groupEmployees(
   );
 }
 
+/**
+ * Automation rows (already materialized from the automation sessions) rolled
+ * up per employee and source entity: the group carries the entity's day sums,
+ * `rows` keep the per-host-record detail. Labels fall back to the entity id
+ * when the catalog has no name for it.
+ */
+function automationGroupsByEmployee(
+  automationRows: ProjectTimesheetRow[],
+  entityNames: Record<string, string>,
+): Map<string, ProjectTimesheetAutomationGroup[]> {
+  const grouped = new Map<string, ProjectTimesheetRow[]>();
+  for (const row of automationRows) {
+    const key = `${row.employeeId}:${row.source}`;
+    const bucket = grouped.get(key) ?? [];
+    bucket.push(row);
+    grouped.set(key, bucket);
+  }
+  const byEmployee = new Map<string, ProjectTimesheetAutomationGroup[]>();
+  for (const [key, groupRows] of grouped) {
+    const days = combineDayTotals(groupRows);
+    const entityId = groupRows[0].source;
+    const group: ProjectTimesheetAutomationGroup = {
+      key,
+      entityId,
+      entityName: entityNames[entityId] ?? entityId,
+      durationSeconds: days.reduce(
+        (sum, day) => sum + day.durationSeconds,
+        0,
+      ),
+      sessionCount: groupRows.reduce((sum, row) => sum + row.sessionCount, 0),
+      days,
+      rows: groupRows,
+    };
+    const employeeId = groupRows[0].employeeId;
+    const current = byEmployee.get(employeeId) ?? [];
+    current.push(group);
+    byEmployee.set(employeeId, current);
+  }
+  for (const groups of byEmployee.values()) {
+    groups.sort((left, right) =>
+      left.entityName.localeCompare(right.entityName, "ru"),
+    );
+  }
+  return byEmployee;
+}
+
+/** Sum an employee's automation groups into their totals (fact and days). */
+function attachAutomationGroups(
+  employees: ProjectTimesheetEmployee[],
+  groupsByEmployee: Map<string, ProjectTimesheetAutomationGroup[]>,
+): void {
+  const byId = new Map(employees.map((employee) => [employee.id, employee]));
+  for (const [employeeId, groups] of groupsByEmployee) {
+    const factSeconds = groups.reduce(
+      (sum, group) => sum + group.durationSeconds,
+      0,
+    );
+    const sessions = groups.reduce((sum, group) => sum + group.sessionCount, 0);
+    const groupRows = groups.flatMap((group) => group.rows);
+    const current = byId.get(employeeId);
+    if (current) {
+      current.automationGroups = groups;
+      current.durationSeconds += factSeconds;
+      current.sessionCount += sessions;
+      current.days = combineDayTotals([...current.rows, ...groupRows]);
+      continue;
+    }
+    // The employee's only fact in the period is automation time — no regular
+    // rows ever built them a summary row.
+    const sample = groupRows[0];
+    employees.push({
+      id: employeeId,
+      name: sample.employeeName,
+      archived: sample.employeeArchived,
+      departmentId: sample.departmentId,
+      departmentName: sample.departmentName,
+      plannedHours: 0,
+      durationSeconds: factSeconds,
+      sessionCount: sessions,
+      days: combineDayTotals(groupRows),
+      rows: [],
+      automationGroups: groups,
+    });
+  }
+  employees.sort((left, right) => left.name.localeCompare(right.name, "ru"));
+}
+
 export function aggregateProjectTimesheet(
   rowSeeds: ProjectTimesheetRowSeed[],
   sourceEntries: ProjectTimesheetEntry[],
   options: TimesheetAggregationOptions,
 ): ProjectTimesheetPayload {
-  const allRows = materializeRows(rowSeeds, sourceEntries, options.month);
-  const filters = filterOptions(allRows);
-  const rows = allRows.filter(
-    (row) =>
-      (!options.employeeId || row.employeeId === options.employeeId) &&
-      (!options.departmentId || row.departmentId === options.departmentId) &&
-      (!options.projectId || row.projectId === options.projectId),
+  // Automation-task sessions (the mirror's `record-atj-…` records) live in
+  // their own per-entity groups, so they never mix into the regular rows.
+  const automationEntries = sourceEntries.filter((entry) =>
+    isAutomationTimesheetSession(entry),
   );
+  const regularEntries = sourceEntries.filter(
+    (entry) => !isAutomationTimesheetSession(entry),
+  );
+  const allRows = materializeRows(rowSeeds, regularEntries, options.month);
+  // Automation rows carry no plan: their host already shows it in the regular
+  // rows, and counting it twice would inflate the department/project totals.
+  const automationRows = materializeRows(
+    [],
+    automationEntries,
+    options.month,
+  ).map((row) => ({ ...row, plannedHours: null }));
+  const filters = filterOptions([...allRows, ...automationRows]);
+  const matchesFilters = (
+    row: Pick<
+      ProjectTimesheetRow,
+      "employeeId" | "departmentId" | "projectId"
+    >,
+  ) =>
+    (!options.employeeId || row.employeeId === options.employeeId) &&
+    (!options.departmentId || row.departmentId === options.departmentId) &&
+    (!options.projectId || row.projectId === options.projectId);
+  const rows = allRows.filter(matchesFilters);
+  const activeAutomationRows = automationRows.filter(matchesFilters);
+  const countedRows = [...rows, ...activeAutomationRows];
   const employees = groupEmployees(rows);
+  attachAutomationGroups(
+    employees,
+    automationGroupsByEmployee(activeAutomationRows, options.entityNames),
+  );
   const totalEmployees = employees.length;
   const totalPages = Math.max(1, Math.ceil(totalEmployees / options.pageSize));
   const page = Math.min(Math.max(1, options.page), totalPages);
@@ -548,10 +665,16 @@ export function aggregateProjectTimesheet(
     period: {
       ...bounds,
       days: projectTimesheetMonthDays(options.month),
-      dayTotals: combineDayTotals(rows),
+      dayTotals: combineDayTotals(countedRows),
       plannedHours: rows.reduce((sum, row) => sum + (row.plannedHours ?? 0), 0),
-      durationSeconds: rows.reduce((sum, row) => sum + row.durationSeconds, 0),
-      sessionCount: rows.reduce((sum, row) => sum + row.sessionCount, 0),
+      durationSeconds: countedRows.reduce(
+        (sum, row) => sum + row.durationSeconds,
+        0,
+      ),
+      sessionCount: countedRows.reduce(
+        (sum, row) => sum + row.sessionCount,
+        0,
+      ),
       rowCount: rows.length,
     },
     access: {
@@ -560,8 +683,8 @@ export function aggregateProjectTimesheet(
       financialsVisible: false,
     },
     employees: employees.slice(pageStart, pageStart + options.pageSize),
-    departmentTotals: totalRows(rows, "departmentId", "departmentName"),
-    projectTotals: totalRows(rows, "projectId", "projectTitle"),
+    departmentTotals: totalRows(countedRows, "departmentId", "departmentName"),
+    projectTotals: totalRows(countedRows, "projectId", "projectTitle"),
     filters,
     columns: options.columns,
     pagination: {

@@ -1,6 +1,7 @@
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import {
   CalendarClock,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   RefreshCw,
@@ -25,6 +26,7 @@ import { useProjectTimesheet } from "../lib/use-project-timesheet";
 import { validateTimesheetSettings } from "../api/timesheet-settings-api";
 import type {
   ProjectTimesheetAccessScope,
+  ProjectTimesheetAutomationGroup,
   ProjectTimesheetDayColumn,
   ProjectTimesheetDayTotal,
   ProjectTimesheetEmployee,
@@ -314,12 +316,86 @@ function TimesheetTaskRow({
   );
 }
 
+/**
+ * A collapsed-by-default rollup of one employee's automation-task time per
+ * source entity. Clicking expands the per-host-record rows behind it.
+ */
+function TimesheetAutomationGroupRow({
+  group,
+  expanded,
+  onToggle,
+  leftColumns,
+  dayColumns,
+}: {
+  group: ProjectTimesheetAutomationGroup;
+  expanded: boolean;
+  onToggle: () => void;
+  leftColumns: LeftColumn[];
+  dayColumns: ProjectTimesheetDayColumn[];
+}) {
+  const tone = "bg-muted/30";
+  return (
+    <tr className={tone}>
+      {leftColumns.map((column, index) => (
+        <LeftCell
+          key={column.key}
+          column={column}
+          className={cn(column.left !== null && tone)}
+        >
+          {index === 0 ? (
+            <button
+              type="button"
+              onClick={onToggle}
+              aria-expanded={expanded}
+              className="flex w-full items-center gap-1 text-left font-medium hover:text-foreground"
+            >
+              {expanded ? (
+                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
+              ) : (
+                <ChevronRight className="h-3.5 w-3.5 shrink-0" />
+              )}
+              <span className="truncate">{group.entityName}</span>
+              <span className="ml-1 shrink-0 text-[10px] font-normal text-muted-foreground">
+                автоматизации · {group.sessionCount}
+              </span>
+            </button>
+          ) : null}
+        </LeftCell>
+      ))}
+      <td className="border-b border-r border-border px-2 py-1.5 text-right tabular-nums">
+        {formatPlannedHours(null)}
+      </td>
+      <td className="border-b border-r border-border px-2 py-1.5 text-right font-semibold tabular-nums">
+        {formatHours(group.durationSeconds)}
+      </td>
+      <td className="border-b border-r border-border px-2 py-1.5 text-center tabular-nums">
+        {formatDate(null)}
+      </td>
+      <td className="border-b border-r border-border px-2 py-1.5 text-center tabular-nums">
+        {formatDate(null)}
+      </td>
+      <DayCells columns={dayColumns} days={group.days} className={tone} />
+    </tr>
+  );
+}
+
 function employeeLabel(employee: ProjectTimesheetEmployee) {
   return employee.archived ? `${employee.name} (архив)` : employee.name;
 }
 
 function ProjectTimesheetMatrix({ data }: { data: ProjectTimesheetPayload }) {
   const leftColumns = buildLeftColumns(data);
+  const [expandedGroups, setExpandedGroups] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const toggleGroup = (key: string) => {
+    setExpandedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  };
   return (
     <div className="max-h-[calc(100vh-280px)] overflow-auto rounded-md border border-border bg-card">
       <table className="w-max min-w-full border-separate border-spacing-0 text-[11px]">
@@ -399,6 +475,29 @@ function ProjectTimesheetMatrix({ data }: { data: ProjectTimesheetPayload }) {
                   dayColumns={data.period.days}
                 />
               ))}
+              {employee.automationGroups.map((group) => {
+                const expanded = expandedGroups.has(group.key);
+                return (
+                  <Fragment key={group.key}>
+                    <TimesheetAutomationGroupRow
+                      group={group}
+                      expanded={expanded}
+                      onToggle={() => toggleGroup(group.key)}
+                      leftColumns={leftColumns}
+                      dayColumns={data.period.days}
+                    />
+                    {expanded &&
+                      group.rows.map((row) => (
+                        <TimesheetTaskRow
+                          key={row.key}
+                          row={row}
+                          leftColumns={leftColumns}
+                          dayColumns={data.period.days}
+                        />
+                      ))}
+                  </Fragment>
+                );
+              })}
             </Fragment>
           ))}
         </tbody>
