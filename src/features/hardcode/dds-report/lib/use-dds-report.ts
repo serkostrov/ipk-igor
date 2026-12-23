@@ -308,6 +308,6 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
           : [...state.toggled, key],
       }),
     negativeIds: (recordIds) =>
-      recordIds.filter((id) => report.signs[id] === -1),
+      recordIds.filter((id) => report.refundIds.includes(id)),
   };
 }

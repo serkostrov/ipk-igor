@@ -93,6 +93,6 @@ export async function fetchDdsReport(
       expenseIds: res?.metrics?.expenseIds ?? [],
     },
     vat: res?.vat ?? EMPTY_DDS_REPORT.vat,
-    signs: res?.signs ?? {},
+    refundIds: res?.refundIds ?? [],
   };
 }

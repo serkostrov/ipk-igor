@@ -1,6 +1,6 @@
 /**
  * Rows of the DDS report: the roll-up of the article tree, the totals
- * columns, the collapsed rows and the signs.
+ * columns and the collapsed rows.
  * Run: npx --yes vite-node src/features/hardcode/dds-report/model/rows.hop.test.ts
  */
 import {
@@ -242,7 +242,7 @@ const REPORT: DdsReportData = {
     expenseIds: [["o3"], ["o4-out"], []],
   },
   vat: { receiptArticleId: "vat:receipt", outflowArticleId: "vat:outflow" },
-  signs: { o1: 1, o2: 1, o5: 1, "o4-in": 1, o3: -1, "o4-out": -1 },
+  refundIds: [],
 };
 
 const ALL_ROWS = buildDdsReportRows({
