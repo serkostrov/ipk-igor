@@ -56,6 +56,7 @@ import {
   RelationSelect,
   resolveBrowseFilterRelationTargetEntity,
   resolveEntityComputedManualEditField,
+  resolveEntityLookupStoredEditField,
   resolveEntityFieldSource,
   resolveEntityListFieldOptions,
   resolveEntityListFieldPresentation,
@@ -74,6 +75,7 @@ import {
   formatDatetimeDisplay,
   getLocalTimestampParts,
 } from "@/shared/lib/format-date";
+import { excludePaymentRegistryPaidStatusOptions } from "@/features/hardcode";
 
 /** Fields the role must not see in tables, search, or filters. */
 // eslint-disable-next-line react-refresh/only-export-components -- shared browse helpers
@@ -167,6 +169,13 @@ function getBrowseFilterRawValues(
     .filter((raw) => raw.trim().length > 0);
   if (fromCells.length > 0) return fromCells;
 
+  const storedField = resolveEntityLookupStoredEditField(
+    entity,
+    field,
+    ctx.entities ?? [],
+  );
+  const stored = (record.values[field.id] ?? "").trim();
+  if (storedField && stored) return [stored];
   if (!isEntityFieldManualInputEnabled(field)) return [];
   const editField = resolveEntityComputedManualEditField(
     entity,
@@ -174,7 +183,6 @@ function getBrowseFilterRawValues(
     ctx.entities ?? [],
   );
   if (!editField) return [];
-  const stored = (record.values[field.id] ?? "").trim();
   return stored ? [stored] : [];
 }
 
@@ -664,7 +672,11 @@ export function EntityBrowseFilters({
           const usedIds =
             usedValueIdsByField.get(field.id) ?? new Set<string>();
           const listOptions = retainBrowseFilterOptionIds(
-            resolveEntityListFieldOptions(browseField, entities),
+            excludePaymentRegistryPaidStatusOptions(
+              entity,
+              browseField,
+              resolveEntityListFieldOptions(browseField, entities),
+            ),
             usedIds,
             optionIds,
           );
@@ -783,20 +795,24 @@ export function EntityBrowseFilters({
           const from = current?.kind === "datetime" ? current.from : "";
           const to = current?.kind === "datetime" ? current.to : "";
           return (
-            <DateRangeFilterControl
+            <div
               key={field.id}
-              id={fieldId}
-              label={label}
-              from={from}
-              to={to}
-              onChange={(nextFrom, nextTo) => {
-                setFilter(field.id, {
-                  kind: "datetime",
-                  from: nextFrom,
-                  to: nextTo,
-                });
-              }}
-            />
+              className={cn("min-w-0", isSidebar && "col-span-full")}
+            >
+              <DateRangeFilterControl
+                id={fieldId}
+                label={label}
+                from={from}
+                to={to}
+                onChange={(nextFrom, nextTo) => {
+                  setFilter(field.id, {
+                    kind: "datetime",
+                    from: nextFrom,
+                    to: nextTo,
+                  });
+                }}
+              />
+            </div>
           );
         }
 
@@ -805,24 +821,35 @@ export function EntityBrowseFilters({
           const from = current?.kind === "period" ? current.from : "";
           const to = current?.kind === "period" ? current.to : "";
           return (
-            <DateRangeFilterControl
+            <div
               key={field.id}
-              id={fieldId}
-              label={label}
-              from={from}
-              to={to}
-              onChange={(nextFrom, nextTo) => {
-                setFilter(field.id, {
-                  kind: "period",
-                  from: nextFrom,
-                  to: nextTo,
-                });
-              }}
-            />
+              className={cn("min-w-0", isSidebar && "col-span-full")}
+            >
+              <DateRangeFilterControl
+                id={fieldId}
+                label={label}
+                from={from}
+                to={to}
+                onChange={(nextFrom, nextTo) => {
+                  setFilter(field.id, {
+                    kind: "period",
+                    from: nextFrom,
+                    to: nextTo,
+                  });
+                }}
+              />
+            </div>
           );
         }
 
-        if (browseField && isEntityNumericFieldType(browseField.type)) {
+        if (
+          browseField &&
+          isEntityNumericFieldType(browseField.type) &&
+          !(
+            browseField.type === "formula" &&
+            browseField.formula?.resultType === "text"
+          )
+        ) {
           const current = filters[field.id];
           const from = current?.kind === "number" ? current.from : "";
           const to = current?.kind === "number" ? current.to : "";
@@ -833,7 +860,7 @@ export function EntityBrowseFilters({
               label={label}
               active={active}
               onClear={() => setFilter(field.id, null)}
-              className="col-span-2"
+              className={isSidebar ? "col-span-full" : "col-span-2"}
             >
               <div className="flex min-w-0 items-center gap-1.5">
                 <span className="shrink-0 text-xs text-muted-foreground">

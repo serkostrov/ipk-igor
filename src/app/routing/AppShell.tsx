@@ -57,6 +57,7 @@ import {
   AutomationTasksPage,
 } from "@/pages/automation-tasks";
 import { EntityPage } from "@/pages/entity";
+import { TkpRecalcStartDialogHost } from "@/features/hardcode";
 import { HistoryPage } from "@/pages/history";
 import { NotificationsPage } from "@/pages/notifications";
 import { NewsFeedPage, NewsFeedPostPage } from "@/pages/news-feed";
@@ -213,7 +214,10 @@ export function AppShell() {
       });
     }
     if (!catalogReady || waitingForRole) return resolved;
-    if (isLocationAllowed(resolved, role)) return resolved;
+    const internalEntityIds = new Set(
+      entities.filter(isEntityInternal).map((entity) => entity.id),
+    );
+    if (isLocationAllowed(resolved, role, internalEntityIds)) return resolved;
     return firstVisibleMenuLocation({
       role,
       entries: menuConfig.entries,
@@ -375,10 +379,13 @@ export function AppShell() {
   const handleNavigate = useCallback(
     (menuId: string) => {
       const next = menuIdToLocation(menuId);
-      if (!isLocationAllowed(next, role)) return;
+      const internalEntityIds = new Set(
+        entities.filter(isEntityInternal).map((entity) => entity.id),
+      );
+      if (!isLocationAllowed(next, role, internalEntityIds)) return;
       goMenu(menuId);
     },
-    [goMenu, role],
+    [entities, goMenu, role],
   );
 
   const activeId = locationToMenuId(accessResolved);
@@ -426,6 +433,7 @@ export function AppShell() {
       <NotificationsHost />
       <MessengerHost />
       <AutomationTasksHost />
+      <TkpRecalcStartDialogHost />
       <Sidebar
         activeId={activeId}
         onNavigate={handleNavigate}

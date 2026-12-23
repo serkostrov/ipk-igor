@@ -48,6 +48,7 @@ import {
   getEntityFieldDisplayName,
   getEntityRecordById,
   getRecordFieldNumber,
+  getEntityListOption,
   parseEntityRelationIds,
   removeEntityRecord,
   resolveTkpHostStageOptionId,
@@ -92,7 +93,20 @@ import {
   missingDeptCalculationGipStageIds,
   syncDeptCalculationCatalogManagers,
 } from "@/features/hardcode/tkp-gip/fan-out-related-persist";
-import { useCanEntity, useDisplayValueContext } from "@/entities/access";
+import {
+  isAdminRole,
+  useCanEntity,
+  useCurrentRole,
+  useDisplayValueContext,
+} from "@/entities/access";
+import { fetchScheduleSettings } from "@/features/hardcode/project-schedule";
+import type { ScheduleKitRef } from "@/features/hardcode/project-schedule/model/catalog";
+import {
+  deptCalcLinePreviewFieldIds,
+  formatDeptCalcLineKits,
+  prepareDeptCalcLineDialogEntity,
+  selectedKitCodes,
+} from "@/features/hardcode/dept-calculations/model/line-form";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
 
@@ -103,6 +117,19 @@ const cellClass = "px-3 py-2.5 align-middle";
 
 /** Stable loading fallback for the async manager-name map. */
 const EMPTY_MANAGER_NAMES: ReadonlyMap<string, string | null> = new Map();
+const EMPTY_KITS: readonly ScheduleKitRef[] = [];
+
+function normalizeStatusName(value: string): string {
+  return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
+}
+
+/** Department rows waiting for GIP or already approved are not editable. */
+function deptCalcStatusLocksEdit(statusName: string): boolean {
+  const name = normalizeStatusName(statusName);
+  if (!name || name === "—") return false;
+  if (name.includes("на утверждении")) return true;
+  return name === "утвержден" || name.startsWith("утвержден ");
+}
 
 function isDepartmentRelationName(name: string): boolean {
   const normalized = name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
@@ -262,7 +289,12 @@ export function DeptCalculationsView({
 }: DeptCalculationsViewProps) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
+  const role = useCurrentRole();
+  const admin = isAdminRole(role);
   const canDeleteHost = useCanEntity(entity.id, "delete");
+  const kitsState = useAsyncValue(() => fetchScheduleSettings(), []);
+  const scheduleKits =
+    kitsState.status === "ready" ? kitsState.value.kits : EMPTY_KITS;
 
   // Match TaskWorkspace: hold task-write scope so line create/update and
   // «Шаблоны работ» (bypassCatalogAcl) behave like in the assignment.
@@ -619,9 +651,16 @@ export function DeptCalculationsView({
                 >
                   {group.records.map((record) => {
                     const expanded = expandedId === record.id;
+                    const statusName = hostFields.status
+                      ? (getEntityListOption(
+                          hostFields.status.listOptions,
+                          record.values[hostFields.status.id],
+                        )?.name ?? "")
+                      : "";
                     const canEdit =
-                      editableRecordIds == null ||
-                      editableRecordIds.has(record.id);
+                      (editableRecordIds == null ||
+                        editableRecordIds.has(record.id)) &&
+                      (admin || !deptCalcStatusLocksEdit(statusName));
                     const breakdown = calculateDeptCalculationsBreakdown(
                       valueContext,
                       entity,
@@ -655,6 +694,12 @@ export function DeptCalculationsView({
                           hostFields.status,
                         )
                       : "—";
+                    const statusColor = hostFields.status
+                      ? (getEntityListOption(
+                          hostFields.status.listOptions,
+                          record.values[hostFields.status.id],
+                        )?.color ?? null)
+                      : null;
                     const comment = hostFields.comment
                       ? (record.values[hostFields.comment.id] ?? "")
                       : "";
@@ -701,6 +746,7 @@ export function DeptCalculationsView({
                         fixedExpenses={breakdown.fixedExpenses}
                         total={breakdown.total}
                         statusLabel={statusLabel}
+                        statusColor={statusColor}
                         canEdit={canEdit}
                         canDelete={canEdit && canDeleteHost}
                         canDeleteLine={
@@ -757,6 +803,7 @@ export function DeptCalculationsView({
                         lines={lines}
                         nested={nested}
                         lineFields={lineFields}
+                        scheduleKits={scheduleKits}
                         valueContext={valueContext}
                         entities={entities}
                         onEditLine={(line) =>
@@ -785,7 +832,14 @@ export function DeptCalculationsView({
           onOpenChange={(open) => {
             if (!open) setLineDialog(null);
           }}
-          entity={nested.entity}
+          entity={prepareDeptCalcLineDialogEntity(nested.entity, {
+            kits: scheduleKits,
+            selectedCodes:
+              lineDialog.mode === "edit"
+                ? selectedKitCodes(nested.entity, lineDialog.record.values)
+                : [],
+          })}
+          previewComputedFieldIds={deptCalcLinePreviewFieldIds(nested.entity)}
           record={lineDialog.mode === "edit" ? lineDialog.record : null}
           entities={entities}
           softFillParent={(() => {
@@ -952,6 +1006,7 @@ function DepartmentBlock({
   fixedExpenses,
   total,
   statusLabel,
+  statusColor = null,
   canEdit = true,
   canDelete = true,
   canDeleteLine = true,
@@ -972,6 +1027,7 @@ function DepartmentBlock({
   lines,
   nested,
   lineFields,
+  scheduleKits,
   valueContext,
   entities,
   onEditLine,
@@ -988,6 +1044,7 @@ function DepartmentBlock({
   fixedExpenses: number;
   total: number;
   statusLabel: string;
+  statusColor?: string | null;
   canEdit?: boolean;
   canDelete?: boolean;
   canDeleteLine?: boolean;
@@ -1009,6 +1066,7 @@ function DepartmentBlock({
   lines: EntityRecord[];
   nested: EntityTableNestedTarget | null;
   lineFields: DeptCalculationsSubtaskFields | null;
+  scheduleKits: readonly ScheduleKitRef[];
   valueContext: EntityValueContext;
   entities: Entity[];
   onEditLine: (line: EntityRecord) => void;
@@ -1099,7 +1157,7 @@ function DepartmentBlock({
           <MetricCell muted={total === 0}>{formatDeptMoney(total)}</MetricCell>
         </TableCell>
         <TableCell className={cellClass}>
-          <StatusPill label={statusLabel} />
+          <StatusPill label={statusLabel} color={statusColor} />
         </TableCell>
         <TableCell className={cellClass}>
           {canEdit ? (
@@ -1380,18 +1438,20 @@ function DepartmentBlock({
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table className="w-full min-w-[1080px] table-fixed text-sm">
+                      <table className="w-full min-w-[1180px] table-fixed text-sm">
                         <colgroup>
-                          <col className="w-[28%]" />
-                          <col className="w-[12%]" />
-                          <col className="w-[12%]" />
                           <col className="w-[22%]" />
-                          <col className="w-[18%]" />
+                          <col className="w-[14%]" />
+                          <col className="w-[10%]" />
+                          <col className="w-[10%]" />
+                          <col className="w-[16%]" />
+                          <col className="w-[16%]" />
                           <col className="w-[8%]" />
                         </colgroup>
                         <thead className="border-b border-border bg-muted/30 text-left text-[11px] tracking-wide text-muted-foreground uppercase">
                           <tr>
                             <th className="px-3 py-2">Подзадача / шаблон</th>
+                            <th className="px-3 py-2">Комплекты</th>
                             <th className="px-3 py-2 text-right">
                               Часы / сумма
                             </th>
@@ -1455,6 +1515,17 @@ function DepartmentBlock({
                                     title={title}
                                   >
                                     {title}
+                                  </span>
+                                </td>
+                                <td className="max-w-0 px-3 py-2.5 align-top text-muted-foreground">
+                                  <span className="block whitespace-normal break-words [overflow-wrap:anywhere]">
+                                    {nested
+                                      ? formatDeptCalcLineKits(
+                                          nested.entity,
+                                          line.values,
+                                          scheduleKits,
+                                        ) || "—"
+                                      : "—"}
                                   </span>
                                 </td>
                                 <td className="px-3 py-2.5 align-top text-right tabular-nums">

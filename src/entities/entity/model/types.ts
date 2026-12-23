@@ -1,4 +1,7 @@
-import type { EntityCondition } from "./condition";
+import {
+  normalizeEntityConditions,
+  type EntityCondition,
+} from "./condition";
 import type {
   EntityDaysCountConfig,
   EntityFieldType,
@@ -102,6 +105,8 @@ export type EntityPageRecordsPanel = {
   id: string;
   type: "records";
   title: string | null;
+  /** `kanban` groups the list by the entity kanban field. Default table. */
+  mode?: "table" | "kanban";
 };
 
 /**
@@ -128,6 +133,10 @@ export type EntityPageAggregatePanel = {
   showRecordCount: boolean;
   /** When set — show period balance columns instead of plain sums only. */
   cashFlow?: EntityPageAggregateCashFlow;
+  /** Keep the summary independent of the page search and filters. */
+  ignoreFilters?: boolean;
+  /** Drop groups whose summed values are all zero. */
+  hideZeroRows?: boolean;
 };
 
 export type EntityPageFiltersPanel = {
@@ -203,7 +212,7 @@ export type EntityListOption = {
 export type EntityNumberSignColor = "positiveRed" | "positiveGreen";
 
 /** Declared result of a `formula` field (drives filters, settings, editors). */
-export type EntityFormulaResultType = "number" | "date";
+export type EntityFormulaResultType = "number" | "date" | "text";
 
 /** `formula` field: arithmetic over this record's fields. */
 export type EntityFormulaConfig = {
@@ -213,6 +222,7 @@ export type EntityFormulaConfig = {
   /**
    * Declared result kind. Default `"number"` when omitted (legacy configs).
    * `"date"` — ISO `YYYY-MM-DD` result; numeric settings do not apply.
+   * `"text"` — plain string result (for example `DURATION`); numeric settings do not apply.
    */
   resultType?: EntityFormulaResultType;
   /**
@@ -1113,6 +1123,11 @@ export type EntityTab = {
   disableCreate: boolean;
   /** When false, the tab is hidden on the record page (still editable in schema). */
   showOnRecord: boolean;
+  /**
+   * When non-empty, the tab is shown only if the record and the signed-in
+   * user match every rule. Empty — the tab stays visible.
+   */
+  visibilityConditions?: EntityCondition[];
 };
 
 /** File attached to a note on a `kind: "records"` tab. */
@@ -1681,6 +1696,7 @@ export function createEntityOverviewTab(): EntityTab {
     tableFlat: false,
     disableCreate: false,
     showOnRecord: true,
+    visibilityConditions: [],
   };
 }
 
@@ -1937,6 +1953,7 @@ export function normalizeEntityTab(
     | "tableFlat"
     | "disableCreate"
     | "showOnRecord"
+    | "visibilityConditions"
   > & {
     defaultFolders?: EntityTabDefaultFolder[] | unknown;
     sourceRelationFieldId?: string | null;
@@ -1945,6 +1962,7 @@ export function normalizeEntityTab(
     tableFlat?: boolean;
     disableCreate?: boolean;
     showOnRecord?: boolean;
+    visibilityConditions?: EntityCondition[] | unknown;
   },
 ): EntityTab {
   const isOverview = isEntityOverviewTab(tab);
@@ -1977,6 +1995,9 @@ export function normalizeEntityTab(
   const tableFlat = kind === "entity" && Boolean(tab.tableFlat);
   const disableCreate = kind === "entity" && Boolean(tab.disableCreate);
   const showOnRecord = tab.showOnRecord !== false;
+  const visibilityConditions = normalizeEntityConditions(
+    tab.visibilityConditions,
+  );
   return {
     id: isOverview ? ENTITY_OVERVIEW_TAB_ID : tab.id,
     name:
@@ -1997,6 +2018,7 @@ export function normalizeEntityTab(
     tableFlat,
     disableCreate,
     showOnRecord,
+    visibilityConditions,
   };
 }
 
@@ -2048,7 +2070,9 @@ export function isEntityKanbanSumField(
   }
   if (field.type !== "formula") return false;
   // Default formula result is number when `resultType` is unset.
-  return field.formula?.resultType !== "date";
+  return (
+    field.formula?.resultType !== "date" && field.formula?.resultType !== "text"
+  );
 }
 
 export function getEntityKanbanSumFields(entity: Pick<Entity, "fields">) {

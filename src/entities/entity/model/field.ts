@@ -151,6 +151,19 @@ export function isEntityComputedFieldType(type: EntityFieldType) {
   );
 }
 
+/** List field whose option is calculated by a formula and is not stored. */
+export function isEntityComputedListField(field: {
+  type: EntityFieldType;
+  listMultiple?: boolean;
+  formula?: { expression?: string } | null;
+}): boolean {
+  return (
+    field.type === "list" &&
+    !field.listMultiple &&
+    Boolean(field.formula?.expression?.trim())
+  );
+}
+
 /** Field numbered by the database: read-only, never in forms or copies. */
 export function isEntityAutoNumberField(field: { autoNumber?: boolean }) {
   return field.autoNumber === true;
@@ -220,7 +233,22 @@ export function getEntityFormulaResultType(
     | undefined,
 ): EntityFormulaResultType {
   if (field?.type !== "formula") return "number";
-  return field.formula?.resultType === "date" ? "date" : "number";
+  if (field.formula?.resultType === "date") return "date";
+  if (field.formula?.resultType === "text") return "text";
+  return "number";
+}
+
+/** Formula field configured to return plain text. */
+export function isEntityFormulaTextField(
+  field:
+    | {
+        type: EntityFieldType;
+        formula?: { resultType?: EntityFormulaResultType } | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  return getEntityFormulaResultType(field) === "text";
 }
 
 /** Formula field configured to return an ISO date. */

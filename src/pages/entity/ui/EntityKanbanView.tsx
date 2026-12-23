@@ -6,7 +6,7 @@ import {
   type DragEvent,
   type ReactNode,
 } from "react";
-import { Columns3, Play, Square } from "lucide-react";
+import { Columns3, Play, Scissors, Square } from "lucide-react";
 import { RecordLink } from "@/shared/ui/app-location-link";
 import { cn } from "@/shared/lib/cn";
 import {
@@ -19,6 +19,8 @@ import {
   getEntityRelationTargetId,
   getEntityListOption,
   getEntityRecordKanbanColumnId,
+  getRecordFieldIds,
+  isEntityComputedListField,
   isRecordValueDecorated,
   RecordValue,
   resolveEntityKanbanCardFields,
@@ -38,7 +40,19 @@ import {
   type EntityRecord,
   type EntityValueContext,
 } from "@/entities/entity";
-import { canField, useCurrentRole } from "@/entities/access";
+import {
+  canField,
+  useCanEntity,
+  useCurrentRole,
+  useDisplayValueContext,
+} from "@/entities/access";
+import {
+  excludePaymentRegistryPaidStatusOptions,
+  isPaymentRegistryDistributionRecord,
+  isPaymentRegistryEntity,
+  PaymentRegistrySplitDialog,
+} from "@/features/hardcode";
+import { Button } from "@/shared/ui/button";
 import {
   applyHiddenBrowseFilterFields,
   EntityBrowseFilters,
@@ -56,6 +70,98 @@ import { useRecordTimers, type RecordTimers } from "./use-record-timers";
 import { TimerElapsed } from "./RecordTimer";
 import { HiddenRecordsBar } from "./HiddenRecordsBar";
 
+function kanbanColumnId(
+  ctx: EntityValueContext,
+  entity: Entity,
+  record: EntityRecord,
+  groupField: EntityField,
+) {
+  if (isEntityComputedListField(groupField)) {
+    return (
+      getRecordFieldIds(ctx, entity, record, groupField)[0] ??
+      ENTITY_KANBAN_EMPTY_COLUMN_ID
+    );
+  }
+  return getEntityRecordKanbanColumnId(
+    groupField,
+    record.values[groupField.id],
+  );
+}
+
+function buildKanbanColumns(
+  ctx: EntityValueContext,
+  entity: Entity,
+  groupField: EntityField,
+  records: EntityRecord[],
+  entities: Entity[],
+): EntityKanbanColumn[] {
+  const listOptions =
+    groupField.type === "list"
+      ? resolveEntityListFieldOptions(groupField, entities)
+      : [];
+  const visibleOptionIds = new Set(
+    excludePaymentRegistryPaidStatusOptions(
+      entity,
+      groupField,
+      listOptions,
+    ).map((option) => option.id),
+  );
+  const paidOptionIds = new Set(
+    listOptions
+      .filter((option) => !visibleOptionIds.has(option.id))
+      .map((option) => option.id),
+  );
+  const base = getEntityKanbanColumns(groupField, entities).filter(
+    (column) => !paidOptionIds.has(column.id),
+  );
+  const known = new Set(base.map((column) => column.id));
+  const orphans: EntityKanbanColumn[] = [];
+
+  for (const record of records) {
+    const columnId = kanbanColumnId(ctx, entity, record, groupField);
+    if (known.has(columnId)) continue;
+    if (paidOptionIds.has(columnId)) continue;
+    known.add(columnId);
+    orphans.push({
+      id: columnId,
+      label: "Недоступно",
+    });
+  }
+
+  const empty = base.find(
+    (column) => column.id === ENTITY_KANBAN_EMPTY_COLUMN_ID,
+  );
+  const rest = base.filter(
+    (column) => column.id !== ENTITY_KANBAN_EMPTY_COLUMN_ID,
+  );
+  return empty ? [empty, ...rest, ...orphans] : [...rest, ...orphans];
+}
+
+function groupRecordsByColumn(
+  ctx: EntityValueContext,
+  entity: Entity,
+  columns: EntityKanbanColumn[],
+  groupField: EntityField,
+  records: EntityRecord[],
+) {
+  const map = new Map<string, EntityRecord[]>();
+  for (const column of columns) {
+    map.set(column.id, []);
+  }
+
+  for (const record of records) {
+    const columnId = kanbanColumnId(ctx, entity, record, groupField);
+    const bucket = map.get(columnId);
+    if (bucket) {
+      bucket.push(record);
+    } else {
+      map.get(ENTITY_KANBAN_EMPTY_COLUMN_ID)?.push(record);
+    }
+  }
+
+  return map;
+}
+
 const KANBAN_MIME = "application/x-ipk-kanban-record";
 
 type KanbanDragPayload = {
@@ -65,11 +171,19 @@ type KanbanDragPayload = {
 
 type EntityKanbanViewProps = {
   entity: Entity;
+  /**
+   * Board layout already loaded and filtered these rows.
+   * When omitted, the kanban reads the server page (B-06).
+   */
+  records?: EntityRecord[];
+  hiddenOptionIds?: Map<string, Set<string>> | null;
   /** Операции, скрытые реестром ДДС для зрителя (исключаются до LIMIT). */
   ddsHiddenRecordIds?: ReadonlySet<string>;
   /** Personal prefs: host field ids hidden from the filter bar. */
   hiddenFilterFieldIds?: ReadonlySet<string>;
   title: string;
+  /** Board already applied search and filters. */
+  hideFilters?: boolean;
   onOpenRecord?: (record: EntityRecord) => void;
 };
 
@@ -236,7 +350,9 @@ function KanbanCard({
   entities,
   timers,
   dragging,
+  canDrag,
   onOpen,
+  onSplit,
   onDragStart,
   onDragEnd,
 }: {
@@ -248,7 +364,9 @@ function KanbanCard({
   entities: Entity[];
   timers: RecordTimers;
   dragging: boolean;
+  canDrag: boolean;
   onOpen?: () => void;
+  onSplit?: () => void;
   onDragStart: (event: DragEvent) => void;
   onDragEnd: () => void;
 }) {
@@ -262,8 +380,9 @@ function KanbanCard({
 
   return (
     <article
-      draggable
+      draggable={canDrag}
       onDragStart={(event) => {
+        if (!canDrag) return;
         didDragRef.current = true;
         onDragStart(event);
         event.dataTransfer.effectAllowed = "move";
@@ -307,6 +426,22 @@ function KanbanCard({
             {title}
           </p>
         )}
+        {onSplit ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            className="size-7"
+            aria-label="Дробление"
+            title="Дробление"
+            onClick={(event) => {
+              event.stopPropagation();
+              onSplit();
+            }}
+          >
+            <Scissors className="size-3.5" />
+          </Button>
+        ) : null}
         {timers.enabled ? (
           <KanbanTimerButton record={record} timers={timers} />
         ) : null}
@@ -344,6 +479,8 @@ function KanbanColumn({
   dropActive,
   dropDisabled,
   onOpenRecord,
+  onSplitRecord,
+  canDrag,
   onDragStart,
   onDragEnd,
   onDragOver,
@@ -363,6 +500,8 @@ function KanbanColumn({
   /** The dragged card cannot move here (status process). */
   dropDisabled: boolean;
   onOpenRecord?: (record: EntityRecord) => void;
+  onSplitRecord?: (record: EntityRecord) => void;
+  canDrag: boolean;
   onDragStart: (recordId: string) => void;
   onDragEnd: () => void;
   onDragOver: (event: DragEvent) => void;
@@ -449,7 +588,14 @@ function KanbanColumn({
             entities={entities}
             timers={timers}
             dragging={draggingId === record.id}
+            canDrag={canDrag}
             onOpen={onOpenRecord ? () => onOpenRecord(record) : undefined}
+            onSplit={
+              onSplitRecord &&
+              isPaymentRegistryDistributionRecord(entity, record)
+                ? () => onSplitRecord(record)
+                : undefined
+            }
             onDragStart={() => onDragStart(record.id)}
             onDragEnd={onDragEnd}
           />
@@ -473,15 +619,22 @@ function KanbanColumn({
 
 export function EntityKanbanView({
   entity,
+  records: recordsProp,
+  hiddenOptionIds,
   ddsHiddenRecordIds,
   hiddenFilterFieldIds,
   title,
+  hideFilters = false,
   onOpenRecord,
 }: EntityKanbanViewProps) {
   const role = useCurrentRole();
+  const canUpdate = useCanEntity(entity.id, "update");
   const { entities } = useEntityConfig();
-  // Контекст значений из серверных ячеек (B-06).
+  const boardRecords = recordsProp != null;
   const [showHidden, setShowHidden] = useState(false);
+  const [splitRecord, setSplitRecord] = useState<EntityRecord | null>(null);
+  const registrySplit = isPaymentRegistryEntity(entity) && canUpdate;
+  const boardValueContext = useDisplayValueContext(entity);
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
   const timers = useRecordTimers(entity);
   const groupFields = getEntityKanbanGroupFields(entity);
@@ -491,7 +644,12 @@ export function EntityKanbanView({
   );
   const groupField =
     groupFields.find((field) => field.id === activeFieldId) ?? null;
-  const showFilters = entity.kanbanShowFilters !== false;
+  const showFilters = !hideFilters && entity.kanbanShowFilters !== false;
+  const canDrag = Boolean(
+    groupField &&
+    !isEntityComputedListField(groupField) &&
+    canField(role, entity.id, groupField.id, "edit"),
+  );
 
   const { search, setSearch, filters, setFilters } =
     usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
@@ -529,29 +687,44 @@ export function EntityKanbanView({
     return out;
   }, [entity, entities]);
 
-  const page = useErRecordsPage(entity.id, {
-    search: debouncedSearch || null,
-    filters: erFilters.length > 0 ? erFilters : undefined,
-    limit: 1000,
-    showHidden: showHidden || undefined,
-    hiddenOptionIds:
-      Object.keys(hiddenListOptionIds).length > 0
-        ? hiddenListOptionIds
-        : undefined,
-    excludeRecordIds:
-      ddsHiddenRecordIds && ddsHiddenRecordIds.size > 0
-        ? [...ddsHiddenRecordIds]
-        : undefined,
-  });
-
-  const records = useMemo(
-    () => (page.data ? page.data.items.map(toEntityRecord) : []),
-    [page.data],
+  const page = useErRecordsPage(
+    boardRecords ? null : entity.id,
+    boardRecords
+      ? null
+      : {
+          search: debouncedSearch || null,
+          filters: erFilters.length > 0 ? erFilters : undefined,
+          limit: 1000,
+          showHidden: showHidden || undefined,
+          hiddenOptionIds:
+            Object.keys(hiddenListOptionIds).length > 0
+              ? hiddenListOptionIds
+              : undefined,
+          excludeRecordIds:
+            ddsHiddenRecordIds && ddsHiddenRecordIds.size > 0
+              ? [...ddsHiddenRecordIds]
+              : undefined,
+        },
   );
-  const valueContext = useErDisplayValueContext(
+
+  const records = useMemo(() => {
+    if (recordsProp) {
+      if (!hiddenOptionIds || hiddenOptionIds.size === 0) return recordsProp;
+      return recordsProp.filter((record) => {
+        for (const [fieldId, optionIds] of hiddenOptionIds) {
+          const value = record.values[fieldId];
+          if (value && optionIds.has(value)) return false;
+        }
+        return true;
+      });
+    }
+    return page.data ? page.data.items.map(toEntityRecord) : [];
+  }, [hiddenOptionIds, page.data, recordsProp]);
+  const serverValueContext = useErDisplayValueContext(
     page.data ? [{ kind: "page", entityId: entity.id, data: page.data }] : null,
     page.data?.labels ?? null,
   );
+  const valueContext = boardRecords ? boardValueContext : serverValueContext;
 
   // Поле-связь: колонки из серверного пикера (useErOptions), не из стора.
   const relationTargetId =
@@ -573,56 +746,57 @@ export function EntityKanbanView({
     : undefined;
   const columns = useMemo(() => {
     if (!groupField) return [];
-    // Поле-список: колонки из определения (getEntityKanbanColumns).
-    // Поле-связь: колонки из серверного пикера.
-    const base =
+    const built = buildKanbanColumns(
+      valueContext,
+      entity,
+      groupField,
+      records,
+      entities,
+    );
+    const withRelation =
       groupField.type === "relation" && relationColumns
-        ? relationColumns.map((c) => ({ id: c.id, label: c.label }))
-        : getEntityKanbanColumns(groupField, entities);
-    const known = new Set(base.map((c) => c.id));
-    const orphans: EntityKanbanColumn[] = [];
-    for (const record of records) {
-      const columnId = getEntityRecordKanbanColumnId(
-        groupField,
-        record.values[groupField.id],
-      );
-      if (known.has(columnId)) continue;
-      known.add(columnId);
-      orphans.push({ id: columnId, label: "Недоступно" });
-    }
-    const empty = base.find((c) => c.id === ENTITY_KANBAN_EMPTY_COLUMN_ID);
-    const rest = base.filter((c) => c.id !== ENTITY_KANBAN_EMPTY_COLUMN_ID);
-    const all = empty ? [empty, ...rest, ...orphans] : [...rest, ...orphans];
-    return all.filter((c) => !hiddenColumnIds?.includes(c.id));
-  }, [groupField, relationColumns, entities, records, hiddenColumnIds]);
+        ? [
+            ...relationColumns.map((column) => ({
+              id: column.id,
+              label: column.label,
+            })),
+            ...built.filter(
+              (column) =>
+                column.id === ENTITY_KANBAN_EMPTY_COLUMN_ID ||
+                !relationColumns.some((item) => item.id === column.id),
+            ),
+          ]
+        : built;
+    return withRelation.filter(
+      (column) => !hiddenColumnIds?.includes(column.id),
+    );
+  }, [
+    entity,
+    entities,
+    groupField,
+    hiddenColumnIds,
+    records,
+    relationColumns,
+    valueContext,
+  ]);
 
   const recordsByColumn = useMemo(() => {
-    const map = new Map<string, EntityRecord[]>();
-    if (!groupField) return map;
-    for (const column of columns) {
-      map.set(column.id, []);
-    }
-    for (const record of records) {
-      const columnId = getEntityRecordKanbanColumnId(
-        groupField,
-        record.values[groupField.id],
-      );
-      const bucket = map.get(columnId);
-      if (bucket) {
-        bucket.push(record);
-      } else {
-        map.get(ENTITY_KANBAN_EMPTY_COLUMN_ID)?.push(record);
-      }
-    }
-    return map;
-  }, [columns, records, groupField]);
+    if (!groupField) return new Map<string, EntityRecord[]>();
+    return groupRecordsByColumn(
+      valueContext,
+      entity,
+      columns,
+      groupField,
+      records,
+    );
+  }, [columns, entity, groupField, records, valueContext]);
   const previewFields = groupField
     ? resolveEntityKanbanCardFields(entity, groupField.id)
     : [];
   const hiddenCount = page.data?.total.hidden ?? 0;
-  const showHiddenBar = hiddenCount > 0 || showHidden;
+  const showHiddenBar = !boardRecords && (hiddenCount > 0 || showHidden);
   function moveRecord(recordId: string, toColumnId: string) {
-    if (!groupField) return;
+    if (!groupField || isEntityComputedListField(groupField)) return;
     if (!canField(role, entity.id, groupField.id, "edit")) return;
     // Текущее значение поля-группировки берём из загруженных строк (B-06):
     // повторное чтение getEntityRecordById не нужно.
@@ -694,6 +868,16 @@ export function EntityKanbanView({
             dropActive={dropColumnId === column.id}
             dropDisabled={false}
             onOpenRecord={onOpenRecord}
+            onSplitRecord={
+              registrySplit
+                ? (record) => {
+                    if (isPaymentRegistryDistributionRecord(entity, record)) {
+                      setSplitRecord(record);
+                    }
+                  }
+                : undefined
+            }
+            canDrag={canDrag}
             onDragStart={setDraggingId}
             onDragEnd={() => {
               setDraggingId(null);
@@ -723,6 +907,15 @@ export function EntityKanbanView({
       </div>
       {listChangeDialog}
       {timers.dialog}
+      <PaymentRegistrySplitDialog
+        open={splitRecord != null}
+        onOpenChange={(open) => {
+          if (!open) setSplitRecord(null);
+        }}
+        entity={entity}
+        record={splitRecord}
+        readOnly={!canUpdate}
+      />
     </div>
   );
 }

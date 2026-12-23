@@ -26,6 +26,7 @@ export const SETTINGS_PATH_TABS = [
   "schedule",
   "finance",
   "payment-calendar",
+  "related-leads",
   "calendar",
   "codex",
 ] as const;

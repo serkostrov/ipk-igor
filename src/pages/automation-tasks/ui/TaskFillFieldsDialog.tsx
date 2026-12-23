@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Button } from "@/shared/ui/button";
 import {
@@ -73,7 +73,13 @@ import {
   validateCreateAskRequired,
   type AutomationAskFields,
   TaskReturnReasonBanner,
+  TaskDeptCalculationsReviewPanel,
 } from "@/features/automation-tasks";
+import {
+  deptCalcApprovalRecordId,
+  excludePaymentRegistryPaidStatusOptions,
+  isDeptCalcApprovalTask,
+} from "@/features/hardcode";
 import {
   applyAutomationSetFieldAutofill,
   getTaskSetFieldAutofillActions,
@@ -139,6 +145,22 @@ function TaskFillFieldsDialogBody({
 
   const [task, setTask] = useState<AutomationTask | null>(null);
   const [values, setValues] = useState<Record<string, string>>({});
+  const valuesRef = useRef(values);
+  const formWriteRef = useRef(Promise.resolve());
+
+  function publishValues(next: Record<string, string>) {
+    valuesRef.current = next;
+    setValues(next);
+  }
+
+  function enqueueFormWrite(task: () => Promise<void>) {
+    const run = formWriteRef.current.then(task, task);
+    formWriteRef.current = run.then(
+      () => undefined,
+      () => undefined,
+    );
+    return run;
+  }
   const [selectedOutcomeId, setSelectedOutcomeId] = useState<string | null>(
     null,
   );
@@ -260,7 +282,7 @@ function TaskFillFieldsDialogBody({
             });
           }
         }
-        setValues(nextValues);
+        publishValues(nextValues);
       } catch (err: unknown) {
         if (!cancelled) {
           setError(
@@ -678,106 +700,122 @@ function TaskFillFieldsDialogBody({
     if (!entity) return;
     const actorUserId = sessionUser?.id ?? getCurrentUserRecordId() ?? null;
     autosave.markDirty();
-    let base = applyEntityFieldValue(entity, values, fieldId, value, entities);
-    if (setFieldActions.length > 0) {
-      const merged = { ...(record?.values ?? {}), ...base };
-      const filled = await applyAutomationSetFieldAutofill({
+    await enqueueFormWrite(async () => {
+      let base = applyEntityFieldValue(
         entity,
+        valuesRef.current,
+        fieldId,
+        value,
         entities,
-        values: merged,
-        actions: setFieldActions,
-        actorUserId,
-        triggerRecordId: record?.id,
-        changedFieldId: fieldId,
-      });
-      base = mergeAutofillIntoFormValues(
-        base,
-        record?.values ?? {},
-        filled,
-        setFieldActions,
       );
-    }
-    const next = await syncRelatedAskValuesAfterLocalChange({
-      triggerEntity: entity,
-      entities,
-      relatedFields: relatedFieldsForForm,
-      changedFieldId: fieldId,
-      values: base,
-      triggerRecordId: record?.id ?? task?.recordId ?? "",
+      valuesRef.current = base;
+      if (setFieldActions.length > 0) {
+        const merged = { ...(record?.values ?? {}), ...base };
+        const filled = await applyAutomationSetFieldAutofill({
+          entity,
+          entities,
+          values: merged,
+          actions: setFieldActions,
+          actorUserId,
+          triggerRecordId: record?.id,
+          changedFieldId: fieldId,
+        });
+        base = mergeAutofillIntoFormValues(
+          base,
+          record?.values ?? {},
+          filled,
+          setFieldActions,
+        );
+        valuesRef.current = base;
+      }
+      const next = await syncRelatedAskValuesAfterLocalChange({
+        triggerEntity: entity,
+        entities,
+        relatedFields: relatedFieldsForForm,
+        changedFieldId: fieldId,
+        values: base,
+        triggerRecordId: record?.id ?? task?.recordId ?? "",
+      });
+      publishValues(next);
     });
-    setValues(next);
   }
 
   async function applyValues(next: Record<string, string>) {
     if (!entity) return;
     autosave.markDirty();
-    const changedFieldId =
-      Object.keys(next).find(
-        (key) => (values[key] ?? "") !== (next[key] ?? ""),
-      ) ?? null;
-    const synced = changedFieldId
-      ? await syncRelatedAskValuesAfterLocalChange({
-          triggerEntity: entity,
-          entities,
-          relatedFields: relatedFieldsForForm,
-          changedFieldId,
-          values: next,
-          triggerRecordId: record?.id ?? task?.recordId ?? "",
-        })
-      : next;
-    setValues(synced);
+    await enqueueFormWrite(async () => {
+      const current = valuesRef.current;
+      const changedFieldId =
+        Object.keys(next).find(
+          (key) => (current[key] ?? "") !== (next[key] ?? ""),
+        ) ?? null;
+      const synced = changedFieldId
+        ? await syncRelatedAskValuesAfterLocalChange({
+            triggerEntity: entity,
+            entities,
+            relatedFields: relatedFieldsForForm,
+            changedFieldId,
+            values: next,
+            triggerRecordId: record?.id ?? task?.recordId ?? "",
+          })
+        : next;
+      publishValues(synced);
+    });
   }
 
   async function setRelatedValue(valueKey: string, value: string) {
     if (!entity || !record) {
       autosave.markDirty();
-      setValues((current) => ({ ...current, [valueKey]: value }));
+      publishValues({ ...valuesRef.current, [valueKey]: value });
       return;
     }
     autosave.markDirty();
-    const next = await applyRelatedAskFieldChange({
-      groups: relatedLayout.groups,
-      valueKey,
-      value,
-      formValues: values,
-      triggerEntity: entity,
-      triggerRecord: record,
-      entities,
+    await enqueueFormWrite(async () => {
+      const next = await applyRelatedAskFieldChange({
+        groups: relatedLayout.groups,
+        valueKey,
+        value,
+        formValues: valuesRef.current,
+        triggerEntity: entity,
+        triggerRecord: record,
+        entities,
+      });
+      publishValues(next);
     });
-    setValues(next);
   }
 
   /** Sync from live fan-out siblings — must not trigger another autosave. */
   async function seedRelatedValue(valueKey: string, value: string) {
     if (!entity || !record) {
-      setValues((current) =>
-        (current[valueKey] ?? "") === value
-          ? current
-          : { ...current, [valueKey]: value },
-      );
+      const current = valuesRef.current;
+      if ((current[valueKey] ?? "") === value) return;
+      publishValues({ ...current, [valueKey]: value });
       return;
     }
-    if ((values[valueKey] ?? "") === value) return;
-    const next = await applyRelatedAskFieldChange({
-      groups: relatedLayout.groups,
-      valueKey,
-      value,
-      formValues: values,
-      triggerEntity: entity,
-      triggerRecord: record,
-      entities,
+    if ((valuesRef.current[valueKey] ?? "") === value) return;
+    await enqueueFormWrite(async () => {
+      if ((valuesRef.current[valueKey] ?? "") === value) return;
+      const next = await applyRelatedAskFieldChange({
+        groups: relatedLayout.groups,
+        valueKey,
+        value,
+        formValues: valuesRef.current,
+        triggerEntity: entity,
+        triggerRecord: record,
+        entities,
+      });
+      publishValues(next);
     });
-    setValues(next);
   }
 
   function setCreateDraftValue(draftKey: string, value: string) {
     autosave.markDirty();
-    setValues((current) => ({ ...current, [draftKey]: value }));
+    publishValues({ ...valuesRef.current, [draftKey]: value });
   }
 
   function replaceCreateDraftValues(next: Record<string, string>) {
     autosave.markDirty();
-    setValues(next);
+    publishValues(next);
   }
 
   /**
@@ -790,12 +828,13 @@ function TaskFillFieldsDialogBody({
     const outcomes = outcomeId
       ? task.config.outcomes.filter((item) => item.id === outcomeId)
       : task.config.outcomes;
+    await formWriteRef.current;
     await persistTaskFormRecords({
       task,
       triggerEntity: entity,
       entities,
       triggerRecord: record,
-      values,
+      values: valuesRef.current,
       outcomes,
       relatedGroups: relatedLayout.groups,
     });
@@ -815,14 +854,16 @@ function TaskFillFieldsDialogBody({
       ...(templateAsk?.fieldAskOptions ?? {}),
       ...outcomeAsk.fieldAskOptions,
     };
+    const formValues = valuesRef.current;
+    const formMerged = { ...(record?.values ?? {}), ...formValues };
     const missing = completionRequiredIds.filter((fieldId) => {
       const field = entity.fields.find((item) => item.id === fieldId);
       if (!field) return false;
       if (!record) return true;
-      return !isTaskAskFieldFilled(field, values[fieldId] ?? "", {
+      return !isTaskAskFieldFilled(field, formValues[fieldId] ?? "", {
         ctx: previewContext,
         entity,
-        values: mergedValues,
+        values: formMerged,
         recordId: record.id,
         relationGroupsMode:
           completionFieldAskOptions[fieldId]?.relationGroupsMode ?? "full",
@@ -848,7 +889,7 @@ function TaskFillFieldsDialogBody({
           ...outcomeAsk.relatedRequiredIds,
         ],
       },
-      values: mergedValues,
+      values: formMerged,
       triggerRecordId: record?.id ?? task.recordId,
       assigneeUserId: task.assigneeUserId,
       assigneeUserIds: [
@@ -861,7 +902,7 @@ function TaskFillFieldsDialogBody({
         entity && record
           ? {
               entity,
-              record: buildTkpGipSoftFillParentRecord(record, values),
+              record: buildTkpGipSoftFillParentRecord(record, formValues),
             }
           : null,
       isFieldFilled: (field, value, relationGroupsMode) =>
@@ -873,10 +914,10 @@ function TaskFillFieldsDialogBody({
     return validateCreateAskRequired({
       outcome,
       entities,
-      values,
+      values: formValues,
       sourceEntity: entity,
       triggerRecordId: record?.id ?? task.recordId,
-      triggerValues: record?.values ?? values,
+      triggerValues: record?.values ?? formValues,
       getRecordTitle: async (parentEntity, parentRecordId) => {
         const parentRecord = await getEntityRecordById(
           parentEntity,
@@ -901,6 +942,7 @@ function TaskFillFieldsDialogBody({
     setPendingOutcomeId(outcomeId);
     setError(null);
     try {
+      await formWriteRef.current;
       const validationError = await validateForOutcome(outcomeId);
       if (validationError) {
         setError(validationError);
@@ -923,7 +965,7 @@ function TaskFillFieldsDialogBody({
         completed.id,
         outcomeId,
         sessionUser?.id ?? null,
-        values,
+        valuesRef.current,
       );
       await completePendingSilentAutomationTasksForRecord(
         completed.recordId,
@@ -988,7 +1030,7 @@ function TaskFillFieldsDialogBody({
       if (actions.length === 0 && relatedFields.length === 0) return;
       const actorUserId = sessionUser?.id ?? getCurrentUserRecordId() ?? null;
       if (actions.length > 0) autosave.markDirty();
-      let next = values;
+      let next = valuesRef.current;
       if (actions.length > 0) {
         const merged = { ...record.values, ...next };
         const filled = await applyAutomationSetFieldAutofill({
@@ -1016,7 +1058,7 @@ function TaskFillFieldsDialogBody({
           currentValues: next,
         });
       }
-      setValues(next);
+      publishValues(next);
     })();
   }
 
@@ -1151,11 +1193,15 @@ function TaskFillFieldsDialogBody({
                           const listOptions =
                             field.type === "list"
                               ? filterSelectableListOptions(
-                                  getVisibleListOptions(
+                                  excludePaymentRegistryPaidStatusOptions(
+                                    entity,
                                     field,
-                                    parentValue,
-                                    parentField,
-                                    entities,
+                                    getVisibleListOptions(
+                                      field,
+                                      parentValue,
+                                      parentField,
+                                      entities,
+                                    ),
                                   ),
                                   getSelectableStageOptionIds({
                                     entityId: entity.id,
@@ -1272,6 +1318,21 @@ function TaskFillFieldsDialogBody({
                     ) : null}
                   </div>
                 ) : undefined
+              }
+            />
+          ) : null}
+
+          {task && isDeptCalcApprovalTask(task.name) && entity && record ? (
+            <TaskDeptCalculationsReviewPanel
+              parentEntity={entity}
+              parentRecord={buildTkpGipSoftFillParentRecord(record, values)}
+              assigneeUserId={task.assigneeUserId}
+              readOnly
+              forceShowAll
+              onlyRecordIds={
+                deptCalcApprovalRecordId(task.description)
+                  ? new Set([deptCalcApprovalRecordId(task.description)!])
+                  : new Set()
               }
             />
           ) : null}

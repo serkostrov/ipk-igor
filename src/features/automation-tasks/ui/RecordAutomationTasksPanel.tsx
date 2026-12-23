@@ -20,6 +20,7 @@ import {
 } from "@/shared/lib/format-overdue";
 import { taskLocation, useAppNavigate } from "@/shared/lib/navigation";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
+import { deptCalcApprovalDisplayDescription } from "@/features/hardcode";
 import { AppLocationLink } from "@/shared/ui/app-location-link";
 import {
   Table,
@@ -66,8 +67,9 @@ function StatusBadge({ status }: { status: AutomationTaskStatus }) {
 }
 
 function taskDescriptionPreview(task: AutomationTask): string | null {
-  if (isEmptyRichText(task.description)) return null;
-  const plain = richTextToPlainText(task.description).trim();
+  const description = deptCalcApprovalDisplayDescription(task.description);
+  if (isEmptyRichText(description)) return null;
+  const plain = richTextToPlainText(description).trim();
   if (!plain) return null;
   return plain.length > 120 ? `${plain.slice(0, 117)}…` : plain;
 }

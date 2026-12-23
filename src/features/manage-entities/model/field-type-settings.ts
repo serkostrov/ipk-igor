@@ -115,7 +115,12 @@ export function canShowFieldAsProgress(
   type: EntityFieldType,
   formulaResultType: EntityFormulaResultType = "number",
 ) {
-  if (type === "formula" && formulaResultType === "date") return false;
+  if (
+    type === "formula" &&
+    (formulaResultType === "date" || formulaResultType === "text")
+  ) {
+    return false;
+  }
   return PROGRESS_TYPES.has(type);
 }
 
@@ -125,7 +130,12 @@ export function isEntityNumericSettingsType(
   formulaResultType: EntityFormulaResultType = "number",
 ) {
   if (type === "daysCount") return false;
-  if (type === "formula" && formulaResultType === "date") return false;
+  if (
+    type === "formula" &&
+    (formulaResultType === "date" || formulaResultType === "text")
+  ) {
+    return false;
+  }
   return isEntityNumericFieldType(type);
 }
 
@@ -264,6 +274,10 @@ export function getFieldTypeSettingsError(
     const compiled = compileDraftFormula(draft, entity, fieldId);
     return compiled.ok ? null : compiled.error;
   }
+  if (type === "list" && draft.formulaText.trim().length > 0) {
+    const compiled = compileDraftFormula(draft, entity, fieldId);
+    return compiled.ok ? null : compiled.error;
+  }
   if (type === "rollup") {
     if (!draft.rollup) return "Выберите связанные записи";
     if (
@@ -327,18 +341,27 @@ export function resolveFieldTypeSettings(
   fieldId: string | null,
 ): EntityFieldTypeSettings {
   const compiled =
-    type === "formula" ? compileDraftFormula(draft, entity, fieldId) : null;
+    type === "formula" ||
+    (type === "list" && draft.formulaText.trim().length > 0)
+      ? compileDraftFormula(draft, entity, fieldId)
+      : null;
   const formulaIsDate =
     type === "formula" && draft.formulaResultType === "date";
+  const formulaIsText =
+    type === "formula" && draft.formulaResultType === "text";
   return {
     formula: compiled?.ok
       ? {
           expression: compiled.expression,
-          decimals: formulaIsDate ? 0 : draft.formulaDecimals,
+          decimals: formulaIsDate || formulaIsText ? 0 : draft.formulaDecimals,
           ...(draft.formulaResultType === "date"
             ? { resultType: "date" as const }
             : {}),
+          ...(draft.formulaResultType === "text"
+            ? { resultType: "text" as const }
+            : {}),
           ...(draft.formulaShowOnCreate ? { showOnCreate: true } : {}),
+          ...(type === "list" ? { resultType: "text" as const } : {}),
         }
       : undefined,
     rollup: type === "rollup" ? (draft.rollup ?? undefined) : undefined,

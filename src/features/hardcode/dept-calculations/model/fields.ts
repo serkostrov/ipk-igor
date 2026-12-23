@@ -115,6 +115,8 @@ const CATEGORY_KEYS = ["категория расходов", "категори�
 const TAX_STATUS_KEYS = ["налоговый статус"] as const;
 const TAX_KEYS = ["налог"] as const;
 const COEFFICIENT_KEYS = ["коэффициент"] as const;
+const RATE_KEYS = ["ставка"] as const;
+const KITS_KEYS = ["комплекты", "комплект"] as const;
 
 function nameLooksLikeSumWithCoeff(field: EntityField): boolean {
   const name = normalizeName(getEntityFieldDisplayName(field));
@@ -148,6 +150,10 @@ export type DeptCalculationsSubtaskFields = {
   tax: EntityField | null;
   coefficient: EntityField | null;
   comment: EntityField | null;
+  /** Lookup «Ставка» — department rate, shown while the line is created. */
+  rate: EntityField | null;
+  /** Multi list «Комплекты». */
+  kits: EntityField | null;
 };
 
 export function resolveDeptCalculationsHostFields(
@@ -278,6 +284,16 @@ export function resolveDeptCalculationsSubtaskFields(
     COMMENT_KEYS,
     (field) => field.type === "text" || field.type === "textarea",
   );
+  const rate = findField(
+    entity,
+    RATE_KEYS,
+    (field) => field.type === "lookup" || field.type === "number",
+  );
+  const kits = findField(
+    entity,
+    KITS_KEYS,
+    (field) => field.type === "list",
+  );
   return {
     name,
     calcType,
@@ -291,5 +307,7 @@ export function resolveDeptCalculationsSubtaskFields(
     tax,
     coefficient,
     comment,
+    rate,
+    kits,
   };
 }

@@ -116,6 +116,7 @@ import {
 } from "./EntityFieldDialog";
 import { EntityFieldGroupDialog } from "./EntityFieldGroupDialog";
 import { EntityListSettingsDialog } from "./EntityListSettingsDialog";
+import { excludePaymentRegistryPaidStatusOptions } from "@/features/hardcode";
 import {
   EntityFieldsOverviewButton,
   EntityFieldsOverviewDialog,
@@ -4174,7 +4175,11 @@ export function EntityFieldsEditor({
       : null;
   const dialogListOptionCount =
     dialogListField != null
-      ? resolveEntityListFieldOptions(dialogListField, entities).length
+      ? excludePaymentRegistryPaidStatusOptions(
+          entity,
+          dialogListField,
+          resolveEntityListFieldOptions(dialogListField, entities),
+        ).length
       : 0;
   const tableDisplayColumns = getEntityTableDisplayColumns(entity.fields);
   const editingInTable =
@@ -5331,6 +5336,9 @@ export function EntityFieldsEditor({
           tableFlat={subEntitySettingsTab.tableFlat}
           disableCreate={subEntitySettingsTab.disableCreate}
           showOnRecord={subEntitySettingsTab.showOnRecord}
+          visibilityConditions={subEntitySettingsTab.visibilityConditions ?? []}
+          parentEntity={entity}
+          entities={entities}
           entity={subEntitySettingsEntity}
         />
       ) : null}
@@ -5352,6 +5360,11 @@ export function EntityFieldsEditor({
           tabDialog.mode === "edit"
             ? tabDialog.tab.showOnRecord !== false
             : true
+        }
+        initialVisibilityConditions={
+          tabDialog.mode === "edit"
+            ? (tabDialog.tab.visibilityConditions ?? [])
+            : []
         }
         hostEntity={entity}
         entities={entities}
@@ -5393,12 +5406,14 @@ export function EntityFieldsEditor({
                 sourceRelationFieldId: data.sourceRelationFieldId,
                 sourceTabId: data.sourceTabId,
                 showOnRecord: data.showOnRecord,
+                visibilityConditions: data.visibilityConditions,
               });
               return;
             }
             updateEntityTab(entity.id, tabDialog.tab.id, {
               name: data.name,
               showOnRecord: data.showOnRecord,
+              visibilityConditions: data.visibilityConditions,
             });
             return;
           }

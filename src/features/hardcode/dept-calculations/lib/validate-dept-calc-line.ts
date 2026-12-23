@@ -38,6 +38,13 @@ export function validateDeptCalcLineValues(options: {
   entities: readonly Entity[];
 }): string | null {
   const { fields, values, entities } = options;
+  if (fields.kits) {
+    const selected = parseEntityListValueIds(values[fields.kits.id]);
+    if (selected.length === 0) {
+      return "Выберите хотя бы один комплект";
+    }
+  }
+
   const isHours = isDeptCalcLineHoursType(fields, values, entities);
   const categoryLabel = listLabel(fields.category, values, entities);
   const category = reviewExpenseCategoryFromLabel(

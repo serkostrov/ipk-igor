@@ -759,6 +759,26 @@ function PageLayoutSettingsForm({
                   patchAggregate({ showRecordCount })
                 }
               />
+
+              <SettingSwitch
+                id="layout-ignore-filters"
+                title="Не учитывать фильтры страницы"
+                description="Сводка остаётся полной, даже если список ниже отфильтрован"
+                checked={draft.aggregate.ignoreFilters === true}
+                onCheckedChange={(ignoreFilters) =>
+                  patchAggregate({ ignoreFilters })
+                }
+              />
+
+              <SettingSwitch
+                id="layout-hide-zero-rows"
+                title="Скрывать нулевые группы"
+                description="Не показывать группы, у которых все суммы равны нулю"
+                checked={draft.aggregate.hideZeroRows === true}
+                onCheckedChange={(hideZeroRows) =>
+                  patchAggregate({ hideZeroRows })
+                }
+              />
             </BlockSection>
 
             <BlockSection
@@ -888,6 +908,15 @@ function PageLayoutSettingsForm({
                   }
                 />
               </div>
+              <SettingSwitch
+                id="layout-records-kanban"
+                title="Показать канбаном"
+                description="Колонки списка — по полю группировки канбана этой сущности"
+                checked={draft.records.mode === "kanban"}
+                onCheckedChange={(kanban) =>
+                  patchRecords({ mode: kanban ? "kanban" : undefined })
+                }
+              />
             </BlockSection>
 
             {draft.aggregate.groupFieldIds.length === 0 ? (

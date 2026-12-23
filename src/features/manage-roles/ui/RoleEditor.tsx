@@ -75,7 +75,6 @@ import {
   getEntityLinkedMenuItemIds,
   getMenuEntityTree,
   getMenuIcon,
-  isEntityLinkedMenuItem,
   useMenuConfig,
   type MenuEntityTreeNode,
   type MenuEntry,
@@ -93,6 +92,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   schedule: "График",
   finance: "ДДС",
   "payment-calendar": "Платёжный календарь",
+  "related-leads": "Связанные лиды",
   calendar: "Календарь",
 };
 
@@ -498,40 +498,6 @@ function menuSelectionPatch(
     }
   }
 
-  // Entity menu items share the entity id — keep entity.read aligned so
-  // checklist ticks and the access matrix do not drift apart.
-  const entityIds = itemIds.filter(isEntityLinkedMenuItem);
-  if (entityIds.length > 0 && role.permissions.entities !== "*") {
-    const list = role.permissions.entities.map((item) => ({ ...item }));
-    let changed = false;
-    for (const entityId of entityIds) {
-      const idx = list.findIndex((item) => item.entityId === entityId);
-      if (checked) {
-        if (idx < 0) {
-          list.push(
-            normalizeEntityAccess({
-              ...createEmptyEntityAccess(entityId),
-              read: true,
-            }),
-          );
-          changed = true;
-        } else if (!list[idx]!.read) {
-          list[idx] = normalizeEntityAccess({ ...list[idx]!, read: true });
-          changed = true;
-        }
-      } else if (idx >= 0 && list[idx]!.read) {
-        list[idx] = normalizeEntityAccess({
-          ...list[idx]!,
-          read: false,
-          create: false,
-          update: false,
-          delete: false,
-        });
-        changed = true;
-      }
-    }
-    if (changed) patch.entities = list;
-  }
   return patch;
 }
 
@@ -913,32 +879,12 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
       // Turning on CRUD with an empty field map used to blank create forms.
       return normalizeEntityAccess(next);
     };
-    // Keep the sidebar checklist in sync with entity read: entity pages use
-    // the entity id as the menu item id. Without this, admins could grant
-    // read while the «Разделы» tick stayed off (and vice versa).
-    // Tab-only owned children stay out of the menu; menu-linked ones sync.
-    const targetEntity = entities.find((item) => item.id === entityId);
-    const menuPatch: Partial<Role["permissions"]> = {};
-    const syncMenuItem =
-      typeof patch.read === "boolean" &&
-      role.permissions.menuItemIds !== "*" &&
-      !(
-        targetEntity &&
-        isEntitySubEntity(targetEntity) &&
-        !isMenuPromotedEntity(entityId, menuEntityIds)
-      );
-    if (syncMenuItem) {
-      const nextMenu = new Set(role.permissions.menuItemIds);
-      if (patch.read) nextMenu.add(entityId);
-      else nextMenu.delete(entityId);
-      menuPatch.menuItemIds = [...nextMenu];
-    }
     if (entitiesAll) {
       const list = entities.map((entity) => {
         const base = createFullEntityAccess(entity.id);
         return entity.id === entityId ? merge(base) : base;
       });
-      patchPerms({ entities: list, ...menuPatch });
+      patchPerms({ entities: list });
       return;
     }
     // Sparse update: do not materialize every entity as an empty deny row —
@@ -955,7 +901,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
     const next = merge(base);
     if (idx >= 0) stored[idx] = next;
     else stored.push(next);
-    patchPerms({ entities: stored, ...menuPatch });
+    patchPerms({ entities: stored });
   };
 
   const setFieldAccess = (
@@ -1179,7 +1125,8 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
         <div>
           <h3 className="text-sm font-semibold text-foreground">Разделы</h3>
           <p className="mt-0.5 text-xs text-muted-foreground">
-            Что видит пользователь в меню и системных разделах
+            Только боковое меню и системные разделы. Снятие пункта скрывает
+            раздел в меню и не отзывает доступ к сущности.
           </p>
         </div>
 
@@ -1369,9 +1316,10 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
           <div>
             <h3 className="text-sm font-semibold text-foreground">Сущности</h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              CRUD и область данных: все записи, только свои, своего отдела или
-              фильтр по полям. У заданий автоматизации — та же область: кто
-              какие задания видит.
+              Чтение, создание, изменение и область данных. Пункт меню для этого
+              не нужен: запись открывается по ссылке из связанного поля или
+              задания, а в форме можно выбрать любую доступную запись. Поля и
+              вкладки ограничиваются матрицей этой сущности.
             </p>
           </div>
           <ToggleRow

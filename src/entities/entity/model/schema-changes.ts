@@ -44,7 +44,12 @@ function humanize(value: unknown, resolve: ResolveLabel): string {
 }
 
 function formatCondition(condition: EntityCondition, resolve: ResolveLabel) {
-  const field = resolve(condition.fieldId) ?? condition.fieldId;
+  const field =
+    condition.fieldId === "__current_user__"
+      ? "Текущий пользователь"
+      : condition.fieldId === "__current_user_role__"
+        ? "Роль текущего пользователя"
+        : (resolve(condition.fieldId) ?? condition.fieldId);
   const operator =
     ENTITY_CONDITION_OPERATOR_LABELS[condition.operator] ?? condition.operator;
   const operands = condition.values?.length
@@ -442,6 +447,22 @@ function compareTab(
     `${label} · связь · запрет добавления`,
     before.disableCreate,
     after.disableCreate,
+  );
+  pushChange(
+    resolve,
+    items,
+    `tab:${after.id}:showOnRecord`,
+    `${label} · показ на странице записи`,
+    before.showOnRecord,
+    after.showOnRecord,
+  );
+  pushChange(
+    resolve,
+    items,
+    `tab:${after.id}:visibility`,
+    `${label} · условия показа`,
+    formatConditions(before.visibilityConditions ?? [], resolve),
+    formatConditions(after.visibilityConditions ?? [], resolve),
   );
 }
 

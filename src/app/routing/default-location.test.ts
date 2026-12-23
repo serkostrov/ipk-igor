@@ -199,11 +199,78 @@ assertSame(
 );
 assertSame(
   isLocationAllowed(
+    { type: "entity", entityId: internal },
+    role([contracts], [internal]),
+    new Set([internal]),
+  ),
+  true,
+  "internal entity list opens with read even without a menu item",
+);
+assertSame(
+  isLocationAllowed(
+    { type: "entity", entityId: internal },
+    role([contracts], []),
+    new Set([internal]),
+  ),
+  false,
+  "internal entity list stays closed without entity read",
+);
+assertSame(
+  isLocationAllowed(
     { type: "record", entityId: leads, recordId: "r1" },
     role([leads], []),
   ),
   false,
   "record is denied without entity read",
+);
+
+const feedHidden = role(["notifications"], []);
+feedHidden.permissions.canAccessNewsFeed = true;
+assertSame(
+  isLocationAllowed(
+    { type: "feed-post", postId: "post-1" },
+    feedHidden,
+  ),
+  true,
+  "feed post opens when the feed section is hidden but feed access remains",
+);
+assertSame(
+  isLocationAllowed({ type: "feed" }, feedHidden),
+  false,
+  "feed list still requires the menu checklist",
+);
+feedHidden.permissions.canAccessNewsFeed = false;
+assertSame(
+  isLocationAllowed(
+    { type: "feed-post", postId: "post-1" },
+    feedHidden,
+  ),
+  false,
+  "feed post is denied without feed access",
+);
+
+const adminWithoutFeedMenu = createAdminRole();
+adminWithoutFeedMenu.permissions.menuItemIds = ["notifications"];
+assertSame(
+  isLocationAllowed(
+    { type: "feed-post", postId: "post-1" },
+    adminWithoutFeedMenu,
+  ),
+  true,
+  "admin opens a feed post even when the feed menu item is unchecked",
+);
+
+const taskHidden = role(["notifications"], []);
+taskHidden.permissions.canAccessAutomationTasks = true;
+assertSame(
+  isLocationAllowed({ type: "task", taskId: "task-1" }, taskHidden),
+  true,
+  "automation task opens when the tasks section is hidden but task access remains",
+);
+assertSame(
+  isLocationAllowed({ type: "tasks" }, taskHidden),
+  false,
+  "tasks list still requires the menu checklist",
 );
 
 console.log("default-location: ok");

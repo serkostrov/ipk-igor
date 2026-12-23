@@ -105,6 +105,11 @@ export function PaymentDistributionSplitPanel({
       ]),
     [entity],
   );
+  const desiredDateField = useMemo(
+    () =>
+      findField(entity, ["Желаемая дата платежа", "Дата платежа"], ["datetime"]),
+    [entity],
+  );
   const sourceField = useMemo(
     () => findField(entity, ["Исходная заявка"], ["relation"]),
     [entity],
@@ -137,9 +142,13 @@ export function PaymentDistributionSplitPanel({
   const remainder = parseAmount(
     netField ? live.values[netField.id] : undefined,
   );
-  const liveDate = dateField
+  const liveAgreedDate = dateField
     ? (live.values[dateField.id] ?? "").trim().slice(0, 10)
     : "";
+  const liveDesiredDate = desiredDateField
+    ? (live.values[desiredDateField.id] ?? "").trim().slice(0, 10)
+    : "";
+  const liveDate = liveAgreedDate || liveDesiredDate;
   const dateText = dateOverride ?? liveDate;
 
   const partsValue = useAsyncValue(async () => {

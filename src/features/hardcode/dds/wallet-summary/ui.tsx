@@ -36,17 +36,32 @@ function CashFlowCells({
   compact = false,
   /** For credit parts highlight closing as «использованный». */
   emphasizeClosing = false,
+  /** Registry remainder: only the balance as of the requested date. */
+  closingOnly = false,
 }: {
   cashFlow: DdsWalletCashFlow | null | undefined;
   strong?: boolean;
   compact?: boolean;
   emphasizeClosing?: boolean;
+  closingOnly?: boolean;
 }) {
   const cellClass = cn(
     "text-right tabular-nums",
     compact && "py-1",
     strong && "font-medium",
   );
+  const closingCell = (
+    <TableCell
+      className={cn(
+        cellClass,
+        "text-foreground",
+        emphasizeClosing && "font-medium",
+      )}
+    >
+      {formatEntityDecimalTotal(cashFlow?.closing ?? 0)}
+    </TableCell>
+  );
+  if (closingOnly) return closingCell;
   return (
     <>
       <TableCell className={cn(cellClass, "text-foreground")}>
@@ -60,15 +75,7 @@ function CashFlowCells({
       <TableCell className={cn(cellClass, DDS_EXPENSE_AMOUNT_CLASS)}>
         {formatCashFlowExpense(cashFlow?.expense ?? 0)}
       </TableCell>
-      <TableCell
-        className={cn(
-          cellClass,
-          "text-foreground",
-          emphasizeClosing && "font-medium",
-        )}
-      >
-        {formatEntityDecimalTotal(cashFlow?.closing ?? 0)}
-      </TableCell>
+      {closingCell}
     </>
   );
 }
@@ -95,6 +102,11 @@ type DdsWalletSummaryTableProps = {
    * Without it the rows come in one flat list.
    */
   legalGroups?: DdsWalletSummaryLegalGroup[];
+  /**
+   * Show only the closing remainder. Used by the payment registry, which
+   * asks for the balance on the current date rather than a cash-flow period.
+   */
+  closingOnly?: boolean;
 };
 
 /**
@@ -110,6 +122,7 @@ export function DdsWalletSummaryTable({
   compact = false,
   embedded = false,
   legalGroups,
+  closingOnly = false,
 }: DdsWalletSummaryTableProps) {
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
@@ -264,7 +277,11 @@ export function DdsWalletSummaryTable({
               </span>
             )}
           </TableCell>
-          <CashFlowCells cashFlow={cf} compact={compact} />
+          <CashFlowCells
+            cashFlow={cf}
+            compact={compact}
+            closingOnly={closingOnly}
+          />
         </TableRow>,
       );
 
@@ -295,6 +312,7 @@ export function DdsWalletSummaryTable({
                 cashFlow={part.cashFlow}
                 compact={compact}
                 emphasizeClosing={credit}
+                closingOnly={closingOnly}
               />
             </TableRow>,
           );
@@ -321,7 +339,11 @@ export function DdsWalletSummaryTable({
                 >
                   {safe.groups[2]?.label}
                 </TableCell>
-                <CashFlowCells cashFlow={safe.cashFlow} compact={compact} />
+                <CashFlowCells
+                  cashFlow={safe.cashFlow}
+                  compact={compact}
+                  closingOnly={closingOnly}
+                />
               </TableRow>,
             );
           }
@@ -344,25 +366,40 @@ export function DdsWalletSummaryTable({
             : "max-h-[min(20rem,40vh)] min-h-0 overflow-auto rounded-xl border border-border bg-card shadow-xs"
         }
       >
-        <Table>
+        <Table className={closingOnly ? "table-fixed" : undefined}>
+          {closingOnly ? (
+            <colgroup>
+              {showLegalColumn ? <col className="w-[38%]" /> : null}
+              <col />
+              <col className="w-32" />
+            </colgroup>
+          ) : null}
           <TableHeader>
             <TableRow className="hover:bg-transparent">
               {showLegalColumn ? (
                 <TableHead className={headClass}>Юридическое лицо</TableHead>
               ) : null}
               <TableHead className={headClass}>Кошелёк</TableHead>
-              <TableHead className={cn(longHeadClass, "text-right")}>
-                Остаток на начало периода
-              </TableHead>
-              <TableHead className={cn(headClass, "text-right")}>
-                Сумма прихода
-              </TableHead>
-              <TableHead className={cn(headClass, "text-right")}>
-                Сумма расхода
-              </TableHead>
-              <TableHead className={cn(longHeadClass, "text-right")}>
-                Остаток на конец периода
-              </TableHead>
+              {closingOnly ? (
+                <TableHead className={cn(headClass, "text-right")}>
+                  Остаток
+                </TableHead>
+              ) : (
+                <>
+                  <TableHead className={cn(longHeadClass, "text-right")}>
+                    Остаток на начало периода
+                  </TableHead>
+                  <TableHead className={cn(headClass, "text-right")}>
+                    Сумма прихода
+                  </TableHead>
+                  <TableHead className={cn(headClass, "text-right")}>
+                    Сумма расхода
+                  </TableHead>
+                  <TableHead className={cn(longHeadClass, "text-right")}>
+                    Остаток на конец периода
+                  </TableHead>
+                </>
+              )}
             </TableRow>
           </TableHeader>
           <TableBody>{bodyRows}</TableBody>
@@ -389,6 +426,7 @@ export function DdsWalletSummaryTable({
               <CashFlowCells
                 strong
                 compact={compact}
+                closingOnly={closingOnly}
                 cashFlow={{
                   opening: footer.hasOpening ? (footer.opening ?? 0) : null,
                   income: footer.income,

@@ -35,12 +35,12 @@ import {
   getRelationNestedParentField,
   isEntityComputedAutoValueEmpty,
   isEntityComputedFieldType,
+  isEntityComputedListField,
   isEntityFieldManualInputEnabled,
   isEntityFormulaDateField,
   isEntityNameField,
   isRelationFieldMultiValueInput,
   isValidEntityEmail,
-  resolveTkpGipDepartmentRecordId,
   coerceEntityDatetimeStoredValue,
   clampNumberInputToRestrictionMax,
   getDatetimeRestrictionMinDate,
@@ -59,6 +59,7 @@ import {
   resolveEntityListFieldOptions,
   resolveEntityLookupTarget,
   resolveEntityScheduleFields,
+  resolveTkpGipDepartmentRecordId,
   type Entity,
   type EntityField,
   type EntityListOption,
@@ -73,6 +74,7 @@ import {
   applyPaymentRequestRelationCascade,
   isPaymentRequestRelationCascadeField,
 } from "@/features/hardcode/payment-requests/model/relation-cascade";
+import { excludePaymentRegistryPaidStatusOptions } from "@/features/hardcode/payment-requests/model/registry-board";
 import { joinDatetime, splitDatetime } from "@/shared/lib/format-date";
 import { DependenciesFieldControl } from "./DependenciesFieldControl";
 import { FileFieldControl } from "./FileFieldControl";
@@ -250,9 +252,8 @@ function RequiredMark({ required }: { required?: boolean }) {
 }
 
 /**
- * «Стадия/отделы»: «ГИП» скрыт в пикере (чип + опции). В значение его
- * дописывает только persist/fan-out — не на каждый onChange, иначе правки
- * и удаления перетирались.
+ * «Стадия/отделы»: «ГИП» можно выбрать явно. Если выбран только он,
+ * работа идёт без других отделов — строка расчёта «ГИП» не дублируется.
  */
 function TkpRelationGroupsControl({
   id,
@@ -461,7 +462,10 @@ export function RecordFieldControl({
     </Label>
   );
 
-  if (isEntityComputedFieldType(field.type)) {
+  if (
+    isEntityComputedFieldType(field.type) ||
+    isEntityComputedListField(field)
+  ) {
     const draftRecord = createEntityDraftRecord(values, recordId);
     const sourceCaption = getComputedSourceCaption(entity, field, entities);
     const autoEmpty = isEntityComputedAutoValueEmpty(
@@ -533,7 +537,11 @@ export function RecordFieldControl({
           entities={entities}
           listOptions={
             manualEditField.type === "list"
-              ? resolveEntityListFieldOptions(manualEditField, entities)
+              ? excludePaymentRegistryPaidStatusOptions(
+                  entity,
+                  manualEditField,
+                  resolveEntityListFieldOptions(manualEditField, entities),
+                )
               : listOptions
           }
           listMultiple={

@@ -146,6 +146,10 @@ import {
   type DeptCalcTabEditGrant,
   type PlanLinkItem,
   TkpReviewHardcodeSlot,
+  excludePaymentRegistryPaidStatusOptions,
+  filterTkpRecalcCurrentRecords,
+  isPaymentRegistryEntity,
+  isPaymentRegistryPaidRecord,
   useDetailsPostpayDate,
 } from "@/features/hardcode";
 import {
@@ -286,7 +290,11 @@ function NestedRecordFieldValue({
     const presentation = resolveEntityListFieldPresentation(field, entities);
     return (
       <ListValueDisplay
-        options={resolveEntityListFieldOptions(field, entities)}
+        options={excludePaymentRegistryPaidStatusOptions(
+          entity,
+          field,
+          resolveEntityListFieldOptions(field, entities),
+        )}
         value={record.values[field.id]}
         multiple={presentation.listMultiple}
         showColors={presentation.listUseColors}
@@ -424,7 +432,11 @@ function RecordsTableFieldCell({
     <>
       {field.type === "list" && listPresentation ? (
         <ListValueDisplay
-          options={resolveEntityListFieldOptions(field, entities)}
+          options={excludePaymentRegistryPaidStatusOptions(
+            entity,
+            field,
+            resolveEntityListFieldOptions(field, entities),
+          )}
           value={record.values[field.id]}
           multiple={listPresentation.listMultiple}
           showColors={listPresentation.listUseColors}
@@ -725,9 +737,11 @@ function RecordsTable({
     const primary = column.fields[0];
     const listLabels =
       column.fields.length === 1 && primary?.type === "list"
-        ? resolveEntityListFieldOptions(primary, entities).map(
-            (option) => option.name,
-          )
+        ? excludePaymentRegistryPaidStatusOptions(
+            entity,
+            primary,
+            resolveEntityListFieldOptions(primary, entities),
+          ).map((option) => option.name)
         : undefined;
     return getEntityTableHeaderMinWidth(column.label, {
       first: index === 0,
@@ -1722,7 +1736,11 @@ function RecordCardFieldValue({
       {field.type === "list" && listPresentation ? (
         <div className="mt-1">
           <ListValueDisplay
-            options={resolveEntityListFieldOptions(field, entities)}
+            options={excludePaymentRegistryPaidStatusOptions(
+              entity,
+              field,
+              resolveEntityListFieldOptions(field, entities),
+            )}
             value={record.values[field.id]}
             multiple={listPresentation.listMultiple}
             showColors={listPresentation.listUseColors}
@@ -2402,13 +2420,24 @@ export function RecordEntityTabPanel({
       });
     }
     // Assigned task viewTabs already grant context — do not re-hide by scope.
-    if (revealDespiteScope) return rows;
-    return await filterVisibleEntityRecords(role, linkedEntity, rows, {
-      entities,
-      authUserId: sessionId,
-      currentUserRecordId,
-      valueContext,
-    });
+    const visibleRows = revealDespiteScope
+      ? rows
+      : await filterVisibleEntityRecords(role, linkedEntity, rows, {
+          entities,
+          authUserId: sessionId,
+          currentUserRecordId,
+          valueContext,
+        });
+    const currentRows = await filterTkpRecalcCurrentRecords(
+      linkedEntity,
+      visibleRows,
+      hostEntity,
+      parentRecord ?? null,
+    );
+    if (!isPaymentRegistryEntity(linkedEntity)) return currentRows;
+    return currentRows.filter(
+      (record) => !isPaymentRegistryPaidRecord(linkedEntity, record),
+    );
   }, [
     currentUserRecordId,
     entities,
@@ -2442,7 +2471,12 @@ export function RecordEntityTabPanel({
         option.id !== parentRecordId && !linkedRecordIds.has(option.id),
     );
     const visible = await readVisibleEntityRecords(linkedEntity);
-    const ids = new Set(visible.map((record) => record.id));
+    const visibleRows = isPaymentRegistryEntity(linkedEntity)
+      ? visible.filter(
+          (record) => !isPaymentRegistryPaidRecord(linkedEntity, record),
+        )
+      : visible;
+    const ids = new Set(visibleRows.map((record) => record.id));
     return options.filter((option) => ids.has(option.id));
   }, [linkedEntity, linkedRecordIds, parentLinkFieldId, parentRecordId, role]);
   const availableExistingOptions =
@@ -2559,12 +2593,7 @@ export function RecordEntityTabPanel({
   const filteredRecords = useMemo(() => {
     const filtered = records.filter(
       (record) =>
-        recordMatchesSearch(
-          linkedValueContext,
-          linkedEntity,
-          record,
-          search,
-        ) &&
+        recordMatchesSearch(linkedValueContext, linkedEntity, record, search) &&
         recordMatchesFilters(
           linkedValueContext,
           linkedEntity,
@@ -2580,7 +2609,14 @@ export function RecordEntityTabPanel({
       });
     }
     return filtered;
-  }, [filterFields, filters, linkedEntity, linkedValueContext, records, search]);
+  }, [
+    filterFields,
+    filters,
+    linkedEntity,
+    linkedValueContext,
+    records,
+    search,
+  ]);
 
   const showTableChrome =
     recordsDisplay === "table" &&

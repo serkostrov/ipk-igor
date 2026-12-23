@@ -51,6 +51,8 @@ import {
   resolveEntityListFieldPresentation,
   formatRecordFieldValue,
   getEntityForRecord,
+  getRecordFieldIds,
+  isEntityComputedListField,
   isEntityNameField,
   isEntityNumericFieldType,
   isEntityTableDisplayColumnNumeric,
@@ -117,6 +119,7 @@ import { getSessionUser } from "@/entities/session";
 import {
   isDeptCalculationsEntity,
   isDeptCalculationsHardReadOnly,
+  excludePaymentRegistryPaidStatusOptions,
   isPaymentRegistryEntity,
   isTkpDepartmentHeadRole,
   PaymentRegistrySplitDialog,
@@ -1000,9 +1003,11 @@ function EntityTableViewInner({
     const primary = column.fields[0];
     const listLabels =
       column.fields.length === 1 && primary?.type === "list"
-        ? resolveEntityListFieldOptions(primary, entities).map(
-            (option) => option.name,
-          )
+        ? excludePaymentRegistryPaidStatusOptions(
+            entity,
+            primary,
+            resolveEntityListFieldOptions(primary, entities),
+          ).map((option) => option.name)
         : undefined;
     let width = getEntityTableHeaderMinWidth(column.label, {
       first: index === 0,
@@ -1812,7 +1817,14 @@ function EntityTableViewInner({
                             schemaEntity.fields.find(
                               (item) => item.id === field.id,
                             ) ?? field;
-                          const raw = record.values[field.id];
+                          const raw = isEntityComputedListField(schemaField)
+                            ? (getRecordFieldIds(
+                                valueContext,
+                                schemaEntity,
+                                record,
+                                schemaField,
+                              )[0] ?? "")
+                            : record.values[field.id];
                           const cellTitle = formatRecordFieldValue(
                             valueContext,
                             schemaEntity,
@@ -2009,6 +2021,7 @@ function EntityTableViewInner({
                                   ) : field.type === "list" &&
                                     listPresentation &&
                                     !listPresentation.listFixed &&
+                                    !isEntityComputedListField(schemaField) &&
                                     canField(
                                       role,
                                       entity.id,
@@ -2034,11 +2047,15 @@ function EntityTableViewInner({
                                           ? record.values[parentField.id]
                                           : undefined;
                                         const visibleOptions =
-                                          getVisibleListOptions(
+                                          excludePaymentRegistryPaidStatusOptions(
+                                            entity,
                                             field,
-                                            parentValue,
-                                            parentField,
-                                            entities,
+                                            getVisibleListOptions(
+                                              field,
+                                              parentValue,
+                                              parentField,
+                                              entities,
+                                            ),
                                           );
                                         const selectableOptions =
                                           filterSelectableListOptions(

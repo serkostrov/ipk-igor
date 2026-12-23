@@ -14,11 +14,14 @@ import {
 import { cn } from "@/shared/lib/cn";
 import {
   createEntityConditionId,
+  CURRENT_USER_CONDITION_FIELD_ID,
+  CURRENT_USER_ROLE_CONDITION_FIELD_ID,
   ENTITY_CONDITION_OPERATOR_GROUPS,
   ENTITY_CONDITION_OPERATOR_LABELS,
   ENTITY_VALUE_KIND_LABELS,
   entityConditionNeedsValue,
   getEntityConditionOperators,
+  isViewerConditionFieldId,
   type EntityCondition,
   type EntityConditionOperator,
   type EntityValueKind,
@@ -68,6 +71,11 @@ type ConditionBuilderProps = {
   sourceEntity?: Entity | null;
   /** Field on `sourceEntity` that must not appear as a match source. */
   sourceExcludeFieldId?: string | null;
+  /**
+   * Adds «Текущий пользователь» and «Роль текущего пользователя».
+   * Used by tab visibility, where the rule is about the signed-in person.
+   */
+  viewerSubjects?: boolean;
   className?: string;
 };
 
@@ -201,7 +209,7 @@ function ConditionValueEditor({
 }: {
   entity: Entity;
   entities: Entity[];
-  field: EntityField;
+  field: EntityField | null;
   condition: EntityCondition;
   sourceEntity?: Entity | null;
   sourceExcludeFieldId?: string | null;
@@ -239,6 +247,29 @@ function ConditionValueEditor({
   }
 
   if (operandKind === "ids") {
+    if (condition.fieldId === CURRENT_USER_CONDITION_FIELD_ID) {
+      const users = getSystemUsersEntity(entities);
+      return (
+        <RelationSelect
+          multiple
+          loadOptions={erOptionsLoader(users?.id ?? null)}
+          value={serializeEntityRelationIds(condition.values ?? [])}
+          placeholder="Выберите пользователей"
+          aria-label="Пользователи"
+          className="h-8"
+          onChange={(next) =>
+            onChange({ values: parseEntityRelationIds(next) })
+          }
+        />
+      );
+    }
+    if (!field) {
+      return (
+        <p className="px-1 text-xs text-muted-foreground">
+          Нет вариантов для этого поля
+        </p>
+      );
+    }
     // Title identifies the record — pick catalog rows by id.
     if (isEntityNameField(field)) {
       return (
@@ -380,6 +411,7 @@ function ConditionValueEditor({
   }
 
   if (operandKind === "recordField") {
+    if (!field) return null;
     const recordFields = sourceEntity
       ? getRecordMatchFields(
           sourceEntity,
@@ -489,6 +521,7 @@ export function ConditionBuilder({
   onChange,
   sourceEntity = null,
   sourceExcludeFieldId = null,
+  viewerSubjects = false,
   className,
 }: ConditionBuilderProps) {
   const fields = getConditionFields(entity);
@@ -497,6 +530,15 @@ export function ConditionBuilder({
   useEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
+
+  function operatorsOfFieldId(fieldId: string): EntityConditionOperator[] {
+    if (fieldId === CURRENT_USER_CONDITION_FIELD_ID) return ["in", "notIn"];
+    if (fieldId === CURRENT_USER_ROLE_CONDITION_FIELD_ID) {
+      return ["userRoleIn", "userRoleNotIn"];
+    }
+    const field = fields.find((item) => item.id === fieldId);
+    return field ? operatorsOf(field) : [];
+  }
 
   function operatorsOf(field: EntityField) {
     const base = getEntityConditionOperators(
@@ -540,6 +582,15 @@ export function ConditionBuilder({
   useEffect(() => {
     let changed = false;
     const next = conditions.map((condition) => {
+      if (isViewerConditionFieldId(condition.fieldId)) {
+        const operators = operatorsOfFieldId(condition.fieldId);
+        const operator = operators.includes(condition.operator)
+          ? condition.operator
+          : operators[0];
+        if (!operator || operator === condition.operator) return condition;
+        changed = true;
+        return { id: condition.id, fieldId: condition.fieldId, operator };
+      }
       const field = fields.find((item) => item.id === condition.fieldId);
       if (!field) return condition;
       const operator = resolveOperator(field, condition.operator);
@@ -561,12 +612,12 @@ export function ConditionBuilder({
   }
 
   function changeField(condition: EntityCondition, fieldId: string) {
-    const field = fields.find((item) => item.id === fieldId);
-    if (!field) return;
+    const operators = operatorsOfFieldId(fieldId);
+    if (operators.length === 0) return;
     onChange(
       conditions.map((item) =>
         item.id === condition.id
-          ? { id: item.id, fieldId, operator: operatorsOf(field)[0]! }
+          ? { id: item.id, fieldId, operator: operators[0]! }
           : item,
       ),
     );
@@ -611,14 +662,18 @@ export function ConditionBuilder({
   }
 
   function add() {
-    const field = fields[0];
-    if (!field) return;
+    const fieldId = viewerSubjects
+      ? CURRENT_USER_CONDITION_FIELD_ID
+      : fields[0]?.id;
+    if (!fieldId) return;
+    const operator = operatorsOfFieldId(fieldId)[0];
+    if (!operator) return;
     onChange([
       ...conditions,
       {
         id: createEntityConditionId(),
-        fieldId: field.id,
-        operator: operatorsOf(field)[0]!,
+        fieldId,
+        operator,
       },
     ]);
   }
@@ -627,11 +682,18 @@ export function ConditionBuilder({
     <div className={cn("flex flex-col gap-1.5", className)}>
       {conditions.map((condition) => {
         const field = fields.find((item) => item.id === condition.fieldId);
-        const operators = field ? operatorsOf(field) : [];
-        const operator = field
-          ? resolveOperator(field, condition.operator)
-          : condition.operator;
+        const viewer = isViewerConditionFieldId(condition.fieldId);
+        const operators = operatorsOfFieldId(condition.fieldId);
+        const operator = operators.includes(condition.operator)
+          ? condition.operator
+          : (operators[0] ?? condition.operator);
         const kind = field ? fieldKind(entity, field, entities) : null;
+        const subjectLabel =
+          condition.fieldId === CURRENT_USER_CONDITION_FIELD_ID
+            ? "Текущий пользователь"
+            : condition.fieldId === CURRENT_USER_ROLE_CONDITION_FIELD_ID
+              ? "Роль текущего пользователя"
+              : null;
 
         return (
           <div
@@ -651,7 +713,9 @@ export function ConditionBuilder({
                   aria-label="Поле"
                 >
                   <SelectValue>
-                    {field ? (
+                    {subjectLabel ? (
+                      subjectLabel
+                    ) : field ? (
                       <>
                         {getEntityFieldDisplayName(field)}
                         {kind ? (
@@ -667,6 +731,16 @@ export function ConditionBuilder({
                   </SelectValue>
                 </SelectTrigger>
                 <SelectContent>
+                  {viewerSubjects ? (
+                    <>
+                      <SelectItem value={CURRENT_USER_CONDITION_FIELD_ID}>
+                        Текущий пользователь
+                      </SelectItem>
+                      <SelectItem value={CURRENT_USER_ROLE_CONDITION_FIELD_ID}>
+                        Роль текущего пользователя
+                      </SelectItem>
+                    </>
+                  ) : null}
                   {fields.map((item) => {
                     const itemKind = fieldKind(entity, item, entities);
                     return (
@@ -683,7 +757,7 @@ export function ConditionBuilder({
               </Select>
               <Select
                 value={operator}
-                disabled={!field}
+                disabled={!field && !viewer}
                 onValueChange={(next) => {
                   const nextOperator = operators.find((item) => item === next);
                   if (nextOperator) changeOperator(condition, nextOperator);
@@ -721,11 +795,11 @@ export function ConditionBuilder({
                 <X className="size-3.5" />
               </Button>
             </div>
-            {field && entityConditionNeedsValue(operator) ? (
+            {(field || viewer) && entityConditionNeedsValue(operator) ? (
               <ConditionValueEditor
                 entity={entity}
                 entities={entities}
-                field={field}
+                field={field ?? null}
                 sourceEntity={sourceEntity}
                 sourceExcludeFieldId={sourceExcludeFieldId}
                 condition={
@@ -744,7 +818,7 @@ export function ConditionBuilder({
         variant="ghost"
         size="sm"
         className="h-7 gap-1 self-start px-2 text-xs text-muted-foreground hover:text-foreground"
-        disabled={fields.length === 0}
+        disabled={fields.length === 0 && !viewerSubjects}
         onClick={add}
       >
         <Plus className="size-3.5" />

@@ -95,6 +95,27 @@ function installRecordMutationGuard() {
     const entities = getEntityConfig().entities;
     const entity = entities.find((item) => item.id === entityId);
     if (!entity) return false;
+    if (
+      (action === "update" || action === "delete") &&
+      !isAdminRole(currentRole)
+    ) {
+      const frozenField = entity.fields.find(
+        (field) =>
+          field.type === "boolean" &&
+          field.name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е") ===
+            "заморожено",
+      );
+      const frozenValue = frozenField
+        ? (record.values[frozenField.id] ?? "").trim().toLowerCase()
+        : "";
+      if (
+        frozenValue === "true" ||
+        frozenValue === "1" ||
+        frozenValue === "да"
+      ) {
+        return false;
+      }
+    }
     const currentUserRecordId = getCurrentUserRecordId();
 
     // Запись-уровень решает сервер (`er_record_get` → permissions): ответ

@@ -24,6 +24,7 @@ import {
   getEntityValueContext,
   getSystemUsersEntity,
   getEntityRecordById,
+  parseEntityRelationIds,
   isEntitySubEntity,
   isTkpAnalysisEntity,
   isTkpLeadChiefUser,
@@ -258,6 +259,9 @@ export async function canViewRecordForLegalEntitiesAllowingOwn(
   ) {
     return true;
   }
+  if (await relatedLeadVisibleViaParent(role, entity, record, options)) {
+    return true;
+  }
   if (!role || isAdminRole(role)) return true;
   if (entityScope(role, entity.id) !== "own") return false;
   return recordMatchesOwnScope(entity, record, {
@@ -403,6 +407,15 @@ export async function canViewRecordForDataScope(
     }
   }
 
+  if (
+    await relatedLeadVisibleViaParent(role, entity, record, {
+      ...options,
+      parentVisit: visiting,
+    })
+  ) {
+    return true;
+  }
+
   return recordMatchesParentVisibility(
     entity,
     record,
@@ -415,6 +428,53 @@ export async function canViewRecordForDataScope(
     0,
     visiting,
   );
+}
+
+function relatedLeadParentId(
+  entity: Entity,
+  record: EntityRecord,
+): string | null {
+  const label = `${entity.name} ${entity.namePlural}`
+    .trim()
+    .toLocaleLowerCase("ru");
+  if (!label.includes("лид")) return null;
+  const field = entity.fields.find(
+    (item) =>
+      item.type === "relation" &&
+      item.name.trim().toLocaleLowerCase("ru") === "основной лид",
+  );
+  if (!field) return null;
+  return parseEntityRelationIds(record.values[field.id])[0] ?? null;
+}
+
+/** Связанный лид открывается с карточки основного, даже при ограничении по юрлицу. */
+async function relatedLeadVisibleViaParent(
+  role: Role | null | undefined,
+  entity: Entity,
+  record: EntityRecord,
+  options: Pick<
+    RecordDataScopeOptions,
+    | "entities"
+    | "authUserId"
+    | "currentUserRecordId"
+    | "valueContext"
+    | "parentVisit"
+  >,
+): Promise<boolean> {
+  const parentId = relatedLeadParentId(entity, record);
+  if (!parentId || parentId === record.id) return false;
+  const visitKey = `${entity.id}:${record.id}`;
+  const visiting = options.parentVisit ?? new Set<string>();
+  if (visiting.has(visitKey)) return false;
+  visiting.add(visitKey);
+  const parent = await getEntityRecordById(entity, parentId);
+  if (!parent) return false;
+  const parentVisible = await canViewRecordForDataScope(role, entity, parent, {
+    ...options,
+    parentVisit: visiting,
+  });
+  if (!parentVisible) return false;
+  return canViewRecordForLegalEntities(role, entity, parent, options.entities);
 }
 
 export function canField(

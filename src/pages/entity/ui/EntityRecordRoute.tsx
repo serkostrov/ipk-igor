@@ -1,6 +1,10 @@
 import { toEntityRecord, useErRecord, type Entity } from "@/entities/entity";
 import { entityListLocation, useAppNavigate } from "@/shared/lib/navigation";
 import { Button } from "@/shared/ui/button";
+import {
+  isPaymentRegistryEntity,
+  isPaymentRegistryPaidRecord,
+} from "@/features/hardcode";
 import { EntityPageSkeleton } from "./EntityListPage";
 import { EntityRecordPage } from "./EntityRecordPage";
 
@@ -88,6 +92,30 @@ export function EntityRecordRoute({
   }
 
   const record = toEntityRecord(data.record);
+
+  if (
+    isPaymentRegistryEntity(entity) &&
+    isPaymentRegistryPaidRecord(entity, record)
+  ) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-8">
+        <h1 className="text-2xl font-semibold tracking-tight">
+          Оплата проведена
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Эта запись больше не входит в реестр платежей.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          className="mt-4 w-fit"
+          onClick={() => replace(entityListLocation(entity.id))}
+        >
+          К реестру
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <EntityRecordPage

@@ -69,6 +69,21 @@ export function isAffirmativeDecisionOutcome(
   return false;
 }
 
+/**
+ * GIP approval of one department calculation must not leave «На заполнении
+ * отделами». The silent GIP transition waits until every department row is
+ * approved.
+ */
+export function isDeptCalcApprovalDecisionTask(
+  taskName: string | null | undefined,
+): boolean {
+  return (taskName ?? "")
+    .trim()
+    .toLocaleLowerCase("ru")
+    .replaceAll("ё", "е")
+    .includes("согласовать расчет отдела");
+}
+
 function leafDefersProcessStage(
   resolver: AutomationAssigneeLeafResolver,
 ): boolean {

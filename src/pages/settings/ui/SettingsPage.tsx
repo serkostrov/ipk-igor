@@ -10,6 +10,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { MenuSettings } from "@/features/customize-menu";
 import { EntitySettings } from "@/features/manage-entities";
 import { PaymentCalendarSettings } from "@/features/hardcode/payment-calendar";
+import { RelatedLeadsSettings } from "@/features/hardcode/related-leads";
 import { StagePaymentSettingsButton } from "@/features/hardcode/payment-calendar/ui/StagePaymentSettingsButton";
 import { AutomationSettings } from "@/features/manage-automations";
 import { NotificationSettings } from "@/features/manage-notifications";
@@ -85,6 +86,9 @@ function SettingsTabsList({ tabs }: { tabs: SettingsTab[] }) {
             Платёжный календарь
           </TabsTrigger>
         ) : null}
+        {tabs.includes("related-leads") ? (
+          <TabsTrigger value="related-leads">Связанные лиды</TabsTrigger>
+        ) : null}
         {tabs.includes("calendar") ? (
           <TabsTrigger value="calendar">Календарь</TabsTrigger>
         ) : null}
@@ -130,6 +134,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canSchedule = useCanSettingsTab("schedule");
   const canFinance = useCanSettingsTab("finance");
   const canPaymentCalendar = useCanSettingsTab("payment-calendar");
+  const canRelatedLeads = useCanSettingsTab("related-leads");
   const canCalendar = useCanSettingsTab("calendar");
   const roleId = useCurrentRole()?.id;
   const userId = useSessionUser()?.id;
@@ -176,6 +181,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "schedule") return canSchedule;
       if (tab === "finance") return canFinance;
       if (tab === "payment-calendar") return canPaymentCalendar;
+      if (tab === "related-leads") return canRelatedLeads;
       if (tab === "calendar") return canCalendar;
       return false;
     });
@@ -191,6 +197,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canSchedule,
     canFinance,
     canPaymentCalendar,
+    canRelatedLeads,
     canCalendar,
     canCodex,
   ]);
@@ -457,6 +464,19 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
           >
             <SettingsTabPanel>
               <PaymentCalendarSettings
+                leading={<SettingsTabsList tabs={tabs} />}
+              />
+            </SettingsTabPanel>
+          </TabsContent>
+        ) : null}
+
+        {canRelatedLeads ? (
+          <TabsContent
+            value="related-leads"
+            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
+          >
+            <SettingsTabPanel>
+              <RelatedLeadsSettings
                 leading={<SettingsTabsList tabs={tabs} />}
               />
             </SettingsTabPanel>

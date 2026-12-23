@@ -56,6 +56,8 @@ import {
   useAppLocationState,
   useAppNavigate,
 } from "@/shared/lib/navigation";
+import { todayIsoDate } from "@/shared/lib/business-days";
+import { formatDateDisplay } from "@/shared/lib/format-date";
 import { EntityTimelineSettingsDialog } from "@/features/manage-entities";
 
 const viewIcons: Record<EntityBrowseView, typeof Table2> = {
@@ -80,7 +82,7 @@ import {
   isDeptCalculationsEntity,
   isDeptCalculationsHardReadOnly,
   isPaymentRegistryEntity,
-  PaymentRegistryWalletBalances,
+  isPaymentRegistryPaidRecord,
   notifyPaymentCalendarDdsChanged,
   saveDdsCorrection,
   useDdsHiddenRecordIds,
@@ -89,6 +91,7 @@ import {
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { EntityKanbanView } from "./EntityKanbanView";
 import { AddRecordButton, EntityTableView } from "./EntityTableView";
+import { PaymentRegistryView } from "./PaymentRegistryView";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { EntityBoardView } from "./EntityBoardView";
 import {
@@ -197,13 +200,15 @@ export function EntityListPage({
     entity,
     enabled: ddsRegisterBound,
   });
-  const viewRecords = useMemo(
-    () =>
-      ddsHiddenRecordIds
-        ? scope.records.filter((record) => !ddsHiddenRecordIds.has(record.id))
-        : scope.records,
-    [scope.records, ddsHiddenRecordIds],
-  );
+  const viewRecords = useMemo(() => {
+    const scoped = ddsHiddenRecordIds
+      ? scope.records.filter((record) => !ddsHiddenRecordIds.has(record.id))
+      : scope.records;
+    if (!isPaymentRegistryEntity(entity)) return scoped;
+    return scoped.filter(
+      (record) => !isPaymentRegistryPaidRecord(entity, record),
+    );
+  }, [ddsHiddenRecordIds, entity, scope.records]);
   // Контейнер данных таблицы (B-05): поиск/фильтры/сортировка/страница —
   // на сервере. Канбан и таймлайн пока читают скоуп (их перевод — B-07).
   const parentField = resolveEntityTableParentField(entity);
@@ -524,7 +529,9 @@ export function EntityListPage({
       </div>
     ) : null;
   const serverTable = activeView === "table" && !showDdsRegister;
-  const hiddenRecordsAction = serverTable ? (
+  const hiddenRecordsAction = isPaymentRegistryEntity(
+    currentEntity,
+  ) ? undefined : serverTable ? (
     tablePage.hiddenCount > 0 || tablePage.showHidden ? (
       <HiddenRecordsBar
         count={tablePage.hiddenCount}
@@ -540,7 +547,8 @@ export function EntityListPage({
       <TimelineScaleTabs value={timelineScale} onChange={setTimelineScale} />
     ) : null;
   const showBoardChromeToggle =
-    activeView === "table" &&
+    (activeView === "table" ||
+      (activeView === "kanban" && isPaymentRegistryEntity(currentEntity))) &&
     !showDdsRegister &&
     entityHasBoardChrome(currentEntity);
   const boardChromeAction = showBoardChromeToggle ? (
@@ -568,6 +576,12 @@ export function EntityListPage({
         {timelineScaleAction}
       </div>
     ) : undefined;
+  const headerDescription =
+    isPaymentRegistryEntity(currentEntity) &&
+    showBoardChromeToggle &&
+    !boardChromeCollapsed
+      ? `Остатки на ${formatDateDisplay(todayIsoDate())}`
+      : pageDescription;
 
   function renderView(view: EntityBrowseView) {
     // The DDS settings are still being read: whether this is the register,
@@ -650,10 +664,18 @@ export function EntityListPage({
       );
       if (!isPaymentRegistryEntity(currentEntity)) return table;
       return (
-        <div className="flex min-h-0 flex-1 flex-col gap-3">
-          <PaymentRegistryWalletBalances />
-          {table}
-        </div>
+        <PaymentRegistryView
+          entity={currentEntity}
+          records={viewRecords}
+          hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
+          hiddenOptionIds={scope.showHidden ? null : scope.hiddenOptionIds}
+          chromeCollapsed={boardChromeCollapsed}
+          onChromeCollapsedChange={setBoardChromeCollapsed}
+          onOpenRecord={canOpenRecord ? openRecordLocal : undefined}
+          onEditRecord={canEditRecords ? editRecordLocal : undefined}
+          canMutateRecord={canMutateRecord}
+          onOpenRelation={onOpenRelation}
+        />
       );
     }
     if (view === "timeline") {
@@ -682,6 +704,26 @@ export function EntityListPage({
         />
       );
     }
+    if (
+      isPaymentRegistryEntity(currentEntity) &&
+      hasEntityPageLayout(currentEntity)
+    ) {
+      return (
+        <PaymentRegistryView
+          entity={currentEntity}
+          records={viewRecords}
+          hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
+          hiddenOptionIds={scope.showHidden ? null : scope.hiddenOptionIds}
+          chromeCollapsed={boardChromeCollapsed}
+          onChromeCollapsedChange={setBoardChromeCollapsed}
+          recordsMode="kanban"
+          onOpenRecord={canOpenRecord ? openRecordLocal : undefined}
+          onEditRecord={canEditRecords ? editRecordLocal : undefined}
+          canMutateRecord={canMutateRecord}
+          onOpenRelation={onOpenRelation}
+        />
+      );
+    }
     return (
       <EntityKanbanView
         entity={currentEntity}
@@ -707,7 +749,7 @@ export function EntityListPage({
       >
         <PageHeader
           title={title}
-          description={pageDescription}
+          description={headerDescription}
           titleExtra={
             <TabsList className="!h-8 gap-0.5 p-0.5">
               {browseViews.map((view) => {
@@ -743,7 +785,7 @@ export function EntityListPage({
       <>
         <PageHeader
           title={title}
-          description={pageDescription}
+          description={headerDescription}
           actions={headerActions}
           descriptionActions={descriptionActions}
         />
