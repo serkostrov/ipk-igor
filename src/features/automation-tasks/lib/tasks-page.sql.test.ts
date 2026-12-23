@@ -49,7 +49,10 @@ const KERNEL_MIGRATIONS = [
   "20261221140000_automation_tasks_queue_visibility.sql",
 ] as const;
 
-const PAGE_MIGRATION = "20261222190003_automation_tasks_page.sql";
+const PAGE_MIGRATIONS = [
+  "20261222190003_automation_tasks_page.sql",
+  "20261223100003_automation_tasks_page_speed.sql",
+] as const;
 
 // ---- world -----------------------------------------------------------------
 
@@ -782,7 +785,9 @@ async function newDb(): Promise<Db> {
       "20261221130000_automation_resolve_assignees_parity.sql",
     ],
   ]);
-  await db.exec(loadMigration(PAGE_MIGRATION));
+  for (const fileName of PAGE_MIGRATIONS) {
+    await db.exec(loadMigration(fileName));
+  }
   return db;
 }
 
