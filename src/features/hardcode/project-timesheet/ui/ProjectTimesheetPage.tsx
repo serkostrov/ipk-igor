@@ -333,7 +333,9 @@ function TimesheetAutomationGroupRow({
   leftColumns: LeftColumn[];
   dayColumns: ProjectTimesheetDayColumn[];
 }) {
-  const tone = "bg-muted/30";
+  // Opaque tone: a translucent one lets the scrolled-under cells show through
+  // the empty cells during horizontal scrolling.
+  const tone = "bg-muted";
   return (
     <tr className={tone}>
       {leftColumns.map((column, index) => (
@@ -356,7 +358,7 @@ function TimesheetAutomationGroupRow({
               )}
               <span className="truncate">{group.entityName}</span>
               <span className="ml-1 shrink-0 text-[10px] font-normal text-muted-foreground">
-                автоматизации · {group.sessionCount}
+                · {group.sessionCount}
               </span>
             </button>
           ) : null}
