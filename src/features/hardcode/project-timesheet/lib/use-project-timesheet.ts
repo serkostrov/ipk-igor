@@ -1,6 +1,10 @@
 import { useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { getCurrentUserRecordId } from "@/entities/entity";
+import {
+  getCurrentUserRecordId,
+  getEntityDisplayName,
+  useEntityConfig,
+} from "@/entities/entity";
 import { fetchTimesheetSlices } from "../api/timesheet-rpc";
 import { seedToRowSeed, sessionToSlice } from "../model/config";
 import {
@@ -59,6 +63,17 @@ export function useProjectTimesheet(
     pageSize,
   } = input;
 
+  // Automation group labels need entity display names — schema only (the
+  // catalog of definitions), no records.
+  const { entities } = useEntityConfig();
+  const entityNames = useMemo(() => {
+    const names: Record<string, string> = {};
+    for (const entity of entities) {
+      names[entity.id] = getEntityDisplayName(entity);
+    }
+    return names;
+  }, [entities]);
+
   // Fetch depends only on month + viewer (not on filters/pagination).
   const slices = useAsyncValue(async (): Promise<TimesheetSlices> => {
     const userId = getCurrentUserRecordId();
@@ -109,8 +124,9 @@ export function useProjectTimesheet(
       pageSize,
       accessScope: ready.accessScope,
       columns: ready.columns,
+      entityNames,
     });
-  }, [ready, month, employeeId, departmentId, projectId, page, pageSize]);
+  }, [ready, month, employeeId, departmentId, projectId, page, pageSize, entityNames]);
 
   return {
     data,

@@ -114,6 +114,21 @@ export function timesheetColumnTokens(template: string): string[] {
 }
 
 /**
+ * Journal-record id prefix the automation mirror writes (migration
+ * `20261217100000`): the only marker distinguishing a session mirrored from an
+ * automation task from a manually entered one (the `method` slot reads the
+ * same timer option for both).
+ */
+const AUTOMATION_SESSION_PREFIX = "record-atj-";
+
+/** A session that the automation-task mirror created (`record-atj-…`). */
+export function isAutomationTimesheetSession(session: {
+  sessionId: string;
+}): boolean {
+  return session.sessionId.startsWith(AUTOMATION_SESSION_PREFIX);
+}
+
+/**
  * Render a column template for one row: replace each `{{name}}` with the row's
  * resolved value for that source-output name from `cells` (missing → empty).
  * Pure — the RPC resolved every output; this only substitutes.
