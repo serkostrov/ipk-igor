@@ -76,6 +76,7 @@ import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { cn } from "@/shared/lib/cn";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
+import { deptCalcApprovalDisplayDescription } from "@/features/hardcode";
 import {
   resolveTaskAssigneeName,
   resolveTaskLeadManagerName,
@@ -869,9 +870,12 @@ export function TaskTableView({
                     const leadManager = info?.leadManager ?? null;
                     const entityLabel =
                       entity?.namePlural?.trim() || entity?.name || "—";
-                    const description = isEmptyRichText(task.description)
+                    const visibleDescription = deptCalcApprovalDisplayDescription(
+                      task.description,
+                    );
+                    const description = isEmptyRichText(visibleDescription)
                       ? ""
-                      : richTextToPlainText(task.description);
+                      : richTextToPlainText(visibleDescription);
                     return (
                       <TableRow
                         key={task.id}

@@ -107,6 +107,9 @@ import {
   isTkpDepartmentHeadRole,
   isTkpFinalCostReviewAutomationTask,
   isTkpGipFillAutomationTask,
+  isDeptCalcApprovalTask,
+  deptCalcApprovalRecordId,
+  deptCalcApprovalDisplayDescription,
   isTkpSendToCustomerAutomationTask,
   maybeEnsureDeptCalculationGipForTask,
   PaymentDistributionSplitPanel,
@@ -115,7 +118,9 @@ import {
   TkpGipExecutionDurationAsk,
   TkpReviewHardcodeSlot,
   TkpSendToCustomerPanel,
+  TkpRecalcTaskContext,
   tkpStageDepartmentRootsMissing,
+  excludePaymentRegistryPaidStatusOptions,
 } from "@/features/hardcode";
 import { maybeHealTkpStageDepartmentRoots } from "@/features/hardcode/tkp-gip/heal-tkp-stage-roots";
 import { TaskCreateRecordAsk } from "./TaskCreateRecordAsk";
@@ -301,6 +306,12 @@ function TaskWorkspaceBody({
         taskName: task.name,
       }),
     [entity, task.entityId, task.name, task.triggerOptionId],
+  );
+  const isDeptCalcApproval = isDeptCalcApprovalTask(task.name);
+  const approvalCalcId = deptCalcApprovalRecordId(task.description);
+  const approvalOnlyRecordIds = useMemo(
+    () => (approvalCalcId ? new Set([approvalCalcId]) : new Set<string>()),
+    [approvalCalcId],
   );
   const isSendToCustomerTask = useMemo(
     () =>
@@ -1212,9 +1223,17 @@ function TaskWorkspaceBody({
             </span>
           ) : null}
         </div>
-        {!isEmptyRichText(task.description) ? (
+        {!isEmptyRichText(
+          isDeptCalcApproval
+            ? deptCalcApprovalDisplayDescription(task.description)
+            : task.description,
+        ) ? (
           <RichTextContent
-            value={task.description}
+            value={
+              isDeptCalcApproval
+                ? deptCalcApprovalDisplayDescription(task.description)
+                : task.description
+            }
             className="text-muted-foreground"
           />
         ) : null}
@@ -1289,6 +1308,12 @@ function TaskWorkspaceBody({
         <TaskReturnReasonBanner note={task.highlightNote} />
       ) : null}
 
+      <TkpRecalcTaskContext
+        entity={entity ?? null}
+        recordId={task.recordId}
+        onOpenRelation={onOpenRecord}
+      />
+
       {requireTime ? (
         <TaskTimeSessionsPanel
           taskId={task.id}
@@ -1308,6 +1333,17 @@ function TaskWorkspaceBody({
           target={uploadTarget}
           disabled={busy}
           onError={(message) => setError(message)}
+        />
+      ) : null}
+
+      {isDeptCalcApproval && entity && record ? (
+        <TaskDeptCalculationsReviewPanel
+          parentEntity={entity}
+          parentRecord={buildTkpGipSoftFillParentRecord(record, values)}
+          assigneeUserId={task.assigneeUserId}
+          readOnly
+          forceShowAll
+          onlyRecordIds={approvalOnlyRecordIds}
         />
       ) : null}
 
@@ -1455,11 +1491,15 @@ function TaskWorkspaceBody({
                       const listOptions =
                         field.type === "list"
                           ? filterSelectableListOptions(
-                              getVisibleListOptions(
+                              excludePaymentRegistryPaidStatusOptions(
+                                entity,
                                 field,
-                                parentValue,
-                                parentField,
-                                entities,
+                                getVisibleListOptions(
+                                  field,
+                                  parentValue,
+                                  parentField,
+                                  entities,
+                                ),
                               ),
                               getSelectableStageOptionIds({
                                 entityId: entity.id,

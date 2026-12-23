@@ -34,6 +34,7 @@ const ALLOWED: SettingsTabId[] = [
   "schedule",
   "finance",
   "payment-calendar",
+  "related-leads",
   "calendar",
 ];
 

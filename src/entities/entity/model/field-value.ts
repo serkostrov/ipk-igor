@@ -11,7 +11,12 @@ import {
   isRichTextHtml,
   richTextToPlainText,
 } from "@/shared/lib/rich-text";
-import type { EntityCondition, EntityValueKind } from "./condition";
+import {
+  CURRENT_USER_CONDITION_FIELD_ID,
+  CURRENT_USER_ROLE_CONDITION_FIELD_ID,
+  type EntityCondition,
+  type EntityValueKind,
+} from "./condition";
 import { getEntityDeadlineState } from "./deadline";
 import { isTaskOverdueDeadlineField } from "./task-overdue";
 import {
@@ -30,8 +35,10 @@ import {
   getEntityRelationTargetId,
   getEntityFormulaResultType,
   isEntityComputedFieldType,
+  isEntityComputedListField,
   isEntityFieldManualInputEnabled,
   isEntityFormulaDateField,
+  isEntityFormulaTextField,
   isEntityListOtherValue,
   isEntityRelationLikeFieldType,
   normalizeEntityNumberDecimals,
@@ -46,6 +53,7 @@ import {
   isEntityRelationGroupsConfigReady,
   parseEntityRelationGroups,
   coerceEntityDatetimeDate,
+  coerceEntityDatetimeStoredValue,
   parseEntityPeriod,
   formatEntityPeriodDisplay,
   serializeEntityPeriod,
@@ -59,6 +67,7 @@ import {
 import {
   areFormulaActiveSourcesIncomplete,
   evaluateFormula,
+  formulaExpressionUsesDuration,
   type FormulaValue,
 } from "./formula";
 import {
@@ -285,34 +294,79 @@ function findField(entity: Pick<Entity, "fields">, fieldId: string | null) {
 
 export type RecordLabelRefs = { entityId: string; ids: readonly string[] };
 
+function addRecordLabelRef(
+  byEntity: Map<string, Set<string>>,
+  entityId: string | null | undefined,
+  raw: string | undefined,
+) {
+  const targetId = entityId?.trim() ?? "";
+  if (!targetId) return;
+  let bucket = byEntity.get(targetId);
+  if (!bucket) {
+    bucket = new Set<string>();
+    byEntity.set(targetId, bucket);
+  }
+  for (const id of parseEntityRelationIds(raw)) {
+    if (id) bucket.add(id);
+  }
+}
+
 /**
  * Relation/belonging/lookup target ids referenced by the given records, grouped
  * by target entity — the records whose labels a view needs to display.
+ *
+ * Lookup fields do not store a relation target themselves: the bridge record
+ * and, when the lookup lands on a relation, the copied id on the host record
+ * are both collected.
  */
 export function collectRelationLabelRefs(
   entity: Entity,
   records: readonly EntityRecord[],
+  entities: readonly Entity[] = [entity],
 ): RecordLabelRefs[] {
   const byEntity = new Map<string, Set<string>>();
   for (const field of entity.fields) {
+    if (field.type === "relation" || field.type === "belonging") {
+      const targetId = getEntityRelationTargetId(field);
+      for (const record of records) {
+        addRecordLabelRef(byEntity, targetId, record.values[field.id]);
+      }
+      continue;
+    }
+    if (field.type !== "lookup") continue;
+
+    const bridge = findField(entity, field.lookup?.relationFieldId ?? null);
+    if (bridge && (bridge.type === "relation" || bridge.type === "belonging")) {
+      const bridgeTargetId = getEntityRelationTargetId(bridge);
+      for (const record of records) {
+        addRecordLabelRef(byEntity, bridgeTargetId, record.values[bridge.id]);
+      }
+    }
+
+    const source = resolveEntityFieldSource(entity, field, entities);
     if (
-      field.type !== "relation" &&
-      field.type !== "belonging" &&
-      field.type !== "lookup"
+      !source ||
+      (source.field.type !== "relation" && source.field.type !== "belonging")
     ) {
       continue;
     }
-    const targetId = getEntityRelationTargetId(field);
-    if (!targetId) continue;
-    const bucket = byEntity.get(targetId) ?? new Set<string>();
+    const labelTargetId = getEntityRelationTargetId(source.field);
     for (const record of records) {
-      for (const id of parseEntityRelationIds(record.values[field.id])) {
-        if (id) bucket.add(id);
-      }
+      addRecordLabelRef(byEntity, labelTargetId, record.values[field.id]);
     }
-    if (bucket.size > 0) byEntity.set(targetId, bucket);
   }
-  return [...byEntity].map(([entityId, ids]) => ({ entityId, ids: [...ids] }));
+  return [...byEntity]
+    .filter(([, ids]) => ids.size > 0)
+    .map(([entityId, ids]) => ({ entityId, ids: [...ids] }));
+}
+
+/** Store records plus records primed for labels, without duplicates. */
+function recordsForLabelRefs(entity: Entity): EntityRecord[] {
+  const primed = getPrimedRecords(entity.id);
+  if (primed.length === 0) return entity.records;
+  const seen = new Set(entity.records.map((record) => record.id));
+  const extra = primed.filter((record) => !seen.has(record.id));
+  return extra.length === 0 ? entity.records : [...entity.records, ...extra];
 }
 
 /**
@@ -369,7 +423,8 @@ export async function primeMissingContextRecords(
     for (const entity of entities) {
       for (const { entityId, ids } of collectRelationLabelRefs(
         entity,
-        entity.records,
+        recordsForLabelRefs(entity),
+        entities,
       )) {
         const missing = ids.filter((id) => id && !ctx.getRecord(entityId, id));
         const toFetch = claimRecordIdsToFetch(missing);
@@ -875,7 +930,11 @@ export function isEntityComputedAutoValueEmpty(
           formatRecordFieldValue(ctx, cell.entity, cell.record, cell.field),
         )
         .filter((value) => value && value !== "—");
-      return parts.length === 0;
+      if (parts.length > 0) return false;
+      return (
+        lookupStoredFallbackField(entity, record, field, ctx.entities ?? []) ==
+        null
+      );
     }
     case "formula":
       return isFormulaAutoSourceEmpty(ctx, entity, record, field);
@@ -1198,6 +1257,20 @@ export function resolveEntityComputedManualEditField(
   }
 
   if (field.type !== "lookup") return null;
+  return resolveEntityLookupStoredEditField(entity, field, entities);
+}
+
+/**
+ * Stand-in that reads a lookup slot stored on the host record.
+ * Used for manual overrides and for copied values when the live lookup
+ * cannot resolve (related records missing from the value context).
+ */
+export function resolveEntityLookupStoredEditField(
+  entity: Entity,
+  field: EntityField,
+  entities: readonly Entity[],
+): EntityField | null {
+  if (field.type !== "lookup") return null;
   const target = resolveEntityLookupTarget(entity, field, entities);
   if (!target) {
     return {
@@ -1237,6 +1310,17 @@ export function resolveEntityComputedManualEditField(
   };
 }
 
+function lookupStoredFallbackField(
+  entity: Entity,
+  record: EntityRecord,
+  field: EntityField,
+  entities: readonly Entity[],
+): EntityField | null {
+  if (field.type !== "lookup") return null;
+  if (!(record.values[field.id] ?? "").trim()) return null;
+  return resolveEntityLookupStoredEditField(entity, field, entities);
+}
+
 /** Value family (lookups take the family of their target field). */
 export function getEntityFieldValueKind(
   entity: Pick<Entity, "id" | "fields">,
@@ -1262,8 +1346,12 @@ export function getEntityFieldValueKind(
     case "relatedTimeHours":
     case "daysCount":
       return "number";
-    case "formula":
-      return getEntityFormulaResultType(field) === "date" ? "date" : "number";
+    case "formula": {
+      const resultType = getEntityFormulaResultType(field);
+      if (resultType === "date") return "date";
+      if (resultType === "text") return "text";
+      return "number";
+    }
     case "datetime":
       return "date";
     case "period":
@@ -1446,7 +1534,10 @@ export function getRecordFieldNumber(
   field: EntityField,
 ): number | null {
   if (shouldUseServerCell(ctx, field)) {
-    if (field.type === "formula" && isEntityFormulaDateField(field)) {
+    if (
+      field.type === "formula" &&
+      (isEntityFormulaDateField(field) || isEntityFormulaTextField(field))
+    ) {
       return null;
     }
     const value = readServerCell(ctx, record, field);
@@ -1488,7 +1579,9 @@ export function getRecordFieldNumber(
       return readManualNumberFallback(field, record);
     }
     case "formula":
-      if (isEntityFormulaDateField(field)) return null;
+      if (isEntityFormulaDateField(field) || isEntityFormulaTextField(field)) {
+        return null;
+      }
       return resolveFormulaNumber(ctx, entity, record, field);
     case "rollup": {
       const rolled = getRollupResult(ctx, record, field);
@@ -1512,6 +1605,15 @@ export function getRecordFieldNumber(
         ),
       );
       if (fromCells != null) return fromCells;
+      const storedField = lookupStoredFallbackField(
+        entity,
+        record,
+        field,
+        ctx.entities ?? [],
+      );
+      if (storedField) {
+        return getRecordFieldNumber(ctx, entity, record, storedField);
+      }
       return readManualNumberFallback(field, record);
     }
     case "boolean":
@@ -1529,6 +1631,10 @@ export function getRecordFieldIds(
   field: EntityField,
 ): string[] {
   if (field.type === "list") {
+    if (isEntityComputedListField(field)) {
+      const optionId = getEntityComputedListOptionId(ctx, entity, record, field);
+      return optionId ? [optionId] : [];
+    }
     return parseEntityListValueIds(record.values[field.id]);
   }
   if (field.type === "relation" || field.type === "belonging") {
@@ -1619,6 +1725,15 @@ export function getRecordFieldIds(
       ),
     ];
     if (fromCells.length > 0) return fromCells;
+    const storedField = lookupStoredFallbackField(
+      entity,
+      record,
+      field,
+      ctx.entities ?? [],
+    );
+    if (storedField) {
+      return getRecordFieldIds(ctx, entity, record, storedField);
+    }
     if (!isEntityFieldManualInputEnabled(field)) return [];
     const editField = resolveEntityComputedManualEditField(
       entity,
@@ -1708,6 +1823,10 @@ function resolveFormulaOperandValue(
   record: EntityRecord,
   field: EntityField,
 ): FormulaValue {
+  if (isEntityFormulaTextField(field)) {
+    const live = getFormulaResult(ctx, entity, record, field);
+    return typeof live === "string" && live.trim() ? live.trim() : null;
+  }
   if (isEntityFormulaDateField(field)) {
     const live = getFormulaResult(ctx, entity, record, field);
     if (typeof live === "string") {
@@ -1754,6 +1873,21 @@ export function getRecordFieldFormulaValue(
       return /^([01]?\d|2[0-3]):[0-5]\d$/.test(raw) ? raw : null;
     }
     case "list": {
+      if (isEntityComputedListField(field)) {
+        const optionId = getEntityComputedListOptionId(
+          ctx,
+          entity,
+          record,
+          field,
+        );
+        if (!optionId) return null;
+        return (
+          getEntityListOption(
+            resolveEntityListFieldOptions(field, ctx.entities),
+            optionId,
+          )?.name ?? null
+        );
+      }
       const option = getEntityListOptions(
         resolveEntityListFieldOptions(field, ctx.entities),
         record.values[field.id],
@@ -1784,6 +1918,15 @@ export function getRecordFieldFormulaValue(
               first.field,
             )
           : null;
+      }
+      const storedField = lookupStoredFallbackField(
+        entity,
+        record,
+        field,
+        ctx.entities ?? [],
+      );
+      if (storedField) {
+        return getRecordFieldFormulaValue(ctx, entity, record, storedField);
       }
       if (!isEntityFieldManualInputEnabled(field)) return null;
       const editField = resolveEntityComputedManualEditField(
@@ -1830,6 +1973,17 @@ function roundComputed(value: FormulaValue): FormulaValue {
   return Math.round(value * 1e8) / 1e8;
 }
 
+function findFormulaRefField(
+  ctx: EntityValueContext,
+  entity: Entity,
+  fieldId: string,
+): EntityField | null {
+  return (
+    findField(entity, fieldId) ??
+    findField(ctx.entityById.get(entity.id) ?? entity, fieldId)
+  );
+}
+
 function evaluateRecordFormula(
   ctx: EntityValueContext,
   entity: Entity,
@@ -1837,17 +1991,47 @@ function evaluateRecordFormula(
   expression: string,
 ): FormulaValue {
   if (!expression) return null;
+  const keepDatetimeTime = formulaExpressionUsesDuration(expression);
   return roundComputed(
     evaluateFormula(
       expression,
       (fieldId) => {
-        const ref = findField(entity, fieldId);
-        return ref
-          ? getRecordFieldFormulaValue(ctx, entity, record, ref)
-          : null;
+        const ref = findFormulaRefField(ctx, entity, fieldId);
+        if (!ref) return null;
+        if (keepDatetimeTime && ref.type === "datetime") {
+          const stamp = coerceEntityDatetimeStoredValue(
+            record.values[ref.id],
+          ).trim();
+          return stamp || null;
+        }
+        return getRecordFieldFormulaValue(ctx, entity, record, ref);
       },
       ctx.today,
     ),
+  );
+}
+
+/** Option id of a formula-driven list field, matched by the formula text. */
+export function getEntityComputedListOptionId(
+  ctx: EntityValueContext,
+  entity: Entity,
+  record: EntityRecord,
+  field: EntityField,
+): string | null {
+  if (!isEntityComputedListField(field)) return null;
+  const live = evaluateRecordFormula(
+    ctx,
+    entity,
+    record,
+    field.formula?.expression ?? "",
+  );
+  const name = typeof live === "string" ? live.trim() : "";
+  if (!name) return null;
+  const wanted = name.toLocaleLowerCase("ru");
+  return (
+    resolveEntityListFieldOptions(field, ctx.entities).find(
+      (option) => option.name.trim().toLocaleLowerCase("ru") === wanted,
+    )?.id ?? null
   );
 }
 
@@ -2109,6 +2293,9 @@ export function formatEntityFormulaPreview(
     }
     return "—";
   }
+  if (formula.resultType === "text") {
+    return typeof value === "string" && value.trim() ? value.trim() : "—";
+  }
   return formatFormulaValue(value, formula.decimals, unitSuffix);
 }
 
@@ -2327,6 +2514,9 @@ export function formatRecordFieldValue(
       );
     }
     if (typeof value === "boolean") return value ? "Да" : "Нет";
+    if (field.type === "formula" && isEntityFormulaTextField(field)) {
+      return value.trim() || "—";
+    }
     if (
       field.type === "formula" ||
       getEntityFieldValueKind(entity, field, ctx.entities) === "date"
@@ -2343,6 +2533,12 @@ export function formatRecordFieldValue(
       return formatManualNumberDisplay(field, record, field.decimals);
     }
     case "formula": {
+      if (isEntityFormulaTextField(field)) {
+        const formulaValue = getFormulaResult(ctx, entity, record, field);
+        return typeof formulaValue === "string" && formulaValue.trim()
+          ? formulaValue.trim()
+          : "—";
+      }
       if (isEntityFormulaDateField(field)) {
         const formulaValue = getFormulaResult(ctx, entity, record, field);
         if (typeof formulaValue === "string") {
@@ -2411,6 +2607,15 @@ export function formatRecordFieldValue(
         )
         .filter((value) => value && value !== "—");
       if (parts.length > 0) return [...new Set(parts)].join(", ");
+      const storedField = lookupStoredFallbackField(
+        entity,
+        record,
+        field,
+        ctx.entities ?? [],
+      );
+      if (storedField) {
+        return formatRecordFieldValue(ctx, entity, record, storedField);
+      }
       if (!isEntityFieldManualInputEnabled(field)) return "—";
       const editField = resolveEntityComputedManualEditField(
         entity,
@@ -2423,7 +2628,9 @@ export function formatRecordFieldValue(
     case "list":
       return formatEntityListFieldValue(
         field,
-        record.values[field.id],
+        isEntityComputedListField(field)
+          ? (getEntityComputedListOptionId(ctx, entity, record, field) ?? "")
+          : record.values[field.id],
         ctx.entities,
       );
     case "daysCount":
@@ -2571,6 +2778,15 @@ export function getRecordFieldSortValue(
 
   // Prefer auto lookup cells; fall back to a manual stand-in on the host.
   let cell = resolveRecordFieldCells(ctx, entity, record, field)[0];
+  if (!cell && field.type === "lookup") {
+    const storedField = lookupStoredFallbackField(
+      entity,
+      record,
+      field,
+      ctx.entities ?? [],
+    );
+    if (storedField) cell = { entity, record, field: storedField };
+  }
   if (
     !cell &&
     field.type === "lookup" &&
@@ -2666,6 +2882,38 @@ function matchesEntityCondition(
   source?: EntityConditionSource | null,
   mode?: EntityConditionMatchMode,
 ): boolean {
+  if (condition.fieldId === CURRENT_USER_CONDITION_FIELD_ID) {
+    const viewerIds = new Set<string>();
+    if (ctx.currentUserRecordId) viewerIds.add(ctx.currentUserRecordId);
+    if (mode?.authUserId) viewerIds.add(mode.authUserId);
+    const wanted = condition.values ?? [];
+    const hit = [...viewerIds].some((id) => wanted.includes(id));
+    if (condition.operator === "notIn") return !hit;
+    if (condition.operator === "in") return hit;
+    return mode?.missingFieldFails ? false : true;
+  }
+  if (condition.fieldId === CURRENT_USER_ROLE_CONDITION_FIELD_ID) {
+    const wanted = new Set(
+      (condition.values ?? [])
+        .map((id) => id.trim())
+        .filter((id) => id.length > 0),
+    );
+    if (wanted.size === 0) {
+      return condition.operator === "userRoleNotIn";
+    }
+    const user = ctx.currentUserRecordId
+      ? ctx.recordById.get(ctx.currentUserRecordId)
+      : null;
+    const roleId = user
+      ? (parseEntityListValueIds(
+          user.record.values[SYSTEM_USERS_FIELD_ROLE_ID],
+        )[0]?.trim() ?? "")
+      : "";
+    const hit = roleId.length > 0 && wanted.has(roleId);
+    if (condition.operator === "userRoleNotIn") return !hit;
+    if (condition.operator === "userRoleIn") return hit;
+    return mode?.missingFieldFails ? false : true;
+  }
   const field = findField(entity, condition.fieldId);
   if (!field) return mode?.missingFieldFails ? false : true;
   if (mode?.missingFieldFails && conditionOperandMissing(condition)) {
@@ -2848,6 +3096,16 @@ export function matchesEntityConditions(
   return conditions.every((condition) =>
     matchesEntityCondition(ctx, entity, record, condition, source, mode),
   );
+}
+
+/** Tab visibility (`visibilityConditions`). Empty conditions always show. */
+export function isEntityTabVisibleByConditions(
+  ctx: EntityValueContext,
+  entity: Entity,
+  record: EntityRecord,
+  tab: Pick<EntityTab, "visibilityConditions">,
+): boolean {
+  return matchesEntityConditions(ctx, entity, record, tab.visibilityConditions);
 }
 
 /**

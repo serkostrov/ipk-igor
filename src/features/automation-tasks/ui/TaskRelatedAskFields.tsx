@@ -27,6 +27,7 @@ import {
   isTkpGipRole,
   isTkpLeadGipRole,
   roleCanEditDeptCalculations,
+  excludePaymentRegistryPaidStatusOptions,
   resolveDeptCalculationsHostFields,
   resolveEditableDeptCalculationRecordIds,
   TkpGipExecutionDurationAsk,
@@ -558,11 +559,15 @@ export function TaskRelatedAskFields({
                 : undefined;
               const listOptions =
                 field.type === "list"
-                  ? getVisibleListOptions(
+                  ? excludePaymentRegistryPaidStatusOptions(
+                      relatedEntity,
                       field,
-                      parentValue,
-                      parentField,
-                      entities,
+                      getVisibleListOptions(
+                        field,
+                        parentValue,
+                        parentField,
+                        entities,
+                      ),
                     )
                   : field.listOptions;
               const listPresentation = resolveEntityListFieldPresentation(

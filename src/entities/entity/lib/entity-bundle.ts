@@ -257,6 +257,7 @@ function collectReferencedMeta(input: {
     }
 
     for (const tab of entity.tabs) {
+      inspectConditions(tab.visibilityConditions);
       if (isEntityTabWithLinkedEntity(tab)) {
         addEntity(tab.linkedEntityId);
       }
@@ -806,6 +807,31 @@ function remapConditions(
   scope: string,
 ): EntityCondition[] {
   return conditions.map((cond) => {
+    if (
+      cond.fieldId === "__current_user__" ||
+      cond.fieldId === "__current_user_role__"
+    ) {
+      const next: EntityCondition = { ...cond };
+      if (
+        (cond.operator === "userRoleIn" || cond.operator === "userRoleNotIn") &&
+        cond.values
+      ) {
+        next.values = cond.values.map((rid) => {
+          const res = resolveRoleRef(ctx, rid);
+          if (!res.found) {
+            const hint = ctx.meta.roles[rid]?.name;
+            pushIssue(
+              ctx,
+              "warning",
+              scope,
+              `Роль ${hint ? `«${hint}» (${rid})` : rid} в условии не найдена.`,
+            );
+          }
+          return res.id;
+        });
+      }
+      return next;
+    }
     const resolvedField = resolveAnyFieldRef(
       ctx,
       subjectSourceEntityId,
@@ -1918,6 +1944,13 @@ export function planEntitiesImport(input: {
         sourceRelationFieldId,
         sourceTabId,
         defaultFolders,
+        visibilityConditions: remapConditions(
+          ctx,
+          srcEnt.id,
+          srcEnt.id,
+          srcTab.visibilityConditions ?? [],
+          tabScope,
+        ),
       };
     });
 

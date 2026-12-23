@@ -67,12 +67,15 @@ import {
   getEntityHeaderField,
   getEntityListOptions,
   getEntityListParentField,
+  getRecordFieldIds,
+  isEntityComputedListField,
   getEntityParentLinkField,
   getEntityRelationTargetId,
   getEntityUrlHref,
   getVisibleListOptions,
   groupEntityFields,
   isEntityFieldVisibleByConditions,
+  isEntityTabVisibleByConditions,
   isEntityFieldVisibleOnRecord,
   isEntityTabVisibleOnRecord,
   resolveHiddenTabFieldGroups,
@@ -132,7 +135,9 @@ import {
   isDeptCalculationsEntity,
   isProjectGanttHardcodeTab,
   isProjectsEntity,
+  findLeadParentField,
   isPaymentRegistryActionsHardcodeTab,
+  isRelatedLeadsHardcodeTab,
   isStagePaymentsHardcodeTab,
   isTkpPriceHardcodeTab,
   ProjectGanttHardcodeSlot,
@@ -140,13 +145,22 @@ import {
   resolveProjectGanttVisibility,
   resolveTkpReviewCostVisibility,
   PaymentRegistryActionsSlot,
+  RelatedLeadParentBanner,
+  RelatedLeadsTab,
+  TkpRecalcFrozenBanner,
+  TkpRecalcHistoryTab,
   StagePaymentsHardcodeSlot,
   TkpReviewHardcodeSlot,
   useEnsureLeadTkpDepartments,
   useEnsureTkpFinanceIndicators,
   withDealCardHardcodeTabs,
   withProjectGanttHardcodeTab,
+  excludePaymentRegistryPaidStatusOptions,
   withPaymentRegistryActionsHardcodeTab,
+  withRelatedLeadsHardcodeTab,
+  withTkpRecalcHistoryHardcodeTab,
+  isTkpRecalcHistoryHardcodeTab,
+  isRecordFrozen,
   withStagePaymentsHardcodeTab,
   withTkpPriceHardcodeTab,
   type ReceiptDraft,
@@ -643,18 +657,22 @@ function RecordHeaderField({
   const accessibleName = getEntityFieldDisplayName(field);
   const parentField = getEntityListParentField(entity, field);
   const parentValue = parentField ? values[parentField.id] : undefined;
-  const visibleListOptions = getVisibleListOptions(
+  const visibleListOptions = excludePaymentRegistryPaidStatusOptions(
+    entity,
     field,
-    parentValue,
-    parentField,
-    entities,
+    getVisibleListOptions(field, parentValue, parentField, entities),
   );
+  const computedList =
+    field.type === "list" && isEntityComputedListField(field);
+  const listValue = computedList
+    ? (getRecordFieldIds(ctx, entity, record, field)[0] ?? "")
+    : (value ?? "");
   const listOptions = filterSelectableListOptions(
     visibleListOptions,
     getSelectableStageOptionIds({
       entityId: entity.id,
       field,
-      currentOptionId: value ?? "",
+      currentOptionId: listValue,
       values,
       pendingTasks,
     }),
@@ -664,7 +682,7 @@ function RecordHeaderField({
     parentField != null && parseEntityListValueIds(parentValue).length === 0;
 
   if (field.type === "list") {
-    const selected = getEntityListOptions(listOptions, value);
+    const selected = getEntityListOptions(listOptions, listValue);
     const empty = selected.length === 0;
     const primary = selected[0] ?? null;
     const display = empty ? "—" : selected.map((item) => item.name).join(", ");
@@ -675,7 +693,7 @@ function RecordHeaderField({
         : display;
     const showColors = listPresentation.listUseColors;
     const accent = showColors ? primary?.color : null;
-    const interactive = !listPresentation.listFixed;
+    const interactive = !listPresentation.listFixed && !computedList;
     const valueLabels = selected.map((item) => item.name);
     const fieldLabelNode = label ? (
       <span className="truncate text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
@@ -736,7 +754,7 @@ function RecordHeaderField({
         {interactive ? (
           <ListSelect
             options={listOptions}
-            value={value ?? ""}
+            value={listValue}
             allowEmpty={!field.required}
             allowOther={field.listAllowOther && !listPresentation.listMultiple}
             multiple={listPresentation.listMultiple}
@@ -1043,11 +1061,15 @@ function RecordFieldDisplay({
   const isMultiline = field.type === "textarea";
   const parentField = getEntityListParentField(entity, field);
   const parentValue = parentField ? values[parentField.id] : undefined;
-  const listOptions = getVisibleListOptions(
+  const computedList =
+    field.type === "list" && isEntityComputedListField(field);
+  const listValue = computedList
+    ? (getRecordFieldIds(ctx, entity, record, field)[0] ?? "")
+    : (value ?? "");
+  const listOptions = excludePaymentRegistryPaidStatusOptions(
+    entity,
     field,
-    parentValue,
-    parentField,
-    entities,
+    getVisibleListOptions(field, parentValue, parentField, entities),
   );
   const listPresentation = resolveEntityListFieldPresentation(field, entities);
   const listDisabled =
@@ -1122,13 +1144,13 @@ function RecordFieldDisplay({
   }
 
   if (field.type === "list") {
-    if (listPresentation.listFixed) {
+    if (listPresentation.listFixed || computedList) {
       return (
         <div className="flex h-full min-h-0 w-full min-w-0 flex-col justify-center gap-1">
           {fieldLabel}
           <ListValueDisplay
             options={listOptions}
-            value={value}
+            value={listValue}
             multiple={listPresentation.listMultiple}
             showColors={listPresentation.listUseColors}
             allowOther={field.listAllowOther && !listPresentation.listMultiple}
@@ -1142,7 +1164,7 @@ function RecordFieldDisplay({
         {fieldLabel}
         <ListSelect
           options={listOptions}
-          value={value ?? ""}
+          value={listValue}
           allowEmpty={!field.required}
           allowOther={field.listAllowOther && !listPresentation.listMultiple}
           multiple={listPresentation.listMultiple}
@@ -1402,8 +1424,11 @@ function EntityRecordContent({
   const valueContext = useDisplayValueContext(entity);
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
   const ensureRelationIds = useMemo(
-    () => collectRelationLabelRefs(entity, [record]).flatMap(({ ids }) => ids),
-    [entity, record],
+    () =>
+      collectRelationLabelRefs(entity, [record], entities).flatMap(
+        ({ ids }) => ids,
+      ),
+    [entities, entity, record],
   );
   useEnsureRecordsByIds(ensureRelationIds);
   useEnsureAutomationTimeHours(entity, [record.id]);
@@ -1440,11 +1465,13 @@ function EntityRecordContent({
     canField(role, entity.id, field.id, "edit"),
   );
   /** Host «Расчёты отделов» — edit only via lines / inline срок, never card dialog. */
+  const recordFrozen = isRecordFrozen(entity, record);
   const canEditRecord =
     canUpdate &&
     !isDeptCalculationsEntity(entity) &&
     mayEditAsSetter &&
-    (hasEditableFields || allowAccountPasswordReset);
+    (hasEditableFields || allowAccountPasswordReset) &&
+    (!recordFrozen || isAdminRole(role));
   const canDeleteByRole = useCanEntity(entity.id, "delete");
   /** «Задачи»: the author deletes own task / subtask without the role's right. */
   const isTaskAuthor =
@@ -1489,6 +1516,15 @@ function EntityRecordContent({
     }
     return denied;
   }, [entity.id, entity.tabs, role]);
+  const conditionHiddenTabIds = useMemo(() => {
+    const hidden = new Set<string>();
+    for (const tab of entity.tabs) {
+      if (!isEntityTabVisibleByConditions(valueContext, entity, record, tab)) {
+        hidden.add(tab.id);
+      }
+    }
+    return hidden;
+  }, [entity, record, valueContext]);
   const allLayoutFields = useMemo(
     () =>
       entity.fields.filter(
@@ -1498,9 +1534,18 @@ function EntityRecordContent({
           isEntityFieldVisibleOnRecord(field) &&
           canField(role, entity.id, field.id, "view") &&
           !deniedFieldTabIds.has(getEntityFieldTabId(field)) &&
+          !conditionHiddenTabIds.has(getEntityFieldTabId(field)) &&
           isEntityFieldVisibleByConditions(valueContext, entity, record, field),
       ),
-    [deniedFieldTabIds, entity, pinnedFieldIds, role, valueContext, record],
+    [
+      conditionHiddenTabIds,
+      deniedFieldTabIds,
+      entity,
+      pinnedFieldIds,
+      role,
+      valueContext,
+      record,
+    ],
   );
   const primaryGroups = useMemo(
     () => resolvePrimaryEntityFieldGroups(allLayoutFields, entity.fieldGroups),
@@ -1562,14 +1607,27 @@ function EntityRecordContent({
       withStagePayments,
       entity,
     );
+    const withRelatedLeads = withRelatedLeadsHardcodeTab(
+      withRegistryActions,
+      entity,
+      record.values,
+      findLeadParentField(entity)?.id ?? null,
+    );
+    const withRecalcHistory = withTkpRecalcHistoryHardcodeTab(
+      withRelatedLeads,
+      entity,
+    );
     // «Только график» — только на сущности «Проекты». На «Разбор ТКП» иначе
     // схлопываются все вкладки (в т.ч. «Расчёты отделов») у рук. отделов.
     const scoped =
       projectGanttVisibility.ganttReviewOnly && isProjectsEntity(entity)
-        ? withRegistryActions.filter((tab) => isProjectGanttHardcodeTab(tab))
-        : withRegistryActions;
+        ? withRecalcHistory.filter((tab) => isProjectGanttHardcodeTab(tab))
+        : withRecalcHistory;
     return scoped.filter((tab) => {
       if (!isEntityTabVisibleOnRecord(tab)) return false;
+      if (!isEntityTabVisibleByConditions(valueContext, entity, record, tab)) {
+        return false;
+      }
       if (!isTaskMeetingTabVisibleOnRecord(entity, record, tab)) return false;
       if (
         isEntityTabWithLinkedEntity(tab) &&
@@ -1585,6 +1643,7 @@ function EntityRecordContent({
       if (isProjectGanttHardcodeTab(tab)) return true;
       // The tab is not in the saved role matrix yet.
       if (isPaymentRegistryActionsHardcodeTab(tab)) return true;
+      if (isRelatedLeadsHardcodeTab(tab)) return true;
       if (!isRoleConfigurableTab(tab)) return true;
       return canTab(role, entity.id, tab.id, "view");
     });
@@ -1597,6 +1656,7 @@ function EntityRecordContent({
     record,
     role,
     tkpCostVisibility.showCommercialPricing,
+    valueContext,
   ]);
   const hasOverview = visibleTabs.some(
     (tab) => tab.id === ENTITY_OVERVIEW_TAB_ID,
@@ -1736,6 +1796,13 @@ function EntityRecordContent({
         deleteLabel="Удалить запись"
       />
 
+      <RelatedLeadParentBanner
+        entity={entity}
+        record={record}
+        onOpenRelation={onOpenRelation}
+      />
+      <TkpRecalcFrozenBanner entity={entity} record={record} />
+
       {isUsersEntity ? (
         <div className="mt-5 shrink-0">
           <UserPrimaryProfileCard
@@ -1863,6 +1930,32 @@ function EntityRecordContent({
                       entity={entity}
                       record={record}
                       readOnly={!canUpdate}
+                      onOpenRelation={onOpenRelation}
+                    />
+                  </TabsContent>
+                );
+              }
+
+              if (isRelatedLeadsHardcodeTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <RelatedLeadsTab
+                      entity={entity}
+                      record={record}
+                      entities={entities}
+                      onOpenRelation={onOpenRelation}
+                    />
+                  </TabsContent>
+                );
+              }
+
+              if (isTkpRecalcHistoryHardcodeTab(tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <TkpRecalcHistoryTab
+                      entity={entity}
+                      record={record}
+                      entities={entities}
                       onOpenRelation={onOpenRelation}
                     />
                   </TabsContent>

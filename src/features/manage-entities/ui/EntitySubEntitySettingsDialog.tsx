@@ -18,7 +18,9 @@ import {
   resolveEntityTableSubgroupField,
   updateEntity,
   updateEntityTab,
+  ConditionBuilder,
   type Entity,
+  type EntityCondition,
   type EntityRecordColumns,
   type EntityRecordsDisplay,
 } from "@/entities/entity";
@@ -39,6 +41,9 @@ type EntitySubEntitySettingsDialogProps = {
   disableCreate?: boolean;
   /** Current visibility on the record page from the parent tab. */
   showOnRecord?: boolean;
+  visibilityConditions?: EntityCondition[];
+  parentEntity: Entity;
+  entities: Entity[];
   entity: Entity;
 };
 
@@ -51,6 +56,9 @@ function EntitySubEntitySettingsForm({
   tableFlat: initialTableFlat = false,
   disableCreate: initialDisableCreate = false,
   showOnRecord: initialShowOnRecord = true,
+  visibilityConditions: initialVisibilityConditions = [],
+  parentEntity,
+  entities,
   entity,
   onCancel,
 }: {
@@ -62,6 +70,9 @@ function EntitySubEntitySettingsForm({
   tableFlat?: boolean;
   disableCreate?: boolean;
   showOnRecord?: boolean;
+  visibilityConditions?: EntityCondition[];
+  parentEntity: Entity;
+  entities: Entity[];
   entity: Entity;
   onCancel: () => void;
 }) {
@@ -71,6 +82,9 @@ function EntitySubEntitySettingsForm({
   const [tableFlat, setTableFlat] = useState(initialTableFlat);
   const [disableCreate, setDisableCreate] = useState(initialDisableCreate);
   const [showOnRecord, setShowOnRecord] = useState(initialShowOnRecord);
+  const [visibilityConditions, setVisibilityConditions] = useState(
+    initialVisibilityConditions,
+  );
   const [recordsDisplay, setRecordsDisplay] = useState<EntityRecordsDisplay>(
     normalizeEntityRecordsDisplay(entity.recordsDisplay),
   );
@@ -98,6 +112,7 @@ function EntitySubEntitySettingsForm({
       tableFlat: showFlatToggle ? tableFlat : false,
       disableCreate,
       showOnRecord,
+      visibilityConditions,
     });
     updateEntity(entity.id, {
       recordsDisplay,
@@ -174,6 +189,25 @@ function EntitySubEntitySettingsForm({
           onCheckedChange={setShowOnRecord}
         />
 
+        <div className="flex flex-col gap-1.5 rounded-md border border-border px-3 py-2.5">
+          <div>
+            <p className="text-sm font-medium text-foreground">
+              Показывать вкладку, если
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Пусто — вкладка всегда видна. Можно задать роль, пользователя и
+              заполненность полей записи.
+            </p>
+          </div>
+          <ConditionBuilder
+            entity={parentEntity}
+            entities={entities}
+            conditions={visibilityConditions}
+            onChange={setVisibilityConditions}
+            viewerSubjects
+          />
+        </div>
+
         {showFlatToggle ? (
           <SettingSwitch
             id="sub-entity-table-flat"
@@ -234,11 +268,14 @@ export function EntitySubEntitySettingsDialog({
   tableFlat = false,
   disableCreate = false,
   showOnRecord = true,
+  visibilityConditions = [],
+  parentEntity,
+  entities,
   entity,
 }: EntitySubEntitySettingsDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         {open ? (
           <EntitySubEntitySettingsForm
             key={`${tabId}-${entity.id}`}
@@ -250,6 +287,9 @@ export function EntitySubEntitySettingsDialog({
             tableFlat={tableFlat}
             disableCreate={disableCreate}
             showOnRecord={showOnRecord}
+            visibilityConditions={visibilityConditions}
+            parentEntity={parentEntity}
+            entities={entities}
             entity={entity}
             onCancel={() => onOpenChange(false)}
           />

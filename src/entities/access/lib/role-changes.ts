@@ -36,6 +36,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   schedule: "График",
   finance: "ДДС",
   "payment-calendar": "Платёжный календарь",
+  "related-leads": "Связанные лиды",
   calendar: "Календарь",
 };
 

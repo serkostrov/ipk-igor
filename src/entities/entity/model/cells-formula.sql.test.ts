@@ -25,6 +25,8 @@ import type { Entity, EntityField, EntityRecord } from "./types";
 const FORMULA_MIGRATION = "20261217203001_er_10_formula.sql";
 const VIEWER_MIGRATION = "20261218172001_er_20_viewer.sql";
 const CELLS_MIGRATION = "20261221140001_er_50_cells.sql";
+const FORMULA_DURATION_MIGRATION = "20261222210000_formula_duration.sql";
+const TIME_TO_PUBLISH_MIGRATION = "20261222211000_dev_request_time_to_publish.sql";
 
 const FIXED_TODAY = "2026-06-15";
 
@@ -454,8 +456,10 @@ async function sqlCell(
 async function main() {
   const db = await newPgLite([
     FORMULA_MIGRATION,
+    FORMULA_DURATION_MIGRATION,
     VIEWER_MIGRATION,
     CELLS_MIGRATION,
+    TIME_TO_PUBLISH_MIGRATION,
   ]);
 
   try {

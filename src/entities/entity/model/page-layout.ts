@@ -60,6 +60,7 @@ function normalizeRecordsPanel(
     id,
     type: "records",
     title: typeof value.title === "string" ? value.title.trim() || null : null,
+    ...(value.mode === "kanban" ? { mode: "kanban" as const } : {}),
   };
 }
 
@@ -109,6 +110,8 @@ function normalizeAggregatePanel(
     valueFieldIds: normalizeIdList(value.valueFieldIds),
     showRecordCount: value.showRecordCount !== false,
     ...(cashFlow ? { cashFlow } : {}),
+    ...(value.ignoreFilters === true ? { ignoreFilters: true } : {}),
+    ...(value.hideZeroRows === true ? { hideZeroRows: true } : {}),
   };
 }
 
@@ -280,6 +283,8 @@ export function createSummaryBoardLayout(
         ...(existingAggregate?.cashFlow
           ? { cashFlow: existingAggregate.cashFlow }
           : {}),
+        ...(existingAggregate?.ignoreFilters ? { ignoreFilters: true } : {}),
+        ...(existingAggregate?.hideZeroRows ? { hideZeroRows: true } : {}),
       },
       {
         id: filtersId,
@@ -292,6 +297,7 @@ export function createSummaryBoardLayout(
         id: recordsId,
         type: "records",
         title: existingRecords?.title ?? null,
+        ...(existingRecords?.mode === "kanban" ? { mode: "kanban" as const } : {}),
       },
     ],
     rows:
@@ -693,10 +699,14 @@ export function buildEntityAggregateRows(
     }
   }
 
-  return [...byKey.values()].sort((a, b) =>
+  const rows = [...byKey.values()].sort((a, b) =>
     a.groups
       .map((item) => item.label)
       .join(" / ")
       .localeCompare(b.groups.map((item) => item.label).join(" / "), "ru"),
+  );
+  if (!panel.hideZeroRows) return rows;
+  return rows.filter((row) =>
+    valueFields.some((field) => (row.totals[field.id] ?? 0) !== 0),
   );
 }

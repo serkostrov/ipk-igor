@@ -336,8 +336,33 @@ async function findLinkedChildToParent(
     parentRecordId,
     host,
   });
-  const id = existing[0];
+  const id = await pickCurrentLinkedChildId(child, existing);
   return id ? { id } : null;
+}
+
+function isFrozenRecord(
+  entity: Entity,
+  values: Record<string, string>,
+): boolean {
+  const field = entity.fields.find(
+    (item) =>
+      item.type === "boolean" &&
+      item.name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е") ===
+        "заморожено",
+  );
+  if (!field) return false;
+  const value = (values[field.id] ?? "").trim().toLowerCase();
+  return value === "true" || value === "1" || value === "да";
+}
+
+async function pickCurrentLinkedChildId(
+  childEntity: Entity,
+  ids: readonly string[],
+): Promise<string | null> {
+  if (ids.length === 0) return null;
+  const records = await getEntityRecordsByIds(childEntity, [...ids]);
+  const open = records.find((record) => !isFrozenRecord(childEntity, record.values));
+  return open?.id ?? null;
 }
 
 async function findLinkedChildToTrigger(

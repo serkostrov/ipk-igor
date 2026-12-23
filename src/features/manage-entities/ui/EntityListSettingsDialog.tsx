@@ -71,6 +71,7 @@ import {
   reorderUsersRolesFromListOptions,
   updateUsersRoleFromListOption,
 } from "../lib/users-role-list";
+import { excludePaymentRegistryPaidStatusOptions } from "@/features/hardcode";
 import { listDependencyParentValues } from "./list-dependency-parent-values";
 
 const NO_DEPENDENCY = "__none__";
@@ -1119,7 +1120,11 @@ export function EntityListSettingsDialog({
   const [handleEpoch, setHandleEpoch] = useState(0);
   const allowDragRef = useRef(false);
   const isRoleCatalog = isUsersRoleListField(field);
-  const listOptions = field.type === "list" ? field.listOptions : [];
+  const listOptions = excludePaymentRegistryPaidStatusOptions(
+    entity,
+    field,
+    field.type === "list" ? field.listOptions : [],
+  );
   const listFixed = field.type === "list" ? field.listFixed : false;
   const listMultiple =
     field.type === "list" && listFixed ? field.listMultiple : false;

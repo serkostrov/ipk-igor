@@ -22,6 +22,8 @@ import {
 import type { FormulaValue } from "./formula";
 
 const FORMULA_MIGRATION = "20261217203001_er_10_formula.sql";
+const FORMULA_DURATION_MIGRATION = "20261222210000_formula_duration.sql";
+const FORMULA_DATE_PARTS_MIGRATION = "20261223172000_formula_date_parts.sql";
 const BATCH_SIZE = 200;
 
 type SqlParseResult =
@@ -78,7 +80,11 @@ async function main() {
   const count = Number(process.env.FORMULA_COUNT ?? 1500);
 
   const fixture = await loadFixture<SqlTestSmokeFixture>("smoke-fixture");
-  const db = await newPgLite([FORMULA_MIGRATION]);
+  const db = await newPgLite([
+    FORMULA_MIGRATION,
+    FORMULA_DURATION_MIGRATION,
+    FORMULA_DATE_PARTS_MIGRATION,
+  ]);
 
   try {
     // 1. Harness smoke assertions (from A-05).
@@ -257,6 +263,63 @@ async function main() {
       throw new Error(
         `Formula SQL parity failed (${failures.length}/${cases.length} mismatches, seed=${seed}):\n  ${preview}`,
       );
+    }
+
+    const durationCases = [
+      {
+        expr: 'DURATION({{start}}; {{end}})',
+        values: { start: "2026-12-16T10:00", end: "2026-12-17T13:00" },
+        expected: "1 день 3 часа",
+      },
+      {
+        expr: 'СРОК({{start}}; {{end}})',
+        values: { start: "2026-12-18T18:00", end: "2026-12-21T10:00" },
+        expected: "2 дня 16 часов",
+      },
+      {
+        expr: 'IF({{published}}; IF({{assigned}}; DURATION({{assigned}}; {{published}}); "Нет даты назначения"); "Не опубликовано")',
+        values: { assigned: "2026-12-16T10:00" },
+        expected: "Не опубликовано",
+      },
+      {
+        expr: 'IF({{published}}; IF({{assigned}}; DURATION({{assigned}}; {{published}}); "Нет даты назначения"); "Не опубликовано")',
+        values: { published: "2026-12-17T13:00" },
+        expected: "Нет даты назначения",
+      },
+    ] as const;
+    for (const item of durationCases) {
+      const sqlValue = await runJson<FormulaValue>(
+        db,
+        `select er_formula_eval($1, $2::jsonb, $3)`,
+        [item.expr, JSON.stringify(item.values), "2026-12-22"],
+      );
+      if (sqlValue !== item.expected) {
+        throw new Error(
+          `DURATION mismatch for ${item.expr}: SQL=${JSON.stringify(sqlValue)}, expected=${JSON.stringify(item.expected)}`,
+        );
+      }
+    }
+
+    const dateCases = [
+      { expr: "YEAR(TODAY())", expected: 2026 },
+      { expr: "MONTH(TODAY())", expected: 12 },
+      { expr: "DAY(TODAY())", expected: 23 },
+      { expr: "DATE(2026; 12; 15)", expected: "2026-12-15" },
+      { expr: "EOMONTH(TODAY())", expected: "2026-12-31" },
+      { expr: "КОНЕЦМЕСЯЦА(ДАТА(2027; 2; 1))", expected: "2027-02-28" },
+      { expr: "DATE(2026; 2; 30)", expected: null },
+    ] as const;
+    for (const item of dateCases) {
+      const sqlValue = await runJson<FormulaValue>(
+        db,
+        `select er_formula_eval($1, '{}'::jsonb, $2)`,
+        [item.expr, "2026-12-23"],
+      );
+      if (sqlValue !== item.expected) {
+        throw new Error(
+          `DATE mismatch for ${item.expr}: SQL=${JSON.stringify(sqlValue)}, expected=${JSON.stringify(item.expected)}`,
+        );
+      }
     }
 
     console.log(

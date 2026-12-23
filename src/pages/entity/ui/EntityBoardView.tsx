@@ -16,6 +16,7 @@ import {
   type EntityPagePanel,
   type EntityRecord,
 } from "@/entities/entity";
+import { EntityKanbanView } from "./EntityKanbanView";
 import { cn } from "@/shared/lib/cn";
 import {
   Table,
@@ -74,6 +75,11 @@ type EntityBoardViewProps = {
   hiddenColumnIds?: ReadonlySet<string>;
   /** Personal prefs: host field ids hidden from the filter bar. */
   hiddenFilterFieldIds?: ReadonlySet<string>;
+  hiddenOptionIds?: Map<string, Set<string>> | null;
+  /** Extra finance panel shown above the summary, for example DDS remainders. */
+  lead?: ReactNode;
+  /** Overrides the records panel mode from the page layout. */
+  recordsMode?: "table" | "kanban";
   onEditRecord?: (record: EntityRecord) => void;
   canMutateRecord?: (record: EntityRecord) => boolean;
   onOpenRecord?: (record: EntityRecord) => void;
@@ -178,7 +184,7 @@ function AggregatePanelView({
         <TableHeader>
           <TableRow className="hover:bg-transparent">
             {groupFields.map((field) => (
-              <TableHead key={field.id} className="whitespace-nowrap">
+              <TableHead key={field.id} className="h-8 whitespace-nowrap">
                 {getEntityFieldDisplayName(field)}
               </TableHead>
             ))}
@@ -206,7 +212,7 @@ function AggregatePanelView({
             {valueFields.map((field) => (
               <TableHead
                 key={field.id}
-                className="whitespace-nowrap text-right"
+                className="h-8 w-36 whitespace-nowrap text-right"
               >
                 {getEntityFieldDisplayName(field)}
               </TableHead>
@@ -227,7 +233,10 @@ function AggregatePanelView({
                 onClick={() => onSelectRow(row)}
               >
                 {row.groups.map((group) => (
-                  <TableCell key={group.fieldId} className="whitespace-nowrap">
+                  <TableCell
+                    key={group.fieldId}
+                    className="whitespace-nowrap py-1"
+                  >
                     {group.label}
                   </TableCell>
                 ))}
@@ -255,7 +264,10 @@ function AggregatePanelView({
                   </TableCell>
                 ) : null}
                 {valueFields.map((field) => (
-                  <TableCell key={field.id} className="text-right tabular-nums">
+                  <TableCell
+                    key={field.id}
+                    className="py-1 text-right tabular-nums"
+                  >
                     {formatEntityDecimalTotal(row.totals[field.id] ?? 0)}
                   </TableCell>
                 ))}
@@ -263,6 +275,36 @@ function AggregatePanelView({
             );
           })}
         </TableBody>
+        {!showCashFlow && rows.length > 0 ? (
+          <TableFooter>
+            <TableRow className="hover:bg-transparent">
+              <TableCell
+                colSpan={groupFields.length}
+                className="py-1 font-medium text-foreground"
+              >
+                Итого
+              </TableCell>
+              {panel.showRecordCount ? (
+                <TableCell className="py-1 text-right font-medium tabular-nums">
+                  {rows.reduce((sum, row) => sum + row.count, 0)}
+                </TableCell>
+              ) : null}
+              {valueFields.map((field) => (
+                <TableCell
+                  key={field.id}
+                  className="py-1 text-right font-medium tabular-nums"
+                >
+                  {formatEntityDecimalTotal(
+                    rows.reduce(
+                      (sum, row) => sum + (row.totals[field.id] ?? 0),
+                      0,
+                    ),
+                  )}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableFooter>
+        ) : null}
         {footer ? (
           <TableFooter>
             <TableRow className="hover:bg-transparent">
@@ -389,14 +431,17 @@ function BoardPanel({
   columnResizeMode = false,
   hiddenColumnIds,
   hiddenFilterFieldIds,
+  hiddenOptionIds,
   onEditRecord,
   canMutateRecord,
   onOpenRecord,
   onOpenRelation,
   onCreateChildRecord,
+  recordsMode,
 }: {
   entity: Entity;
   panel: EntityPagePanel;
+  recordsMode?: "table" | "kanban";
   title: string;
   scopeRecords: readonly EntityRecord[];
   filteredRecords: EntityRecord[];
@@ -410,6 +455,7 @@ function BoardPanel({
   columnResizeMode?: boolean;
   hiddenColumnIds?: ReadonlySet<string>;
   hiddenFilterFieldIds?: ReadonlySet<string>;
+  hiddenOptionIds?: Map<string, Set<string>> | null;
   onEditRecord?: (record: EntityRecord) => void;
   canMutateRecord?: (record: EntityRecord) => boolean;
   onOpenRecord?: (record: EntityRecord) => void;
@@ -424,26 +470,41 @@ function BoardPanel({
             {panel.title}
           </h2>
         ) : null}
-        <EntityTableView
-          entity={entity}
-          records={filteredRecords}
-          title={title}
-          hideFilters
-          columnResizeMode={columnResizeMode}
-          hiddenColumnIds={hiddenColumnIds}
-          onEditRecord={onEditRecord}
-          canMutateRecord={canMutateRecord}
-          onOpenRecord={onOpenRecord}
-          onOpenRelation={onOpenRelation}
-          onCreateChildRecord={onCreateChildRecord}
-        />
+        {(recordsMode ?? panel.mode) === "kanban" ? (
+          <EntityKanbanView
+            entity={entity}
+            records={filteredRecords}
+            hiddenOptionIds={hiddenOptionIds ?? null}
+            hiddenFilterFieldIds={hiddenFilterFieldIds}
+            title={title}
+            hideFilters
+            onOpenRecord={onOpenRecord}
+          />
+        ) : (
+          <EntityTableView
+            entity={entity}
+            records={filteredRecords}
+            title={title}
+            hideFilters
+            columnResizeMode={columnResizeMode}
+            hiddenColumnIds={hiddenColumnIds}
+            onEditRecord={onEditRecord}
+            canMutateRecord={canMutateRecord}
+            onOpenRecord={onOpenRecord}
+            onOpenRelation={onOpenRelation}
+            onCreateChildRecord={onCreateChildRecord}
+          />
+        )}
       </div>
     );
   }
 
   if (panel.type === "aggregate") {
     return (
-      <PanelChrome title={null} className="max-h-[min(20rem,40vh)] gap-0 p-0">
+      <PanelChrome
+        title={panel.title}
+        className="h-full max-h-[min(20rem,40vh)] gap-0 p-0 [&>h2]:px-3 [&>h2]:pt-3"
+      >
         <AggregatePanelView
           entity={entity}
           panel={panel}
@@ -456,10 +517,7 @@ function BoardPanel({
   }
 
   return (
-    <PanelChrome
-      title={panel.title ?? "Фильтры"}
-      className="max-h-[min(20rem,40vh)]"
-    >
+    <PanelChrome title={panel.title ?? "Фильтры"} className="h-full">
       <FiltersPanelView
         entity={entity}
         panel={panel}
@@ -483,6 +541,9 @@ export function EntityBoardView({
   columnResizeMode = false,
   hiddenColumnIds,
   hiddenFilterFieldIds,
+  hiddenOptionIds,
+  lead,
+  recordsMode,
   onEditRecord,
   canMutateRecord,
   onOpenRecord,
@@ -609,7 +670,12 @@ export function EntityBoardView({
       }
       map.set(
         panel.id,
-        buildEntityAggregateRows(valueContext, entity, scopedRecords, panel),
+        buildEntityAggregateRows(
+          valueContext,
+          entity,
+          panel.ignoreFilters ? records : scopedRecords,
+          panel,
+        ),
       );
     }
     return map;
@@ -674,25 +740,40 @@ export function EntityBoardView({
     row: (typeof pageLayout.rows)[number],
     opts: { fill: boolean },
   ) {
+    const chromeColumns = row.columns
+      .map((fraction, index) => {
+        const panel = getEntityPagePanel(pageLayout, row.panelIds[index] ?? "");
+        if (panel?.type === "filters") {
+          return `minmax(min(100%, 22rem), ${fraction}fr)`;
+        }
+        return `minmax(0, ${fraction}fr)`;
+      })
+      .join(" ");
+
     return (
       <div
         key={row.id}
         className={cn(
           "grid min-w-0 gap-3",
-          opts.fill ? "min-h-0 flex-1" : "shrink-0",
+          opts.fill
+            ? "min-h-0 flex-1"
+            : "shrink-0 items-stretch max-xl:grid-cols-1 xl:[grid-template-columns:var(--board-template)]",
         )}
-        style={{
-          gridTemplateColumns: row.columns
-            .map((fraction) => `${fraction}fr`)
-            .join(" "),
-        }}
+        style={
+          opts.fill
+            ? {
+                gridTemplateColumns: row.columns
+                  .map((fraction) => `${fraction}fr`)
+                  .join(" "),
+              }
+            : { ["--board-template" as string]: chromeColumns }
+        }
       >
         {row.panelIds.map((panelId) => {
           const panel = getEntityPagePanel(pageLayout, panelId);
           if (!panel) return null;
-          return (
+          const panelNode = (
             <BoardPanel
-              key={panelId}
               entity={entity}
               panel={panel}
               title={title}
@@ -708,12 +789,34 @@ export function EntityBoardView({
               columnResizeMode={columnResizeMode}
               hiddenColumnIds={hiddenColumnIds}
               hiddenFilterFieldIds={hiddenFilterFieldIds}
+              hiddenOptionIds={hiddenOptionIds}
+              recordsMode={recordsMode}
               onEditRecord={onEditRecord}
               canMutateRecord={canMutateRecord}
               onOpenRecord={onOpenRecord}
               onOpenRelation={onOpenRelation}
               onCreateChildRecord={onCreateChildRecord}
             />
+          );
+          if (lead && panel.type === "aggregate") {
+            return (
+              <div key={panelId} className="flex min-w-0 flex-col gap-3">
+                {lead}
+                {panelNode}
+              </div>
+            );
+          }
+          return (
+            <div
+              key={panelId}
+              className={
+                opts.fill
+                  ? "flex min-h-0 min-w-0 flex-col"
+                  : "flex min-w-0 flex-col"
+              }
+            >
+              {panelNode}
+            </div>
           );
         })}
       </div>

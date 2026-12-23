@@ -89,6 +89,29 @@ export function resolveEntityForRecord(
     const liveHeader = liveFieldById.get(headerId);
     if (liveHeader) fields.push(liveHeader);
   }
+  // New computed formula fields have no stored value of their own, so old
+  // records can show them without rewriting the pinned schema snapshot.
+  const presentIds = new Set(fields.map((field) => field.id));
+  for (const liveField of liveEntity.fields) {
+    if (presentIds.has(liveField.id)) continue;
+    if (liveField.type !== "formula" || liveField.showOnRecord === false) {
+      continue;
+    }
+    const liveIndex = liveEntity.fields.findIndex(
+      (field) => field.id === liveField.id,
+    );
+    let insertAt = fields.length;
+    for (let index = liveIndex - 1; index >= 0; index -= 1) {
+      const previousId = liveEntity.fields[index]?.id;
+      const previousIndex = fields.findIndex((field) => field.id === previousId);
+      if (previousIndex >= 0) {
+        insertAt = previousIndex + 1;
+        break;
+      }
+    }
+    fields.splice(insertAt, 0, liveField);
+    presentIds.add(liveField.id);
+  }
   return {
     ...versionDefinition,
     id: liveEntity.id,

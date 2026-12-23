@@ -216,7 +216,7 @@ function normalizeDecimals(value: unknown): EntityNumberDecimals {
 function normalizeFormulaResultType(
   value: unknown,
 ): EntityFormulaConfig["resultType"] {
-  return value === "date" ? "date" : undefined;
+  return value === "date" || value === "text" ? value : undefined;
 }
 
 function normalizeFormulaConfig(
@@ -647,7 +647,9 @@ export function normalizeEntityField(field: EntityField): EntityField {
     includeInTotal:
       (type === "number" ||
         type === "numberSum" ||
-        type === "formula" ||
+        (type === "formula" &&
+          field.formula?.resultType !== "date" &&
+          field.formula?.resultType !== "text") ||
         type === "rollup" ||
         type === "timeHours" ||
         type === "relatedTimeHours") &&
@@ -672,7 +674,9 @@ export function normalizeEntityField(field: EntityField): EntityField {
     listUseColors,
     listShowEmptyValue,
     formula:
-      type === "formula" ? normalizeFormulaConfig(field.formula) : undefined,
+      type === "formula" || type === "list"
+        ? normalizeFormulaConfig(field.formula)
+        : undefined,
     rollup: type === "rollup" ? normalizeRollupConfig(field.rollup) : undefined,
     lookup: type === "lookup" ? normalizeLookupConfig(field.lookup) : undefined,
     relatedTimeHours:
@@ -1016,6 +1020,7 @@ function parseTab(value: unknown): EntityTab | null {
     tableFlat: Boolean(value.tableFlat),
     disableCreate: Boolean(value.disableCreate),
     showOnRecord: value.showOnRecord !== false,
+    visibilityConditions: normalizeEntityConditions(value.visibilityConditions),
   });
 }
 

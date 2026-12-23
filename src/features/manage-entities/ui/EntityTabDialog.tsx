@@ -30,11 +30,13 @@ import {
   normalizeEntityRecordsDisplay,
   normalizeEntityTabKind,
   type Entity,
+  type EntityCondition,
   type EntityField,
   type EntityRecordColumns,
   type EntityRecordsDisplay,
   type EntityTab,
   type EntityTabKind,
+  ConditionBuilder,
 } from "@/entities/entity";
 import { EntityRecordsDisplayFields } from "./EntityRecordsDisplayFields";
 
@@ -50,6 +52,7 @@ export type EntityTabFormPayload = {
   recordsDisplay?: EntityRecordsDisplay;
   recordColumns?: EntityRecordColumns;
   showOnRecord?: boolean;
+  visibilityConditions?: EntityCondition[];
 };
 
 export type EntityTabEntityOption = {
@@ -68,6 +71,7 @@ type EntityTabDialogProps = {
   initialSourceTabId?: string;
   /** Current visibility on the record page (edit mode). */
   initialShowOnRecord?: boolean;
+  initialVisibilityConditions?: EntityCondition[];
   mode?: "create" | "edit";
   /** Host entity — needed for mirror relation fields. */
   hostEntity?: Entity | null;
@@ -102,6 +106,7 @@ function EntityTabForm({
   initialSourceRelationFieldId = "",
   initialSourceTabId = "",
   initialShowOnRecord = true,
+  initialVisibilityConditions = [],
   hostEntity = null,
   entityOptions = [],
   entities = [],
@@ -114,6 +119,7 @@ function EntityTabForm({
   initialSourceRelationFieldId: string;
   initialSourceTabId: string;
   initialShowOnRecord: boolean;
+  initialVisibilityConditions: EntityCondition[];
   hostEntity: Entity | null;
   entityOptions: EntityTabEntityOption[];
   entities: Entity[];
@@ -127,6 +133,9 @@ function EntityTabForm({
 
   const [name, setName] = useState(initialName);
   const [showOnRecord, setShowOnRecord] = useState(initialShowOnRecord);
+  const [visibilityConditions, setVisibilityConditions] = useState(
+    initialVisibilityConditions,
+  );
   const [kind, setKind] = useState<EntityTabKind>(
     mode === "edit" ? initialKind : "fields",
   );
@@ -255,6 +264,7 @@ function EntityTabForm({
           sourceRelationFieldId,
           sourceTabId,
           showOnRecord,
+          visibilityConditions,
         });
         onCancel();
         return;
@@ -263,6 +273,7 @@ function EntityTabForm({
         name: name.trim(),
         kind: initialKind,
         showOnRecord,
+        visibilityConditions,
       });
       onCancel();
       return;
@@ -606,6 +617,26 @@ function EntityTabForm({
               onCheckedChange={setShowOnRecord}
             />
           ) : null}
+          {isEdit && hostEntity ? (
+            <div className="flex flex-col gap-1.5 rounded-md border border-border px-3 py-2.5">
+              <div>
+                <p className="text-sm font-medium text-foreground">
+                  Показывать вкладку, если
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Пусто — вкладка всегда видна. Можно задать роль, пользователя
+                  и заполненность полей записи.
+                </p>
+              </div>
+              <ConditionBuilder
+                entity={hostEntity}
+                entities={entities}
+                conditions={visibilityConditions}
+                onChange={setVisibilityConditions}
+                viewerSubjects
+              />
+            </div>
+          ) : null}
         </div>
 
         {!isEdit && isEntityTab ? (
@@ -642,6 +673,7 @@ export function EntityTabDialog({
   initialSourceRelationFieldId = "",
   initialSourceTabId = "",
   initialShowOnRecord = true,
+  initialVisibilityConditions = [],
   mode = "create",
   hostEntity = null,
   entityOptions = [],
@@ -654,18 +686,21 @@ export function EntityTabDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={
-          wide ? "max-h-[90vh] overflow-y-auto sm:max-w-lg" : "sm:max-w-md"
+          wide || mode === "edit"
+            ? "max-h-[90vh] overflow-y-auto sm:max-w-lg"
+            : "sm:max-w-md"
         }
       >
         {open ? (
           <EntityTabForm
-            key={`${mode}-${initialName}-${initialKind}-${initialSourceRelationFieldId}-${initialSourceTabId}-${initialShowOnRecord}-${hostEntity?.id ?? ""}-${entityOptions.length}`}
+            key={`${mode}-${initialName}-${initialKind}-${initialSourceRelationFieldId}-${initialSourceTabId}-${initialShowOnRecord}-${initialVisibilityConditions.length}-${hostEntity?.id ?? ""}-${entityOptions.length}`}
             mode={mode}
             initialName={initialName}
             initialKind={initialKind}
             initialSourceRelationFieldId={initialSourceRelationFieldId}
             initialSourceTabId={initialSourceTabId}
             initialShowOnRecord={initialShowOnRecord}
+            initialVisibilityConditions={initialVisibilityConditions}
             hostEntity={hostEntity}
             entityOptions={entityOptions}
             entities={entities}

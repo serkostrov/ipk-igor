@@ -5,6 +5,7 @@ import {
   extractIsoDate,
   parseIsoDate,
 } from "@/shared/lib/business-days";
+import { formatFormulaDurationBetween } from "./formula-duration";
 
 /** Values flowing through formula evaluation. Dates are `YYYY-MM-DD` strings. */
 export type FormulaValue = number | string | boolean | null;
@@ -97,6 +98,43 @@ export const FORMULA_FUNCTIONS: Array<{
     signature: "TODAY()",
     description: "Сегодняшняя дата",
   },
+  {
+    name: "DURATION",
+    alias: "СРОК",
+    signature: "DURATION(начало; конец)",
+    description:
+      "Календарный срок: дни и часы. Часы считаются, только если у обеих отметок есть время",
+  },
+  {
+    name: "YEAR",
+    alias: "ГОД",
+    signature: "YEAR(дата)",
+    description: "Год даты",
+  },
+  {
+    name: "MONTH",
+    alias: "МЕСЯЦ",
+    signature: "MONTH(дата)",
+    description: "Месяц даты, 1–12",
+  },
+  {
+    name: "DAY",
+    alias: "ДЕНЬ",
+    signature: "DAY(дата)",
+    description: "День месяца",
+  },
+  {
+    name: "DATE",
+    alias: "ДАТА",
+    signature: "DATE(год; месяц; день)",
+    description: "Дата из года, месяца и дня",
+  },
+  {
+    name: "EOMONTH",
+    alias: "КОНЕЦМЕСЯЦА",
+    signature: "EOMONTH(дата)",
+    description: "Последний день месяца указанной даты",
+  },
 ];
 
 /** Formula function picker sections. */
@@ -108,7 +146,19 @@ export const FORMULA_FUNCTION_GROUPS: Array<{
   { label: "Числа", names: ["MIN", "MAX", "ROUND", "ABS", "COALESCE"] },
   {
     label: "Даты",
-    names: ["WORKDAYS", "WORKDAY", "DAYS", "ADDDAYS", "TODAY"],
+    names: [
+      "WORKDAYS",
+      "WORKDAY",
+      "DAYS",
+      "ADDDAYS",
+      "TODAY",
+      "DURATION",
+      "YEAR",
+      "MONTH",
+      "DAY",
+      "DATE",
+      "EOMONTH",
+    ],
   },
 ];
 
@@ -438,6 +488,32 @@ function finiteOrNull(value: number): number | null {
   return Number.isFinite(value) ? value : null;
 }
 
+function isoDateParts(
+  value: FormulaValue,
+): { year: number; month: number; day: number } | null {
+  const iso = extractIsoDate(value == null ? "" : String(value));
+  if (!iso) return null;
+  const year = Number(iso.slice(0, 4));
+  const month = Number(iso.slice(5, 7));
+  const day = Number(iso.slice(8, 10));
+  if (!year || !month || !day) return null;
+  return { year, month, day };
+}
+
+function daysInMonth(year: number, month: number): number {
+  return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+function formatIsoDate(year: number, month: number, day: number): string {
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function formulaDateArg(value: FormulaValue): number | null {
+  const numeric = toNumber(value);
+  if (!Number.isFinite(numeric)) return null;
+  return Math.round(numeric);
+}
+
 function callFunction(
   name: string,
   args: FormulaValue[],
@@ -494,6 +570,41 @@ function callFunction(
     }
     case "TODAY":
       return today;
+    case "YEAR": {
+      const parts = isoDateParts(args[0] ?? null);
+      return parts ? parts.year : null;
+    }
+    case "MONTH": {
+      const parts = isoDateParts(args[0] ?? null);
+      return parts ? parts.month : null;
+    }
+    case "DAY": {
+      const parts = isoDateParts(args[0] ?? null);
+      return parts ? parts.day : null;
+    }
+    case "DATE": {
+      const year = formulaDateArg(args[0] ?? null);
+      const month = formulaDateArg(args[1] ?? null);
+      const day = formulaDateArg(args[2] ?? null);
+      if (year == null || month == null || day == null) return null;
+      if (month < 1 || month > 12 || day < 1) return null;
+      if (day > daysInMonth(year, month)) return null;
+      return formatIsoDate(year, month, day);
+    }
+    case "EOMONTH": {
+      const parts = isoDateParts(args[0] ?? null);
+      if (!parts) return null;
+      return formatIsoDate(
+        parts.year,
+        parts.month,
+        daysInMonth(parts.year, parts.month),
+      );
+    }
+    case "DURATION":
+      return formatFormulaDurationBetween(
+        args[0] == null ? null : String(args[0]),
+        args[1] == null ? null : String(args[1]),
+      );
     default:
       return null;
   }
@@ -740,7 +851,14 @@ export function compileFormulaText(
   return parsed.ok ? converted : { ok: false, error: parsed.error };
 }
 
-const DATE_RESULT_FUNCTIONS = new Set(["TODAY", "WORKDAY", "ADDDAYS"]);
+const DATE_RESULT_FUNCTIONS = new Set([
+  "TODAY",
+  "WORKDAY",
+  "ADDDAYS",
+  "DATE",
+  "EOMONTH",
+]);
+const TEXT_RESULT_FUNCTIONS = new Set(["DURATION"]);
 
 function nodeSuggestsDateResult(node: FormulaNode): boolean {
   switch (node.type) {
@@ -768,14 +886,58 @@ function nodeSuggestsDateResult(node: FormulaNode): boolean {
   }
 }
 
+function nodeSuggestsTextResult(node: FormulaNode): boolean {
+  switch (node.type) {
+    case "string":
+      return true;
+    case "call":
+      if (TEXT_RESULT_FUNCTIONS.has(node.name)) return true;
+      if (node.name === "IF" && node.args.length >= 3) {
+        return (
+          nodeSuggestsTextResult(node.args[1]!) &&
+          nodeSuggestsTextResult(node.args[2]!)
+        );
+      }
+      if (node.name === "COALESCE") {
+        return node.args.length > 0 && node.args.every(nodeSuggestsTextResult);
+      }
+      return false;
+    default:
+      return false;
+  }
+}
+
+function nodeUsesDuration(node: FormulaNode): boolean {
+  switch (node.type) {
+    case "call":
+      return (
+        node.name === "DURATION" || node.args.some((arg) => nodeUsesDuration(arg))
+      );
+    case "unary":
+      return nodeUsesDuration(node.arg);
+    case "binary":
+      return nodeUsesDuration(node.left) || nodeUsesDuration(node.right);
+    default:
+      return false;
+  }
+}
+
+/** True when the expression calls `DURATION` and needs full datetime stamps. */
+export function formulaExpressionUsesDuration(expression: string): boolean {
+  const parsed = parseFormula(expression);
+  return parsed.ok && nodeUsesDuration(parsed.ast);
+}
+
 /**
  * Best-effort result kind from a stored expression (legacy fields without
- * `resultType`). Prefers `"date"` only for clearly date-producing roots.
+ * `resultType`). Prefers `"date"` or `"text"` only for clearly matching roots.
  */
 export function suggestFormulaResultType(
   expression: string,
-): "number" | "date" {
+): "number" | "date" | "text" {
   const parsed = parseFormula(expression);
   if (!parsed.ok) return "number";
-  return nodeSuggestsDateResult(parsed.ast) ? "date" : "number";
+  if (nodeSuggestsDateResult(parsed.ast)) return "date";
+  if (nodeSuggestsTextResult(parsed.ast)) return "text";
+  return "number";
 }

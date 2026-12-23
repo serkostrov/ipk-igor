@@ -1,4 +1,6 @@
 import {
+  canAccessAutomationTasks,
+  canAccessNewsFeed,
   canEntity,
   canMenuItem,
   isMenuItemHidden,
@@ -33,19 +35,28 @@ const ENTITIES_KNOWN: ReadonlySet<EntityStatus> = new Set(["ready", "error"]);
 export function isLocationAllowed(
   location: AppLocation,
   role: Role | null | undefined,
+  internalEntityIds?: ReadonlySet<string>,
 ): boolean {
   if (location.type === "home") return false;
   if (!role) return true;
   if (location.type === "settings") return canMenuItem(role, SETTINGS_ITEM_ID);
   if (location.type === "history") return canMenuItem(role, HISTORY_ITEM_ID);
-  if (location.type === "tasks" || location.type === "task") {
+  // Section pages stay behind the sidebar checklist. A direct link to one
+  // publication or task opens when the role still has access to that section.
+  if (location.type === "tasks") {
     return canMenuItem(role, AUTOMATION_TASKS_ITEM_ID);
+  }
+  if (location.type === "task") {
+    return canAccessAutomationTasks(role);
   }
   if (location.type === "notifications") {
     return canMenuItem(role, NOTIFICATIONS_ITEM_ID);
   }
-  if (location.type === "feed" || location.type === "feed-post") {
+  if (location.type === "feed") {
     return canMenuItem(role, FEED_ITEM_ID);
+  }
+  if (location.type === "feed-post") {
+    return canAccessNewsFeed(role);
   }
   if (location.type === "chats") return canMenuItem(role, CHATS_ITEM_ID);
   if (location.type === "mail") return canMenuItem(role, MAIL_ITEM_ID);
@@ -60,7 +71,12 @@ export function isLocationAllowed(
     return canMenuItem(role, PAYMENT_CALENDAR_ITEM_ID);
   }
   // Entity list pages stay behind the role menu checklist (sidebar sections).
+  // Internal entities are not sidebar pages: a hyperlink opens their record
+  // dialog on the list URL, so entity read is enough.
   if (location.type === "entity") {
+    if (internalEntityIds?.has(location.entityId)) {
+      return canEntity(role, location.entityId, "read");
+    }
     return (
       canMenuItem(role, location.entityId, location.entityId) &&
       canEntity(role, location.entityId, "read")

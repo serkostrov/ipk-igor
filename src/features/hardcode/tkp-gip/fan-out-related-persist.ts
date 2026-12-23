@@ -3,6 +3,7 @@
  * stage×department pair (view / costs are per department row).
  */
 
+import { withNewDeptCalcStatus } from "../dept-calculations/model/status";
 import {
   getEntityRecordById,
   getEntityRecords,
@@ -264,6 +265,19 @@ async function pruneDeptCalculationRowsToParentSelection(options: {
 }): Promise<void> {
   const { entity, parentEntity, parentRecord, groupsFieldId, keepPairs } =
     options;
+
+  const frozenField = parentEntity.fields.find(
+    (field) =>
+      field.type === "boolean" &&
+      field.name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е") ===
+        "заморожено",
+  );
+  const frozenValue = frozenField
+    ? (parentRecord.values[frozenField.id] ?? "").trim().toLowerCase()
+    : "";
+  if (frozenValue === "true" || frozenValue === "1" || frozenValue === "да") {
+    return;
+  }
 
   const siblings = await resolveDeptCalculationHealSiblings({
     entity,
@@ -974,10 +988,11 @@ async function runEnsureDeptCalculationGipRows(options: {
         const nameField = entity.fields.find(
           (field) => field.name.trim().toLocaleLowerCase("ru") === "название",
         );
-        const createValues =
+        const namedValues =
           nameField && !(withUsers[nameField.id] ?? "").trim()
             ? { ...withUsers, [nameField.id]: "Расчёт отдела" }
             : withUsers;
+        const createValues = withNewDeptCalcStatus(entity, namedValues);
         const created = await addEntityRecord(entity.id, createValues);
         if (ensuredParentLinks.length > 0) {
           await writeBackChildToParents(
@@ -1381,7 +1396,10 @@ export async function persistDeptCalculationRelatedUpdate(options: {
       groupsFieldId: groupsField.id,
     });
     // DB-first insert — the record is persisted before we link it to parents.
-    const created = await addEntityRecord(entity.id, createValues);
+    const created = await addEntityRecord(
+      entity.id,
+      withNewDeptCalcStatus(entity, createValues),
+    );
     if (ensuredParentLinks.length > 0) {
       await writeBackChildToParents(entity.id, created.id, ensuredParentLinks);
     }

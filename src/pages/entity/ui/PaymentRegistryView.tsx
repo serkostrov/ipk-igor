@@ -1,0 +1,48 @@
+import { PaymentRegistryWalletBalances } from "@/features/hardcode";
+import type { Entity, EntityRecord } from "@/entities/entity";
+import { EntityBoardView } from "./EntityBoardView";
+
+/** Payment registry board: DDS remainders, page layout, and kanban columns. */
+export function PaymentRegistryView({
+  entity,
+  records,
+  hiddenFilterFieldIds,
+  hiddenOptionIds,
+  chromeCollapsed,
+  onChromeCollapsedChange,
+  onOpenRecord,
+  onEditRecord,
+  canMutateRecord,
+  onOpenRelation,
+  recordsMode,
+}: {
+  entity: Entity;
+  records: EntityRecord[];
+  hiddenFilterFieldIds?: ReadonlySet<string> | null;
+  hiddenOptionIds?: Map<string, Set<string>> | null;
+  chromeCollapsed?: boolean;
+  onChromeCollapsedChange?: (collapsed: boolean) => void;
+  onOpenRecord?: (record: EntityRecord) => void;
+  onEditRecord?: (record: EntityRecord) => void;
+  canMutateRecord?: (record: EntityRecord) => boolean;
+  onOpenRelation?: (entityId: string, recordId: string) => void;
+  recordsMode?: "table" | "kanban";
+}) {
+  return (
+    <EntityBoardView
+      entity={entity}
+      records={records}
+      title={entity.namePlural.trim() || entity.name.trim() || "Реестр платежа"}
+      chromeCollapsed={chromeCollapsed}
+      onChromeCollapsedChange={onChromeCollapsedChange}
+      hiddenFilterFieldIds={hiddenFilterFieldIds ?? undefined}
+      hiddenOptionIds={hiddenOptionIds}
+      lead={<PaymentRegistryWalletBalances />}
+      recordsMode={recordsMode}
+      onOpenRecord={onOpenRecord}
+      onEditRecord={onEditRecord}
+      canMutateRecord={canMutateRecord}
+      onOpenRelation={onOpenRelation}
+    />
+  );
+}

@@ -67,6 +67,7 @@ import {
   normalizeEntityNumberDecimals,
   type EntityNumberDecimals,
 } from "@/entities/entity";
+import { excludePaymentRegistryPaidStatusOptions } from "@/features/hardcode";
 import { cn } from "@/shared/lib/cn";
 import { pluralRu } from "@/shared/lib/plural";
 import {
@@ -1368,7 +1369,9 @@ function buildEntityFieldFormData({
     unitSuffix:
       isEntityUnitFieldType(resolvedType) &&
       !(
-        resolvedType === "formula" && typeSettings.formulaResultType === "date"
+        resolvedType === "formula" &&
+        (typeSettings.formulaResultType === "date" ||
+          typeSettings.formulaResultType === "text")
       ) &&
       useUnit
         ? unitSuffix.trim() || null
@@ -1792,7 +1795,13 @@ function EntityFieldForm({
   const listDefaultOptions =
     field?.type === "list" &&
     listSourceFieldId === (field.listSourceFieldId ?? "")
-      ? resolveEntityListFieldOptions(field, entities)
+      ? currentEntity
+        ? excludePaymentRegistryPaidStatusOptions(
+            currentEntity,
+            field,
+            resolveEntityListFieldOptions(field, entities),
+          )
+        : resolveEntityListFieldOptions(field, entities)
       : [];
   const listPresentation =
     field?.type === "list"
@@ -1805,6 +1814,9 @@ function EntityFieldForm({
   );
   const formulaIsDate =
     effectiveType === "formula" && typeSettings.formulaResultType === "date";
+  const formulaIsText =
+    effectiveType === "formula" && typeSettings.formulaResultType === "text";
+  const formulaIsNonNumeric = formulaIsDate || formulaIsText;
   const lookupDefaultTarget = useMemo(() => {
     if (effectiveType !== "lookup" || !currentEntity || !typeSettings.lookup) {
       return null;
@@ -1891,7 +1903,7 @@ function EntityFieldForm({
     !(isNumberType && useAsSum && sumFieldIds.length === 0) &&
     !(
       isEntityUnitFieldType(effectiveType) &&
-      !formulaIsDate &&
+      !formulaIsNonNumeric &&
       useUnit &&
       unitSuffix.trim().length === 0
     ) &&
@@ -2313,27 +2325,29 @@ function EntityFieldForm({
                   <SettingSelect
                     id="entity-field-formula-result-type"
                     title="Результат"
-                    description="Число — расчёты и итоги; дата — сроки и фильтры по дате"
+                    description="Число — расчёты и итоги; дата — сроки; текст — подписи и сроки вида «1 день 3 часа»"
                     value={typeSettings.formulaResultType}
                     options={[
                       { value: "number", label: "Число" },
                       { value: "date", label: "Дата" },
+                      { value: "text", label: "Текст" },
                     ]}
                     onChange={(formulaResultType) => {
                       if (
                         formulaResultType !== "number" &&
-                        formulaResultType !== "date"
+                        formulaResultType !== "date" &&
+                        formulaResultType !== "text"
                       ) {
                         return;
                       }
                       patchTypeSettings({
                         formulaResultType,
                         defaultValue: null,
-                        ...(formulaResultType === "date"
+                        ...(formulaResultType !== "number"
                           ? { progress: false, signColor: null }
                           : {}),
                       });
-                      if (formulaResultType === "date") {
+                      if (formulaResultType !== "number") {
                         setIncludeInTotal(false);
                         setUseUnit(false);
                         setUnitSuffix("");
@@ -2341,22 +2355,28 @@ function EntityFieldForm({
                     }}
                   />
                 ) : null}
-                {type === "formula" ? (
+                {type === "formula" || type === "list" ? (
                   <FormulaSettings
                     entity={currentEntity}
                     fieldId={field?.id ?? null}
                     text={typeSettings.formulaText}
                     decimals={typeSettings.formulaDecimals}
-                    resultType={typeSettings.formulaResultType}
+                    resultType={
+                      type === "list" ? "text" : typeSettings.formulaResultType
+                    }
                     unitSuffix={
-                      formulaIsDate ? null : useUnit ? unitSuffix : null
+                      formulaIsNonNumeric || type === "list"
+                        ? null
+                        : useUnit
+                          ? unitSuffix
+                          : null
                     }
                     onTextChange={(formulaText) =>
                       patchTypeSettings({ formulaText })
                     }
                   />
                 ) : null}
-                {type === "formula" && !formulaIsDate ? (
+                {type === "formula" && !formulaIsNonNumeric ? (
                   <DecimalsSelect
                     id="entity-field-formula-decimals"
                     value={typeSettings.formulaDecimals}
@@ -2533,7 +2553,8 @@ function EntityFieldForm({
                     onMultipleChange={setListMultiple}
                   />
                 ) : null}
-                {isEntityUnitFieldType(effectiveType) && !formulaIsDate ? (
+                {isEntityUnitFieldType(effectiveType) &&
+                !formulaIsNonNumeric ? (
                   <NumberUnitControl
                     enabled={useUnit}
                     onEnabledChange={handleUseUnitChange}

@@ -46,6 +46,7 @@ import {
   assigneeDefersProcessStage,
   getOutcomeStageOptionId,
   isAffirmativeDecisionOutcome,
+  isDeptCalcApprovalDecisionTask,
   nextProcessStageOptionId,
   normalizeProcessStageOptionId,
   outcomeChangesProcessStage,
@@ -689,7 +690,9 @@ export async function completeAutomationTask(
     recordId: task.recordId,
     values: valuesForForm,
     triggerOptionId: task.triggerOptionId,
+    taskId: task.id,
     taskName: task.name,
+    taskDescription: task.description,
     outcomeLabel: outcome.label,
     assigneeUserId: task.assigneeUserId,
   });
@@ -1111,6 +1114,7 @@ export async function completeAutomationTask(
     !hasAdvancingStage &&
     !rpcResult.waitingForAssignees &&
     !assigneeDefersProcessStage(task.config.assignee) &&
+    !isDeptCalcApprovalDecisionTask(task.name) &&
     isAffirmativeDecisionOutcome(outcome)
   ) {
     const stageField = entity.fields.find((item) => item.id === triggerFieldId);

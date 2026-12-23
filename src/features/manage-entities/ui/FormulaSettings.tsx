@@ -139,9 +139,11 @@ export function FormulaSettings({
           {
             expression: compiled.expression,
             decimals,
-            ...(resultType === "date" ? { resultType: "date" as const } : {}),
+            ...(resultType === "date" || resultType === "text"
+              ? { resultType }
+              : {}),
           },
-          resultType === "date" ? null : unitSuffix,
+          resultType === "number" ? unitSuffix : null,
         )
       : null;
 
@@ -167,7 +169,9 @@ export function FormulaSettings({
           description={
             resultType === "date"
               ? "Поля в [скобках]. [Дата] + N — конец из N раб. дней (N=1 → тот же день); РАБДЕНЬ — exclusive; КАЛДНИ — календарь"
-              : "Поля в [скобках], аргументы через «;»"
+              : resultType === "text"
+                ? "Поля в [скобках]. СРОК считает календарные дни и часы; строки пишутся в кавычках"
+                : "Поля в [скобках], аргументы через «;»"
           }
         />
         <FormulaFunctionsMenu onInsert={insert} />
@@ -179,7 +183,9 @@ export function FormulaSettings({
         placeholder={
           resultType === "date"
             ? "[Дата постановки] + [Длительность]"
-            : "[Факт] / [План] * 100"
+            : resultType === "text"
+              ? 'ЕСЛИ([Конец]; СРОК([Начало]; [Конец]); "Не опубликовано")'
+              : "[Факт] / [План] * 100"
         }
         spellCheck={false}
         aria-invalid={compiled?.ok === false || undefined}
@@ -196,7 +202,7 @@ export function FormulaSettings({
           <span
             className={cn(
               "font-medium text-foreground",
-              resultType !== "date" && "tabular-nums",
+              resultType === "number" && "tabular-nums",
             )}
           >
             {preview}
