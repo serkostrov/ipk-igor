@@ -1,6 +1,9 @@
 import { getEntityRelationTargetId, parseEntityRelationIds } from "./field";
 import { getEntityRecordById } from "./record-queries";
-import { SYSTEM_USERS_ENTITY_ID } from "./system-entities";
+import {
+  SYSTEM_ENTITY_KEY_USERS,
+  SYSTEM_USERS_ENTITY_ID,
+} from "./system-entities";
 import type { Entity, EntityRecord } from "./types";
 
 const LEGAL_ENTITY_NAMES = ["Юрлица", "Юрлицо", "Юридические лица"] as const;
@@ -189,6 +192,13 @@ export async function recordMatchesLegalEntityScope(
 ): Promise<boolean> {
   if (allowedLegalEntityIds.length === 0) return true;
   if (!legalEntitiesEntity) return true;
+  // Users are a shared directory: everyone sees everyone, regardless of юрлицо.
+  if (
+    entity.systemKey === SYSTEM_ENTITY_KEY_USERS ||
+    entity.id === SYSTEM_USERS_ENTITY_ID
+  ) {
+    return true;
+  }
 
   if (!entityCanLinkToLegalEntities(entity, legalEntitiesEntity.id, entities)) {
     return true;
