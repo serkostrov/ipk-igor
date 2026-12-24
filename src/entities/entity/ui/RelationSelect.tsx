@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { FilterClearButton } from "@/shared/ui/filter-controls";
 import { RecordLink } from "@/shared/ui/app-location-link";
 import { Input } from "@/shared/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
@@ -256,7 +257,7 @@ function RelationOverflowChips({
       >
         {options.map((option) => (
           <span key={option.id} data-chip className="inline-flex">
-            <RelationChip option={option} removable />
+            <RelationChip option={option} />
           </span>
         ))}
         <MoreChip count={99} measureRef={moreMeasureRef} />
@@ -270,7 +271,6 @@ function RelationOverflowChips({
           <RelationChip
             key={option.id}
             option={option}
-            removable
             onRemove={onRemove}
             onOpen={onOpen}
             openEntityId={openEntityId}
@@ -422,153 +422,165 @@ export function RelationSelect({
     );
   }
 
+  const canClear = selectedOptions.length > 0 && !disabled;
+
   return (
-    <Popover
-      open={disabled ? false : open}
-      onOpenChange={(next) => {
-        if (disabled) return;
-        setOpen(next);
-        if (!next) setQuery("");
-      }}
-    >
-      <PopoverTrigger
-        id={id}
-        disabled={disabled}
-        aria-label={ariaLabel}
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            disabled={disabled}
-            className={cn(
-              "relative h-9 w-full min-w-0 items-center justify-between gap-2 overflow-hidden border-input bg-transparent px-2.5 py-0 font-normal shadow-xs hover:bg-transparent aria-expanded:bg-transparent",
-              selectedOptions.length === 0 && "text-muted-foreground",
-              className,
-            )}
-          />
-        }
+    <div className="relative min-w-0">
+      <Popover
+        open={disabled ? false : open}
+        onOpenChange={(next) => {
+          if (disabled) return;
+          setOpen(next);
+          if (!next) setQuery("");
+        }}
       >
-        {selectedOptions.length === 0 ? (
-          <span className="min-w-0 flex-1 truncate text-left">
-            {placeholder}
-          </span>
-        ) : multiple ? (
-          <RelationOverflowChips
-            options={selectedOptions}
-            onRemove={remove}
-            onOpen={onOpenOption}
-            openEntityId={openEntityId}
-          />
-        ) : !multiple && !onOpenOption ? (
-          // A single choice reads as any select's: the title, nothing to uncheck.
-          <span
-            className="min-w-0 flex-1 truncate text-left"
-            title={selectedOptions[0]!.label}
-          >
-            {selectedOptions[0]!.label}
-          </span>
-        ) : (
-          <span className="flex min-w-0 flex-1 items-center overflow-hidden">
-            <RelationChip
-              option={selectedOptions[0]!}
-              expand
-              removable
+        <PopoverTrigger
+          id={id}
+          disabled={disabled}
+          aria-label={ariaLabel}
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled}
+              className={cn(
+                "relative h-9 w-full min-w-0 items-center justify-between gap-2 overflow-hidden border-input bg-transparent px-2.5 py-0 font-normal shadow-xs hover:bg-transparent aria-expanded:bg-transparent",
+                selectedOptions.length === 0 && "text-muted-foreground",
+                canClear && "pr-7",
+                className,
+              )}
+            />
+          }
+        >
+          {selectedOptions.length === 0 ? (
+            <span className="min-w-0 flex-1 truncate text-left">
+              {placeholder}
+            </span>
+          ) : multiple ? (
+            <RelationOverflowChips
+              options={selectedOptions}
               onRemove={remove}
               onOpen={onOpenOption}
               openEntityId={openEntityId}
             />
-          </span>
-        )}
-        <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
-      </PopoverTrigger>
-
-      <PopoverContent
-        align="start"
-        className="w-80 max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0"
-        sideOffset={6}
-      >
-        <div className="border-b border-border/70 p-2">
-          <Input
-            value={query}
-            placeholder="Поиск…"
-            className="h-8"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <div className="max-h-56 overflow-y-auto p-1">
-          {read.status === "loading" && listOptions.length === 0 ? (
-            <p className="px-2.5 py-3 text-center text-sm text-muted-foreground">
-              Загрузка…
-            </p>
-          ) : read.status === "error" ? (
-            <p className="px-2.5 py-3 text-center text-sm text-destructive">
-              {read.message}
-            </p>
-          ) : listOptions.length === 0 ? (
-            <p className="px-2.5 py-3 text-center text-sm text-muted-foreground">
-              Ничего не найдено
-            </p>
-          ) : (
-            listOptions.map((option) => {
-              const checked = selectedIds.includes(option.id);
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
-                    checked
-                      ? "bg-primary/8 text-foreground"
-                      : "text-foreground hover:bg-muted/60",
-                  )}
-                  onClick={() => select(option.id)}
-                >
-                  {/* Several choices are ticked; a single one is simply current. */}
-                  {multiple ? (
-                    <span
-                      className={cn(
-                        "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
-                        checked
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-background",
-                      )}
-                      aria-hidden
-                    >
-                      {checked ? <Check className="size-3" /> : null}
-                    </span>
-                  ) : null}
-                  <span
-                    className="min-w-0 flex-1 truncate"
-                    title={option.label}
-                  >
-                    {option.label}
-                  </span>
-                  {!multiple && checked ? (
-                    <Check
-                      className="size-4 shrink-0 text-primary"
-                      aria-hidden
-                    />
-                  ) : null}
-                </button>
-              );
-            })
-          )}
-        </div>
-        {selectedIds.length > 0 ? (
-          <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-2">
-            <span className="text-xs text-muted-foreground">
-              {multiple ? `Выбрано: ${selectedIds.length}` : "Выбрано"}
-            </span>
-            <button
-              type="button"
-              className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
-              onClick={() => onChange("")}
+          ) : !multiple && !onOpenOption ? (
+            // A single choice reads as any select's: the title, nothing to uncheck.
+            <span
+              className="min-w-0 flex-1 truncate text-left"
+              title={selectedOptions[0]!.label}
             >
-              Очистить
-            </button>
+              {selectedOptions[0]!.label}
+            </span>
+          ) : (
+            <span className="flex min-w-0 flex-1 items-center overflow-hidden">
+              <RelationChip
+                option={selectedOptions[0]!}
+                expand
+                onRemove={remove}
+                onOpen={onOpenOption}
+                openEntityId={openEntityId}
+              />
+            </span>
+          )}
+          {canClear ? null : (
+            <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
+          )}
+        </PopoverTrigger>
+
+        <PopoverContent
+          align="start"
+          className="w-80 max-w-[calc(100vw-2rem)] gap-0 overflow-hidden p-0"
+          sideOffset={6}
+        >
+          <div className="border-b border-border/70 p-2">
+            <Input
+              value={query}
+              placeholder="Поиск…"
+              className="h-8"
+              onChange={(event) => setQuery(event.target.value)}
+            />
           </div>
-        ) : null}
-      </PopoverContent>
-    </Popover>
+          <div className="max-h-56 overflow-y-auto p-1">
+            {read.status === "loading" && listOptions.length === 0 ? (
+              <p className="px-2.5 py-3 text-center text-sm text-muted-foreground">
+                Загрузка…
+              </p>
+            ) : read.status === "error" ? (
+              <p className="px-2.5 py-3 text-center text-sm text-destructive">
+                {read.message}
+              </p>
+            ) : listOptions.length === 0 ? (
+              <p className="px-2.5 py-3 text-center text-sm text-muted-foreground">
+                Ничего не найдено
+              </p>
+            ) : (
+              listOptions.map((option) => {
+                const checked = selectedIds.includes(option.id);
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={cn(
+                      "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
+                      checked
+                        ? "bg-primary/8 text-foreground"
+                        : "text-foreground hover:bg-muted/60",
+                    )}
+                    onClick={() => select(option.id)}
+                  >
+                    {/* Several choices are ticked; a single one is simply current. */}
+                    {multiple ? (
+                      <span
+                        className={cn(
+                          "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                          checked
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background",
+                        )}
+                        aria-hidden
+                      >
+                        {checked ? <Check className="size-3" /> : null}
+                      </span>
+                    ) : null}
+                    <span
+                      className="min-w-0 flex-1 truncate"
+                      title={option.label}
+                    >
+                      {option.label}
+                    </span>
+                    {!multiple && checked ? (
+                      <Check
+                        className="size-4 shrink-0 text-primary"
+                        aria-hidden
+                      />
+                    ) : null}
+                  </button>
+                );
+              })
+            )}
+          </div>
+          {selectedIds.length > 0 ? (
+            <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-2">
+              <span className="text-xs text-muted-foreground">
+                {multiple ? `Выбрано: ${selectedIds.length}` : "Выбрано"}
+              </span>
+              <button
+                type="button"
+                className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
+                onClick={() => onChange("")}
+              >
+                Очистить
+              </button>
+            </div>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      {canClear ? (
+        <FilterClearButton
+          label={ariaLabel ?? placeholder}
+          onClear={() => onChange("")}
+        />
+      ) : null}
+    </div>
   );
 }

@@ -171,9 +171,12 @@ export function PaymentRegistryWalletTable({
   const headClass = "h-8 whitespace-normal";
 
   return (
-    <div className="max-h-[min(24rem,46vh)] min-h-0 overflow-auto rounded-xl border border-border bg-card shadow-xs">
-      <Table>
-        <TableHeader>
+    <div className="flex h-full max-h-[min(24rem,46vh)] min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
+      <Table
+        containerClassName="min-h-0 flex-1 overflow-auto"
+        className="h-full"
+      >
+        <TableHeader className="sticky top-0 z-[1] bg-card">
           <TableRow className="hover:bg-transparent">
             <TableHead className={headClass}>Юридическое лицо</TableHead>
             <TableHead className={headClass}>Кошелёк</TableHead>
@@ -188,8 +191,16 @@ export function PaymentRegistryWalletTable({
             </TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>{bodyRows}</TableBody>
-        <TableFooter>
+        <TableBody>
+          {bodyRows}
+          <TableRow
+            aria-hidden
+            className="h-full border-0 hover:bg-transparent"
+          >
+            <TableCell colSpan={5} className="p-0" />
+          </TableRow>
+        </TableBody>
+        <TableFooter className="sticky bottom-0 z-[1] border-t border-border bg-muted">
           <TableRow className="hover:bg-transparent">
             <TableCell className="py-1 font-medium text-foreground">
               Итого

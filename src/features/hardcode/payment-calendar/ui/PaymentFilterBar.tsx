@@ -1,6 +1,7 @@
 import { Search, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
+  ClearableFilter,
   DateRangeFilterControl,
   FilterValueLabel,
   filterControlClass,
@@ -38,29 +39,35 @@ function RefFilter({
 }) {
   const selected = options.find((option) => option.id === value);
   return (
-    <Select
-      value={value ?? ALL}
-      onValueChange={(next) => onChange(next === ALL ? null : String(next))}
+    <ClearableFilter
+      label={label}
+      active={value != null}
+      onClear={() => onChange(null)}
     >
-      <SelectTrigger
-        id={id}
-        size="sm"
-        className={filterControlClass}
-        aria-label={`Фильтр: ${label}`}
+      <Select
+        value={value ?? ALL}
+        onValueChange={(next) => onChange(next === ALL ? null : String(next))}
       >
-        <SelectValue>
-          <FilterValueLabel label={label} value={selected?.name ?? "все"} />
-        </SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ALL}>Все</SelectItem>
-        {options.map((option) => (
-          <SelectItem key={option.id} value={option.id}>
-            {option.name}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+        <SelectTrigger
+          id={id}
+          size="sm"
+          className={filterControlClass}
+          aria-label={`Фильтр: ${label}`}
+        >
+          <SelectValue>
+            <FilterValueLabel label={label} value={selected?.name ?? "все"} />
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL}>Все</SelectItem>
+          {options.map((option) => (
+            <SelectItem key={option.id} value={option.id}>
+              {option.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </ClearableFilter>
   );
 }
 
@@ -156,38 +163,44 @@ export function PaymentFilterBar({
         </>
       ) : null}
       {statusCounts ? (
-        <Select
-          value={filters.status ?? ALL}
-          onValueChange={(next) =>
-            onChange({
-              status: STATUS_ORDER.find((status) => status === next) ?? null,
-            })
-          }
+        <ClearableFilter
+          label="Статус"
+          active={filters.status != null}
+          onClear={() => onChange({ status: null })}
         >
-          <SelectTrigger
-            id="payment-calendar-status"
-            size="sm"
-            className={filterControlClass}
-            aria-label="Фильтр: Статус"
+          <Select
+            value={filters.status ?? ALL}
+            onValueChange={(next) =>
+              onChange({
+                status: STATUS_ORDER.find((status) => status === next) ?? null,
+              })
+            }
           >
-            <SelectValue>
-              <FilterValueLabel
-                label="Статус"
-                value={
-                  filters.status ? STATUS_VIEW[filters.status].label : "все"
-                }
-              />
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>Все</SelectItem>
-            {STATUS_ORDER.map((status) => (
-              <SelectItem key={status} value={status}>
-                {STATUS_VIEW[status].label} ({statusCounts[status]})
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              id="payment-calendar-status"
+              size="sm"
+              className={filterControlClass}
+              aria-label="Фильтр: Статус"
+            >
+              <SelectValue>
+                <FilterValueLabel
+                  label="Статус"
+                  value={
+                    filters.status ? STATUS_VIEW[filters.status].label : "все"
+                  }
+                />
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>Все</SelectItem>
+              {STATUS_ORDER.map((status) => (
+                <SelectItem key={status} value={status}>
+                  {STATUS_VIEW[status].label} ({statusCounts[status]})
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </ClearableFilter>
       ) : null}
       {hasActive ? (
         <Button

@@ -845,10 +845,13 @@ export function DdsRegisterView({
 
           {/* The block above the journal, as the page laid it out before the
               register: the balances on the left, the filters on the right. */}
-          <div className="grid shrink-0 gap-3 2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-            <div className="min-w-0">
+          <div className="grid shrink-0 items-stretch gap-3 2xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <div className="flex h-full min-w-0 flex-col">
               {balances.wallets.length > 0 ? (
-                <section aria-label="Остатки по кошелькам">
+                <section
+                  aria-label="Остатки по кошелькам"
+                  className="flex h-full min-h-0 min-w-0 flex-col"
+                >
                   <DdsWalletSummaryTable
                     compact
                     rows={balanceTable.rows}
@@ -867,7 +870,7 @@ export function DdsRegisterView({
             </div>
             <section
               aria-label="Фильтры"
-              className="min-w-0 rounded-xl border border-border bg-card p-3 shadow-xs"
+              className="h-full min-w-0 rounded-xl border border-border bg-card p-3 shadow-xs"
             >
               <h2 className="mb-2 text-sm font-medium tracking-tight text-foreground">
                 Фильтры

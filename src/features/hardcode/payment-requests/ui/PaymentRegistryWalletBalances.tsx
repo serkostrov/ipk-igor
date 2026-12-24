@@ -29,7 +29,10 @@ function CombinedBalances({
 }) {
   if (legalGroups.length === 0 && reserve.rows.length === 0) return null;
   return (
-    <section aria-label="Остатки по кошелькам" className="min-w-0">
+    <section
+      aria-label="Остатки по кошелькам"
+      className="flex h-full min-h-0 min-w-0 flex-col"
+    >
       <PaymentRegistryWalletTable legalGroups={legalGroups} reserve={reserve} />
     </section>
   );

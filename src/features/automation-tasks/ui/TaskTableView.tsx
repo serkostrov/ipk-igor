@@ -39,6 +39,7 @@ import {
   TableRow,
 } from "@/shared/ui/table";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
+import { ClearableFilter } from "@/shared/ui/filter-controls";
 import {
   automationTasksScope,
   filterAutomationTasksForRole,
@@ -688,116 +689,143 @@ export function TaskTableView({
           </div>
         </div>
 
-        <Select
-          value={effectiveEntityFilter}
-          onValueChange={(next) => {
-            setEntityFilter(next ?? ALL_OPTION);
+        <ClearableFilter
+          label="Сущность"
+          active={effectiveEntityFilter !== ALL_OPTION}
+          onClear={() => {
+            setEntityFilter(ALL_OPTION);
             setRecordFilter(ALL_OPTION);
           }}
         >
-          <SelectTrigger
-            size="sm"
-            className={filterControlClass}
-            aria-label="Фильтр: Сущность"
+          <Select
+            value={effectiveEntityFilter}
+            onValueChange={(next) => {
+              setEntityFilter(next ?? ALL_OPTION);
+              setRecordFilter(ALL_OPTION);
+            }}
           >
-            <SelectValue>
-              <FilterValueLabel label="Сущность" value={entityDisplay} />
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_OPTION}>Все</SelectItem>
-            {entityOptions.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              size="sm"
+              className={filterControlClass}
+              aria-label="Фильтр: Сущность"
+            >
+              <SelectValue>
+                <FilterValueLabel label="Сущность" value={entityDisplay} />
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_OPTION}>Все</SelectItem>
+              {entityOptions.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </ClearableFilter>
 
-        <Select
-          value={effectiveRecordFilter}
-          onValueChange={(next) => setRecordFilter(next ?? ALL_OPTION)}
+        <ClearableFilter
+          label="Запись"
+          active={effectiveRecordFilter !== ALL_OPTION}
+          onClear={() => setRecordFilter(ALL_OPTION)}
         >
-          <SelectTrigger
-            size="sm"
-            className={filterControlClass}
-            aria-label="Фильтр: Запись"
+          <Select
+            value={effectiveRecordFilter}
+            onValueChange={(next) => setRecordFilter(next ?? ALL_OPTION)}
           >
-            <SelectValue>
-              <FilterValueLabel label="Запись" value={recordDisplay} />
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_OPTION}>Все</SelectItem>
-            {recordOptions.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              size="sm"
+              className={filterControlClass}
+              aria-label="Фильтр: Запись"
+            >
+              <SelectValue>
+                <FilterValueLabel label="Запись" value={recordDisplay} />
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_OPTION}>Все</SelectItem>
+              {recordOptions.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </ClearableFilter>
 
-        <Select
-          value={effectiveAssigneeFilter}
-          onValueChange={(next) => setAssigneeFilter(next ?? ALL_OPTION)}
+        <ClearableFilter
+          label="Исполнитель"
+          active={effectiveAssigneeFilter !== ALL_OPTION}
+          onClear={() => setAssigneeFilter(ALL_OPTION)}
         >
-          <SelectTrigger
-            size="sm"
-            className={filterControlClass}
-            aria-label="Фильтр: Исполнитель"
+          <Select
+            value={effectiveAssigneeFilter}
+            onValueChange={(next) => setAssigneeFilter(next ?? ALL_OPTION)}
           >
-            <SelectValue>
-              <FilterValueLabel label="Исполнитель" value={assigneeDisplay} />
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL_OPTION}>Все</SelectItem>
-            {assigneeOptions.hasNone ? (
-              <SelectItem value={NONE_ASSIGNEE}>Без исполнителя</SelectItem>
-            ) : null}
-            {assigneeOptions.named.map((item) => (
-              <SelectItem key={item.id} value={item.id}>
-                {item.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              size="sm"
+              className={filterControlClass}
+              aria-label="Фильтр: Исполнитель"
+            >
+              <SelectValue>
+                <FilterValueLabel label="Исполнитель" value={assigneeDisplay} />
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_OPTION}>Все</SelectItem>
+              {assigneeOptions.hasNone ? (
+                <SelectItem value={NONE_ASSIGNEE}>Без исполнителя</SelectItem>
+              ) : null}
+              {assigneeOptions.named.map((item) => (
+                <SelectItem key={item.id} value={item.id}>
+                  {item.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </ClearableFilter>
 
-        <Select
-          value={statusFilter}
-          onValueChange={(next) => {
-            const value = (next ?? "active") as StatusFilter;
-            setStatusFilter(value);
-          }}
+        <ClearableFilter
+          label="Статус"
+          active={statusFilter !== "active"}
+          onClear={() => setStatusFilter("active")}
         >
-          <SelectTrigger
-            size="sm"
-            className={filterControlClass}
-            aria-label="Фильтр: Статус"
+          <Select
+            value={statusFilter}
+            onValueChange={(next) => {
+              const value = (next ?? "active") as StatusFilter;
+              setStatusFilter(value);
+            }}
           >
-            <SelectValue>
-              <FilterValueLabel label="Статус" value={statusDisplay} />
-            </SelectValue>
-          </SelectTrigger>
-          <SelectContent>
-            {STATUS_FILTER_GROUPS.map((group) => (
-              <SelectGroup key={group.label}>
-                <SelectLabel>{group.label}</SelectLabel>
-                {group.values.map((value) => {
-                  const item = STATUS_FILTER_OPTIONS.find(
-                    (option) => option.value === value,
-                  );
-                  if (!item) return null;
-                  return (
-                    <SelectItem key={item.value} value={item.value}>
-                      {item.label}
-                    </SelectItem>
-                  );
-                })}
-              </SelectGroup>
-            ))}
-          </SelectContent>
-        </Select>
+            <SelectTrigger
+              size="sm"
+              className={filterControlClass}
+              aria-label="Фильтр: Статус"
+            >
+              <SelectValue>
+                <FilterValueLabel label="Статус" value={statusDisplay} />
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {STATUS_FILTER_GROUPS.map((group) => (
+                <SelectGroup key={group.label}>
+                  <SelectLabel>{group.label}</SelectLabel>
+                  {group.values.map((value) => {
+                    const item = STATUS_FILTER_OPTIONS.find(
+                      (option) => option.value === value,
+                    );
+                    if (!item) return null;
+                    return (
+                      <SelectItem key={item.value} value={item.value}>
+                        {item.label}
+                      </SelectItem>
+                    );
+                  })}
+                </SelectGroup>
+              ))}
+            </SelectContent>
+          </Select>
+        </ClearableFilter>
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs">
@@ -872,9 +900,8 @@ export function TaskTableView({
                     const leadManager = info?.leadManager ?? null;
                     const entityLabel =
                       entity?.namePlural?.trim() || entity?.name || "—";
-                    const visibleDescription = deptCalcApprovalDisplayDescription(
-                      task.description,
-                    );
+                    const visibleDescription =
+                      deptCalcApprovalDisplayDescription(task.description);
                     const description = isEmptyRichText(visibleDescription)
                       ? ""
                       : richTextToPlainText(visibleDescription);

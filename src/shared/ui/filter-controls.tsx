@@ -6,7 +6,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { cn } from "@/shared/lib/cn";
 import { formatDateDisplay } from "@/shared/lib/format-date";
 
-export const filterControlClass = "h-8 w-full min-w-0 text-sm";
+export const filterControlClass =
+  "box-border h-8 max-h-8 min-h-8 w-full min-w-0 overflow-hidden py-0 text-sm leading-none";
 
 /** Keeps an input's text from running under the clear cross. */
 export const filterClearPadClass = "pr-7";
@@ -53,10 +54,11 @@ export function ClearableFilter({
 }) {
   return (
     <div
+      title={active ? label : undefined}
       className={cn(
-        "relative min-w-0",
+        "relative h-8 max-h-8 min-h-8 min-w-0",
         active &&
-          "[&>[data-slot=select-trigger]>svg:last-of-type]:hidden [&>[data-slot=select-trigger]]:pr-7",
+          "[&>[data-slot=select-trigger]>svg:last-of-type]:hidden [&>[data-slot=select-trigger]]:pr-7 [&_[data-slot=popover-trigger]>svg:last-of-type]:hidden [&_[data-slot=popover-trigger]]:pr-7 [&_[aria-label^=Убрать]]:hidden [&_[aria-label='Открыть календарь']]:hidden",
         className,
       )}
     >
@@ -66,7 +68,14 @@ export function ClearableFilter({
   );
 }
 
-/** «Подпись: значение» inside a filter trigger. */
+function isEmptyFilterDisplay(value: ReactNode) {
+  if (value == null || value === "") return true;
+  if (typeof value !== "string") return false;
+  const text = value.trim().toLowerCase();
+  return text.length === 0 || text === "все";
+}
+
+/** Filter title inside an empty control; the value once the filter is set. */
 export function FilterValueLabel({
   label,
   value,
@@ -74,10 +83,14 @@ export function FilterValueLabel({
   label: string;
   value: ReactNode;
 }) {
+  if (isEmptyFilterDisplay(value)) {
+    return (
+      <span className="min-w-0 truncate text-muted-foreground">{label}</span>
+    );
+  }
   return (
-    <span className="inline-flex min-w-0 items-center gap-1 truncate">
-      <span className="shrink-0 text-muted-foreground">{label}:</span>
-      <span className="min-w-0 truncate">{value}</span>
+    <span className="min-w-0 truncate" title={label}>
+      {value}
     </span>
   );
 }

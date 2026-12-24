@@ -8,6 +8,7 @@ import {
 } from "react";
 import { Check, ChevronDown, X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
+import { FilterClearButton } from "@/shared/ui/filter-controls";
 import { Input } from "@/shared/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import {
@@ -122,7 +123,7 @@ function ListChip({
   return (
     <span
       className={cn(
-        "inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-md px-1.5 text-xs leading-none font-medium",
+        "inline-flex h-5 max-h-5 max-w-full min-w-0 items-center gap-1 rounded-md px-1.5 text-xs leading-none font-medium",
         showColors
           ? "border border-black/5 text-foreground"
           : "bg-muted text-foreground",
@@ -467,10 +468,11 @@ function ListMultiSelect({
   disabled = false,
   showColors = false,
   variant = "default",
+  size = "default",
   emptyLabel,
   className,
   "aria-label": ariaLabel = "Список",
-}: Omit<ListSelectProps, "multiple" | "size">) {
+}: Omit<ListSelectProps, "multiple">) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const selectedIds = parseEntityListValueIds(value);
@@ -498,18 +500,12 @@ function ListMultiSelect({
     onChange(serializeEntityListValueIds(next));
   }
 
-  function remove(optionId: string) {
-    const next = selectedIds.filter((item) => item !== optionId);
-    if (!allowEmpty && next.length === 0) return;
-    onChange(serializeEntityListValueIds(next));
-  }
-
+  const canClear = allowEmpty && selectedOptions.length > 0 && !disabled;
   const chips: ReactNode = (
     <OverflowChipRow
       options={selectedOptions}
       showColors={showColors}
-      removable={!readOnly}
-      onRemove={readOnly ? undefined : remove}
+      removable={false}
       emptyLabel={resolvedEmptyLabel}
     />
   );
@@ -529,113 +525,123 @@ function ListMultiSelect({
   }
 
   return (
-    <Popover
-      open={disabled ? false : open}
-      onOpenChange={(next) => {
-        if (disabled) return;
-        setOpen(next);
-        if (!next) setQuery("");
-      }}
-    >
-      <PopoverTrigger
-        aria-label={ariaLabel}
-        disabled={disabled}
-        render={
-          <Button
-            type="button"
-            variant="outline"
-            disabled={disabled}
-            className={cn(
-              "relative w-full items-center justify-between gap-2 overflow-hidden font-normal",
-              plain
-                ? "h-auto min-h-7 rounded-md border-0 bg-transparent px-1 py-0.5 shadow-none hover:bg-muted/45 aria-expanded:bg-muted/45"
-                : "h-9 border-input bg-transparent px-2.5 py-0 shadow-xs hover:bg-transparent aria-expanded:bg-transparent",
-              selectedOptions.length === 0 && "text-muted-foreground",
-              className,
-            )}
-          />
-        }
+    <div className="relative min-w-0">
+      <Popover
+        open={disabled ? false : open}
+        onOpenChange={(next) => {
+          if (disabled) return;
+          setOpen(next);
+          if (!next) setQuery("");
+        }}
       >
-        {chips}
-        <ChevronDown
-          className={cn(
-            "shrink-0 text-muted-foreground",
-            plain ? "size-3.5 opacity-60" : "size-4",
+        <PopoverTrigger
+          aria-label={ariaLabel}
+          disabled={disabled}
+          render={
+            <Button
+              type="button"
+              variant="outline"
+              disabled={disabled}
+              className={cn(
+                "relative w-full items-center justify-between gap-2 overflow-hidden font-normal",
+                plain
+                  ? "h-auto min-h-7 rounded-md border-0 bg-transparent px-1 py-0.5 shadow-none hover:bg-muted/45 aria-expanded:bg-muted/45"
+                  : size === "sm"
+                    ? "h-8 max-h-8 min-h-8 border-input bg-transparent px-2.5 py-0 shadow-xs hover:bg-transparent aria-expanded:bg-transparent"
+                    : "h-9 border-input bg-transparent px-2.5 py-0 shadow-xs hover:bg-transparent aria-expanded:bg-transparent",
+                selectedOptions.length === 0 && "text-muted-foreground",
+                canClear && "pr-7",
+                className,
+              )}
+            />
+          }
+        >
+          {chips}
+          {canClear ? null : (
+            <ChevronDown
+              className={cn(
+                "shrink-0 text-muted-foreground",
+                plain ? "size-3.5 opacity-60" : "size-4",
+              )}
+            />
           )}
-        />
-      </PopoverTrigger>
+        </PopoverTrigger>
 
-      <PopoverContent
-        align="start"
-        className="w-max min-w-[max(var(--anchor-width),16rem)] max-w-[min(32rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0"
-        sideOffset={6}
-      >
-        <div className="border-b border-border/70 p-2">
-          <Input
-            value={query}
-            placeholder="Поиск…"
-            className="h-8"
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </div>
-        <div className="max-h-56 overflow-y-auto p-1">
-          {filteredOptions.length === 0 ? (
-            <p className="px-2.5 py-3 text-center text-sm text-muted-foreground">
-              {options.length === 0 ? "Нет вариантов" : "Ничего не найдено"}
-            </p>
-          ) : (
-            filteredOptions.map((option) => {
-              const checked = selectedIds.includes(option.id);
-              return (
-                <button
-                  key={option.id}
-                  type="button"
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
-                    checked
-                      ? "bg-primary/8 text-foreground"
-                      : "text-foreground hover:bg-muted/60",
-                  )}
-                  onClick={() => toggle(option.id)}
-                >
-                  <span
-                    className={cn(
-                      "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
-                      checked
-                        ? "border-primary bg-primary text-primary-foreground"
-                        : "border-border bg-background",
-                    )}
-                    aria-hidden
-                  >
-                    {checked ? <Check className="size-3" /> : null}
-                  </span>
-                  <ListOptionItemContent
-                    option={option}
-                    showColors={showColors}
-                  />
-                </button>
-              );
-            })
-          )}
-        </div>
-        {selectedIds.length > 0 ? (
-          <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-2">
-            <span className="text-xs text-muted-foreground">
-              Выбрано: {selectedIds.length}
-            </span>
-            {allowEmpty ? (
-              <button
-                type="button"
-                className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
-                onClick={() => onChange("")}
-              >
-                Очистить
-              </button>
-            ) : null}
+        <PopoverContent
+          align="start"
+          className="w-max min-w-[max(var(--anchor-width),16rem)] max-w-[min(32rem,calc(100vw-2rem))] gap-0 overflow-hidden p-0"
+          sideOffset={6}
+        >
+          <div className="border-b border-border/70 p-2">
+            <Input
+              value={query}
+              placeholder="Поиск…"
+              className="h-8"
+              onChange={(event) => setQuery(event.target.value)}
+            />
           </div>
-        ) : null}
-      </PopoverContent>
-    </Popover>
+          <div className="max-h-56 overflow-y-auto p-1">
+            {filteredOptions.length === 0 ? (
+              <p className="px-2.5 py-3 text-center text-sm text-muted-foreground">
+                {options.length === 0 ? "Нет вариантов" : "Ничего не найдено"}
+              </p>
+            ) : (
+              filteredOptions.map((option) => {
+                const checked = selectedIds.includes(option.id);
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    className={cn(
+                      "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
+                      checked
+                        ? "bg-primary/8 text-foreground"
+                        : "text-foreground hover:bg-muted/60",
+                    )}
+                    onClick={() => toggle(option.id)}
+                  >
+                    <span
+                      className={cn(
+                        "flex size-4 shrink-0 items-center justify-center rounded border transition-colors",
+                        checked
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "border-border bg-background",
+                      )}
+                      aria-hidden
+                    >
+                      {checked ? <Check className="size-3" /> : null}
+                    </span>
+                    <ListOptionItemContent
+                      option={option}
+                      showColors={showColors}
+                    />
+                  </button>
+                );
+              })
+            )}
+          </div>
+          {selectedIds.length > 0 ? (
+            <div className="flex items-center justify-between border-t border-border/70 px-2.5 py-2">
+              <span className="text-xs text-muted-foreground">
+                Выбрано: {selectedIds.length}
+              </span>
+              {allowEmpty ? (
+                <button
+                  type="button"
+                  className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
+                  onClick={() => onChange("")}
+                >
+                  Очистить
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+        </PopoverContent>
+      </Popover>
+      {canClear ? (
+        <FilterClearButton label={ariaLabel} onClear={() => onChange("")} />
+      ) : null}
+    </div>
   );
 }
 
@@ -667,6 +673,7 @@ export function ListSelect({
         disabled={disabled}
         showColors={showColors}
         variant={variant}
+        size={size}
         emptyLabel={emptyLabel}
         className={className}
         aria-label={ariaLabel}
@@ -707,6 +714,9 @@ export function ListSelect({
     );
   }
 
+  const canClear =
+    allowEmpty && Boolean(selected || isOther) && !disabled && !plain;
+
   return (
     <div
       className={cn(
@@ -717,81 +727,93 @@ export function ListSelect({
         triggerContent ? "w-full min-w-0 flex-1" : "w-full min-w-0",
       )}
     >
-      <Select
-        value={selectValue}
-        disabled={disabled}
-        onValueChange={(next) => {
-          if (next == null || next === EMPTY_OPTION) {
-            onChange("");
-            return;
-          }
-          if (next === ENTITY_LIST_OTHER_OPTION_ID) {
-            onChange(serializeEntityListOtherValue(""));
-            return;
-          }
-          onChange(String(next));
-        }}
-      >
-        <SelectTrigger
-          size={size}
+      <div className="relative min-w-0">
+        <Select
+          value={selectValue}
           disabled={disabled}
-          aria-label={ariaLabel}
-          className={cn(
-            "min-w-0 font-medium shadow-none",
-            plain
-              ? cn(
-                  "h-5 min-h-5 max-w-full justify-start gap-1 rounded-md border-0 bg-transparent px-0 py-0 text-sm data-[size=default]:h-5 data-[size=sm]:h-5 hover:bg-muted/45 data-popup-open:bg-muted/45 [&_svg:not([class*='size-'])]:size-3.5 [&_svg]:opacity-55",
-                  triggerContent ? "w-full" : "w-fit max-w-full",
-                )
-              : "h-auto w-full justify-between gap-1.5 rounded-full border-border/60 bg-background px-2.5",
-            !plain && (size === "sm" ? "h-7 text-xs" : "h-8 text-sm"),
-            className,
-          )}
+          onValueChange={(next) => {
+            if (next == null || next === EMPTY_OPTION) {
+              onChange("");
+              return;
+            }
+            if (next === ENTITY_LIST_OTHER_OPTION_ID) {
+              onChange(serializeEntityListOtherValue(""));
+              return;
+            }
+            onChange(String(next));
+          }}
         >
-          <SelectValue
+          <SelectTrigger
+            size={size}
+            disabled={disabled}
+            aria-label={ariaLabel}
             className={cn(
-              "min-w-0",
-              triggerContent || !plain ? "flex-1" : "w-auto flex-none",
+              "min-w-0 font-medium shadow-none",
+              plain
+                ? cn(
+                    "h-5 min-h-5 max-w-full justify-start gap-1 rounded-md border-0 bg-transparent px-0 py-0 text-sm data-[size=default]:h-5 data-[size=sm]:h-5 hover:bg-muted/45 data-popup-open:bg-muted/45 [&_svg:not([class*='size-'])]:size-3.5 [&_svg]:opacity-55",
+                    triggerContent ? "w-full" : "w-fit max-w-full",
+                  )
+                : "h-auto w-full justify-between gap-1.5 rounded-full border-border/60 bg-background px-2.5",
+              !plain && (size === "sm" ? "h-7 text-xs" : "h-8 text-sm"),
+              canClear && "pr-7 [&>svg:last-of-type]:hidden",
+              className,
             )}
           >
-            {triggerContent ??
-              (plain && displayOption && showColors && !isOther ? (
-                <ListChip option={displayOption} showColors />
-              ) : (
+            <SelectValue
+              className={cn(
+                "min-w-0",
+                triggerContent || !plain ? "flex-1" : "w-auto flex-none",
+              )}
+            >
+              {triggerContent ??
+                (plain && displayOption && showColors && !isOther ? (
+                  <ListChip option={displayOption} showColors />
+                ) : (
+                  <ListOptionLabel
+                    option={displayOption}
+                    showColors={showColors && !isOther}
+                    emptyLabel={resolvedEmptyLabel}
+                  />
+                ))}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent
+            align="start"
+            alignItemWithTrigger={false}
+            className="w-max min-w-[max(var(--anchor-width),12rem)] max-w-[min(24rem,calc(100vw-2rem))]"
+          >
+            {allowEmpty ? (
+              <SelectItem value={EMPTY_OPTION}>
                 <ListOptionLabel
-                  option={displayOption}
-                  showColors={showColors && !isOther}
+                  option={null}
+                  showColors={showColors}
                   emptyLabel={resolvedEmptyLabel}
                 />
-              ))}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent
-          align="start"
-          alignItemWithTrigger={false}
-          className="w-max min-w-[max(var(--anchor-width),12rem)] max-w-[min(24rem,calc(100vw-2rem))]"
-        >
-          {allowEmpty ? (
-            <SelectItem value={EMPTY_OPTION}>
-              <ListOptionLabel
-                option={null}
-                showColors={showColors}
-                emptyLabel={resolvedEmptyLabel}
-              />
-            </SelectItem>
-          ) : null}
-          {options.map((option) => (
-            <SelectItem key={option.id} value={option.id}>
-              <ListOptionItemContent option={option} showColors={showColors} />
-            </SelectItem>
-          ))}
-          {otherEnabled ? (
-            <SelectItem value={ENTITY_LIST_OTHER_OPTION_ID}>
-              <ListOptionItemContent option={OTHER_OPTION} showColors={false} />
-            </SelectItem>
-          ) : null}
-        </SelectContent>
-      </Select>
+              </SelectItem>
+            ) : null}
+            {options.map((option) => (
+              <SelectItem key={option.id} value={option.id}>
+                <ListOptionItemContent
+                  option={option}
+                  showColors={showColors}
+                />
+              </SelectItem>
+            ))}
+            {otherEnabled ? (
+              <SelectItem value={ENTITY_LIST_OTHER_OPTION_ID}>
+                <ListOptionItemContent
+                  option={OTHER_OPTION}
+                  showColors={false}
+                />
+              </SelectItem>
+            ) : null}
+          </SelectContent>
+        </Select>
+        {canClear ? (
+          <FilterClearButton label={ariaLabel} onClear={() => onChange("")} />
+        ) : null}
+      </div>
 
       {isOther ? (
         <Input

@@ -362,11 +362,14 @@ export function DdsWalletSummaryTable({
       <div
         className={
           embedded
-            ? "min-h-0 flex-1 overflow-auto"
-            : "max-h-[min(20rem,40vh)] min-h-0 overflow-auto rounded-xl border border-border bg-card shadow-xs"
+            ? "flex min-h-0 flex-1 flex-col overflow-hidden"
+            : "flex h-full max-h-[min(20rem,40vh)] min-h-0 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xs"
         }
       >
-        <Table className={closingOnly ? "table-fixed" : undefined}>
+        <Table
+          containerClassName="min-h-0 flex-1 overflow-auto"
+          className={cn("h-full", closingOnly && "table-fixed")}
+        >
           {closingOnly ? (
             <colgroup>
               {showLegalColumn ? <col className="w-[38%]" /> : null}
@@ -402,8 +405,21 @@ export function DdsWalletSummaryTable({
               )}
             </TableRow>
           </TableHeader>
-          <TableBody>{bodyRows}</TableBody>
-          <TableFooter>
+          <TableBody>
+            {bodyRows}
+            <TableRow
+              aria-hidden
+              className="h-full border-0 hover:bg-transparent"
+            >
+              <TableCell
+                colSpan={
+                  showLegalColumn ? (closingOnly ? 3 : 6) : closingOnly ? 2 : 5
+                }
+                className="p-0"
+              />
+            </TableRow>
+          </TableBody>
+          <TableFooter className="sticky bottom-0 z-[1] border-t border-border bg-muted">
             <TableRow className="hover:bg-transparent">
               {showLegalColumn ? (
                 <TableCell

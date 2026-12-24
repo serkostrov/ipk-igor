@@ -555,12 +555,12 @@ export function EntityBrowseFilters({
   return (
     <div
       className={cn(
-        "grid items-center gap-2",
+        "grid items-center",
         isSidebar
-          ? "grid-cols-1"
+          ? "grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] gap-1.5"
           : compact
-            ? "grid-cols-1 sm:grid-cols-2"
-            : "grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6",
+            ? "grid-cols-1 gap-2 sm:grid-cols-2"
+            : "grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-6",
       )}
     >
       <div
@@ -579,6 +579,7 @@ export function EntityBrowseFilters({
           onChange={(event) => onSearchChange(event.target.value)}
           placeholder="Поиск"
           aria-label="Поиск по всем полям"
+          title={search ? "Поиск" : undefined}
           className={cn(
             filterSearchClass,
             "absolute inset-0 pl-8",
@@ -685,43 +686,30 @@ export function EntityBrowseFilters({
             entities,
           );
           const active = optionIds.length > 0;
-          const summary =
-            optionIds.length === 0
-              ? "все"
-              : optionIds.length === 1
-                ? (listOptions.find((item) => item.id === optionIds[0])?.name ??
-                  "1")
-                : `${optionIds.length}`;
           return (
-            <ClearableFilter
+            <div
               key={field.id}
-              label={label}
-              active={active}
-              onClear={() => setFilter(field.id, null)}
+              title={active ? label : undefined}
+              className="relative h-8 min-w-0"
             >
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {label}:
-                </span>
-                <ListSelect
-                  multiple
-                  options={listOptions}
-                  value={serializeEntityListValueIds(optionIds)}
-                  showColors={listPresentation.listUseColors}
-                  emptyLabel={summary === "все" ? "все" : "Выберите"}
-                  aria-label={`Фильтр: ${label}`}
-                  size="sm"
-                  className={cn(filterControlClass, "min-w-0 flex-1")}
-                  onChange={(next) => {
-                    const ids = parseEntityListValueIds(next);
-                    setFilter(
-                      field.id,
-                      ids.length > 0 ? { kind: "list", optionIds: ids } : null,
-                    );
-                  }}
-                />
-              </div>
-            </ClearableFilter>
+              <ListSelect
+                multiple
+                options={listOptions}
+                value={serializeEntityListValueIds(optionIds)}
+                showColors={listPresentation.listUseColors}
+                emptyLabel={label}
+                aria-label={`Фильтр: ${label}`}
+                size="sm"
+                className={filterControlClass}
+                onChange={(next) => {
+                  const ids = parseEntityListValueIds(next);
+                  setFilter(
+                    field.id,
+                    ids.length > 0 ? { kind: "list", optionIds: ids } : null,
+                  );
+                }}
+              />
+            </div>
           );
         }
 
@@ -749,43 +737,28 @@ export function EntityBrowseFilters({
               optionIds,
             );
             const active = optionIds.length > 0;
-            const summary =
-              optionIds.length === 0
-                ? "все"
-                : optionIds.length === 1
-                  ? (recordOptions.find((item) => item.id === optionIds[0])
-                      ?.label ?? "1")
-                  : `${optionIds.length}`;
             return (
-              <ClearableFilter
+              <div
                 key={field.id}
-                label={label}
-                active={active}
-                onClear={() => setFilter(field.id, null)}
+                title={active ? label : undefined}
+                className="relative h-8 min-w-0"
               >
-                <div className="flex min-w-0 items-center gap-1.5">
-                  <span className="shrink-0 text-xs text-muted-foreground">
-                    {label}:
-                  </span>
-                  <RelationSelect
-                    multiple
-                    options={recordOptions}
-                    value={serializeEntityRelationIds(optionIds)}
-                    placeholder={summary === "все" ? "все" : "Выберите"}
-                    aria-label={`Фильтр: ${label}`}
-                    className={cn(filterControlClass, "min-w-0 flex-1")}
-                    onChange={(next) => {
-                      const ids = parseEntityRelationIds(next);
-                      setFilter(
-                        field.id,
-                        ids.length > 0
-                          ? { kind: "list", optionIds: ids }
-                          : null,
-                      );
-                    }}
-                  />
-                </div>
-              </ClearableFilter>
+                <RelationSelect
+                  multiple
+                  options={recordOptions}
+                  value={serializeEntityRelationIds(optionIds)}
+                  placeholder={label}
+                  aria-label={`Фильтр: ${label}`}
+                  className={filterControlClass}
+                  onChange={(next) => {
+                    const ids = parseEntityRelationIds(next);
+                    setFilter(
+                      field.id,
+                      ids.length > 0 ? { kind: "list", optionIds: ids } : null,
+                    );
+                  }}
+                />
+              </div>
             );
           }
         }
@@ -795,10 +768,7 @@ export function EntityBrowseFilters({
           const from = current?.kind === "datetime" ? current.from : "";
           const to = current?.kind === "datetime" ? current.to : "";
           return (
-            <div
-              key={field.id}
-              className={cn("min-w-0", isSidebar && "col-span-full")}
-            >
+            <div key={field.id} className="h-8 min-w-0">
               <DateRangeFilterControl
                 id={fieldId}
                 label={label}
@@ -821,10 +791,7 @@ export function EntityBrowseFilters({
           const from = current?.kind === "period" ? current.from : "";
           const to = current?.kind === "period" ? current.to : "";
           return (
-            <div
-              key={field.id}
-              className={cn("min-w-0", isSidebar && "col-span-full")}
-            >
+            <div key={field.id} className="h-8 min-w-0">
               <DateRangeFilterControl
                 id={fieldId}
                 label={label}
@@ -862,16 +829,14 @@ export function EntityBrowseFilters({
               onClear={() => setFilter(field.id, null)}
               className={isSidebar ? "col-span-full" : "col-span-2"}
             >
-              <div className="flex min-w-0 items-center gap-1.5">
-                <span className="shrink-0 text-xs text-muted-foreground">
-                  {label}:
-                </span>
+              <div className="flex h-8 min-w-0 items-center gap-1.5">
                 <Input
                   id={`${fieldId}-from`}
                   type="text"
                   inputMode="decimal"
                   value={from}
-                  placeholder="От"
+                  placeholder={`${label} от`}
+                  title={from ? `${label} от` : undefined}
                   aria-label={`${label}: от`}
                   className={cn(filterControlClass, "flex-1")}
                   onChange={(event) => {
@@ -893,7 +858,8 @@ export function EntityBrowseFilters({
                   type="text"
                   inputMode="decimal"
                   value={to}
-                  placeholder="До"
+                  placeholder={`${label} до`}
+                  title={to ? `${label} до` : undefined}
                   aria-label={`${label}: до`}
                   className={cn(
                     filterControlClass,
@@ -926,6 +892,7 @@ export function EntityBrowseFilters({
               id={fieldId}
               value={query}
               placeholder={label}
+              title={query ? label : undefined}
               aria-label={`Фильтр: ${label}`}
               className={cn(filterControlClass, query && filterClearPadClass)}
               onChange={(event) => {

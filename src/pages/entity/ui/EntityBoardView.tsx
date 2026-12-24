@@ -517,7 +517,10 @@ function BoardPanel({
   }
 
   return (
-    <PanelChrome title={panel.title ?? "Фильтры"} className="h-full">
+    <PanelChrome
+      title={panel.title ?? "Фильтры"}
+      className="h-full gap-2 p-2.5"
+    >
       <FiltersPanelView
         entity={entity}
         panel={panel}
@@ -758,7 +761,7 @@ export function EntityBoardView({
           "grid min-w-0 gap-3",
           opts.fill
             ? "min-h-0 flex-1"
-            : "shrink-0 items-stretch max-xl:grid-cols-1 xl:[grid-template-columns:var(--board-template)]",
+            : "h-full shrink-0 items-stretch max-xl:grid-cols-1 xl:[grid-template-columns:var(--board-template)]",
         )}
         style={
           opts.fill
@@ -813,7 +816,7 @@ export function EntityBoardView({
               className={
                 opts.fill
                   ? "flex min-h-0 min-w-0 flex-col"
-                  : "flex min-w-0 flex-col"
+                  : "flex h-full min-w-0 flex-col"
               }
             >
               {panelNode}
@@ -871,9 +874,9 @@ export function EntityBoardView({
               return (
                 <div
                   key={row.id}
-                  className="grid min-w-0 shrink-0 items-stretch gap-3 max-xl:grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(min(100%,22rem),1fr)]"
+                  className="grid min-w-0 shrink-0 items-stretch gap-3 max-xl:grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(min(100%,24rem),1fr)]"
                 >
-                  <div className="min-w-0">{lead}</div>
+                  <div className="flex h-full min-w-0 flex-col">{lead}</div>
                   {rowNode}
                 </div>
               );
