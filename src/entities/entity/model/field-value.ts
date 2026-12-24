@@ -1632,7 +1632,12 @@ export function getRecordFieldIds(
 ): string[] {
   if (field.type === "list") {
     if (isEntityComputedListField(field)) {
-      const optionId = getEntityComputedListOptionId(ctx, entity, record, field);
+      const optionId = getEntityComputedListOptionId(
+        ctx,
+        entity,
+        record,
+        field,
+      );
       return optionId ? [optionId] : [];
     }
     return parseEntityListValueIds(record.values[field.id]);
@@ -2553,6 +2558,7 @@ export function formatRecordFieldValue(
       if (typeof formulaValue === "string") {
         const date = extractIsoDate(formulaValue);
         if (date) return formatDateDisplay(date);
+        if (formulaValue.trim()) return formulaValue.trim();
       }
       const resolved = resolveFormulaNumber(ctx, entity, record, field);
       if (resolved != null) {
@@ -4156,22 +4162,69 @@ export function getEntityRecordCopyValues(
   return values;
 }
 
+function formulaOperandKey(name: string) {
+  return name.trim().toLocaleLowerCase("ru");
+}
+
+/** Unique editor labels: duplicate captions get the group, then an index. */
+function disambiguateFormulaOperandNames(
+  items: ReadonlyArray<{ id: string; name: string; group: string }>,
+): Array<{ id: string; name: string }> {
+  const baseCounts = new Map<string, number>();
+  for (const item of items) {
+    const key = formulaOperandKey(item.name);
+    baseCounts.set(key, (baseCounts.get(key) ?? 0) + 1);
+  }
+
+  const labeled = items.map((item) => {
+    if ((baseCounts.get(formulaOperandKey(item.name)) ?? 0) <= 1) {
+      return { id: item.id, name: item.name };
+    }
+    const group = item.group.trim();
+    return {
+      id: item.id,
+      name: group ? `${item.name} · ${group}` : `${item.name} · без группы`,
+    };
+  });
+
+  const labeledCounts = new Map<string, number>();
+  for (const item of labeled) {
+    const key = formulaOperandKey(item.name);
+    labeledCounts.set(key, (labeledCounts.get(key) ?? 0) + 1);
+  }
+
+  const seen = new Map<string, number>();
+  return labeled.map((item) => {
+    const key = formulaOperandKey(item.name);
+    if ((labeledCounts.get(key) ?? 0) <= 1) return item;
+    const index = (seen.get(key) ?? 0) + 1;
+    seen.set(key, index);
+    return { id: item.id, name: `${item.name} (${index})` };
+  });
+}
+
 /** Fields a formula of `fieldId` may reference, with editor names. */
 export function getEntityFormulaOperands(
   entity: Pick<Entity, "fields">,
   fieldId: string | null,
 ): Array<{ id: string; name: string }> {
-  return entity.fields
-    .filter(
-      (field) =>
-        field.id !== fieldId &&
-        field.type !== "file" &&
-        field.type !== "dependencies" &&
-        field.type !== "relationGroups" &&
-        field.type !== "period" &&
-        field.type !== "daysCount",
-    )
-    .map((field) => ({ id: field.id, name: getEntityFieldDisplayName(field) }));
+  return disambiguateFormulaOperandNames(
+    entity.fields
+      .filter(
+        (field) =>
+          field.id !== fieldId &&
+          field.type !== "file" &&
+          field.type !== "dependencies" &&
+          field.type !== "relationGroups" &&
+          field.type !== "period" &&
+          field.type !== "daysCount",
+      )
+      .map((field) => ({
+        id: field.id,
+        name: getEntityFieldDisplayName(field),
+        group: field.group ?? "",
+      })),
+  );
 }
 
 /** Relation fields of any entity that point to `entityId` (rollup sources). */

@@ -509,6 +509,14 @@ export {
   recordMatchesLegalEntityScope,
 } from "./model/legal-entities";
 export {
+  brandLogo,
+  legalEntityBrandFromName,
+  resolveUserLegalEntityBrand,
+  type BrandLogo,
+  type LegalEntityBrand,
+} from "./model/legal-entity-brand";
+export { useCurrentUserBrandLogo } from "./hooks/use-current-user-brand-logo";
+export {
   collectAuthUserIdsForBranches,
   collectUserBranchIds,
   findBranchesEntity,
@@ -564,6 +572,7 @@ export {
   entityTabRecordsPatch,
   isOwnTabRecordsOnlyPatch,
 } from "./model/tab-records-mutation";
+export { tabContentEditTabIds } from "./model/tab-content-mutation";
 export { persistEntityTabRecordEntries } from "./lib/persist-tab-records";
 export {
   findParentVisibilityLinks,
@@ -677,6 +686,7 @@ export {
   findEntityManagerUserField,
   flattenEntityTableBelongingTreeRows,
   flattenEntityTableHierarchyRows,
+  orderEntityTableHierarchyRowsByRecordIds,
   flattenEntityTableNestedRows,
   getEntityTableNestedEntityOptions,
   getEntityTableNestedTargets,
@@ -731,6 +741,7 @@ export {
 export {
   collectBrowseFilterPrerequisiteRecordIds,
   collectDistinctBrowseFilterValueIds,
+  entityBrowseFacetFieldIds,
   resolveBrowseFilterRelationTargetEntity,
   retainBrowseFilterOptionIds,
 } from "./model/browse-filter-options";

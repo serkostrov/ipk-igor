@@ -123,6 +123,7 @@ import {
   excludePaymentRegistryPaidStatusOptions,
 } from "@/features/hardcode";
 import { maybeHealTkpStageDepartmentRoots } from "@/features/hardcode/tkp-gip/heal-tkp-stage-roots";
+import { automationTaskStatusLabel } from "../lib/task-status-label";
 import { TaskCreateRecordAsk } from "./TaskCreateRecordAsk";
 import { TaskDeptCalculationsReviewPanel } from "./TaskDeptCalculationsReviewPanel";
 import { TaskRelatedAskFields } from "./TaskRelatedAskFields";
@@ -1217,6 +1218,9 @@ function TaskWorkspaceBody({
           <h2 className="min-w-0 text-lg font-semibold tracking-tight text-balance">
             {task.name}
           </h2>
+          <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {automationTaskStatusLabel(task)}
+          </span>
           {task.isBlocking ? (
             <span className="shrink-0 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
               Блокирует переход

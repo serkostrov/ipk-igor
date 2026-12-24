@@ -16,6 +16,7 @@ import {
   updateEntityRecord,
   isOwnTabRecordsOnlyPatch,
   isViewerProjectTaskSetter,
+  tabContentEditTabIds,
   viewerMayEditProjectTaskRecord,
   type EntityRecord,
 } from "@/entities/entity";
@@ -36,6 +37,7 @@ import {
 import {
   canEntity,
   canField,
+  canTab,
   canSettingsTab,
   isAdminRole,
 } from "../model/permissions";
@@ -150,11 +152,22 @@ function installRecordMutationGuard() {
     if (recordStatus === "forbidden" || recordStatus === "not_found") {
       return false;
     }
-    if (recordPermissions) {
-      if (action === "update" && !recordPermissions.canUpdate) return false;
-      if (action === "delete" && !recordPermissions.canDelete) return false;
-    }
     if (action === "update" && context?.patch) {
+      const contentTabIds = tabContentEditTabIds(
+        entity,
+        record,
+        context.patch,
+      );
+      // Checklist and files follow the role's tab edit, not «Постановщик».
+      // Visibility is already checked above; card fields stay setter-only.
+      if (
+        contentTabIds &&
+        contentTabIds.every((tabId) =>
+          canTab(currentRole, entityId, tabId, "edit"),
+        )
+      ) {
+        return true;
+      }
       for (const [fieldId, nextValue] of Object.entries(context.patch)) {
         if (fieldId.startsWith("__")) continue;
         if (!entity.fields.some((field) => field.id === fieldId)) continue;
@@ -169,6 +182,10 @@ function installRecordMutationGuard() {
       ) {
         return true;
       }
+    }
+    if (recordPermissions) {
+      if (action === "update" && !recordPermissions.canUpdate) return false;
+      if (action === "delete" && !recordPermissions.canDelete) return false;
     }
     if (action === "update" || action === "delete") {
       return viewerMayEditProjectTaskRecord(entity, record, {

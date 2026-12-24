@@ -22,6 +22,9 @@ const MIGRATIONS = [
   "20261223167000_tkp_recalc_manual_tasks.sql",
   "20261223168000_tkp_recalc_commit_followup.sql",
   "20261223169000_tkp_recalc_manager_names.sql",
+  "20261224150000_tkp_recalc_tz_gaps.sql",
+  "20261224151000_tkp_recalc_tz_followup.sql",
+  "20261224152000_tkp_recalc_history_totals.sql",
 ] as const;
 
 const db = await newPgLite();
@@ -335,6 +338,52 @@ const calcBStill = await scalar<string>(
 );
 assert(calcBStill === "tkp-1", "excluded department calc remains on version 1");
 
+const calcBZero = await scalar<number>(
+  `select count(*)::int from public.entity_records
+   where entity_id = 'entity-calc'
+     and field_values ->> 'calc-parent' = '${review2}'
+     and field_values ->> 'calc-dept' = 'dept-b'`,
+);
+assert(calcBZero === 1, "excluded department gets a zeroed version 2 row");
+
+const excludedTask = await scalar<number>(
+  `select count(*)::int from public.automation_tasks t
+   join public.entity_records r on r.id = t.record_id
+   where r.field_values ->> 'calc-parent' = '${review2}'
+     and r.field_values ->> 'calc-dept' = 'dept-b'
+     and t.status in ('pending', 'returned')`,
+);
+assert(excludedTask === 0, "excluded department gets no version 2 task");
+
+await expectReject(
+  `update public.entity_records
+   set field_values = field_values || '{"tkp-name":"правка"}'
+   where id = 'tkp-1'`,
+  "Зафиксированную версию",
+);
+
+const history = await scalar<Record<string, unknown>>(
+  `select public.tkp_recalc_history('lead-main') as result`,
+);
+assert(
+  Array.isArray(history.versions) && history.versions.length >= 2,
+  "history returns versions",
+);
+const firstVersion = history.versions[0] as Record<string, unknown>;
+assert(
+  firstVersion.totals && typeof firstVersion.totals === "object",
+  "history includes version totals",
+);
+assert(Array.isArray(firstVersion.events), "history includes events");
+
+const reviewContext = await scalar<Record<string, unknown>>(
+  `select public.tkp_recalc_task_context('${review2}') as result`,
+);
+assert(
+  reviewContext.previousCalcId == null,
+  "review task does not pick another department previous calc",
+);
+
 const calcC = await scalar<number>(
   `select count(*)::int from public.entity_records
    where entity_id = 'entity-calc'
@@ -363,6 +412,20 @@ const taskC = await scalar<number>(
      and r.field_values ->> 'calc-dept' = 'dept-c'`,
 );
 assert(taskC >= 1, "added department gets a version 2 task");
+
+const taskCName = await scalar<string>(
+  `select t.name from public.automation_tasks t
+   join public.entity_records r on r.id = t.record_id
+   where r.field_values ->> 'calc-parent' = '${review2}'
+     and r.field_values ->> 'calc-dept' = 'dept-c'
+     and t.status in ('pending', 'returned', 'completed')
+   order by t.created_at
+   limit 1`,
+);
+assert(
+  taskCName === "Сформировать трудозатраты для расчета ТКП — версия 2",
+  "department task uses the TZ name",
+);
 
 await db.exec(
   `select public.tkp_recalc_start('lead-main', 'повторный пересчет', '')`,

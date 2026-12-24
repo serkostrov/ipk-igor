@@ -149,6 +149,7 @@ import {
   RelatedLeadsTab,
   TkpRecalcFrozenBanner,
   TkpRecalcHistoryTab,
+  TkpRecalcProtocolChanges,
   StagePaymentsHardcodeSlot,
   TkpReviewHardcodeSlot,
   useEnsureLeadTkpDepartments,
@@ -1471,7 +1472,7 @@ function EntityRecordContent({
     !isDeptCalculationsEntity(entity) &&
     mayEditAsSetter &&
     (hasEditableFields || allowAccountPasswordReset) &&
-    (!recordFrozen || isAdminRole(role));
+    !recordFrozen;
   const canDeleteByRole = useCanEntity(entity.id, "delete");
   /** «Задачи»: the author deletes own task / subtask without the role's right. */
   const isTaskAuthor =
@@ -1479,7 +1480,8 @@ function EntityRecordContent({
       authUserId,
       currentUserRecordId,
     }) === true;
-  const canDelete = isTaskAuthor || (canDeleteByRole && mayEditAsSetter);
+  const canDelete =
+    !recordFrozen && (isTaskAuthor || (canDeleteByRole && mayEditAsSetter));
   const canCreate = useCanEntity(entity.id, "create");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -1791,7 +1793,11 @@ function EntityRecordContent({
         iconActions={<CreateRecordChatButton entity={entity} record={record} />}
         onEdit={canEditRecord ? () => setEditOpen(true) : undefined}
         onDelete={canDelete ? () => setDeleteOpen(true) : undefined}
-        onDuplicate={isUsersEntity || !canCreate ? undefined : handleDuplicate}
+        onDuplicate={
+          isUsersEntity || !canCreate || recordFrozen
+            ? undefined
+            : handleDuplicate
+        }
         editLabel="Редактировать запись"
         deleteLabel="Удалить запись"
       />
@@ -1802,6 +1808,11 @@ function EntityRecordContent({
         onOpenRelation={onOpenRelation}
       />
       <TkpRecalcFrozenBanner entity={entity} record={record} />
+      <TkpRecalcProtocolChanges
+        entity={entity}
+        record={record}
+        entities={entities}
+      />
 
       {isUsersEntity ? (
         <div className="mt-5 shrink-0">
@@ -1911,7 +1922,7 @@ function EntityRecordContent({
                     <TkpReviewHardcodeSlot
                       entity={entity}
                       record={record}
-                      readOnly={!canUpdate}
+                      readOnly={!canUpdate || recordFrozen}
                       sections={["commercial"]}
                       forceShowCommercialPricing
                     />
@@ -2055,6 +2066,7 @@ function EntityRecordContent({
                         parentRecordId={record.id}
                         entities={entities}
                         onOpenRelation={onOpenRelation}
+                        readOnly={recordFrozen}
                       />
                     ) : (
                       <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
@@ -2084,7 +2096,10 @@ function EntityRecordContent({
                       entity={entity}
                       record={record}
                       tab={tab}
-                      readOnly={!canTab(role, entity.id, tab.id, "edit")}
+                      readOnly={
+                        recordFrozen ||
+                        !canTab(role, entity.id, tab.id, "edit")
+                      }
                     />
                   </TabsContent>
                 );
@@ -2097,7 +2112,10 @@ function EntityRecordContent({
                       entity={entity}
                       record={record}
                       tab={tab}
-                      readOnly={!canTab(role, entity.id, tab.id, "edit")}
+                      readOnly={
+                        recordFrozen ||
+                        !canTab(role, entity.id, tab.id, "edit")
+                      }
                     />
                   </TabsContent>
                 );
@@ -2177,6 +2195,7 @@ function EntityRecordContent({
                             entities={entities}
                             onOpenRelation={onOpenRelation}
                             readOnly={
+                              recordFrozen ||
                               !canEditRecord ||
                               !canTab(role, entity.id, panel.id, "edit")
                             }

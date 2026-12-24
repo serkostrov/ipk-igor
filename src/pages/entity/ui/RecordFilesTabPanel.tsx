@@ -226,8 +226,7 @@ export function RecordFilesTabPanel({
     if (tab.defaultFolders.length === 0) return;
     seededRef.current = true;
     const seeded = buildEntityTabDefaultFileEntries(tab.defaultFolders);
-    updateEntityRecord(entity.id, record.id, {
-      ...record.values,
+    void updateEntityRecord(entity.id, record.id, {
       [valueKey]: serializeEntityTabFileEntries(seeded),
     });
   }, [entity.id, record.id, record.values, tab.defaultFolders, valueKey]);
@@ -329,9 +328,8 @@ export function RecordFilesTabPanel({
     [entries],
   );
 
-  function persist(next: EntityTabFileEntry[]) {
-    updateEntityRecord(entity.id, record.id, {
-      ...record.values,
+  async function persist(next: EntityTabFileEntry[]) {
+    await updateEntityRecord(entity.id, record.id, {
       [valueKey]: serializeEntityTabFileEntries(next),
     });
   }
@@ -365,10 +363,16 @@ export function RecordFilesTabPanel({
       createdAt: new Date().toISOString(),
       color: resolveFolderColor(folderColor),
     };
-    persist([...allEntries, entry]);
-    setFolderName("");
-    setFolderColor(DEFAULT_ENTITY_FOLDER_COLOR);
-    setFolderDialogOpen(false);
+    try {
+      await persist([...allEntries, entry]);
+      setFolderName("");
+      setFolderColor(DEFAULT_ENTITY_FOLDER_COLOR);
+      setFolderDialogOpen(false);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось создать папку",
+      );
+    }
   }
 
   async function handleUpload(files: FileList | null) {
@@ -421,12 +425,12 @@ export function RecordFilesTabPanel({
       }
 
       if (boundAny) {
-        updateEntityRecord(entity.id, record.id, {
+        await updateEntityRecord(entity.id, record.id, {
           ...clearTkpPriceBindKeys(record.values),
           [valueKey]: serializeEntityTabFileEntries(next),
         });
       } else {
-        persist(next);
+        await persist(next);
       }
     } catch (err) {
       setError(
@@ -484,6 +488,9 @@ export function RecordFilesTabPanel({
         }
       }
 
+      const nextEntries = allEntries.filter((entry) => !removeIds.has(entry.id));
+      await persist(nextEntries);
+
       const removed = allEntries.filter((entry) => removeIds.has(entry.id));
       for (const entry of removed) {
         if (entry.kind === "file" && entry.storagePath) {
@@ -491,7 +498,6 @@ export function RecordFilesTabPanel({
         }
       }
 
-      persist(allEntries.filter((entry) => !removeIds.has(entry.id)));
       setSelectedIds((current) => current.filter((id) => !removeIds.has(id)));
 
       if (resolvedFolderId && removeIds.has(resolvedFolderId)) {
@@ -504,7 +510,7 @@ export function RecordFilesTabPanel({
     }
   }
 
-  function handleRenameSubmit() {
+  async function handleRenameSubmit() {
     if (!renameState) return;
     const nextName = renameState.name.trim();
     if (!nextName) return;
@@ -520,21 +526,27 @@ export function RecordFilesTabPanel({
       return;
     }
 
-    persist(
-      allEntries.map((entry) => {
-        if (entry.id !== renameState.entry.id) return entry;
-        if (entry.kind === "folder") {
-          return {
-            ...entry,
-            name: nextName,
-            color: resolveFolderColor(renameState.color),
-          };
-        }
-        return { ...entry, name: nextName };
-      }),
-    );
-    setRenameState(null);
-    setError(null);
+    try {
+      await persist(
+        allEntries.map((entry) => {
+          if (entry.id !== renameState.entry.id) return entry;
+          if (entry.kind === "folder") {
+            return {
+              ...entry,
+              name: nextName,
+              color: resolveFolderColor(renameState.color),
+            };
+          }
+          return { ...entry, name: nextName };
+        }),
+      );
+      setRenameState(null);
+      setError(null);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Не удалось переименовать",
+      );
+    }
   }
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -1278,7 +1290,7 @@ export function RecordFilesTabPanel({
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    handleRenameSubmit();
+                    void handleRenameSubmit();
                   }
                 }}
               />
@@ -1305,7 +1317,7 @@ export function RecordFilesTabPanel({
             <Button
               type="button"
               disabled={!renameState?.name.trim()}
-              onClick={handleRenameSubmit}
+              onClick={() => void handleRenameSubmit()}
             >
               Сохранить
             </Button>

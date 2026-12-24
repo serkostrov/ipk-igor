@@ -94,7 +94,9 @@ function addMonths(
 }
 
 /**
- * Column of a registry row. Membership is the desired payment date:
+ * Column of a registry row.
+ * «Ожидает оплаты» always stays in the waiting column.
+ * Rows still on distribution follow the desired payment date:
  * overdue and dates through the 15th of the current month, the rest of the
  * current month (including the 31st), the first half of the next month,
  * and everything later or without a date.
@@ -102,7 +104,9 @@ function addMonths(
 export function paymentRegistryColumnId(
   desiredDate: string | null | undefined,
   today: string = todayIsoDate(),
+  statusName?: string | null,
 ): PaymentRegistryColumnId {
+  if (normalizeName(statusName ?? "") === "ожидает оплаты") return "waiting";
   const desired = extractIsoDate(desiredDate);
   const current = extractIsoDate(today);
   if (!desired || !current) return "waiting";
@@ -316,6 +320,40 @@ export function buildPaymentRegistryReserve(
     left.legalName.localeCompare(right.legalName, "ru"),
   );
   return { rows, total };
+}
+
+/** Current wallet remainder minus money already reserved for waiting payments. */
+export function paymentRegistryUnallocatedRemainder(
+  remainder: number,
+  reserve: number,
+): number {
+  return remainder - reserve;
+}
+
+function normalizeLegalName(value: string): string {
+  return normalizeName(value)
+    .replaceAll('"', "")
+    .replaceAll("«", "")
+    .replaceAll("»", "");
+}
+
+/** Reserve of a legal entity, matched by id and then by display name. */
+export function paymentRegistryReserveAmount(
+  reserve: PaymentRegistryReserve,
+  legalId: string,
+  legalName: string,
+): number {
+  const id = legalId.trim();
+  if (id) {
+    const byId = reserve.rows.find((row) => row.legalId === id);
+    if (byId) return byId.amount;
+  }
+  const wanted = normalizeLegalName(legalName);
+  if (!wanted) return 0;
+  return (
+    reserve.rows.find((row) => normalizeLegalName(row.legalName) === wanted)
+      ?.amount ?? 0
+  );
 }
 
 export function paymentRegistryColumnAmount(

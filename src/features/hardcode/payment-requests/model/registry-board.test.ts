@@ -7,6 +7,8 @@ import {
   excludePaymentRegistryPaidStatusOptions,
   isPaymentRegistryPaidRecord,
   paymentRegistryColumnId,
+  paymentRegistryReserveAmount,
+  paymentRegistryUnallocatedRemainder,
 } from "./registry-board";
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -63,6 +65,19 @@ assert(
   paymentRegistryColumnId("2027-02-28", "2027-02-10") === "due-current-30",
   "the last day of February stays in the current-month remainder column",
 );
+assert(
+  paymentRegistryColumnId("2026-12-10", today, "Ожидает оплаты") === "waiting",
+  "a waiting-payment row stays in the waiting column even with a due date",
+);
+assert(
+  paymentRegistryColumnId("2026-12-10", today, "На распределении") ===
+    "due-current-15",
+  "a distribution row still follows the desired payment date",
+);
+assert(
+  paymentRegistryColumnId(null, today, "На распределении") === "waiting",
+  "a distribution row without a date waits",
+);
 
 const registry = {
   id: "entity-registry",
@@ -101,6 +116,30 @@ const paidRecord = {
 assert(
   isPaymentRegistryPaidRecord(registry, paidRecord),
   "a paid registry row is recognized by status name",
+);
+
+const reserve = {
+  rows: [
+    { legalId: "legal-sapr", legalName: 'ООО "САПР"', amount: 213500 },
+    { legalId: "legal-ipk", legalName: 'ООО "Центр ИПК"', amount: 242682 },
+  ],
+  total: 456182,
+};
+assert(
+  paymentRegistryReserveAmount(reserve, "legal-sapr", "other") === 213500,
+  "reserve matches a legal entity by id",
+);
+assert(
+  paymentRegistryReserveAmount(reserve, "", "ООО «САПР»") === 213500,
+  "reserve matches a legal entity by name when the id is missing",
+);
+assert(
+  paymentRegistryUnallocatedRemainder(300120, 213500) === 86620,
+  "unallocated remainder is the wallet balance minus the reserve",
+);
+assert(
+  paymentRegistryUnallocatedRemainder(233892, 242682) === -8790,
+  "unallocated remainder can be negative when the reserve exceeds the balance",
 );
 
 console.log("registry-board: ok");

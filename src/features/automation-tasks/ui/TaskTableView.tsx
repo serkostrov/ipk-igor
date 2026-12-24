@@ -77,6 +77,7 @@ import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { cn } from "@/shared/lib/cn";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
 import { deptCalcApprovalDisplayDescription } from "@/features/hardcode";
+import { automationTaskStatusLabel } from "../lib/task-status-label";
 import {
   resolveTaskAssigneeName,
   resolveTaskLeadManagerName,
@@ -312,7 +313,8 @@ async function taskRecordTitle(
   return raw ? "Без названия" : null;
 }
 
-function StatusBadge({ status }: { status: AutomationTaskStatus }) {
+function StatusBadge({ task }: { task: AutomationTask }) {
+  const status = task.status;
   return (
     <span
       className={cn(
@@ -324,7 +326,7 @@ function StatusBadge({ status }: { status: AutomationTaskStatus }) {
         status === "cancelled" && "bg-muted text-muted-foreground",
       )}
     >
-      {STATUS_LABELS[status]}
+      {automationTaskStatusLabel(task)}
     </span>
   );
 }
@@ -592,7 +594,7 @@ export function TaskTableView({
         recordTitle,
         assignee,
         leadManager,
-        STATUS_LABELS[task.status],
+        automationTaskStatusLabel(task),
         String(task.stepOrder),
       ]
         .join(" ")
@@ -965,7 +967,7 @@ export function TaskTableView({
                           {task.stepOrder}
                         </TableCell>
                         <TableCell className="px-3 py-2.5">
-                          <StatusBadge status={task.status} />
+                          <StatusBadge task={task} />
                         </TableCell>
                         <TableCell className="px-3 py-2.5 tabular-nums text-muted-foreground">
                           {task.dueAt

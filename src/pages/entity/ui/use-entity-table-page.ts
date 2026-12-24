@@ -12,6 +12,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   DEFAULT_ENTITY_TABLE_PAGE_SIZE,
   ENTITY_TABLE_PAGE_SIZE_STORAGE_KEY,
+  entityBrowseFacetFieldIds,
   getEntityHiddenListOptionIds,
   parseEntityRecordSort,
   parseEntityTablePageSize,
@@ -31,6 +32,7 @@ import {
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import {
   entityBrowseFilterStorageKeys,
+  getEntityBrowseFilterFields,
   usePersistedEntityBrowseFilters,
   type EntityFieldFilter,
   type EntityFiltersState,
@@ -161,6 +163,13 @@ export function useEntityTablePage(args: {
         .map((field) => field.id),
     [args.entity],
   );
+  const facetFieldIds = useMemo(
+    () =>
+      args.entity
+        ? entityBrowseFacetFieldIds(getEntityBrowseFilterFields(args.entity))
+        : [],
+    [args.entity],
+  );
 
   const filtersKey = JSON.stringify(filters);
   const sortKey = sort ? `${sort.fieldId}:${sort.direction}` : "";
@@ -193,6 +202,7 @@ export function useEntityTablePage(args: {
       showHidden: showHidden || undefined,
       hiddenOptionIds:
         Object.keys(hiddenOptionIds).length > 0 ? hiddenOptionIds : undefined,
+      facets: facetFieldIds.length > 0 ? facetFieldIds : undefined,
     };
     if (!hierarchy) q.offset = (page - 1) * pageSize;
     if (args.ddsHiddenRecordIds && args.ddsHiddenRecordIds.size > 0) {
@@ -210,6 +220,7 @@ export function useEntityTablePage(args: {
     sort,
     hiddenOptionIds,
     totalFieldIds,
+    facetFieldIds,
     args.entity,
     args.ddsHiddenRecordIds,
   ]);

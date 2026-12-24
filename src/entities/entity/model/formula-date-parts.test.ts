@@ -32,12 +32,16 @@ assert(
 );
 
 const queue =
-  'IF({{d}}="";"Ожидает оплаты";IF({{d}}<=DATE(YEAR(TODAY());MONTH(TODAY());15);"Оплатить до 15 числа текущего месяца";IF({{d}}<=EOMONTH(TODAY());"Оплатить до 30 числа текущего месяца";IF({{d}}<=DATE(IF(MONTH(TODAY())=12;YEAR(TODAY())+1;YEAR(TODAY()));IF(MONTH(TODAY())=12;1;MONTH(TODAY())+1);15);"Оплатить до 15 числа следующего месяца";"Ожидает оплаты"))))';
+  'IF({{s}}="Ожидает оплаты";"Ожидает оплаты";IF({{d}}="";"Ожидает оплаты";IF({{d}}<=DATE(YEAR(TODAY());MONTH(TODAY());15);"Оплатить до 15 числа текущего месяца";IF({{d}}<=EOMONTH(TODAY());"Оплатить до 30 числа текущего месяца";IF({{d}}<=DATE(IF(MONTH(TODAY())=12;YEAR(TODAY())+1;YEAR(TODAY()));IF(MONTH(TODAY())=12;1;MONTH(TODAY())+1);15);"Оплатить до 15 числа следующего месяца";"Ожидает оплаты")))))';
 
-function queueOf(desired: string | null) {
+function queueOf(desired: string | null, status = "На распределении") {
   return evaluateFormula(
     queue,
-    (fieldId) => (fieldId === "d" ? desired : null),
+    (fieldId) => {
+      if (fieldId === "d") return desired;
+      if (fieldId === "s") return status;
+      return null;
+    },
     today,
   );
 }
@@ -56,5 +60,9 @@ assert(
 );
 assert(queueOf("2027-01-16") === "Ожидает оплаты", "later date waits");
 assert(queueOf(null) === "Ожидает оплаты", "empty date waits");
+assert(
+  queueOf("2026-12-10", "Ожидает оплаты") === "Ожидает оплаты",
+  "waiting-payment status ignores a due date",
+);
 
 console.log("formula-date-parts: ok");

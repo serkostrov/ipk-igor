@@ -5,6 +5,7 @@ export {
 export { TkpRecalcHistoryTab } from "./ui/TkpRecalcHistoryTab";
 export { TkpRecalcFrozenBanner } from "./ui/TkpRecalcFrozenBanner";
 export { TkpRecalcTaskContext } from "./ui/TkpRecalcTaskContext";
+export { TkpRecalcProtocolChanges } from "./ui/TkpRecalcProtocolChanges";
 export { TkpRecalcStartDialogHost } from "./ui/TkpRecalcStartDialogHost";
 export {
   filterTkpRecalcCurrentRecords,

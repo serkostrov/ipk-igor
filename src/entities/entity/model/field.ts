@@ -8,6 +8,7 @@ import {
   isRichTextHtml,
   richTextToPlainText,
 } from "@/shared/lib/rich-text";
+import { suggestFormulaResultType } from "./formula";
 import type { EntityFormulaResultType } from "./types";
 
 export type EntityFieldType =
@@ -227,7 +228,10 @@ export function getEntityFormulaResultType(
   field:
     | {
         type: EntityFieldType;
-        formula?: { resultType?: EntityFormulaResultType } | null;
+        formula?: {
+          resultType?: EntityFormulaResultType;
+          expression?: string;
+        } | null;
       }
     | null
     | undefined,
@@ -235,6 +239,9 @@ export function getEntityFormulaResultType(
   if (field?.type !== "formula") return "number";
   if (field.formula?.resultType === "date") return "date";
   if (field.formula?.resultType === "text") return "text";
+  if (field.formula?.resultType == null && field.formula?.expression) {
+    return suggestFormulaResultType(field.formula.expression);
+  }
   return "number";
 }
 

@@ -734,7 +734,8 @@ export function EntityBoardView({
     (row) => !isRecordsRow(row.panelIds),
   );
   const fillRows = pageLayout.rows.filter((row) => isRecordsRow(row.panelIds));
-  const hasChrome = chromeRows.length > 0 || !hasFiltersPanel;
+  const hasChrome = chromeRows.length > 0 || !hasFiltersPanel || Boolean(lead);
+  const leadBesideChrome = Boolean(lead) && aggregatePanels.length === 0;
 
   function renderRow(
     row: (typeof pageLayout.rows)[number],
@@ -863,7 +864,20 @@ export function EntityBoardView({
               />
             )}
 
-            {chromeRows.map((row) => renderRow(row, { fill: false }))}
+            {leadBesideChrome && chromeRows.length === 0 ? lead : null}
+            {chromeRows.map((row, index) => {
+              const rowNode = renderRow(row, { fill: false });
+              if (!leadBesideChrome || index > 0) return rowNode;
+              return (
+                <div
+                  key={row.id}
+                  className="grid min-w-0 shrink-0 items-stretch gap-3 max-xl:grid-cols-1 xl:grid-cols-[minmax(0,2fr)_minmax(min(100%,22rem),1fr)]"
+                >
+                  <div className="min-w-0">{lead}</div>
+                  {rowNode}
+                </div>
+              );
+            })}
           </div>
         )
       ) : null}

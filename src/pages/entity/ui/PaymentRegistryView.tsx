@@ -2,7 +2,7 @@ import { PaymentRegistryWalletBalances } from "@/features/hardcode";
 import type { Entity, EntityRecord } from "@/entities/entity";
 import { EntityBoardView } from "./EntityBoardView";
 
-/** Payment registry board: DDS remainders, page layout, and kanban columns. */
+/** Payment registry board: wallet remainders, page layout, and kanban columns. */
 export function PaymentRegistryView({
   entity,
   records,
@@ -37,7 +37,7 @@ export function PaymentRegistryView({
       onChromeCollapsedChange={onChromeCollapsedChange}
       hiddenFilterFieldIds={hiddenFilterFieldIds ?? undefined}
       hiddenOptionIds={hiddenOptionIds}
-      lead={<PaymentRegistryWalletBalances />}
+      lead={<PaymentRegistryWalletBalances entity={entity} records={records} />}
       recordsMode={recordsMode}
       onOpenRecord={onOpenRecord}
       onEditRecord={onEditRecord}

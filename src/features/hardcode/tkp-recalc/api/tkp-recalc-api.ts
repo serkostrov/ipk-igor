@@ -1,10 +1,31 @@
 import { supabase } from "@/shared/api/supabase";
 
+export type TkpRecalcTotals = {
+  hours: number;
+  labor: number;
+  cost: number;
+};
+
+export type TkpRecalcEvent = {
+  kind: string;
+  actorId: string | null;
+  actorName: string;
+  payload: Record<string, unknown>;
+  createdAt: string | null;
+};
+
 export type TkpRecalcDepartment = {
   departmentId: string;
+  departmentName: string;
   managerUserId: string | null;
+  managerName: string;
   participation: string;
   calcRecordId: string | null;
+  comment: string;
+  totals: TkpRecalcTotals;
+  taskStatus: string;
+  completedAt: string | null;
+  completedBy: string;
 };
 
 export type TkpRecalcVersion = {
@@ -17,9 +38,12 @@ export type TkpRecalcVersion = {
   reason: string;
   comment: string;
   startedBy: string | null;
+  startedByName: string;
   startedAt: string | null;
   frozenAt: string | null;
+  totals: TkpRecalcTotals;
   departments: TkpRecalcDepartment[];
+  events: TkpRecalcEvent[];
 };
 
 export type TkpRecalcHistory = {
@@ -34,6 +58,7 @@ export type TkpRecalcCompareRow = {
   newValue: string;
   changedAt: string | null;
   actorId: string | null;
+  actorName: string;
 };
 
 export type TkpRecalcPreviousDepartment = {
@@ -43,6 +68,13 @@ export type TkpRecalcPreviousDepartment = {
   managerName: string;
   participation: string;
   calcRecordId: string | null;
+};
+
+export type TkpRecalcOtherDepartment = {
+  departmentId: string;
+  departmentName: string;
+  managerUserId: string | null;
+  managerName: string;
 };
 
 export type TkpRecalcTaskContext = {
@@ -55,7 +87,12 @@ export type TkpRecalcTaskContext = {
   previousReviewId: string | null;
   previousCalcId: string | null;
   previousDepartments: TkpRecalcPreviousDepartment[];
+  otherDepartments: TkpRecalcOtherDepartment[];
   reason: string;
+  comment: string;
+  startedAt: string | null;
+  startedByName: string;
+  participation: string;
 };
 
 function asString(value: unknown): string {
@@ -68,7 +105,39 @@ function asNullable(value: unknown): string | null {
 }
 
 function asNumber(value: unknown): number {
-  return typeof value === "number" && Number.isFinite(value) ? value : 0;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value.replace(",", "."));
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+  return 0;
+}
+
+function asTotals(value: unknown): TkpRecalcTotals {
+  const row =
+    value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  return {
+    hours: asNumber(row.hours),
+    labor: asNumber(row.labor),
+    cost: asNumber(row.cost),
+  };
+}
+
+function asEvent(value: unknown): TkpRecalcEvent | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const kind = asString(row.kind).trim();
+  if (!kind) return null;
+  return {
+    kind,
+    actorId: asNullable(row.actorId),
+    actorName: asString(row.actorName),
+    payload:
+      row.payload && typeof row.payload === "object"
+        ? (row.payload as Record<string, unknown>)
+        : {},
+    createdAt: asNullable(row.createdAt),
+  };
 }
 
 function asPreviousDepartment(
@@ -95,9 +164,29 @@ function asDepartment(value: unknown): TkpRecalcDepartment | null {
   if (!departmentId) return null;
   return {
     departmentId,
+    departmentName: asString(row.departmentName),
     managerUserId: asNullable(row.managerUserId),
+    managerName: asString(row.managerName),
     participation: asString(row.participation),
     calcRecordId: asNullable(row.calcRecordId),
+    comment: asString(row.comment),
+    totals: asTotals(row.totals),
+    taskStatus: asString(row.taskStatus),
+    completedAt: asNullable(row.completedAt),
+    completedBy: asString(row.completedBy),
+  };
+}
+
+function asOtherDepartment(value: unknown): TkpRecalcOtherDepartment | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as Record<string, unknown>;
+  const departmentId = asString(row.departmentId).trim();
+  if (!departmentId) return null;
+  return {
+    departmentId,
+    departmentName: asString(row.departmentName),
+    managerUserId: asNullable(row.managerUserId),
+    managerName: asString(row.managerName),
   };
 }
 
@@ -111,6 +200,11 @@ function asVersion(value: unknown): TkpRecalcVersion | null {
         .map(asDepartment)
         .filter((item): item is TkpRecalcDepartment => item != null)
     : [];
+  const events = Array.isArray(row.events)
+    ? row.events
+        .map(asEvent)
+        .filter((item): item is TkpRecalcEvent => item != null)
+    : [];
   return {
     id,
     versionNo: asNumber(row.versionNo),
@@ -121,9 +215,12 @@ function asVersion(value: unknown): TkpRecalcVersion | null {
     reason: asString(row.reason),
     comment: asString(row.comment),
     startedBy: asNullable(row.startedBy),
+    startedByName: asString(row.startedByName),
     startedAt: asNullable(row.startedAt),
     frozenAt: asNullable(row.frozenAt),
+    totals: asTotals(row.totals),
     departments,
+    events,
   };
 }
 
@@ -211,6 +308,7 @@ export async function compareTkpRecalcProtocols(
         newValue: asString(row.newValue),
         changedAt: asNullable(row.changedAt),
         actorId: asNullable(row.actorId),
+        actorName: asString(row.actorName),
       },
     ];
   });
@@ -246,6 +344,15 @@ export async function fetchTkpRecalcTaskContext(
           .map(asPreviousDepartment)
           .filter((item): item is TkpRecalcPreviousDepartment => item != null)
       : [],
+    otherDepartments: Array.isArray(row.otherDepartments)
+      ? row.otherDepartments
+          .map(asOtherDepartment)
+          .filter((item): item is TkpRecalcOtherDepartment => item != null)
+      : [],
     reason: asString(row.reason),
+    comment: asString(row.comment),
+    startedAt: asNullable(row.startedAt),
+    startedByName: asString(row.startedByName),
+    participation: asString(row.participation),
   };
 }

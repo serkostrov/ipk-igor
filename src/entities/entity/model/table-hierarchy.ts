@@ -606,6 +606,58 @@ export function flattenEntityTableHierarchyRows(
   return rows;
 }
 
+/**
+ * Reorder root hierarchy groups to follow `records`.
+ * A group takes the position of its earliest record, so a sorted list
+ * lifts groups with overdue children without breaking the tree.
+ * Collapsed groups stay in that order because rank comes from records,
+ * not from expanded child rows.
+ */
+export function orderEntityTableHierarchyRowsByRecordIds(
+  rows: readonly EntityTableHierarchyRow[],
+  records: readonly EntityRecord[],
+  parentField: EntityField,
+): EntityTableHierarchyRow[] {
+  if (rows.length === 0 || records.length === 0) return [...rows];
+
+  const groupRank = new Map<string, number>();
+  records.forEach((record, index) => {
+    for (const groupId of parseEntityTableParentGroupIds(
+      parentField,
+      record.values[parentField.id],
+    )) {
+      if (!groupRank.has(groupId)) groupRank.set(groupId, index);
+    }
+  });
+
+  type Block = {
+    rows: EntityTableHierarchyRow[];
+    rank: number;
+    index: number;
+  };
+  const blocks: Block[] = [];
+  let current: Block | null = null;
+
+  for (const row of rows) {
+    const startsRoot = row.kind === "group" && row.depth === 0;
+    if (startsRoot || !current) {
+      current = {
+        rows: [],
+        rank:
+          row.kind === "group"
+            ? (groupRank.get(row.id) ?? Number.POSITIVE_INFINITY)
+            : Number.POSITIVE_INFINITY,
+        index: blocks.length,
+      };
+      blocks.push(current);
+    }
+    current.rows.push(row);
+  }
+
+  blocks.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  return blocks.flatMap((block) => block.rows);
+}
+
 export function getEntityTableParentFieldOptions(entity: Entity) {
   return getEntityTableParentFieldCandidates(entity).map((field) => ({
     value: field.id,

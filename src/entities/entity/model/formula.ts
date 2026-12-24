@@ -821,22 +821,31 @@ export function formulaFromDisplay(
   text: string,
   fields: ReadonlyArray<{ id: string; name: string }>,
 ): { ok: true; expression: string } | { ok: false; error: string } {
-  const byName = new Map(
-    fields.map((field) => [
-      field.name.trim().toLocaleLowerCase("ru"),
-      field.id,
-    ]),
-  );
+  const idsByName = new Map<string, string[]>();
+  for (const field of fields) {
+    const key = field.name.trim().toLocaleLowerCase("ru");
+    const ids = idsByName.get(key);
+    if (ids) ids.push(field.id);
+    else idsByName.set(key, [field.id]);
+  }
   let missing: string | null = null;
+  let ambiguous: string | null = null;
   const expression = text.replace(/\[([^\]]+)\]/g, (_match, name: string) => {
-    const id = byName.get(name.trim().toLocaleLowerCase("ru"));
-    if (!id) {
+    const ids = idsByName.get(name.trim().toLocaleLowerCase("ru")) ?? [];
+    if (ids.length === 0) {
       missing ??= name.trim();
       return `{{${name.trim()}}}`;
     }
-    return `{{${id}}}`;
+    if (ids.length > 1) {
+      ambiguous ??= name.trim();
+      return `{{${name.trim()}}}`;
+    }
+    return `{{${ids[0]}}}`;
   });
   if (missing) return { ok: false, error: `Поле «${missing}» не найдено` };
+  if (ambiguous) {
+    return { ok: false, error: `Поле «${ambiguous}» указано неоднозначно` };
+  }
   return { ok: true, expression };
 }
 
@@ -911,7 +920,8 @@ function nodeUsesDuration(node: FormulaNode): boolean {
   switch (node.type) {
     case "call":
       return (
-        node.name === "DURATION" || node.args.some((arg) => nodeUsesDuration(arg))
+        node.name === "DURATION" ||
+        node.args.some((arg) => nodeUsesDuration(arg))
       );
     case "unary":
       return nodeUsesDuration(node.arg);

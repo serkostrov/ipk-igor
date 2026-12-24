@@ -71,6 +71,7 @@ import {
   countNestedChildrenByHost,
   findEntityManagerUserField,
   flattenEntityTableHierarchyRows,
+  orderEntityTableHierarchyRowsByRecordIds,
   getSystemUserName,
   hostIdsWithOverdueSubtasks,
   isEntityTableRelationGroupsNestedSubgroup,
@@ -635,9 +636,9 @@ function EntityTableViewInner({
 
   const matchedRecords = useMemo(() => {
     if (server) {
-      // Сортировка «просрочки» задач остаётся клиентским fallback при явно
-      // не выбранной сортировке — по строкам страницы (на PROD задач меньше
-      // одной страницы; для многостраничных порядок локален — заметка в отчёте).
+      // Default tracker order: overdue first, then earliest due.
+      // Server page uses the same rule; this keeps the page stable if
+      // the current slice still needs a local pass.
       if (!sort && trackerOverdueList) {
         return sortTaskRecordsByOverdue(entity, server.rows, {
           entities: valueContext.entities,
@@ -747,7 +748,7 @@ function EntityTableViewInner({
 
   const hierarchyRows = useMemo(() => {
     if (!parentField) return null;
-    return flattenEntityTableHierarchyRows(
+    const rows = flattenEntityTableHierarchyRows(
       filteredRecords,
       parentField,
       effectiveExpandedIds,
@@ -755,13 +756,25 @@ function EntityTableViewInner({
       subgroupField,
       entity.id,
     );
+    // Default tracker order: groups with the earliest overdue child come first.
+    if (!sort && trackerOverdueList && !isSelfHierarchy) {
+      return orderEntityTableHierarchyRowsByRecordIds(
+        rows,
+        filteredRecords,
+        parentField,
+      );
+    }
+    return rows;
   }, [
     effectiveExpandedIds,
     entities,
     entity.id,
     filteredRecords,
+    isSelfHierarchy,
     parentField,
+    sort,
     subgroupField,
+    trackerOverdueList,
   ]);
 
   const hierarchyRootRows = useMemo(() => {
@@ -811,7 +824,7 @@ function EntityTableViewInner({
         row.kind === "record" ? [row.record] : [],
       )
     : server
-      ? records
+      ? filteredRecords
       : filteredRecords.slice(
           (currentPage - 1) * pageSize,
           currentPage * pageSize,

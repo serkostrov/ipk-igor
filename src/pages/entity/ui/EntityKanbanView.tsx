@@ -13,6 +13,7 @@ import {
   ENTITY_KANBAN_EMPTY_COLUMN_ID,
   formatRecordFieldValue,
   getEntityRecordTitle,
+  entityBrowseFacetFieldIds,
   getEntityHiddenListOptionIds,
   getEntityKanbanColumns,
   getEntityKanbanGroupFields,
@@ -676,6 +677,11 @@ export function EntityKanbanView({
     [filters, filterFields],
   );
 
+  const facetFieldIds = useMemo(
+    () => entityBrowseFacetFieldIds(filterFields),
+    [filterFields],
+  );
+
   // Скрытые опции списков — из определения (не из стора).
   const hiddenListOptionIds = useMemo(() => {
     const map = getEntityHiddenListOptionIds(entity, entities);
@@ -700,6 +706,7 @@ export function EntityKanbanView({
             Object.keys(hiddenListOptionIds).length > 0
               ? hiddenListOptionIds
               : undefined,
+          facets: facetFieldIds.length > 0 ? facetFieldIds : undefined,
           excludeRecordIds:
             ddsHiddenRecordIds && ddsHiddenRecordIds.size > 0
               ? [...ddsHiddenRecordIds]
@@ -844,7 +851,8 @@ export function EntityKanbanView({
             entity={entity}
             fields={filterFields}
             entities={entities}
-            scopeRecords={records}
+            scopeRecords={boardRecords ? records : []}
+            facetValueIds={boardRecords ? undefined : page.data?.facets}
             search={search}
             onSearchChange={setSearch}
             filters={filters}

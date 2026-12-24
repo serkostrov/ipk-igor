@@ -22,7 +22,9 @@ export {
   paymentRegistryColumnAmount,
   paymentRegistryColumnId,
   paymentRegistryDesiredDate,
+  paymentRegistryReserveAmount,
   paymentRegistryStatusName,
+  paymentRegistryUnallocatedRemainder,
   type PaymentRegistryReserve,
 } from "./payment-requests/model/registry-board";
 export {
@@ -419,6 +421,7 @@ export {
   pickUnfrozenLinkedChildId,
   TkpRecalcFrozenBanner,
   TkpRecalcHistoryTab,
+  TkpRecalcProtocolChanges,
   TkpRecalcStartDialogHost,
   TkpRecalcTaskContext,
   withTkpRecalcHistoryHardcodeTab,

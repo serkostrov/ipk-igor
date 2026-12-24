@@ -55,6 +55,7 @@ import {
   entityRelationIncludesId,
   entityTableDisplayColumnIncludeInTotal,
   flattenEntityTableHierarchyRows,
+  orderEntityTableHierarchyRowsByRecordIds,
   flattenEntityTableNestedRows,
   isEntityTableSelfHierarchyField,
   formatEntityDecimalTotal,
@@ -114,6 +115,7 @@ import {
   type EntityRecord,
   type EntityTab,
   type EntityTableDisplayColumn,
+  type EntityTableHierarchyRow,
   type EntityValueContext,
 } from "@/entities/entity";
 import {
@@ -148,6 +150,7 @@ import {
   TkpReviewHardcodeSlot,
   excludePaymentRegistryPaidStatusOptions,
   filterTkpRecalcCurrentRecords,
+  isRecordFrozen,
   isPaymentRegistryEntity,
   isPaymentRegistryPaidRecord,
   useDetailsPostpayDate,
@@ -688,8 +691,34 @@ function RecordsTable({
     valueContext,
     visibleNested,
   ]);
-  const hierarchyRows =
+  const hierarchyRowsRaw =
     hierarchyRowsValue.status === "ready" ? hierarchyRowsValue.value : null;
+  const hierarchyRows = useMemo(() => {
+    if (
+      !hierarchyRowsRaw ||
+      nestedTarget ||
+      !parentField ||
+      isSelfHierarchy ||
+      !trackerOverdueList
+    ) {
+      return hierarchyRowsRaw;
+    }
+    if (hierarchyRowsRaw.some((row) => row.kind === "nested")) {
+      return hierarchyRowsRaw;
+    }
+    return orderEntityTableHierarchyRowsByRecordIds(
+      hierarchyRowsRaw as EntityTableHierarchyRow[],
+      records,
+      parentField,
+    );
+  }, [
+    hierarchyRowsRaw,
+    isSelfHierarchy,
+    nestedTarget,
+    parentField,
+    records,
+    trackerOverdueList,
+  ]);
 
   /** Child counts for nested groups (even when collapsed). */
   const nestedChildCountByParentIdValue = useAsyncValue(async () => {
@@ -2252,7 +2281,7 @@ export function RecordEntityTabPanel({
   parentRecordId,
   entities,
   onOpenRelation,
-  readOnly = false,
+  readOnly: readOnlyProp = false,
   revealDespiteScope = false,
   emptyHint,
   extraRecordIds,
@@ -2271,31 +2300,6 @@ export function RecordEntityTabPanel({
   const deptCalcHardReadOnly =
     isDeptCalculationsEntity(linkedEntity) &&
     isDeptCalculationsHardReadOnly(role, linkedEntity.id);
-  /**
-   * Host TKP is often view-only for GIP/chief while «Расчёты отделов» may
-   * still allow correction when Role Editor grants linked `update`.
-   */
-  const hostBlocksLinkedEdit =
-    readOnly &&
-    !(
-      isDeptCalculationsEntity(linkedEntity) &&
-      roleCanEditDeptCalculations(role, linkedEntity.id)
-    );
-  /** Parent may force read-only (task preview); ACL update gates edit/delete. */
-  const canEditLinked = !hostBlocksLinkedEdit && canUpdate;
-  const canMutateLinkedRecord = (record: EntityRecord) =>
-    canEditLinked &&
-    viewerMayEditProjectTaskRecord(linkedEntity, record, {
-      authUserId,
-      currentUserRecordId,
-      isAdmin: isAdminRole(role),
-    });
-  /**
-   * Dept-calc table: name-based browse/head defaults stay add-locked unless
-   * Role Editor grants `update` (correction mode).
-   */
-  /** View-only chrome when neither create nor update is allowed. */
-  const viewOnlyChrome = hostBlocksLinkedEdit || (!canUpdate && !canCreate);
   const parentLinkFieldId =
     resolveLinkedTabParentLinkFieldId(tab, linkedEntity, parentEntityId) ??
     tab.parentLinkFieldId;
@@ -2337,6 +2341,36 @@ export function RecordEntityTabPanel({
   }, [hostEntity, isSelfRef, linkedEntity, parentRecordId]);
   const parentRecord =
     parentRecordValue.status === "ready" ? parentRecordValue.value : null;
+  const hostFrozen = Boolean(
+    (hostEntity && parentRecord && isRecordFrozen(hostEntity, parentRecord)) ||
+      (isSelfRef &&
+        parentRecord &&
+        isRecordFrozen(linkedEntity, parentRecord)),
+  );
+  const readOnly = readOnlyProp || hostFrozen;
+  /**
+   * Host TKP is often view-only for GIP/chief while «Расчёты отделов» may
+   * still allow correction when Role Editor grants linked `update`.
+   * Зафиксированная версия расчёта остаётся только для чтения.
+   */
+  const hostBlocksLinkedEdit =
+    hostFrozen ||
+    (readOnly &&
+      !(
+        isDeptCalculationsEntity(linkedEntity) &&
+        roleCanEditDeptCalculations(role, linkedEntity.id)
+      ));
+  /** Parent may force read-only (task preview); ACL update gates edit/delete. */
+  const canEditLinked = !hostBlocksLinkedEdit && canUpdate;
+  const canMutateLinkedRecord = (record: EntityRecord) =>
+    canEditLinked &&
+    viewerMayEditProjectTaskRecord(linkedEntity, record, {
+      authUserId,
+      currentUserRecordId,
+      isAdmin: isAdminRole(role),
+    });
+  /** View-only chrome when neither create nor update is allowed. */
+  const viewOnlyChrome = hostBlocksLinkedEdit || (!canUpdate && !canCreate);
   const meetingHost =
     hostEntity != null &&
     (isTaskMeetingTracker(hostEntity) || isMeetingEntity(hostEntity));
@@ -2742,7 +2776,10 @@ export function RecordEntityTabPanel({
       if (!isDeptCalculationsEntity(linkedEntity)) {
         return { editableRecordIds: null, taskWriteParity: false };
       }
-      if (readOnly && !roleCanEditDeptCalculations(role, linkedEntity.id)) {
+      if (
+        hostFrozen ||
+        (readOnly && !roleCanEditDeptCalculations(role, linkedEntity.id))
+      ) {
         return { editableRecordIds: new Set(), taskWriteParity: false };
       }
       const openTasks: AutomationTask[] = await fetchAutomationTasks({
@@ -2763,6 +2800,7 @@ export function RecordEntityTabPanel({
       deptCalcViewerUserIds,
       entities,
       linkedEntity,
+      hostFrozen,
       parentRecordId,
       readOnly,
       records,

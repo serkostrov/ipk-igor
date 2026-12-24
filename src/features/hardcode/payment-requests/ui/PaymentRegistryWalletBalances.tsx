@@ -3,84 +3,48 @@ import { Loader } from "@/shared/ui/loader";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { todayIsoDate } from "@/shared/lib/business-days";
 import {
-  formatEntityDecimalTotal,
   useEntityConfig,
   type Entity,
+  type EntityRecord,
 } from "@/entities/entity";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableFooter,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "@/shared/ui/table";
+import { useDisplayValueContext } from "@/entities/access";
 import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import { useDdsWalletBalances } from "../../dds-registry/lib/use-dds-balances";
 import { buildDdsBalanceTable } from "../../dds-registry/model/balances";
-import { DdsWalletSummaryTable } from "../../dds/wallet-summary/ui";
-import type { PaymentRegistryReserve } from "../model/registry-board";
+import {
+  buildPaymentRegistryReserve,
+  type PaymentRegistryReserve,
+} from "../model/registry-board";
+import { PaymentRegistryWalletTable } from "./PaymentRegistryWalletTable";
 
 const ALL_WALLETS: string[] = [];
 const ALL_LEGALS: string[] = [];
 
-function ReserveTable({ reserve }: { reserve: PaymentRegistryReserve }) {
+function CombinedBalances({
+  legalGroups,
+  reserve,
+}: {
+  legalGroups: ReturnType<typeof buildDdsBalanceTable>["legalGroups"];
+  reserve: PaymentRegistryReserve;
+}) {
+  if (legalGroups.length === 0 && reserve.rows.length === 0) return null;
   return (
-    <section aria-label="Зарезервировано в оплату" className="mt-2">
-      <Table>
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead className="h-8">Зарезервировано в оплату</TableHead>
-            <TableHead className="h-8 text-right">Сумма с НДС</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {reserve.rows.length === 0 ? (
-            <TableRow className="hover:bg-transparent">
-              <TableCell className="py-1 text-muted-foreground">
-                Нет платежей в статусе «Ожидает оплаты»
-              </TableCell>
-              <TableCell className="py-1 text-right tabular-nums">
-                {formatEntityDecimalTotal(0)}
-              </TableCell>
-            </TableRow>
-          ) : (
-            reserve.rows.map((row) => (
-              <TableRow key={row.legalId} className="hover:bg-transparent">
-                <TableCell className="py-1">{row.legalName}</TableCell>
-                <TableCell className="py-1 text-right tabular-nums">
-                  {formatEntityDecimalTotal(row.amount)}
-                </TableCell>
-              </TableRow>
-            ))
-          )}
-        </TableBody>
-        {reserve.rows.length > 0 ? (
-          <TableFooter>
-            <TableRow className="hover:bg-transparent">
-              <TableCell className="py-1 font-medium">Итого</TableCell>
-              <TableCell className="py-1 text-right font-medium tabular-nums">
-                {formatEntityDecimalTotal(reserve.total)}
-              </TableCell>
-            </TableRow>
-          </TableFooter>
-        ) : null}
-      </Table>
+    <section aria-label="Остатки по кошелькам" className="min-w-0">
+      <PaymentRegistryWalletTable legalGroups={legalGroups} reserve={reserve} />
     </section>
   );
 }
 
-function WalletBalancesPanel({
-  entity,
+function WalletBalancesWithDds({
+  operations,
   reserve,
 }: {
-  entity: Entity;
-  reserve?: PaymentRegistryReserve;
+  operations: Entity;
+  reserve: PaymentRegistryReserve;
 }) {
   const today = todayIsoDate();
   const walletBalances = useDdsWalletBalances({
-    entity,
+    entity: operations,
     walletIds: ALL_WALLETS,
     legalIds: ALL_LEGALS,
     dateFrom: null,
@@ -91,7 +55,7 @@ function WalletBalancesPanel({
     [walletBalances.balances],
   );
 
-  if (walletBalances.loading && table.rows.length === 0) {
+  if (walletBalances.loading && table.legalGroups.length === 0) {
     return (
       <div className="flex h-9 shrink-0 items-center">
         <Loader label="Загрузка остатков…" />
@@ -99,32 +63,42 @@ function WalletBalancesPanel({
     );
   }
 
-  return (
-    <section aria-label="Остатки по кошелькам" className="min-w-0">
-      {table.rows.length > 0 ? (
-        <DdsWalletSummaryTable
-          compact
-          rows={table.rows}
-          partRows={table.partRows}
-          safeRows={table.safeRows}
-          legalGroups={table.legalGroups}
-          enablePartBreakdown
-          closingOnly
-        />
-      ) : null}
-      {reserve ? <ReserveTable reserve={reserve} /> : null}
-    </section>
+  return <CombinedBalances legalGroups={table.legalGroups} reserve={reserve} />;
+}
+
+function WalletBalancesPanel({
+  operations,
+  registry,
+  records,
+}: {
+  operations: Entity | null;
+  registry: Entity;
+  records: readonly EntityRecord[];
+}) {
+  const valueContext = useDisplayValueContext(registry);
+  const reserve = useMemo(
+    () => buildPaymentRegistryReserve(valueContext, registry, records),
+    [records, registry, valueContext],
   );
+
+  if (!operations) {
+    return <CombinedBalances legalGroups={[]} reserve={reserve} />;
+  }
+
+  return <WalletBalancesWithDds operations={operations} reserve={reserve} />;
 }
 
 /**
  * Wallet remainders for the payment registry, as of the current date.
- * The DDS journal keeps the full period cash-flow table.
+ * The summary shows the current wallet remainder, the reserved amount and
+ * the unallocated remainder of each legal entity.
  */
 export function PaymentRegistryWalletBalances({
-  reserve,
+  entity,
+  records,
 }: {
-  reserve?: PaymentRegistryReserve;
+  entity: Entity;
+  records: readonly EntityRecord[];
 }) {
   const { entities } = useEntityConfig();
   const settings = useAsyncValue(loadDdsSettings, []);
@@ -134,7 +108,7 @@ export function PaymentRegistryWalletBalances({
       : "";
   const operations =
     operationsId.length > 0
-      ? (entities.find((entity) => entity.id === operationsId) ?? null)
+      ? (entities.find((item) => item.id === operationsId) ?? null)
       : null;
 
   if (settings.status === "loading") {
@@ -145,8 +119,11 @@ export function PaymentRegistryWalletBalances({
     );
   }
 
-  if (!operations) {
-    return reserve ? <ReserveTable reserve={reserve} /> : null;
-  }
-  return <WalletBalancesPanel entity={operations} reserve={reserve} />;
+  return (
+    <WalletBalancesPanel
+      operations={operations}
+      registry={entity}
+      records={records}
+    />
+  );
 }

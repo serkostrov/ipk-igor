@@ -49,6 +49,9 @@ const REGISTRY_CRM_BOARD = loadMigration(
 const REGISTRY_KANBAN_VIEW = loadMigration(
   "20261223174000_payment_registry_kanban_view.sql",
 );
+const REGISTRY_QUEUE_AND_WALLET = loadMigration(
+  "20261224120000_payment_registry_queue_and_wallet_money.sql",
+);
 
 const db = await newPgLite(["20261220120000_payment_request_payments.sql"]);
 
@@ -971,7 +974,10 @@ const crmBoard = await db.query<{
    where e.id = $1`,
   [paymentId],
 );
-assert(crmBoard.rows[0]?.queue_type === "list", "registry gets a payment queue list");
+assert(
+  crmBoard.rows[0]?.queue_type === "list",
+  "registry gets a payment queue list",
+);
 assert(
   Boolean(crmBoard.rows[0]?.queue_formula?.includes("EOMONTH")),
   "payment queue is calculated from the desired date",
@@ -1028,6 +1034,51 @@ assert(
 assert(
   Boolean(kanbanView.rows[0]?.kanban_field),
   "kanban settings keep the payment queue as the column field",
+);
+
+await db.exec(REGISTRY_QUEUE_AND_WALLET);
+await db.exec(REGISTRY_QUEUE_AND_WALLET);
+
+const queueAndWallet = await db.query<{
+  queue_formula: string | null;
+  aggregate_count: number | null;
+  filters_count: number | null;
+}>(
+  `select
+     (
+       select f #>> '{formula,expression}'
+       from jsonb_array_elements(e.definition -> 'fields') f
+       where f ->> 'name' = 'Очередь оплаты'
+     ) as queue_formula,
+     (
+       select count(*)::int
+       from jsonb_array_elements(e.definition -> 'pageLayout' -> 'panels') p
+       where p ->> 'type' = 'aggregate'
+     ) as aggregate_count,
+     (
+       select count(*)::int
+       from jsonb_array_elements(e.definition -> 'pageLayout' -> 'panels') p
+       where p ->> 'type' = 'filters'
+     ) as filters_count
+   from public.entities e
+   where e.id = $1`,
+  [paymentId],
+);
+assert(
+  Boolean(queueAndWallet.rows[0]?.queue_formula?.includes("Ожидает оплаты")),
+  "payment queue keeps waiting-payment rows in the waiting column",
+);
+assert(
+  Boolean(queueAndWallet.rows[0]?.queue_formula?.includes('="Ожидает оплаты"')),
+  "payment queue reads the payment status before the desired date",
+);
+assert(
+  queueAndWallet.rows[0]?.aggregate_count === 0,
+  "the separate reserve summary leaves the page layout",
+);
+assert(
+  queueAndWallet.rows[0]?.filters_count === 1,
+  "the registry chrome keeps the filters beside the wallet summary",
 );
 
 console.log("payment-split.sql.test.ts: ok");
