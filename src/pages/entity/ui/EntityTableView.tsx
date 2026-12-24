@@ -1272,7 +1272,7 @@ function EntityTableViewInner({
                 }
                 className={cn(
                   dataTableHeadClass,
-                  "group/col relative overflow-visible",
+                  "group/col overflow-visible",
                   index === 0 && !massSelection && "pl-3.5",
                   isEmpty && "border-b-0",
                   columnResizeMode && "select-none pr-3.5",

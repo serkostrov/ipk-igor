@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 import {
   Check,
   ClipboardPen,
@@ -8,12 +8,14 @@ import {
   FileText,
   Folder,
   FolderInput,
+  FolderUp,
   History,
   LayoutGrid,
   Link2,
   ListTodo,
   StickyNote,
   Table2,
+  Upload,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import {
@@ -56,8 +58,10 @@ import {
   RecordNotesEditor,
   RecordValue,
   resolveEntityMirrorTab,
+  runAsTaskFormWrite,
   serializeEntityTabFileEntries,
   updateEntityRecord,
+  uploadFilesToFilesTabValues,
   useEntityConfig,
   useEntityValueContext,
   type Entity,
@@ -114,6 +118,8 @@ type TaskViewTabsPreviewProps = {
   filesTabEntryIds?: Record<string, string[]>;
   /** Allow moving files between folders on files tabs. */
   filesTabAllowMove?: boolean;
+  /** Assignee can add files on the host files tab while the task is open. */
+  filesTabAllowUpload?: boolean;
   /** When set, adds a leading «Заполнить» tab with this content. */
   fillSlot?: ReactNode;
   /** Optional badge on the fill tab (e.g. remaining required count). */
@@ -123,7 +129,8 @@ type TaskViewTabsPreviewProps = {
   readOnly?: boolean;
   /**
    * Linked-entity tabs (подзадачи и т.п.) accept create/edit in the task.
-   * Files, comments, and field previews stay read-only.
+   * Files on the host record can be uploaded while the task is open.
+   * Comments and field previews stay read-only.
    */
   relatedTabsWritable?: boolean;
   /**
@@ -327,21 +334,44 @@ function ChecklistPreview({
   );
 }
 
+function filesUploadFolderId(
+  tab: EntityTab,
+  selectedFolderIds: string[] | undefined,
+): string {
+  if (selectedFolderIds?.length === 1) return selectedFolderIds[0] ?? "";
+  // One configured folder (e.g. «Результат» on заявке ПБК) is the place
+  // acceptance looks at — put the file there, not in the tab root.
+  if (
+    (selectedFolderIds?.length ?? 0) === 0 &&
+    tab.defaultFolders.length === 1
+  ) {
+    return tab.defaultFolders[0]?.id ?? "";
+  }
+  return "";
+}
+
 function FilesPreview({
   entity,
   record,
   tab,
   selectedFolderIds,
   allowMove = false,
+  allowUpload = false,
 }: {
   entity: Entity;
   record: EntityRecord;
   tab: EntityTab;
   selectedFolderIds?: string[];
   allowMove?: boolean;
+  allowUpload?: boolean;
 }) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
+  const dragDepthRef = useRef(0);
   const [viewerId, setViewerId] = useState<string | null>(null);
   const [moving, setMoving] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const [dragOver, setDragOver] = useState(false);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [destinationId, setDestinationId] = useState<string>("");
@@ -557,9 +587,11 @@ function FilesPreview({
           : item,
       );
       // Patch only the files tab key — store merges into existing values.
-      await updateEntityRecord(entity.id, record.id, {
-        [valueKey]: serializeEntityTabFileEntries(nextEntries),
-      });
+      await runAsTaskFormWrite(() =>
+        updateEntityRecord(entity.id, record.id, {
+          [valueKey]: serializeEntityTabFileEntries(nextEntries),
+        }),
+      );
       clearSelection();
     } catch (err) {
       setActionError(
@@ -570,16 +602,168 @@ function FilesPreview({
     }
   }
 
+  async function uploadFiles(list: FileList | File[] | null) {
+    if (!allowUpload || !list || list.length === 0 || uploading) return;
+    setUploading(true);
+    setActionError(null);
+    try {
+      const latestValues =
+        (
+          await getEntityRecordById(
+            getEntityConfig().entities.find((item) => item.id === entity.id),
+            record.id,
+          )
+        )?.values ?? record.values;
+      const folderId = filesUploadFolderId(tab, selectedFolderIds);
+      const result = await uploadFilesToFilesTabValues({
+        entity,
+        recordId: record.id,
+        tab,
+        target: { filesTabId: tab.id, folderId, required: false },
+        files: list,
+        values: latestValues,
+      });
+      await runAsTaskFormWrite(() =>
+        updateEntityRecord(entity.id, record.id, {
+          [valueKey]: result.values[valueKey] ?? "",
+        }),
+      );
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Не удалось загрузить файлы",
+      );
+    } finally {
+      setUploading(false);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      if (folderInputRef.current) folderInputRef.current.value = "";
+    }
+  }
+
+  const dropHandlers = allowUpload
+    ? {
+        onDragEnter: (event: DragEvent) => {
+          event.preventDefault();
+          event.stopPropagation();
+          dragDepthRef.current += 1;
+          if (event.dataTransfer.types.includes("Files")) setDragOver(true);
+        },
+        onDragOver: (event: DragEvent) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (event.dataTransfer.types.includes("Files")) {
+            event.dataTransfer.dropEffect = "copy";
+          }
+        },
+        onDragLeave: (event: DragEvent) => {
+          event.preventDefault();
+          event.stopPropagation();
+          dragDepthRef.current = Math.max(0, dragDepthRef.current - 1);
+          if (dragDepthRef.current === 0) setDragOver(false);
+        },
+        onDrop: (event: DragEvent) => {
+          event.preventDefault();
+          event.stopPropagation();
+          dragDepthRef.current = 0;
+          setDragOver(false);
+          void uploadFiles(event.dataTransfer.files);
+        },
+      }
+    : {};
+
+  const uploadInputs = allowUpload ? (
+    <>
+      <input
+        ref={fileInputRef}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(event) => void uploadFiles(event.target.files)}
+      />
+      <input
+        ref={(node) => {
+          folderInputRef.current = node;
+          if (node) {
+            node.setAttribute("webkitdirectory", "");
+            node.setAttribute("directory", "");
+          }
+        }}
+        type="file"
+        multiple
+        className="hidden"
+        onChange={(event) => void uploadFiles(event.target.files)}
+      />
+    </>
+  ) : null;
+
+  const uploadActions = allowUpload ? (
+    <div className="flex shrink-0 items-center gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-7 gap-1 px-2 text-xs"
+        disabled={uploading || moving}
+        onClick={() => fileInputRef.current?.click()}
+      >
+        <Upload className="size-3.5" />
+        {uploading ? "Загрузка…" : "Файлы"}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        className="h-7 gap-1 px-2 text-xs"
+        disabled={uploading || moving}
+        onClick={() => folderInputRef.current?.click()}
+      >
+        <FolderUp className="size-3.5" />
+        Папка
+      </Button>
+    </div>
+  ) : null;
+
   if (rows.length === 0) {
     return (
-      <EmptyPreview>
-        {hasFilter ? "Выбранные папки пусты или не найдены" : "Файлов пока нет"}
-      </EmptyPreview>
+      <div
+        className={cn(
+          "flex flex-col gap-2 rounded-xl",
+          allowUpload && "border border-dashed px-3 py-3",
+          dragOver
+            ? "border-primary bg-primary/5"
+            : allowUpload
+              ? "border-border/80"
+              : null,
+        )}
+        {...dropHandlers}
+      >
+        <EmptyPreview>
+          {hasFilter
+            ? "Выбранные папки пусты или не найдены"
+            : "Файлов пока нет"}
+        </EmptyPreview>
+        {allowUpload ? (
+          <div className="flex flex-wrap items-center justify-center gap-2 pb-1">
+            {uploadActions}
+          </div>
+        ) : null}
+        {actionError ? (
+          <p className="rounded-md bg-destructive/10 px-2.5 py-1.5 text-[11px] text-destructive">
+            {actionError}
+          </p>
+        ) : null}
+        {uploadInputs}
+      </div>
     );
   }
 
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      className={cn(
+        "flex flex-col gap-2 rounded-xl",
+        dragOver && "bg-primary/5 ring-2 ring-primary/15",
+      )}
+      {...dropHandlers}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 px-0.5">
         <p className="text-[11px] text-muted-foreground">
           {fileCount > 0
@@ -587,17 +771,20 @@ function FilesPreview({
             : "Только папки — файлов пока нет"}
           {hasFilter ? " · выбранные папки" : ""}
         </p>
-        {allowMove && fileCount > 0 && selectedCount === 0 ? (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="h-7 px-2 text-[11px] text-muted-foreground"
-            onClick={selectAllFiles}
-          >
-            Выбрать все
-          </Button>
-        ) : null}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {allowMove && fileCount > 0 && selectedCount === 0 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2 text-[11px] text-muted-foreground"
+              onClick={selectAllFiles}
+            >
+              Выбрать все
+            </Button>
+          ) : null}
+          {uploadActions}
+        </div>
       </div>
 
       {allowMove && selectedCount > 0 ? (
@@ -818,6 +1005,8 @@ function FilesPreview({
           Выбрать все файлы
         </button>
       ) : null}
+
+      {uploadInputs}
 
       <EntityFileViewer
         open={viewerId != null}
@@ -1173,6 +1362,7 @@ function TabPreviewBody({
   tab,
   filesTabEntryIds,
   filesTabAllowMove = false,
+  filesTabAllowUpload = false,
   depth = 0,
   readOnly = true,
   relatedTabsWritable = false,
@@ -1183,6 +1373,7 @@ function TabPreviewBody({
   tab: EntityTab;
   filesTabEntryIds?: Record<string, string[]>;
   filesTabAllowMove?: boolean;
+  filesTabAllowUpload?: boolean;
   /** Prevent infinite mirror → mirror recursion. */
   depth?: number;
   readOnly?: boolean;
@@ -1224,6 +1415,7 @@ function TabPreviewBody({
         tab={tab}
         selectedFolderIds={filesTabEntryIds?.[tab.id]}
         allowMove={filesTabAllowMove}
+        allowUpload={filesTabAllowUpload}
       />
     );
   }
@@ -1284,6 +1476,7 @@ export function TaskViewTabsPreview({
   tabIds,
   filesTabEntryIds,
   filesTabAllowMove = false,
+  filesTabAllowUpload = false,
   fillSlot,
   fillBadge,
   className,
@@ -1429,6 +1622,7 @@ export function TaskViewTabsPreview({
             tab={item}
             filesTabEntryIds={filesTabEntryIds}
             filesTabAllowMove={filesTabAllowMove}
+            filesTabAllowUpload={filesTabAllowUpload}
             readOnly={readOnly}
             relatedTabsWritable={relatedTabsWritable}
             onOpenRecord={onOpenRecord}

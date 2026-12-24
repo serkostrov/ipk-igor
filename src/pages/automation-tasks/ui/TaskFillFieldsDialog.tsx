@@ -1124,6 +1124,9 @@ function TaskFillFieldsDialogBody({
                   ? taskAsk?.viewFilesTabAllowMove === true
                   : ask?.viewFilesTabAllowMove === true
               }
+              filesTabAllowUpload={
+                task?.status === "pending" || task?.status === "returned"
+              }
               onOpenRecord={onOpenRecord}
               relatedTabsWritable
               fillBadge={

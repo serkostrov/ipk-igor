@@ -53,6 +53,7 @@ import {
   isEntitySubEntity,
   isRoleConfigurableTab,
   isSystemEntity,
+  SYSTEM_ENTITY_KEY_USERS,
   parseEntityRelationIds,
   RelationSelect,
   serializeEntityRelationIds,
@@ -1361,7 +1362,8 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                     Полный доступ ко всем сущностям данных
                   </td>
                 </tr>
-              ) : (
+              ) : null}
+              {!entitiesAll ? (
                 entityTableRows.map((row) => {
                   if (row.type === "group") {
                     return (
@@ -1580,10 +1582,53 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                           </td>
                         </tr>
                       ) : null}
+                      {row.entity.systemKey === SYSTEM_ENTITY_KEY_USERS ? (
+                        <tr className="border-b border-border">
+                          <td className="px-3 py-2 font-medium">
+                            <span
+                              className="flex flex-col gap-0.5"
+                              style={rowIndent(row.depth + 1)}
+                            >
+                              <span className="truncate">Выгрузка в Excel</span>
+                              <span className="flex flex-wrap gap-1 text-[10px] font-normal text-muted-foreground">
+                                <span className="rounded border border-border/80 px-1 py-px">
+                                  {row.entity.name.trim() || "Пользователь"}
+                                </span>
+                              </span>
+                            </span>
+                          </td>
+                          <PermissionCell>
+                            <Switch
+                              checked={role.permissions.canExportUsers}
+                              disabled={!access.read}
+                              aria-label="Выгрузка пользователей в Excel"
+                              onCheckedChange={(checked) =>
+                                onChange(
+                                  patchPermissions(roleRef.current, {
+                                    canExportUsers: checked,
+                                  }),
+                                )
+                              }
+                            />
+                          </PermissionCell>
+                          <PermissionCell>
+                            <PermissionDash />
+                          </PermissionCell>
+                          <PermissionCell>
+                            <PermissionDash />
+                          </PermissionCell>
+                          <PermissionCell>
+                            <PermissionDash />
+                          </PermissionCell>
+                          <PermissionCell>
+                            <PermissionDash />
+                          </PermissionCell>
+                        </tr>
+                      ) : null}
                     </Fragment>
                   );
                 })
-              )}
+              ) : null}
 
               <tr className="border-b border-border bg-muted/25">
                 <td

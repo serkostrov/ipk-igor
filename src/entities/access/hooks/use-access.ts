@@ -12,6 +12,7 @@ import {
   canAccessSettings,
   canEntity,
   canField,
+  canExportUsers,
   canInviteUsers,
   canMenuItem,
   canSettingsTab,
@@ -128,6 +129,10 @@ export function useCanAccessSettings() {
 
 export function useCanInviteUsers() {
   return canInviteUsers(useCurrentRole());
+}
+
+export function useCanExportUsers(usersEntityId: string) {
+  return canExportUsers(useCurrentRole(), usersEntityId);
 }
 
 export function useCanAccessHistory() {

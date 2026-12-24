@@ -1412,6 +1412,9 @@ function TaskWorkspaceBody({
           tabIds={earlyViewTabIds}
           filesTabEntryIds={taskAsk.viewFilesTabEntryIds}
           filesTabAllowMove={taskAsk.viewFilesTabAllowMove}
+          filesTabAllowUpload={
+            !busy && (task.status === "pending" || task.status === "returned")
+          }
           omitPriceHardcodeTab={
             isFinalCostReviewTask || isCommercialPriceFormTask
           }

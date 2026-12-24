@@ -149,6 +149,7 @@ function parsePermissions(value: unknown): RolePermissions {
     menuFlat: value.menuFlat === true,
     settingsTabs: parseSettingsTabs(value.settingsTabs),
     canInviteUsers: value.canInviteUsers === true,
+    canExportUsers: value.canExportUsers === true,
     canAccessHistory: value.canAccessHistory === true,
     canAccessAutomationTasks: value.canAccessAutomationTasks === true,
     canDeleteAutomationTasks: value.canDeleteAutomationTasks === true,

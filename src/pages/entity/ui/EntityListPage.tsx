@@ -6,9 +6,11 @@ import {
   ChevronDown,
   ChevronUp,
   Columns3,
+  Download,
   Settings,
   Table2,
 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import {
@@ -43,11 +45,13 @@ import {
   canField,
   isAdminRole,
   useCanEntity,
+  useCanExportUsers,
   useCanInviteUsers,
   useCanSettingsTab,
   useCurrentRole,
 } from "@/entities/access";
 import { useSessionUser } from "@/entities/session";
+import { notifyError } from "@/shared/lib/notify";
 import { isSupabaseConfigured } from "@/shared/api/supabase";
 import {
   entityListLocation,
@@ -108,6 +112,7 @@ import {
 import { HiddenRecordsBar } from "./HiddenRecordsBar";
 import { useEntityRecordScope } from "./use-entity-record-scope";
 import { useEntityTablePage } from "./use-entity-table-page";
+import { downloadUsersExport } from "../lib/users-export";
 import { parseTimelineScale, type TimelineScale } from "../lib/timeline-layout";
 
 function PageHeader({
@@ -231,6 +236,7 @@ export function EntityListPage({
   const canCreateEntity = useCanEntity(entityId, "create");
   const canUpdateEntity = useCanEntity(entityId, "update");
   const canInvite = useCanInviteUsers();
+  const canExportUsersList = useCanExportUsers(entityId);
   const canOpenEntitySettings = useCanSettingsTab("entities");
   const deptCalcBrowseReadOnly = isDeptCalculationsHardReadOnly(role, entityId);
   const canMutateRecord = useMemo(() => {
@@ -279,6 +285,7 @@ export function EntityListPage({
     false,
   );
   const [columnResizeMode, setColumnResizeMode] = useState(false);
+  const [usersExporting, setUsersExporting] = useState(false);
   const [ddsColumnMenuHost, setDdsColumnMenuHost] =
     useState<HTMLSpanElement | null>(null);
   const [columnResizeEntityId, setColumnResizeEntityId] = useState(entityId);
@@ -519,11 +526,47 @@ export function EntityListPage({
       <Settings className="size-4" />
     </Button>
   ) : null;
+  const usersExportAction =
+    isUsersEntity && canExportUsersList && canReadEntity ? (
+      <Button
+        type="button"
+        variant="outline"
+        className="shrink-0"
+        disabled={usersExporting}
+        onClick={() => {
+          setUsersExporting(true);
+          void downloadUsersExport({
+            role,
+            entity: currentEntity,
+            entities,
+            search: tablePage.search,
+            filters: tablePage.filters,
+            sort: tablePage.sort,
+            showHidden: tablePage.showHidden,
+          })
+            .then((count) => {
+              if (count === 0) toast.info("Нет пользователей для выгрузки");
+            })
+            .catch((error: unknown) => {
+              notifyError("Не удалось выгрузить пользователей", error);
+            })
+            .finally(() => setUsersExporting(false));
+        }}
+      >
+        <Download data-icon="inline-start" aria-hidden />
+        {usersExporting ? "Выгрузка…" : "Excel"}
+      </Button>
+    ) : null;
   const headerActions =
-    columnsAction || filtersAction || entitySettingsAction || addAction ? (
+    columnsAction ||
+    filtersAction ||
+    entitySettingsAction ||
+    addAction ||
+    usersExportAction ? (
       <div className="flex items-center gap-2">
         {filtersAction}
         {columnsAction}
+        {usersExportAction}
         {entitySettingsAction}
         {addAction}
       </div>

@@ -566,6 +566,18 @@ export function canInviteUsers(role: Role | null | undefined): boolean {
   return role.permissions.canInviteUsers;
 }
 
+/** Excel export of Users: role flag plus read access to that entity. */
+export function canExportUsers(
+  role: Role | null | undefined,
+  usersEntityId: string,
+): boolean {
+  if (!role || !usersEntityId) return false;
+  if (!canEntity(role, usersEntityId, "read")) return false;
+  // Full entity access grants export the same way it grants the rest.
+  if (role.permissions.entities === "*") return true;
+  return role.permissions.canExportUsers === true;
+}
+
 export function canAccessHistory(role: Role | null | undefined): boolean {
   if (!role) return false;
   if (isAdminRole(role)) return true;

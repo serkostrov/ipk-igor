@@ -316,6 +316,7 @@ export function describeRoleChanges(
     label: string;
   }> = [
     { key: "canInviteUsers", label: "Приглашение пользователей" },
+    { key: "canExportUsers", label: "Выгрузка пользователей в Excel" },
     { key: "canAccessHistory", label: "История изменений" },
     { key: "canAccessAutomationTasks", label: "Задания автоматизации" },
     {

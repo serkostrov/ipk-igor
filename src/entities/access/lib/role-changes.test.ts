@@ -20,6 +20,7 @@ function makeBasePermissions(
     menuFlat: false,
     settingsTabs: ["roles"],
     canInviteUsers: false,
+    canExportUsers: false,
     canAccessHistory: true,
     canAccessAutomationTasks: true,
     canDeleteAutomationTasks: false,
