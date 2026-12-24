@@ -222,6 +222,8 @@ export function ReportCellRecordsDialog({
       formatAmount={formatAmount}
       formatPeriod={formatPeriod}
       formatSubtitle={formatSubtitle}
+      compactTable
+      filtersCollapsible
       groupLabel={cell?.title ?? ""}
       cellLabel={cell?.cellLabel}
     />
