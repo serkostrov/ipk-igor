@@ -1,7 +1,9 @@
-import { useRef, useState, type ReactNode } from "react";
-import { ArrowUpDown, Pencil, Plus, Shield, Trash2 } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ArrowUpDown, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
+import { Input } from "@/shared/ui/input";
+import { cn } from "@/shared/lib/cn";
 import {
   ROLE_ADMIN_ID,
   createEmployeeRole,
@@ -26,16 +28,31 @@ type SaveState =
   | { status: "success" }
   | { status: "error"; message: string };
 
-export function RoleSettings({ leading }: { leading?: ReactNode }) {
+function matchesRole(role: Role, query: string): boolean {
+  const needle = query.trim().toLocaleLowerCase("ru");
+  if (!needle) return true;
+  return (
+    role.name.toLocaleLowerCase("ru").includes(needle) ||
+    role.description.toLocaleLowerCase("ru").includes(needle)
+  );
+}
+
+export function RoleSettings() {
   const roles = useRoles();
   const status = useAccessStatus();
   const { entities } = useEntityConfig();
   const [view, setView] = useState<ViewState>({ mode: "list" });
+  const [query, setQuery] = useState("");
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
   const [pendingDelete, setPendingDelete] = useState<Role | null>(null);
   const [importExportOpen, setImportExportOpen] = useState(false);
   const savingRef = useRef(false);
   const editedDuringSaveRef = useRef(false);
+
+  const visibleRoles = useMemo(
+    () => roles.filter((role) => matchesRole(role, query)),
+    [roles, query],
+  );
 
   const openCreate = () => {
     const base = createEmployeeRole();
@@ -48,6 +65,16 @@ export function RoleSettings({ leading }: { leading?: ReactNode }) {
     };
     setSaveState({ status: "idle" });
     setView({ mode: "edit", draft: role, isNew: true });
+  };
+
+  const openRole = (role: Role) => {
+    const fresh = roles.find((item) => item.id === role.id) ?? role;
+    setSaveState({ status: "idle" });
+    setView({
+      mode: "edit",
+      draft: structuredClone(fresh),
+      isNew: false,
+    });
   };
 
   const handleSave = async () => {
@@ -89,76 +116,98 @@ export function RoleSettings({ leading }: { leading?: ReactNode }) {
           ? "Ошибка"
           : "Сохранить";
 
-  if (view.mode === "edit") {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col gap-5">
-        <div className="flex flex-col gap-3">
-          <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
-            <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              {leading}
-            </div>
-            <div className="relative z-10 flex shrink-0 flex-col items-end gap-1 bg-background pl-2">
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={saveState.status === "saving"}
-                  onClick={() => setView({ mode: "list" })}
-                >
-                  {saveState.status === "success" ? "К списку" : "Отмена"}
-                </Button>
-                <Button
-                  type="button"
-                  loading={false}
-                  disabled={saveState.status === "saving"}
-                  variant={
-                    saveState.status === "error" ? "destructive" : "default"
-                  }
-                  aria-live="polite"
-                  onClick={() => void handleSave()}
-                >
-                  {saveLabel}
-                </Button>
-              </div>
-              {saveState.status === "error" ? (
-                <p
-                  role="status"
-                  className="max-w-xs text-right text-xs break-words text-destructive"
-                >
-                  {saveState.message}
-                </p>
-              ) : null}
-            </div>
-          </div>
-          <h2 className="text-lg font-semibold tracking-tight">
-            {view.isNew ? "Новая роль" : view.draft.name}
-          </h2>
-        </div>
-        <div className="min-h-0 flex-1 overflow-auto pb-8">
-          <RoleEditor
-            role={view.draft}
-            onChange={(draft) => {
-              if (savingRef.current) editedDuringSaveRef.current = true;
-              setSaveState((prev) =>
-                prev.status === "saving" ? prev : { status: "idle" },
-              );
-              setView((prev) =>
-                prev.mode === "edit" ? { ...prev, draft } : prev,
-              );
-            }}
-          />
-        </div>
+  const editingId = view.mode === "edit" && !view.isNew ? view.draft.id : null;
+
+  const list = (
+    <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder="Найти роль"
+          className="pl-8"
+          aria-label="Найти роль"
+        />
       </div>
-    );
-  }
+
+      {status === "idle" || status === "loading" ? (
+        <div className="h-32 animate-pulse rounded-xl border border-border bg-muted/30" />
+      ) : visibleRoles.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+          {query.trim() ? "Роли не найдены" : "Ролей пока нет"}
+        </p>
+      ) : (
+        <ul className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {visibleRoles.map((role) => {
+            const locked = role.id === ROLE_ADMIN_ID;
+            const active = editingId === role.id;
+            return (
+              <li key={role.id}>
+                <div
+                  className={cn(
+                    "flex items-start gap-3 px-3 py-2.5",
+                    active && "bg-muted/50",
+                  )}
+                >
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 text-left"
+                    onClick={() => openRole(role)}
+                  >
+                    <p className="truncate text-sm font-medium text-foreground">
+                      {role.name}
+                      {role.isSystem ? (
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          системная
+                        </span>
+                      ) : null}
+                    </p>
+                    <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
+                      {role.description || "Без описания"}
+                    </p>
+                  </button>
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Настроить роль"
+                      onClick={() => openRole(role)}
+                    >
+                      <Pencil />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="hover:text-destructive"
+                      aria-label="Удалить роль"
+                      disabled={locked || role.isSystem}
+                      onClick={() => setPendingDelete(role)}
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5">
-      <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
-        <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {leading}
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Роли</h2>
+          <p className="text-sm text-muted-foreground">
+            Доступ к разделам, сущностям и полям.
+          </p>
         </div>
-        <div className="relative z-10 flex shrink-0 items-center gap-2 bg-background pl-2">
+        <div className="flex items-center gap-2">
           <Button
             type="button"
             size="icon"
@@ -180,70 +229,67 @@ export function RoleSettings({ leading }: { leading?: ReactNode }) {
         </div>
       </div>
 
-      {status === "idle" || status === "loading" ? (
-        <div className="h-32 animate-pulse rounded-xl border border-border bg-muted/30" />
+      {view.mode === "edit" ? (
+        <div className="flex min-h-0 flex-1 flex-col">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+              <div className="min-w-0">
+                <h3 className="truncate text-base font-semibold tracking-tight">
+                  {view.isNew ? "Новая роль" : view.draft.name}
+                </h3>
+              </div>
+              <div className="flex flex-col items-end gap-1">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={saveState.status === "saving"}
+                    onClick={() => setView({ mode: "list" })}
+                  >
+                    {saveState.status === "success" ? "К списку" : "Отмена"}
+                  </Button>
+                  <Button
+                    type="button"
+                    loading={false}
+                    disabled={saveState.status === "saving"}
+                    variant={
+                      saveState.status === "error" ? "destructive" : "default"
+                    }
+                    aria-live="polite"
+                    onClick={() => void handleSave()}
+                  >
+                    {saveLabel}
+                  </Button>
+                </div>
+                {saveState.status === "error" ? (
+                  <p
+                    role="status"
+                    className="max-w-xs text-right text-xs break-words text-destructive"
+                  >
+                    {saveState.message}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-4">
+              <RoleEditor
+                key={view.draft.id}
+                role={view.draft}
+                onChange={(draft) => {
+                  if (savingRef.current) editedDuringSaveRef.current = true;
+                  setSaveState((prev) =>
+                    prev.status === "saving" ? prev : { status: "idle" },
+                  );
+                  setView((prev) =>
+                    prev.mode === "edit" ? { ...prev, draft } : prev,
+                  );
+                }}
+              />
+            </div>
+          </div>
+        </div>
       ) : (
-        <ul className="grid gap-2 sm:grid-cols-2">
-          {roles.map((role) => {
-            const locked = role.id === ROLE_ADMIN_ID;
-            return (
-              <li
-                key={role.id}
-                className="group/role flex items-start gap-3 rounded-xl border border-border bg-card px-4 py-3"
-              >
-                <span className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
-                  <Shield className="size-4" aria-hidden />
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-foreground">
-                    {role.name}
-                    {role.isSystem ? (
-                      <span className="ml-2 text-xs font-normal text-muted-foreground">
-                        системная
-                      </span>
-                    ) : null}
-                  </p>
-                  <p className="mt-0.5 line-clamp-2 text-xs text-muted-foreground">
-                    {role.description || "Без описания"}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Настроить роль"
-                    onClick={() => {
-                      // Always open a fresh clone from the store so the card
-                      // name matches the list (no stale draft / option drift).
-                      const fresh =
-                        roles.find((item) => item.id === role.id) ?? role;
-                      setSaveState({ status: "idle" });
-                      setView({
-                        mode: "edit",
-                        draft: structuredClone(fresh),
-                        isNew: false,
-                      });
-                    }}
-                  >
-                    <Pencil />
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    className="hover:text-destructive"
-                    aria-label="Удалить роль"
-                    disabled={locked || role.isSystem}
-                    onClick={() => setPendingDelete(role)}
-                  >
-                    <Trash2 />
-                  </Button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        <div className="min-h-0 flex-1 overflow-y-auto">{list}</div>
       )}
 
       <RoleImportExportDialog

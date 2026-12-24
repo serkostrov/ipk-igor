@@ -1,12 +1,14 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Plus, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
+import { cn } from "@/shared/lib/cn";
 import { notifyError } from "@/shared/lib/notify";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Loader } from "@/shared/ui/loader";
+import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -62,13 +64,17 @@ function moveItem<T>(items: T[], index: number, delta: number): T[] {
   return copy;
 }
 
-export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
+export function ScheduleSettings() {
   const [draft, setDraft] = useState<ScheduleSettingsConfig | null>(null);
   const [baseline, setBaseline] = useState<ScheduleSettingsConfig | null>(null);
   const [issues, setIssues] = useState<ScheduleSettingsIssue[]>([]);
   const [saving, setSaving] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [kitQuery, setKitQuery] = useState("");
+  const [section, setSection] = useState<
+    "template" | "durations" | "dicts" | "links"
+  >("template");
+  const [selectedDeptCode, setSelectedDeptCode] = useState<string | null>(null);
 
   const load = useAsyncValue(async () => {
     void reloadToken;
@@ -135,16 +141,9 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
     }
   };
 
-  const tabs = leading ? (
-    <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 shrink-0 items-center bg-background px-1 pb-3">
-      <div className="min-w-0 flex-1">{leading}</div>
-    </div>
-  ) : null;
-
   if (load.status === "loading" && !draft) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {tabs}
         <Loader block label="Загрузка настроек графика…" />
       </div>
     );
@@ -153,7 +152,6 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
   if (load.status === "error" && !draft) {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        {tabs}
         <Alert variant="destructive">
           Не удалось загрузить настройки графика. Проверьте, что миграция
           справочников применена.
@@ -171,17 +169,55 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
     );
   });
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-6">
-      {tabs}
+  const sections = [
+    { id: "template", label: "Шаблон задач" },
+    { id: "durations", label: "Длительности" },
+    { id: "dicts", label: "Справочники" },
+    { id: "links", label: "Связи" },
+  ] as const;
+  const activeDept =
+    current.departments.find((dept) => dept.code === selectedDeptCode) ??
+    current.departments[0] ??
+    null;
+  const activeSheetIndex = activeDept
+    ? current.templateSheets.findIndex(
+        (sheet) => sheet.departmentCode === activeDept.code,
+      )
+    : -1;
+  const activeSheet = activeDept
+    ? activeSheetIndex >= 0
+      ? current.templateSheets[activeSheetIndex]
+      : {
+          sheet: activeDept.name,
+          departmentCode: activeDept.code,
+          tasks: [] as string[],
+          kits: [] as string[],
+          sections: [] as string[],
+        }
+    : null;
+  const updateActiveSheet = (next: NonNullable<typeof activeSheet>) => {
+    if (!activeDept) return;
+    if (activeSheetIndex >= 0) {
+      patch({
+        templateSheets: current.templateSheets.map((item, index) =>
+          index === activeSheetIndex ? next : item,
+        ),
+      });
+      return;
+    }
+    patch({ templateSheets: [...current.templateSheets, next] });
+  };
 
-      <div className="flex flex-wrap items-start justify-between gap-3">
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-base font-semibold text-foreground">График</h2>
+          <h2 className="text-lg font-semibold tracking-tight text-foreground">
+            График
+          </h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Шаблон графика фиксированный: задачи отделов, длительности и правила
-            связей. График проекта собирается только по этому шаблону, без
-            загрузки своих таблиц.
+            Шаблон задач, длительности и правила связей. График проекта
+            собирается только по этому шаблону.
           </p>
         </div>
         <Button
@@ -199,102 +235,730 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
         <Alert variant="destructive">
           Проблемы конфигурации: {issues.map((issue) => issue.path).join(", ")}
         </Alert>
-      ) : (
-        <Alert variant="info">Конфигурация валидна.</Alert>
-      )}
+      ) : null}
 
-      <section className="rounded-xl border border-border bg-card p-4">
-        <h3 className="text-sm font-medium text-foreground">Шаблон задач</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Каталог по отделам из таблицы «Задачи отделов». При создании графика
-          пользователь выбирает задачи из этого списка.
-        </p>
-        <div className="mt-3 flex flex-col gap-3">
-          {current.departments.map((dept) => {
-            const sheetIndex = current.templateSheets.findIndex(
-              (sheet) => sheet.departmentCode === dept.code,
-            );
-            const sheet =
-              sheetIndex >= 0
-                ? current.templateSheets[sheetIndex]
-                : {
-                    sheet: dept.name,
-                    departmentCode: dept.code,
-                    tasks: [] as string[],
-                    kits: [] as string[],
-                    sections: [] as string[],
-                  };
-            const updateSheet = (
-              next: (typeof current.templateSheets)[number],
-            ) => {
-              if (sheetIndex >= 0) {
-                patch({
-                  templateSheets: current.templateSheets.map((item, index) =>
-                    index === sheetIndex ? next : item,
-                  ),
-                });
-                return;
-              }
-              patch({ templateSheets: [...current.templateSheets, next] });
-            };
-            return (
-              <div
-                key={`template-${dept.code}`}
-                className="rounded-lg border border-border p-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="text-sm font-medium text-foreground">
-                      {dept.name}
+      <Tabs
+        value={section}
+        onValueChange={(value) => {
+          if (
+            value === "template" ||
+            value === "durations" ||
+            value === "dicts" ||
+            value === "links"
+          ) {
+            setSection(value);
+          }
+        }}
+        className="min-h-0 flex-1 gap-4 overflow-hidden"
+      >
+        <TabsList
+          className="w-full max-w-full shrink-0 justify-start overflow-x-auto"
+          aria-label="Разделы графика"
+        >
+          {sections.map((item) => (
+            <TabsTrigger
+              key={item.id}
+              value={item.id}
+              className="flex-none px-3"
+            >
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-6">
+          <section
+            hidden={section !== "template"}
+            className="rounded-xl border border-border bg-card p-4"
+          >
+            <h3 className="text-sm font-medium text-foreground">
+              Шаблон задач
+            </h3>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Каталог по отделам. При создании графика пользователь выбирает
+              задачи из этого списка.
+            </p>
+            {current.departments.length === 0 || !activeDept || !activeSheet ? (
+              <p className="mt-3 text-sm text-muted-foreground">
+                Сначала добавьте отдел в справочниках.
+              </p>
+            ) : (
+              <div className="mt-3 grid min-h-[24rem] gap-3 lg:grid-cols-[14rem_minmax(0,1fr)]">
+                <div className="flex flex-col gap-1 overflow-y-auto rounded-lg border border-border p-1">
+                  {current.departments.map((dept) => {
+                    const sheet = current.templateSheets.find(
+                      (item) => item.departmentCode === dept.code,
+                    );
+                    const active = dept.code === activeDept.code;
+                    return (
+                      <button
+                        key={`template-dept-${dept.code || dept.name}`}
+                        type="button"
+                        onClick={() => setSelectedDeptCode(dept.code)}
+                        className={cn(
+                          "rounded-md px-2.5 py-2 text-left transition-colors",
+                          active
+                            ? "bg-muted font-medium text-foreground"
+                            : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                        )}
+                      >
+                        <span className="block truncate text-sm">
+                          {dept.name || dept.code || "Без названия"}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          Задач: {sheet?.tasks.length ?? 0}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="rounded-lg border border-border p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="text-sm font-medium text-foreground">
+                        {activeDept.name || activeDept.code}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        Задач: {activeSheet.tasks.length}
+                      </div>
                     </div>
-                    <div className="text-xs text-muted-foreground">
-                      Задач: {sheet.tasks.length}
-                    </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        updateActiveSheet({
+                          ...activeSheet,
+                          tasks: [...activeSheet.tasks, ""],
+                        })
+                      }
+                    >
+                      <Plus className="h-4 w-4" />
+                      Задача
+                    </Button>
                   </div>
+                  <div className="mt-2 flex flex-col gap-1.5">
+                    {activeSheet.tasks.map((task, taskIndex) => (
+                      <div
+                        key={`${activeDept.code}-task-${taskIndex}`}
+                        className="grid gap-1 sm:grid-cols-[1fr_auto]"
+                      >
+                        <Input
+                          value={task}
+                          className="h-8"
+                          placeholder="Название задачи"
+                          onChange={(e) =>
+                            updateActiveSheet({
+                              ...activeSheet,
+                              tasks: activeSheet.tasks.map((item, index) =>
+                                index === taskIndex ? e.target.value : item,
+                              ),
+                            })
+                          }
+                        />
+                        <div className="flex gap-1">
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="outline"
+                            aria-label="Выше"
+                            disabled={taskIndex === 0}
+                            onClick={() =>
+                              updateActiveSheet({
+                                ...activeSheet,
+                                tasks: moveItem(
+                                  activeSheet.tasks,
+                                  taskIndex,
+                                  -1,
+                                ),
+                              })
+                            }
+                          >
+                            <ChevronUp />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="outline"
+                            aria-label="Ниже"
+                            disabled={
+                              taskIndex === activeSheet.tasks.length - 1
+                            }
+                            onClick={() =>
+                              updateActiveSheet({
+                                ...activeSheet,
+                                tasks: moveItem(
+                                  activeSheet.tasks,
+                                  taskIndex,
+                                  1,
+                                ),
+                              })
+                            }
+                          >
+                            <ChevronDown />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-sm"
+                            variant="ghost"
+                            aria-label="Удалить задачу шаблона"
+                            onClick={() =>
+                              updateActiveSheet({
+                                ...activeSheet,
+                                tasks: activeSheet.tasks.filter(
+                                  (_, index) => index !== taskIndex,
+                                ),
+                              })
+                            }
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>
+
+          <section
+            hidden={section !== "durations"}
+            className="rounded-xl border border-border bg-card p-4"
+          >
+            <h3 className="text-sm font-medium text-foreground">
+              Параметры генерации
+            </h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">
+                  Ожидание вехи (раб. дни)
+                </span>
+                <Input
+                  type="number"
+                  min={1}
+                  value={current.milestoneWaitBusinessDays}
+                  onChange={(e) =>
+                    patch({
+                      milestoneWaitBusinessDays: Math.max(
+                        1,
+                        Math.floor(Number(e.target.value) || 1),
+                      ),
+                    })
+                  }
+                />
+              </label>
+              <label className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">
+                  Лаг РД → ПД (раб. дни, ФСЗ)
+                </span>
+                <Input
+                  type="number"
+                  value={current.rdToPdLagBusinessDays}
+                  onChange={(e) =>
+                    patch({
+                      rdToPdLagBusinessDays: Math.trunc(
+                        Number(e.target.value) || 0,
+                      ),
+                    })
+                  }
+                />
+              </label>
+            </div>
+          </section>
+
+          <section
+            hidden={section !== "durations"}
+            className="mt-4 rounded-xl border border-border bg-card p-4"
+          >
+            <h3 className="text-sm font-medium text-foreground">
+              Типовые длительности (раб. дни)
+            </h3>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {SCHEDULE_TASK_TYPES.map((type) => (
+                <label key={type} className="flex flex-col gap-1 text-sm">
+                  <span className="text-muted-foreground">
+                    {SCHEDULE_TASK_TYPE_LABELS[type]}
+                  </span>
+                  <Input
+                    type="number"
+                    min={1}
+                    value={current.defaultDurations[type]}
+                    onChange={(e) => setDuration(type, e.target.value)}
+                  />
+                </label>
+              ))}
+            </div>
+          </section>
+
+          <section
+            hidden={section !== "dicts"}
+            className="rounded-xl border border-border bg-card p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-medium text-foreground">Отделы</h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Названия отделов шаблона. Можно добавить отдел.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  patch({
+                    departments: [
+                      ...current.departments,
+                      {
+                        code: "",
+                        name: "",
+                        aliases: [],
+                        stageCode: "adjacent",
+                      },
+                    ],
+                  })
+                }
+              >
+                <Plus className="h-4 w-4" />
+                Отдел
+              </Button>
+            </div>
+            <div className="mt-3 flex flex-col gap-2">
+              {current.departments.map((dept, index) => (
+                <div
+                  key={`dept-${index}`}
+                  className="grid gap-2 rounded-lg border border-border p-2 sm:grid-cols-[7rem_1fr_auto]"
+                >
+                  <Input
+                    value={dept.code}
+                    className="h-8"
+                    placeholder="Код"
+                    aria-label="Код отдела"
+                    onChange={(e) => {
+                      const code = e.target.value;
+                      patch({
+                        departments: current.departments.map((item, i) =>
+                          i === index
+                            ? {
+                                ...item,
+                                code,
+                                aliases: item.aliases.length
+                                  ? item.aliases
+                                  : code
+                                    ? [code]
+                                    : [],
+                              }
+                            : item,
+                        ),
+                      });
+                    }}
+                  />
+                  <Input
+                    value={dept.name}
+                    className="h-8"
+                    placeholder="Название"
+                    aria-label="Название отдела"
+                    onChange={(e) =>
+                      patch({
+                        departments: current.departments.map((item, i) =>
+                          i === index
+                            ? { ...item, name: e.target.value }
+                            : item,
+                        ),
+                      })
+                    }
+                  />
                   <Button
                     type="button"
-                    size="sm"
-                    variant="outline"
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label="Удалить отдел"
                     onClick={() =>
-                      updateSheet({
-                        ...sheet,
-                        tasks: [...sheet.tasks, ""],
+                      patch({
+                        departments: current.departments.filter(
+                          (_, i) => i !== index,
+                        ),
                       })
                     }
                   >
-                    <Plus className="h-4 w-4" />
-                    Задача
+                    <Trash2 className="h-4 w-4" />
                   </Button>
+                  <Input
+                    value={aliasesText(dept.aliases)}
+                    className="h-8 sm:col-span-2"
+                    placeholder="Синонимы через запятую"
+                    aria-label="Синонимы отдела"
+                    onChange={(e) =>
+                      patch({
+                        departments: current.departments.map((item, i) =>
+                          i === index
+                            ? {
+                                ...item,
+                                aliases: parseAliases(
+                                  e.target.value,
+                                  item.code,
+                                ),
+                              }
+                            : item,
+                        ),
+                      })
+                    }
+                  />
+                  <Select
+                    value={dept.stageCode ?? ""}
+                    onValueChange={(value) => {
+                      if (!value) return;
+                      patch({
+                        departments: current.departments.map((item, i) =>
+                          i === index ? { ...item, stageCode: value } : item,
+                        ),
+                      });
+                    }}
+                  >
+                    <SelectTrigger className="h-8 w-full">
+                      <SelectValue>
+                        {current.stages.find(
+                          (stage) => stage.code === dept.stageCode,
+                        )?.name ?? "Этап не задан"}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {current.stages.map((stage) => (
+                        <SelectItem
+                          key={stage.code}
+                          value={stage.code}
+                          label={stage.name}
+                        >
+                          {stage.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                <div className="mt-2 flex flex-col gap-1.5">
-                  {sheet.tasks.map((task, taskIndex) => (
-                    <div
-                      key={`${dept.code}-task-${taskIndex}`}
-                      className="grid gap-1 sm:grid-cols-[1fr_auto]"
-                    >
+              ))}
+            </div>
+          </section>
+
+          <section
+            hidden={section !== "dicts"}
+            className="mt-4 rounded-xl border border-border bg-card p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-medium text-foreground">
+                  Типы документов
+                </h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Классификация задач шаблона по типу документа.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  patch({
+                    documentTypes: [
+                      ...current.documentTypes,
+                      { code: "", name: "", aliases: [] },
+                    ],
+                  })
+                }
+              >
+                <Plus className="h-4 w-4" />
+                Тип
+              </Button>
+            </div>
+            <Table
+              className="mt-3"
+              containerClassName="rounded-lg border border-border"
+            >
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="h-9 pl-3 text-xs">Код</TableHead>
+                  <TableHead className="h-9 text-xs">Название</TableHead>
+                  <TableHead className="h-9 text-xs">Синонимы</TableHead>
+                  <TableHead className="h-9 w-12 pr-2" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {current.documentTypes.map((item, index) => (
+                  <TableRow key={`doc-${index}`}>
+                    <TableCell className="pl-3">
                       <Input
-                        value={task}
-                        className="h-8"
-                        placeholder="Название задачи"
+                        value={item.code}
+                        className="h-8 w-36"
                         onChange={(e) =>
-                          updateSheet({
-                            ...sheet,
-                            tasks: sheet.tasks.map((item, index) =>
-                              index === taskIndex ? e.target.value : item,
+                          patch({
+                            documentTypes: current.documentTypes.map(
+                              (row, i) =>
+                                i === index
+                                  ? { ...row, code: e.target.value }
+                                  : row,
                             ),
                           })
                         }
                       />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        value={item.name}
+                        className="h-8 min-w-36"
+                        onChange={(e) =>
+                          patch({
+                            documentTypes: current.documentTypes.map(
+                              (row, i) =>
+                                i === index
+                                  ? { ...row, name: e.target.value }
+                                  : row,
+                            ),
+                          })
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        value={aliasesText(item.aliases)}
+                        className="h-8 min-w-40"
+                        onChange={(e) =>
+                          patch({
+                            documentTypes: current.documentTypes.map(
+                              (row, i) =>
+                                i === index
+                                  ? {
+                                      ...row,
+                                      aliases: parseAliases(
+                                        e.target.value,
+                                        row.code,
+                                      ),
+                                    }
+                                  : row,
+                            ),
+                          })
+                        }
+                      />
+                    </TableCell>
+                    <TableCell className="pr-2 text-right">
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Удалить тип документа"
+                        onClick={() =>
+                          patch({
+                            documentTypes: current.documentTypes.filter(
+                              (_, i) => i !== index,
+                            ),
+                          })
+                        }
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </section>
+
+          <section
+            hidden={section !== "dicts"}
+            className="mt-4 rounded-xl border border-border bg-card p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-medium text-foreground">
+                  Комплекты и разделы
+                </h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Марки из перечня задач. Используются при определении
+                  комплекта.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  patch({
+                    kits: [...current.kits, { code: "", name: "" }],
+                  })
+                }
+              >
+                <Plus className="h-4 w-4" />
+                Комплект
+              </Button>
+            </div>
+            <Input
+              value={kitQuery}
+              onChange={(e) => setKitQuery(e.target.value)}
+              placeholder="Найти комплект"
+              className="mt-3 h-8 max-w-xs"
+            />
+            <Table
+              className="mt-3"
+              containerClassName="rounded-lg border border-border"
+            >
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="h-9 pl-3 text-xs">Код</TableHead>
+                  <TableHead className="h-9 text-xs">Название</TableHead>
+                  <TableHead className="h-9 w-12 pr-2" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {visibleKits.map((kit) => {
+                  const index = current.kits.indexOf(kit);
+                  return (
+                    <TableRow key={`kit-${index}`}>
+                      <TableCell className="pl-3">
+                        <Input
+                          value={kit.code}
+                          className="h-8 w-28"
+                          onChange={(e) =>
+                            patch({
+                              kits: current.kits.map((row, i) =>
+                                i === index
+                                  ? { ...row, code: e.target.value }
+                                  : row,
+                              ),
+                            })
+                          }
+                        />
+                      </TableCell>
+                      <TableCell>
+                        <Input
+                          value={kit.name}
+                          className="h-8 min-w-36"
+                          onChange={(e) =>
+                            patch({
+                              kits: current.kits.map((row, i) =>
+                                i === index
+                                  ? { ...row, name: e.target.value }
+                                  : row,
+                              ),
+                            })
+                          }
+                        />
+                      </TableCell>
+                      <TableCell className="pr-2 text-right">
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label="Удалить комплект"
+                          onClick={() =>
+                            patch({
+                              kits: current.kits.filter((_, i) => i !== index),
+                            })
+                          }
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </section>
+
+          <section
+            hidden={section !== "dicts"}
+            className="mt-4 rounded-xl border border-border bg-card p-4"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-medium text-foreground">
+                  Этапы графика
+                </h3>
+                <p className="mt-1 text-xs text-muted-foreground">
+                  Этапы календарного плана, которые создаются вместе с графиком.
+                </p>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  patch({
+                    stages: [
+                      ...current.stages,
+                      {
+                        code: "",
+                        name: "",
+                        order: (current.stages.at(-1)?.order ?? 0) + 1,
+                      },
+                    ],
+                  })
+                }
+              >
+                <Plus className="h-4 w-4" />
+                Этап
+              </Button>
+            </div>
+            <Table
+              className="mt-3"
+              containerClassName="rounded-lg border border-border"
+            >
+              <TableHeader>
+                <TableRow className="hover:bg-transparent">
+                  <TableHead className="h-9 pl-3 text-xs">Порядок</TableHead>
+                  <TableHead className="h-9 text-xs">Код</TableHead>
+                  <TableHead className="h-9 text-xs">Название</TableHead>
+                  <TableHead className="h-9 w-28 pr-2 text-xs">Сдвиг</TableHead>
+                  <TableHead className="h-9 w-12 pr-2" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {current.stages.map((stage, index) => (
+                  <TableRow key={`stage-${index}`}>
+                    <TableCell className="pl-3 text-muted-foreground">
+                      {index + 1}
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        value={stage.code}
+                        className="h-8 w-36"
+                        onChange={(e) =>
+                          patch({
+                            stages: current.stages.map((row, i) =>
+                              i === index
+                                ? { ...row, code: e.target.value }
+                                : row,
+                            ),
+                          })
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <Input
+                        value={stage.name}
+                        className="h-8 min-w-48"
+                        onChange={(e) =>
+                          patch({
+                            stages: current.stages.map((row, i) =>
+                              i === index
+                                ? { ...row, name: e.target.value }
+                                : row,
+                            ),
+                          })
+                        }
+                      />
+                    </TableCell>
+                    <TableCell>
                       <div className="flex gap-1">
                         <Button
                           type="button"
                           size="xs"
                           variant="outline"
-                          disabled={taskIndex === 0}
+                          disabled={index === 0}
                           onClick={() =>
-                            updateSheet({
-                              ...sheet,
-                              tasks: moveItem(sheet.tasks, taskIndex, -1),
+                            patch({
+                              stages: moveItem(current.stages, index, -1).map(
+                                (row, i) => ({ ...row, order: i + 1 }),
+                              ),
                             })
                           }
                         >
@@ -304,579 +968,71 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
                           type="button"
                           size="xs"
                           variant="outline"
-                          disabled={taskIndex === sheet.tasks.length - 1}
+                          disabled={index === current.stages.length - 1}
                           onClick={() =>
-                            updateSheet({
-                              ...sheet,
-                              tasks: moveItem(sheet.tasks, taskIndex, 1),
+                            patch({
+                              stages: moveItem(current.stages, index, 1).map(
+                                (row, i) => ({ ...row, order: i + 1 }),
+                              ),
                             })
                           }
                         >
                           Ниже
                         </Button>
-                        <Button
-                          type="button"
-                          size="icon-sm"
-                          variant="ghost"
-                          aria-label="Удалить задачу шаблона"
-                          onClick={() =>
-                            updateSheet({
-                              ...sheet,
-                              tasks: sheet.tasks.filter(
-                                (_, index) => index !== taskIndex,
-                              ),
-                            })
-                          }
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
                       </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                    </TableCell>
+                    <TableCell className="pr-2 text-right">
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label="Удалить этап"
+                        onClick={() =>
+                          patch({
+                            stages: current.stages
+                              .filter((_, i) => i !== index)
+                              .map((row, i) => ({ ...row, order: i + 1 })),
+                          })
+                        }
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </section>
 
-      <section className="rounded-xl border border-border bg-card p-4">
-        <h3 className="text-sm font-medium text-foreground">Параметры генерации</h3>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2">
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">
-              Ожидание вехи (раб. дни)
-            </span>
-            <Input
-              type="number"
-              min={1}
-              value={current.milestoneWaitBusinessDays}
-              onChange={(e) =>
-                patch({
-                  milestoneWaitBusinessDays: Math.max(
-                    1,
-                    Math.floor(Number(e.target.value) || 1),
-                  ),
-                })
-              }
-            />
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">
-              Лаг РД → ПД (раб. дни, ФСЗ)
-            </span>
-            <Input
-              type="number"
-              value={current.rdToPdLagBusinessDays}
-              onChange={(e) =>
-                patch({
-                  rdToPdLagBusinessDays: Math.trunc(Number(e.target.value) || 0),
-                })
-              }
-            />
-          </label>
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-4">
-        <h3 className="text-sm font-medium text-foreground">
-          Типовые длительности (раб. дни)
-        </h3>
-        <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {SCHEDULE_TASK_TYPES.map((type) => (
-            <label key={type} className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">
-                {SCHEDULE_TASK_TYPE_LABELS[type]}
-              </span>
-              <Input
-                type="number"
-                min={1}
-                value={current.defaultDurations[type]}
-                onChange={(e) => setDuration(type, e.target.value)}
-              />
-            </label>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-medium text-foreground">Отделы</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Сопоставление названий из файла задач. Можно добавить отдел.
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              patch({
-                departments: [
-                  ...current.departments,
-                  { code: "", name: "", aliases: [], stageCode: "adjacent" },
-                ],
-              })
-            }
+          <section
+            hidden={section !== "links"}
+            className="rounded-xl border border-border bg-card p-4"
           >
-            <Plus className="h-4 w-4" />
-            Отдел
-          </Button>
-        </div>
-        <div className="mt-3 flex flex-col gap-2">
-          {current.departments.map((dept, index) => (
-            <div
-              key={`dept-${index}`}
-              className="grid gap-2 rounded-lg border border-border p-2 sm:grid-cols-[7rem_1fr_auto]"
-            >
-              <Input
-                value={dept.code}
-                className="h-8"
-                placeholder="Код"
-                aria-label="Код отдела"
-                onChange={(e) => {
-                  const code = e.target.value;
-                  patch({
-                    departments: current.departments.map((item, i) =>
-                      i === index
-                        ? {
-                            ...item,
-                            code,
-                            aliases: item.aliases.length
-                              ? item.aliases
-                              : code
-                                ? [code]
-                                : [],
-                          }
-                        : item,
-                    ),
-                  });
-                }}
-              />
-              <Input
-                value={dept.name}
-                className="h-8"
-                placeholder="Название"
-                aria-label="Название отдела"
-                onChange={(e) =>
-                  patch({
-                    departments: current.departments.map((item, i) =>
-                      i === index ? { ...item, name: e.target.value } : item,
-                    ),
-                  })
-                }
-              />
-              <Button
-                type="button"
-                size="icon-sm"
-                variant="ghost"
-                aria-label="Удалить отдел"
-                onClick={() =>
-                  patch({
-                    departments: current.departments.filter((_, i) => i !== index),
-                  })
-                }
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
-              <Input
-                value={aliasesText(dept.aliases)}
-                className="h-8 sm:col-span-2"
-                placeholder="Синонимы через запятую"
-                aria-label="Синонимы отдела"
-                onChange={(e) =>
-                  patch({
-                    departments: current.departments.map((item, i) =>
-                      i === index
-                        ? {
-                            ...item,
-                            aliases: parseAliases(e.target.value, item.code),
-                          }
-                        : item,
-                    ),
-                  })
-                }
-              />
-              <Select
-                value={dept.stageCode ?? ""}
-                onValueChange={(value) => {
-                  if (!value) return;
-                  patch({
-                    departments: current.departments.map((item, i) =>
-                      i === index ? { ...item, stageCode: value } : item,
-                    ),
-                  });
-                }}
-              >
-                <SelectTrigger className="h-8 w-full">
-                  <SelectValue>
-                    {current.stages.find((stage) => stage.code === dept.stageCode)
-                      ?.name ?? "Этап не задан"}
-                  </SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {current.stages.map((stage) => (
-                    <SelectItem
-                      key={stage.code}
-                      value={stage.code}
-                      label={stage.name}
-                    >
-                      {stage.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-medium text-foreground">Типы документов</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Классификация строк перечня и выбор в предпросмотре импорта.
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              patch({
-                documentTypes: [
-                  ...current.documentTypes,
-                  { code: "", name: "", aliases: [] },
-                ],
-              })
-            }
-          >
-            <Plus className="h-4 w-4" />
-            Тип
-          </Button>
-        </div>
-        <Table className="mt-3" containerClassName="rounded-lg border border-border">
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="h-9 pl-3 text-xs">Код</TableHead>
-              <TableHead className="h-9 text-xs">Название</TableHead>
-              <TableHead className="h-9 text-xs">Синонимы</TableHead>
-              <TableHead className="h-9 w-12 pr-2" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {current.documentTypes.map((item, index) => (
-              <TableRow key={`doc-${index}`}>
-                <TableCell className="pl-3">
-                  <Input
-                    value={item.code}
-                    className="h-8 w-36"
-                    onChange={(e) =>
-                      patch({
-                        documentTypes: current.documentTypes.map((row, i) =>
-                          i === index ? { ...row, code: e.target.value } : row,
-                        ),
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <Input
-                    value={item.name}
-                    className="h-8 min-w-36"
-                    onChange={(e) =>
-                      patch({
-                        documentTypes: current.documentTypes.map((row, i) =>
-                          i === index ? { ...row, name: e.target.value } : row,
-                        ),
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <Input
-                    value={aliasesText(item.aliases)}
-                    className="h-8 min-w-40"
-                    onChange={(e) =>
-                      patch({
-                        documentTypes: current.documentTypes.map((row, i) =>
-                          i === index
-                            ? {
-                                ...row,
-                                aliases: parseAliases(e.target.value, row.code),
-                              }
-                            : row,
-                        ),
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell className="pr-2 text-right">
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Удалить тип документа"
-                    onClick={() =>
-                      patch({
-                        documentTypes: current.documentTypes.filter(
-                          (_, i) => i !== index,
-                        ),
-                      })
-                    }
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
             <h3 className="text-sm font-medium text-foreground">
-              Комплекты и разделы
+              Шаблоны стадий
             </h3>
             <p className="mt-1 text-xs text-muted-foreground">
-              Марки из перечня задач. Используются при определении комплекта.
+              Последовательность внутри отдела и шаблон межотделового задания.
+              Генерация связей берёт порядок шагов отсюда.
             </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              patch({
-                kits: [...current.kits, { code: "", name: "" }],
-              })
-            }
-          >
-            <Plus className="h-4 w-4" />
-            Комплект
-          </Button>
+            <div className="mt-3 flex flex-col gap-4">
+              {current.stageTemplates.map((template, templateIndex) => (
+                <StageTemplateEditor
+                  key={`${template.code}-${templateIndex}`}
+                  template={template}
+                  onChange={(next) =>
+                    patch({
+                      stageTemplates: current.stageTemplates.map((item, i) =>
+                        i === templateIndex ? next : item,
+                      ),
+                    })
+                  }
+                />
+              ))}
+            </div>
+          </section>
         </div>
-        <Input
-          value={kitQuery}
-          onChange={(e) => setKitQuery(e.target.value)}
-          placeholder="Найти комплект"
-          className="mt-3 h-8 max-w-xs"
-        />
-        <Table className="mt-3" containerClassName="rounded-lg border border-border">
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="h-9 pl-3 text-xs">Код</TableHead>
-              <TableHead className="h-9 text-xs">Название</TableHead>
-              <TableHead className="h-9 w-12 pr-2" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {visibleKits.map((kit) => {
-              const index = current.kits.indexOf(kit);
-              return (
-                <TableRow key={`kit-${index}`}>
-                  <TableCell className="pl-3">
-                    <Input
-                      value={kit.code}
-                      className="h-8 w-28"
-                      onChange={(e) =>
-                        patch({
-                          kits: current.kits.map((row, i) =>
-                            i === index ? { ...row, code: e.target.value } : row,
-                          ),
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell>
-                    <Input
-                      value={kit.name}
-                      className="h-8 min-w-36"
-                      onChange={(e) =>
-                        patch({
-                          kits: current.kits.map((row, i) =>
-                            i === index ? { ...row, name: e.target.value } : row,
-                          ),
-                        })
-                      }
-                    />
-                  </TableCell>
-                  <TableCell className="pr-2 text-right">
-                    <Button
-                      type="button"
-                      size="icon-sm"
-                      variant="ghost"
-                      aria-label="Удалить комплект"
-                      onClick={() =>
-                        patch({
-                          kits: current.kits.filter((_, i) => i !== index),
-                        })
-                      }
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
-                  </TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-4">
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div>
-            <h3 className="text-sm font-medium text-foreground">Этапы графика</h3>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Этапы календарного плана, которые создаются при импорте.
-            </p>
-          </div>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            onClick={() =>
-              patch({
-                stages: [
-                  ...current.stages,
-                  {
-                    code: "",
-                    name: "",
-                    order: (current.stages.at(-1)?.order ?? 0) + 1,
-                  },
-                ],
-              })
-            }
-          >
-            <Plus className="h-4 w-4" />
-            Этап
-          </Button>
-        </div>
-        <Table className="mt-3" containerClassName="rounded-lg border border-border">
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className="h-9 pl-3 text-xs">Порядок</TableHead>
-              <TableHead className="h-9 text-xs">Код</TableHead>
-              <TableHead className="h-9 text-xs">Название</TableHead>
-              <TableHead className="h-9 w-28 pr-2 text-xs">Сдвиг</TableHead>
-              <TableHead className="h-9 w-12 pr-2" />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {current.stages.map((stage, index) => (
-              <TableRow key={`stage-${index}`}>
-                <TableCell className="pl-3 text-muted-foreground">
-                  {index + 1}
-                </TableCell>
-                <TableCell>
-                  <Input
-                    value={stage.code}
-                    className="h-8 w-36"
-                    onChange={(e) =>
-                      patch({
-                        stages: current.stages.map((row, i) =>
-                          i === index ? { ...row, code: e.target.value } : row,
-                        ),
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <Input
-                    value={stage.name}
-                    className="h-8 min-w-48"
-                    onChange={(e) =>
-                      patch({
-                        stages: current.stages.map((row, i) =>
-                          i === index ? { ...row, name: e.target.value } : row,
-                        ),
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <div className="flex gap-1">
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      disabled={index === 0}
-                      onClick={() =>
-                        patch({
-                          stages: moveItem(current.stages, index, -1).map(
-                            (row, i) => ({ ...row, order: i + 1 }),
-                          ),
-                        })
-                      }
-                    >
-                      Выше
-                    </Button>
-                    <Button
-                      type="button"
-                      size="xs"
-                      variant="outline"
-                      disabled={index === current.stages.length - 1}
-                      onClick={() =>
-                        patch({
-                          stages: moveItem(current.stages, index, 1).map(
-                            (row, i) => ({ ...row, order: i + 1 }),
-                          ),
-                        })
-                      }
-                    >
-                      Ниже
-                    </Button>
-                  </div>
-                </TableCell>
-                <TableCell className="pr-2 text-right">
-                  <Button
-                    type="button"
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label="Удалить этап"
-                    onClick={() =>
-                      patch({
-                        stages: current.stages
-                          .filter((_, i) => i !== index)
-                          .map((row, i) => ({ ...row, order: i + 1 })),
-                      })
-                    }
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </section>
-
-      <section className="rounded-xl border border-border bg-card p-4">
-        <h3 className="text-sm font-medium text-foreground">Шаблоны стадий</h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          Последовательность внутри отдела и шаблон межотделового задания.
-          Генерация связей берёт порядок шагов отсюда.
-        </p>
-        <div className="mt-3 flex flex-col gap-4">
-          {current.stageTemplates.map((template, templateIndex) => (
-            <StageTemplateEditor
-              key={`${template.code}-${templateIndex}`}
-              template={template}
-              onChange={(next) =>
-                patch({
-                  stageTemplates: current.stageTemplates.map((item, i) =>
-                    i === templateIndex ? next : item,
-                  ),
-                })
-              }
-            />
-          ))}
-        </div>
-      </section>
+      </Tabs>
     </div>
   );
 }

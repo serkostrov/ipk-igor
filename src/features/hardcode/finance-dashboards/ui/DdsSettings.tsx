@@ -13,6 +13,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import {
   fetchEntityRecordsForEntity,
   getEntityFieldTypeLabel,
@@ -103,11 +104,14 @@ function toggleIn<T>(list: readonly T[], item: T): T[] {
     : [...list, item];
 }
 
-export function DdsSettings({ leading }: { leading?: ReactNode }) {
+export function DdsSettings() {
   const { entities } = useEntityConfig();
   const [draft, setDraft] = useState<DdsSettings | null>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  const [section, setSection] = useState<
+    "operations" | "articles" | "wallets" | "dicts" | "plan"
+  >("operations");
   // Entity-level breakage comes from the server (a mapped entity was deleted);
   // dangling FIELD refs we detect client-side against the loaded config.
   const [serverIssues, setServerIssues] = useState<DdsSettingsIssue[]>([]);
@@ -211,7 +215,9 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
     return <Alert>Не удалось загрузить настройки ДДС.</Alert>;
   }
   if (!draft) {
-    return <div className="text-sm text-muted-foreground">Загрузка…</div>;
+    return (
+      <div className="text-sm text-muted-foreground">Загрузка настроек…</div>
+    );
   }
 
   const ops = draft.operations;
@@ -309,21 +315,35 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
     });
   };
 
+  const sections = [
+    { id: "operations", label: "Операции" },
+    { id: "articles", label: "Статьи" },
+    { id: "wallets", label: "Кошельки" },
+    { id: "dicts", label: "Справочники" },
+    { id: "plan", label: "План и ОПиУ" },
+  ] as const;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5">
-      <div className="sticky top-0 z-20 -mx-1 flex min-h-9 items-center bg-background px-1 pb-3">
-        <div className="min-w-0 flex-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {leading}
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">ДДС</h2>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            Откуда отчёты берут операции, статьи, кошельки и плановые суммы.
+            Если структура данных изменится, достаточно переназначить поля.
+          </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2 pl-2">
-          <Button type="button" onClick={() => void save()} disabled={saving}>
-            Сохранить
-          </Button>
-        </div>
+        <Button type="button" onClick={() => void save()} disabled={saving}>
+          {saving ? "Сохранение…" : "Сохранить"}
+        </Button>
       </div>
 
       {issues.length > 0 ? (
-        <Alert variant="warning" title={`Проблемные ссылки (${issues.length})`}>
+        <Alert
+          variant="warning"
+          title={`Проблемные ссылки (${issues.length})`}
+          className="shrink-0"
+        >
           <ul className="list-disc pl-5">
             {issues.map((issue) => (
               <li key={`${issue.kind}:${issue.path}:${issue.ref}`}>
@@ -334,618 +354,727 @@ export function DdsSettings({ leading }: { leading?: ReactNode }) {
         </Alert>
       ) : null}
 
-      <Section title="Операции ДДС">
-        <Row label="Сущность">
-          <EntitySelect
-            entities={entities}
-            value={ops.entityId}
-            onChange={(id) => patchOps({ entityId: id })}
-          />
-        </Row>
-        <FieldRow
-          label="Дата"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.date}
-          types={DATE_TYPES}
-          onChange={(r) => patchOps({ date: r })}
-        />
-        <FieldRow
-          label="Движение"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.movement}
-          types={LIST_TYPES}
-          onChange={(r) =>
-            patchOps({
-              movement: r,
-              movementIncomeOption: null,
-              movementExpenseOption: null,
-            })
+      <Tabs
+        value={section}
+        onValueChange={(value) => {
+          if (
+            value === "operations" ||
+            value === "articles" ||
+            value === "wallets" ||
+            value === "dicts" ||
+            value === "plan"
+          ) {
+            setSection(value);
           }
-        />
-        <Row label="= Поступление">
-          <OptionSelect
-            options={movementOptions}
-            value={ops.movementIncomeOption}
-            onChange={(v) => patchOps({ movementIncomeOption: v })}
-          />
-        </Row>
-        <Row label="= Выбытие">
-          <OptionSelect
-            options={movementOptions}
-            value={ops.movementExpenseOption}
-            onChange={(v) => patchOps({ movementExpenseOption: v })}
-          />
-        </Row>
-        <FieldRow
-          label="Статья"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.article}
-          types={RELATION_TYPES}
-          onChange={(r) => patchOps({ article: r })}
-        />
-        <FieldRow
-          label="Кошелёк"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.wallet}
-          types={RELATION_TYPES}
-          onChange={(r) => patchOps({ wallet: r })}
-        />
-        <FieldRow
-          label="Юрлицо"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.legalEntity}
-          types={RELATION_TYPES}
-          onChange={(r) => patchOps({ legalEntity: r })}
-        />
-        <FieldRow
-          label="Проект"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.project}
-          types={RELATION_TYPES}
-          onChange={(r) => patchOps({ project: r })}
-        />
-        <FieldRow
-          label="Отдел (скоуп)"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.department ?? null}
-          types={RELATION_TYPES}
-          onChange={(r) => patchOps({ department: r })}
-        />
-        <FieldRow
-          label="Сумма с НДС"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.amountWithVat}
-          types={NUMBER_TYPES}
-          onChange={(r) => patchOps({ amountWithVat: r })}
-        />
-        <FieldRow
-          label="Сумма без НДС"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.amountWithoutVat}
-          types={NUMBER_TYPES}
-          onChange={(r) => patchOps({ amountWithoutVat: r })}
-        />
-        <FieldRow
-          label="Статус (опц.)"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.status}
-          types={LIST_TYPES}
-          onChange={(r) => patchOps({ status: r, doneStatusOptions: [] })}
-        />
-        {ops.status && statusOptions.length > 0 ? (
-          <div className="grid gap-1 sm:col-span-2 xl:col-span-3">
-            <span className="text-[11px] text-muted-foreground">
-              Статусы = Выполнено
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {statusOptions.map((option) => (
-                <Chip
-                  key={option.id}
-                  active={ops.doneStatusOptions.includes(option.id)}
-                  onClick={() => toggleDoneStatus(option.id)}
-                >
-                  {option.name}
-                </Chip>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        <FieldRow
-          label="Месяцы РБП (ОПиУ)"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.rbpMonths}
-          types={NUMBER_TYPES}
-          onChange={(r) => patchOps({ rbpMonths: r })}
-        />
-        <FieldRow
-          label="Контрагент (реестр)"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.counterparty ?? null}
-          types={RELATION_TYPES}
-          onChange={(r) => patchOps({ counterparty: r })}
-        />
-        <FieldRow
-          label="Проверено (реестр)"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.verified ?? null}
-          types={BOOLEAN_TYPES}
-          onChange={(r) => patchOps({ verified: r })}
-        />
-        <FieldRow
-          label="Архив (реестр)"
-          hint="Поле «Да/Нет». «Удалить» в реестре переводит операцию в архив; без этого поля удалить её оттуда нельзя."
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.archived ?? null}
-          types={BOOLEAN_TYPES}
-          onChange={(r) => patchOps({ archived: r })}
-        />
-        <FieldRow
-          label="Ставка НДС (переводы)"
-          hint="Число или список ставок — платёжный календарь читает ставку из названия варианта («без НДС» = 0)."
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.vatRate ?? null}
-          types={VAT_RATE_TYPES}
-          onChange={(r) => patchOps({ vatRate: r })}
-        />
-        <FieldRow
-          label="Сейф (реестр)"
-          entities={entities}
-          baseEntityId={ops.entityId}
-          value={ops.safe ?? null}
-          types={RELATION_TYPES}
-          onChange={(r) => patchOps({ safe: r })}
-        />
-      </Section>
+        }}
+        className="min-h-0 flex-1 gap-4 overflow-hidden"
+      >
+        <TabsList
+          className="w-full max-w-full shrink-0 justify-start overflow-x-auto"
+          aria-label="Разделы ДДС"
+        >
+          {sections.map((item) => (
+            <TabsTrigger
+              key={item.id}
+              value={item.id}
+              className="flex-none px-3"
+            >
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      <Section title="Статьи ДДС">
-        <Row label="Сущность">
-          <EntitySelect
-            entities={entities}
-            value={draft.articles.entityId}
-            onChange={(id) => patchArticles({ entityId: id })}
-          />
-        </Row>
-        <FieldRow
-          label="Название"
-          entities={entities}
-          baseEntityId={draft.articles.entityId}
-          value={draft.articles.name}
-          types={TEXT_TYPES}
-          onChange={(r) => patchArticles({ name: r })}
-        />
-        <FieldRow
-          label="Родитель"
-          entities={entities}
-          baseEntityId={draft.articles.entityId}
-          value={draft.articles.parent}
-          types={RELATION_TYPES}
-          onChange={(r) => patchArticles({ parent: r })}
-        />
-        <FieldRow
-          label="Движение (тип статьи)"
-          entities={entities}
-          baseEntityId={draft.articles.entityId}
-          value={draft.articles.movement}
-          types={LIST_TYPES}
-          onChange={(r) => patchArticles({ movement: r })}
-        />
-        <FieldRow
-          label="Часть кошелька"
-          entities={entities}
-          baseEntityId={draft.articles.entityId}
-          value={draft.articles.walletPart ?? null}
-          types={LIST_TYPES}
-          onChange={(r) =>
-            patchArticles({
-              walletPart: r,
-              walletPartOptions: blankDdsWalletPartOptions(),
-            })
-          }
-        />
-        {draft.articles.walletPart && walletPartOptions.length > 0 ? (
-          <div className="grid gap-2 sm:col-span-2 xl:col-span-3">
-            <span className="text-[11px] text-muted-foreground">
-              Варианты части кошелька — непривязанные варианты считаются р/с;
-              статья без своего варианта наследует родителя
-            </span>
-            {WALLET_PARTS.map((part) => (
-              <div key={part} className="grid gap-1">
-                <span className="text-[11px] font-medium">
-                  {WALLET_PART_LABELS[part]}
-                </span>
-                <div className="flex flex-wrap gap-1.5">
-                  {walletPartOptions.map((option) => (
-                    <Chip
-                      key={option.id}
-                      active={partOptions[part].includes(option.id)}
-                      onClick={() => toggleWalletPartOption(part, option.id)}
-                    >
-                      {option.name}
-                    </Chip>
+        <div className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto pb-6">
+          {section === "operations" ? (
+            <>
+              <Section
+                title="Операции ДДС"
+                description="Запись операции и её основные связи."
+              >
+                <Row label="Сущность">
+                  <EntitySelect
+                    entities={entities}
+                    value={ops.entityId}
+                    onChange={(id) => patchOps({ entityId: id })}
+                  />
+                </Row>
+                <FieldRow
+                  label="Дата"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.date}
+                  types={DATE_TYPES}
+                  onChange={(r) => patchOps({ date: r })}
+                />
+                <FieldRow
+                  label="Движение"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.movement}
+                  types={LIST_TYPES}
+                  onChange={(r) =>
+                    patchOps({
+                      movement: r,
+                      movementIncomeOption: null,
+                      movementExpenseOption: null,
+                    })
+                  }
+                />
+                <Row label="= Поступление">
+                  <OptionSelect
+                    options={movementOptions}
+                    value={ops.movementIncomeOption}
+                    onChange={(v) => patchOps({ movementIncomeOption: v })}
+                  />
+                </Row>
+                <Row label="= Выбытие">
+                  <OptionSelect
+                    options={movementOptions}
+                    value={ops.movementExpenseOption}
+                    onChange={(v) => patchOps({ movementExpenseOption: v })}
+                  />
+                </Row>
+                <FieldRow
+                  label="Статья"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.article}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchOps({ article: r })}
+                />
+                <FieldRow
+                  label="Кошелёк"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.wallet}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchOps({ wallet: r })}
+                />
+                <FieldRow
+                  label="Юрлицо"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.legalEntity}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchOps({ legalEntity: r })}
+                />
+                <FieldRow
+                  label="Проект"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.project}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchOps({ project: r })}
+                />
+                <FieldRow
+                  label="Отдел (скоуп)"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.department ?? null}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchOps({ department: r })}
+                />
+              </Section>
+
+              <Section title="Суммы" description="Суммы операции и ставка НДС.">
+                <FieldRow
+                  label="Сумма с НДС"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.amountWithVat}
+                  types={NUMBER_TYPES}
+                  onChange={(r) => patchOps({ amountWithVat: r })}
+                />
+                <FieldRow
+                  label="Сумма без НДС"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.amountWithoutVat}
+                  types={NUMBER_TYPES}
+                  onChange={(r) => patchOps({ amountWithoutVat: r })}
+                />
+                <FieldRow
+                  label="Ставка НДС (переводы)"
+                  hint="Число или список ставок — платёжный календарь читает ставку из названия варианта («без НДС» = 0)."
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.vatRate ?? null}
+                  types={VAT_RATE_TYPES}
+                  onChange={(r) => patchOps({ vatRate: r })}
+                />
+                <FieldRow
+                  label="Месяцы РБП (ОПиУ)"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.rbpMonths}
+                  types={NUMBER_TYPES}
+                  onChange={(r) => patchOps({ rbpMonths: r })}
+                />
+              </Section>
+
+              <Section
+                title="Реестр"
+                description="Поля, по которым реестр показывает статус, контрагента и архив."
+              >
+                <FieldRow
+                  label="Статус (опц.)"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.status}
+                  types={LIST_TYPES}
+                  onChange={(r) =>
+                    patchOps({ status: r, doneStatusOptions: [] })
+                  }
+                />
+                {ops.status && statusOptions.length > 0 ? (
+                  <div className="grid gap-1.5 sm:col-span-2 xl:col-span-3">
+                    <span className="text-sm font-medium text-foreground">
+                      Статусы = Выполнено
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {statusOptions.map((option) => (
+                        <Chip
+                          key={option.id}
+                          active={ops.doneStatusOptions.includes(option.id)}
+                          onClick={() => toggleDoneStatus(option.id)}
+                        >
+                          {option.name}
+                        </Chip>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+                <FieldRow
+                  label="Контрагент (реестр)"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.counterparty ?? null}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchOps({ counterparty: r })}
+                />
+                <FieldRow
+                  label="Проверено (реестр)"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.verified ?? null}
+                  types={BOOLEAN_TYPES}
+                  onChange={(r) => patchOps({ verified: r })}
+                />
+                <FieldRow
+                  label="Архив (реестр)"
+                  hint="Поле «Да/Нет». «Удалить» в реестре переводит операцию в архив; без этого поля удалить её оттуда нельзя."
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.archived ?? null}
+                  types={BOOLEAN_TYPES}
+                  onChange={(r) => patchOps({ archived: r })}
+                />
+                <FieldRow
+                  label="Сейф (реестр)"
+                  entities={entities}
+                  baseEntityId={ops.entityId}
+                  value={ops.safe ?? null}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchOps({ safe: r })}
+                />
+              </Section>
+            </>
+          ) : null}
+
+          {section === "articles" ? (
+            <Section
+              title="Статьи ДДС"
+              description="Справочник статей и правила, по которым отчёт раскладывает суммы."
+            >
+              <Row label="Сущность">
+                <EntitySelect
+                  entities={entities}
+                  value={draft.articles.entityId}
+                  onChange={(id) => patchArticles({ entityId: id })}
+                />
+              </Row>
+              <FieldRow
+                label="Название"
+                entities={entities}
+                baseEntityId={draft.articles.entityId}
+                value={draft.articles.name}
+                types={TEXT_TYPES}
+                onChange={(r) => patchArticles({ name: r })}
+              />
+              <FieldRow
+                label="Родитель"
+                entities={entities}
+                baseEntityId={draft.articles.entityId}
+                value={draft.articles.parent}
+                types={RELATION_TYPES}
+                onChange={(r) => patchArticles({ parent: r })}
+              />
+              <FieldRow
+                label="Движение (тип статьи)"
+                entities={entities}
+                baseEntityId={draft.articles.entityId}
+                value={draft.articles.movement}
+                types={LIST_TYPES}
+                onChange={(r) => patchArticles({ movement: r })}
+              />
+              <FieldRow
+                label="Часть кошелька"
+                entities={entities}
+                baseEntityId={draft.articles.entityId}
+                value={draft.articles.walletPart ?? null}
+                types={LIST_TYPES}
+                onChange={(r) =>
+                  patchArticles({
+                    walletPart: r,
+                    walletPartOptions: blankDdsWalletPartOptions(),
+                  })
+                }
+              />
+              {draft.articles.walletPart && walletPartOptions.length > 0 ? (
+                <div className="grid gap-3 sm:col-span-2 xl:col-span-3">
+                  <span className="text-sm text-muted-foreground">
+                    Варианты части кошелька — непривязанные варианты считаются
+                    р/с; статья без своего варианта наследует родителя
+                  </span>
+                  {WALLET_PARTS.map((part) => (
+                    <div key={part} className="grid gap-1.5">
+                      <span className="text-sm font-medium text-foreground">
+                        {WALLET_PART_LABELS[part]}
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {walletPartOptions.map((option) => (
+                          <Chip
+                            key={option.id}
+                            active={partOptions[part].includes(option.id)}
+                            onClick={() =>
+                              toggleWalletPartOption(part, option.id)
+                            }
+                          >
+                            {option.name}
+                          </Chip>
+                        ))}
+                      </div>
+                    </div>
                   ))}
                 </div>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        <FieldRow
-          label="Вид деятельности"
-          entities={entities}
-          baseEntityId={draft.articles.entityId}
-          value={draft.articles.activity ?? null}
-          types={LIST_TYPES}
-          onChange={(r) =>
-            patchArticles({ activity: r, technicalActivityOptions: [] })
-          }
-        />
-        <FieldRow
-          label="Сортировка"
-          entities={entities}
-          baseEntityId={draft.articles.entityId}
-          value={draft.articles.sort ?? null}
-          types={NUMBER_TYPES}
-          onChange={(r) => patchArticles({ sort: r })}
-        />
-        {draft.articles.activity && activityOptions.length > 0 ? (
-          <div className="grid gap-1 sm:col-span-2 xl:col-span-3">
-            <span className="text-[11px] text-muted-foreground">
-              Технические виды деятельности — отчёт ДДС их не показывает
-            </span>
-            <div className="flex flex-wrap gap-1.5">
-              {activityOptions.map((option) => (
-                <Chip
-                  key={option.id}
-                  active={technicalActivities.includes(option.id)}
-                  onClick={() => toggleTechnicalActivity(option.id)}
-                >
-                  {option.name}
-                </Chip>
-              ))}
-            </div>
-          </div>
-        ) : null}
-        <ArticleKindsEditor
-          kinds={articleKinds}
-          rootArticles={
-            rootArticlesValue.status === "ready" ? rootArticlesValue.value : []
-          }
-          loading={
-            !!draft.articles.entityId && rootArticlesValue.status !== "ready"
-          }
-          hasEntity={!!draft.articles.entityId}
-          onToggle={toggleArticleKind}
-        />
-        <IncomeToExpenseEditor
-          articles={
-            allArticlesValue.status === "ready" ? allArticlesValue.value : []
-          }
-          selected={incomeToExpenseIds}
-          loading={
-            !!draft.articles.entityId && allArticlesValue.status !== "ready"
-          }
-          hasEntity={!!draft.articles.entityId}
-          onToggle={toggleIncomeToExpense}
-        />
-      </Section>
-
-      <Section title="Кошельки">
-        <Row label="Сущность">
-          <EntitySelect
-            entities={entities}
-            value={draft.wallets.entityId}
-            onChange={(id) => patchWallets({ entityId: id })}
-          />
-        </Row>
-        <FieldRow
-          label="Название"
-          entities={entities}
-          baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.name}
-          types={TEXT_TYPES}
-          onChange={(r) => patchWallets({ name: r })}
-        />
-        <FieldRow
-          label="Юрлицо"
-          entities={entities}
-          baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.legalEntity}
-          types={RELATION_TYPES}
-          onChange={(r) => patchWallets({ legalEntity: r })}
-        />
-        <FieldRow
-          label="Отдел (скоуп)"
-          entities={entities}
-          baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.department ?? null}
-          types={RELATION_TYPES}
-          onChange={(r) => patchWallets({ department: r })}
-        />
-        <FieldRow
-          label="Уровень ДДС"
-          hint="1, 2 или 3 в записи кошелька, пусто — без уровня. Кошелёк виден и доступен уровням не ниже его собственного."
-          entities={entities}
-          baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.level ?? null}
-          types={DDS_LEVEL_TYPES}
-          onChange={(r) => patchWallets({ level: r })}
-        />
-        <FieldRow
-          label="Начальный остаток · Р/с"
-          entities={entities}
-          baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.startingBalance}
-          types={NUMBER_TYPES}
-          onChange={(r) => patchWallets({ startingBalance: r })}
-        />
-        {WALLET_PARTS.filter((part) => part !== "main").map((part) => (
-          <FieldRow
-            key={part}
-            label={`Начальный остаток · ${WALLET_PART_LABELS[part]}`}
-            entities={entities}
-            baseEntityId={draft.wallets.entityId}
-            value={draft.wallets.startingBalances?.[part] ?? null}
-            types={NUMBER_TYPES}
-            onChange={(r) =>
-              patchWallets({
-                startingBalances: {
-                  ...draft.wallets.startingBalances,
-                  [part]: r,
-                },
-              })
-            }
-          />
-        ))}
-        <FieldRow
-          label="Лимит овердрафта"
-          entities={entities}
-          baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.overdraftLimit}
-          types={NUMBER_TYPES}
-          onChange={(r) => patchWallets({ overdraftLimit: r })}
-        />
-        <FieldRow
-          label="Лимит факторинга"
-          entities={entities}
-          baseEntityId={draft.wallets.entityId}
-          value={draft.wallets.factoringLimit}
-          types={NUMBER_TYPES}
-          onChange={(r) => patchWallets({ factoringLimit: r })}
-        />
-      </Section>
-
-      <Section title="Сейфы">
-        <Row label="Сущность">
-          <EntitySelect
-            entities={entities}
-            value={safes.entityId}
-            onChange={(id) => patchSafes({ entityId: id })}
-          />
-        </Row>
-        <FieldRow
-          label="Название"
-          entities={entities}
-          baseEntityId={safes.entityId}
-          value={safes.name}
-          types={TEXT_TYPES}
-          onChange={(r) => patchSafes({ name: r })}
-        />
-        <FieldRow
-          label="Кошелёк"
-          entities={entities}
-          baseEntityId={safes.entityId}
-          value={safes.wallet}
-          types={RELATION_TYPES}
-          onChange={(r) => patchSafes({ wallet: r })}
-        />
-        <FieldRow
-          label="Начальный остаток"
-          entities={entities}
-          baseEntityId={safes.entityId}
-          value={safes.startingBalance}
-          types={NUMBER_TYPES}
-          onChange={(r) => patchSafes({ startingBalance: r })}
-        />
-        <div className="grid gap-1 sm:col-span-2 xl:col-span-3">
-          <span className="text-[11px] text-muted-foreground">
-            Сейфы видят уровни ДДС
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {DDS_LEVELS.map((level) => (
-              <Chip
-                key={level}
-                active={safeLevels.includes(level)}
-                onClick={() =>
-                  patchSafes({ visibleLevels: toggleIn(safeLevels, level) })
+              ) : null}
+              <FieldRow
+                label="Вид деятельности"
+                entities={entities}
+                baseEntityId={draft.articles.entityId}
+                value={draft.articles.activity ?? null}
+                types={LIST_TYPES}
+                onChange={(r) =>
+                  patchArticles({ activity: r, technicalActivityOptions: [] })
                 }
+              />
+              <FieldRow
+                label="Сортировка"
+                entities={entities}
+                baseEntityId={draft.articles.entityId}
+                value={draft.articles.sort ?? null}
+                types={NUMBER_TYPES}
+                onChange={(r) => patchArticles({ sort: r })}
+              />
+              {draft.articles.activity && activityOptions.length > 0 ? (
+                <div className="grid gap-1.5 sm:col-span-2 xl:col-span-3">
+                  <span className="text-sm text-muted-foreground">
+                    Технические виды деятельности — отчёт ДДС их не показывает
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activityOptions.map((option) => (
+                      <Chip
+                        key={option.id}
+                        active={technicalActivities.includes(option.id)}
+                        onClick={() => toggleTechnicalActivity(option.id)}
+                      >
+                        {option.name}
+                      </Chip>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+              <ArticleKindsEditor
+                kinds={articleKinds}
+                rootArticles={
+                  rootArticlesValue.status === "ready"
+                    ? rootArticlesValue.value
+                    : []
+                }
+                loading={
+                  !!draft.articles.entityId &&
+                  rootArticlesValue.status !== "ready"
+                }
+                hasEntity={!!draft.articles.entityId}
+                onToggle={toggleArticleKind}
+              />
+              <IncomeToExpenseEditor
+                articles={
+                  allArticlesValue.status === "ready"
+                    ? allArticlesValue.value
+                    : []
+                }
+                selected={incomeToExpenseIds}
+                loading={
+                  !!draft.articles.entityId &&
+                  allArticlesValue.status !== "ready"
+                }
+                hasEntity={!!draft.articles.entityId}
+                onToggle={toggleIncomeToExpense}
+              />
+            </Section>
+          ) : null}
+
+          {section === "wallets" ? (
+            <>
+              <Section
+                title="Кошельки"
+                description="Счета и кассы, остатки и лимиты."
               >
-                {DDS_LEVEL_LABELS[level]}
-              </Chip>
-            ))}
-          </div>
-          <span className="text-[11px] text-muted-foreground">
-            Колонка «Сейф», фильтр и разбивка остатков по сейфам. Пока ничего не
-            выбрано, роли с уровнем сейфов не видят; роль без уровня видит как
-            уровень 1. Уровень без сейфов всё равно указывает сейф при вводе
-            операции.
-          </span>
+                <Row label="Сущность">
+                  <EntitySelect
+                    entities={entities}
+                    value={draft.wallets.entityId}
+                    onChange={(id) => patchWallets({ entityId: id })}
+                  />
+                </Row>
+                <FieldRow
+                  label="Название"
+                  entities={entities}
+                  baseEntityId={draft.wallets.entityId}
+                  value={draft.wallets.name}
+                  types={TEXT_TYPES}
+                  onChange={(r) => patchWallets({ name: r })}
+                />
+                <FieldRow
+                  label="Юрлицо"
+                  entities={entities}
+                  baseEntityId={draft.wallets.entityId}
+                  value={draft.wallets.legalEntity}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchWallets({ legalEntity: r })}
+                />
+                <FieldRow
+                  label="Отдел (скоуп)"
+                  entities={entities}
+                  baseEntityId={draft.wallets.entityId}
+                  value={draft.wallets.department ?? null}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchWallets({ department: r })}
+                />
+                <FieldRow
+                  label="Уровень ДДС"
+                  hint="1, 2 или 3 в записи кошелька, пусто — без уровня. Кошелёк виден и доступен уровням не ниже его собственного."
+                  entities={entities}
+                  baseEntityId={draft.wallets.entityId}
+                  value={draft.wallets.level ?? null}
+                  types={DDS_LEVEL_TYPES}
+                  onChange={(r) => patchWallets({ level: r })}
+                />
+                <FieldRow
+                  label="Начальный остаток · Р/с"
+                  entities={entities}
+                  baseEntityId={draft.wallets.entityId}
+                  value={draft.wallets.startingBalance}
+                  types={NUMBER_TYPES}
+                  onChange={(r) => patchWallets({ startingBalance: r })}
+                />
+                {WALLET_PARTS.filter((part) => part !== "main").map((part) => (
+                  <FieldRow
+                    key={part}
+                    label={`Начальный остаток · ${WALLET_PART_LABELS[part]}`}
+                    entities={entities}
+                    baseEntityId={draft.wallets.entityId}
+                    value={draft.wallets.startingBalances?.[part] ?? null}
+                    types={NUMBER_TYPES}
+                    onChange={(r) =>
+                      patchWallets({
+                        startingBalances: {
+                          ...draft.wallets.startingBalances,
+                          [part]: r,
+                        },
+                      })
+                    }
+                  />
+                ))}
+                <FieldRow
+                  label="Лимит овердрафта"
+                  entities={entities}
+                  baseEntityId={draft.wallets.entityId}
+                  value={draft.wallets.overdraftLimit}
+                  types={NUMBER_TYPES}
+                  onChange={(r) => patchWallets({ overdraftLimit: r })}
+                />
+                <FieldRow
+                  label="Лимит факторинга"
+                  entities={entities}
+                  baseEntityId={draft.wallets.entityId}
+                  value={draft.wallets.factoringLimit}
+                  types={NUMBER_TYPES}
+                  onChange={(r) => patchWallets({ factoringLimit: r })}
+                />
+              </Section>
+
+              <Section
+                title="Сейфы"
+                description="Сейфы кошельков и кто их видит."
+              >
+                <Row label="Сущность">
+                  <EntitySelect
+                    entities={entities}
+                    value={safes.entityId}
+                    onChange={(id) => patchSafes({ entityId: id })}
+                  />
+                </Row>
+                <FieldRow
+                  label="Название"
+                  entities={entities}
+                  baseEntityId={safes.entityId}
+                  value={safes.name}
+                  types={TEXT_TYPES}
+                  onChange={(r) => patchSafes({ name: r })}
+                />
+                <FieldRow
+                  label="Кошелёк"
+                  entities={entities}
+                  baseEntityId={safes.entityId}
+                  value={safes.wallet}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchSafes({ wallet: r })}
+                />
+                <FieldRow
+                  label="Начальный остаток"
+                  entities={entities}
+                  baseEntityId={safes.entityId}
+                  value={safes.startingBalance}
+                  types={NUMBER_TYPES}
+                  onChange={(r) => patchSafes({ startingBalance: r })}
+                />
+                <div className="grid gap-1.5 sm:col-span-2 xl:col-span-3">
+                  <span className="text-sm font-medium text-foreground">
+                    Сейфы видят уровни ДДС
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {DDS_LEVELS.map((level) => (
+                      <Chip
+                        key={level}
+                        active={safeLevels.includes(level)}
+                        onClick={() =>
+                          patchSafes({
+                            visibleLevels: toggleIn(safeLevels, level),
+                          })
+                        }
+                      >
+                        {DDS_LEVEL_LABELS[level]}
+                      </Chip>
+                    ))}
+                  </div>
+                  <span className="text-sm text-muted-foreground">
+                    Колонка «Сейф», фильтр и разбивка остатков по сейфам. Пока
+                    ничего не выбрано, роли с уровнем сейфов не видят; роль без
+                    уровня видит как уровень 1. Уровень без сейфов всё равно
+                    указывает сейф при вводе операции.
+                  </span>
+                </div>
+              </Section>
+            </>
+          ) : null}
+
+          {section === "dicts" ? (
+            <>
+              <Section title="Юрлица">
+                <Row label="Сущность">
+                  <EntitySelect
+                    entities={entities}
+                    value={draft.legalEntities.entityId}
+                    onChange={(id) =>
+                      setDraft({
+                        ...draft,
+                        legalEntities: { ...draft.legalEntities, entityId: id },
+                      })
+                    }
+                  />
+                </Row>
+                <FieldRow
+                  label="Название"
+                  entities={entities}
+                  baseEntityId={draft.legalEntities.entityId}
+                  value={draft.legalEntities.name}
+                  types={TEXT_TYPES}
+                  onChange={(r) =>
+                    setDraft({
+                      ...draft,
+                      legalEntities: { ...draft.legalEntities, name: r },
+                    })
+                  }
+                />
+              </Section>
+
+              <Section title="Проекты">
+                <Row label="Сущность">
+                  <EntitySelect
+                    entities={entities}
+                    value={draft.projects.entityId}
+                    onChange={(id) =>
+                      setDraft({
+                        ...draft,
+                        projects: { ...draft.projects, entityId: id },
+                      })
+                    }
+                  />
+                </Row>
+                <FieldRow
+                  label="Название"
+                  entities={entities}
+                  baseEntityId={draft.projects.entityId}
+                  value={draft.projects.name}
+                  types={TEXT_TYPES}
+                  onChange={(r) =>
+                    setDraft({
+                      ...draft,
+                      projects: { ...draft.projects, name: r },
+                    })
+                  }
+                />
+              </Section>
+
+              <Section
+                title="Доступ · «свой отдел»"
+                description="Связь пользователя с отделом для ролей со скоупом «свой отдел»."
+              >
+                <Row label="Справочник отделов">
+                  <EntitySelect
+                    entities={entities}
+                    value={access.deptEntityId}
+                    onChange={(id) => patchAccess({ deptEntityId: id })}
+                  />
+                </Row>
+                <FieldRow
+                  label="Отдел пользователя"
+                  entities={entities}
+                  baseEntityId={SYSTEM_USERS_ENTITY_ID}
+                  value={access.userDepartment}
+                  types={RELATION_TYPES}
+                  onChange={(r) => patchAccess({ userDepartment: r })}
+                />
+                <div className="text-sm text-muted-foreground sm:col-span-2 xl:col-span-3">
+                  Используется ролями со скоупом «свой отдел»: запись видна,
+                  если её поле «Отдел» пересекается с отделом пользователя.
+                  Нужно замапить «Отдел (скоуп)» в соответствующих блоках.
+                </div>
+              </Section>
+            </>
+          ) : null}
+
+          {section === "plan" ? (
+            <>
+              <Section title="Акты (ОПиУ)">
+                <Row label="Сущность">
+                  <EntitySelect
+                    entities={entities}
+                    value={draft.acts.entityId}
+                    onChange={(id) =>
+                      setDraft({
+                        ...draft,
+                        acts: { ...draft.acts, entityId: id },
+                      })
+                    }
+                  />
+                </Row>
+                <FieldRow
+                  label="Дата акта"
+                  entities={entities}
+                  baseEntityId={draft.acts.entityId}
+                  value={draft.acts.date}
+                  types={DATE_TYPES}
+                  onChange={(r) =>
+                    setDraft({ ...draft, acts: { ...draft.acts, date: r } })
+                  }
+                />
+                <FieldRow
+                  label="Сумма без НДС"
+                  entities={entities}
+                  baseEntityId={draft.acts.entityId}
+                  value={draft.acts.amountWithoutVat}
+                  types={NUMBER_TYPES}
+                  onChange={(r) =>
+                    setDraft({
+                      ...draft,
+                      acts: { ...draft.acts, amountWithoutVat: r },
+                    })
+                  }
+                />
+                <FieldRow
+                  label="Сумма с НДС"
+                  entities={entities}
+                  baseEntityId={draft.acts.entityId}
+                  value={draft.acts.amountWithVat}
+                  types={NUMBER_TYPES}
+                  onChange={(r) =>
+                    setDraft({
+                      ...draft,
+                      acts: { ...draft.acts, amountWithVat: r },
+                    })
+                  }
+                />
+                <FieldRow
+                  label="НДС"
+                  entities={entities}
+                  baseEntityId={draft.acts.entityId}
+                  value={draft.acts.vat}
+                  types={NUMBER_TYPES}
+                  onChange={(r) =>
+                    setDraft({ ...draft, acts: { ...draft.acts, vat: r } })
+                  }
+                />
+                <FieldRow
+                  label="Юрлицо"
+                  entities={entities}
+                  baseEntityId={draft.acts.entityId}
+                  value={draft.acts.legalEntity}
+                  types={RELATION_TYPES}
+                  onChange={(r) =>
+                    setDraft({
+                      ...draft,
+                      acts: { ...draft.acts, legalEntity: r },
+                    })
+                  }
+                />
+                <FieldRow
+                  label="Отдел (скоуп)"
+                  entities={entities}
+                  baseEntityId={draft.acts.entityId}
+                  value={draft.acts.department ?? null}
+                  types={RELATION_TYPES}
+                  onChange={(r) =>
+                    setDraft({
+                      ...draft,
+                      acts: { ...draft.acts, department: r },
+                    })
+                  }
+                />
+              </Section>
+
+              <PlannedSection
+                title="Плановые поступления"
+                entities={entities}
+                config={draft.plannedReceipts}
+                onChange={(next) =>
+                  setDraft({ ...draft, plannedReceipts: next })
+                }
+              />
+              <PlannedSection
+                title="Плановые выбытия"
+                entities={entities}
+                config={draft.plannedOutflows}
+                onChange={(next) =>
+                  setDraft({ ...draft, plannedOutflows: next })
+                }
+              />
+            </>
+          ) : null}
         </div>
-      </Section>
-
-      <Section title="Юрлица">
-        <Row label="Сущность">
-          <EntitySelect
-            entities={entities}
-            value={draft.legalEntities.entityId}
-            onChange={(id) =>
-              setDraft({
-                ...draft,
-                legalEntities: { ...draft.legalEntities, entityId: id },
-              })
-            }
-          />
-        </Row>
-        <FieldRow
-          label="Название"
-          entities={entities}
-          baseEntityId={draft.legalEntities.entityId}
-          value={draft.legalEntities.name}
-          types={TEXT_TYPES}
-          onChange={(r) =>
-            setDraft({
-              ...draft,
-              legalEntities: { ...draft.legalEntities, name: r },
-            })
-          }
-        />
-      </Section>
-
-      <Section title="Проекты">
-        <Row label="Сущность">
-          <EntitySelect
-            entities={entities}
-            value={draft.projects.entityId}
-            onChange={(id) =>
-              setDraft({
-                ...draft,
-                projects: { ...draft.projects, entityId: id },
-              })
-            }
-          />
-        </Row>
-        <FieldRow
-          label="Название"
-          entities={entities}
-          baseEntityId={draft.projects.entityId}
-          value={draft.projects.name}
-          types={TEXT_TYPES}
-          onChange={(r) =>
-            setDraft({ ...draft, projects: { ...draft.projects, name: r } })
-          }
-        />
-      </Section>
-
-      <Section title="Доступ · «свой отдел»">
-        <Row label="Справочник отделов">
-          <EntitySelect
-            entities={entities}
-            value={access.deptEntityId}
-            onChange={(id) => patchAccess({ deptEntityId: id })}
-          />
-        </Row>
-        <FieldRow
-          label="Отдел пользователя"
-          entities={entities}
-          baseEntityId={SYSTEM_USERS_ENTITY_ID}
-          value={access.userDepartment}
-          types={RELATION_TYPES}
-          onChange={(r) => patchAccess({ userDepartment: r })}
-        />
-        <div className="text-[11px] text-muted-foreground sm:col-span-2 xl:col-span-3">
-          Используется ролями со скоупом «свой отдел»: запись видна, если её
-          поле «Отдел» пересекается с отделом пользователя. Нужно замапить
-          «Отдел (скоуп)» в соответствующих блоках выше.
-        </div>
-      </Section>
-
-      <Section title="Акты (ОПиУ)">
-        <Row label="Сущность">
-          <EntitySelect
-            entities={entities}
-            value={draft.acts.entityId}
-            onChange={(id) =>
-              setDraft({ ...draft, acts: { ...draft.acts, entityId: id } })
-            }
-          />
-        </Row>
-        <FieldRow
-          label="Дата акта"
-          entities={entities}
-          baseEntityId={draft.acts.entityId}
-          value={draft.acts.date}
-          types={DATE_TYPES}
-          onChange={(r) =>
-            setDraft({ ...draft, acts: { ...draft.acts, date: r } })
-          }
-        />
-        <FieldRow
-          label="Сумма без НДС"
-          entities={entities}
-          baseEntityId={draft.acts.entityId}
-          value={draft.acts.amountWithoutVat}
-          types={NUMBER_TYPES}
-          onChange={(r) =>
-            setDraft({ ...draft, acts: { ...draft.acts, amountWithoutVat: r } })
-          }
-        />
-        <FieldRow
-          label="Сумма с НДС"
-          entities={entities}
-          baseEntityId={draft.acts.entityId}
-          value={draft.acts.amountWithVat}
-          types={NUMBER_TYPES}
-          onChange={(r) =>
-            setDraft({ ...draft, acts: { ...draft.acts, amountWithVat: r } })
-          }
-        />
-        <FieldRow
-          label="НДС"
-          entities={entities}
-          baseEntityId={draft.acts.entityId}
-          value={draft.acts.vat}
-          types={NUMBER_TYPES}
-          onChange={(r) =>
-            setDraft({ ...draft, acts: { ...draft.acts, vat: r } })
-          }
-        />
-        <FieldRow
-          label="Юрлицо"
-          entities={entities}
-          baseEntityId={draft.acts.entityId}
-          value={draft.acts.legalEntity}
-          types={RELATION_TYPES}
-          onChange={(r) =>
-            setDraft({ ...draft, acts: { ...draft.acts, legalEntity: r } })
-          }
-        />
-        <FieldRow
-          label="Отдел (скоуп)"
-          entities={entities}
-          baseEntityId={draft.acts.entityId}
-          value={draft.acts.department ?? null}
-          types={RELATION_TYPES}
-          onChange={(r) =>
-            setDraft({ ...draft, acts: { ...draft.acts, department: r } })
-          }
-        />
-      </Section>
-
-      <PlannedSection
-        title="Плановые поступления"
-        entities={entities}
-        config={draft.plannedReceipts}
-        onChange={(next) => setDraft({ ...draft, plannedReceipts: next })}
-      />
-      <PlannedSection
-        title="Плановые выбытия"
-        entities={entities}
-        config={draft.plannedOutflows}
-        onChange={(next) => setDraft({ ...draft, plannedOutflows: next })}
-      />
+      </Tabs>
     </div>
   );
 }
@@ -1041,11 +1170,22 @@ function PlannedSection({
   );
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ReactNode;
+}) {
   return (
-    <section className="rounded-lg border border-border p-4">
-      <h3 className="mb-3 text-sm font-semibold">{title}</h3>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+    <section className="rounded-xl border border-border bg-card p-4">
+      <h3 className="text-sm font-semibold">{title}</h3>
+      {description ? (
+        <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      ) : null}
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {children}
       </div>
     </section>
@@ -1056,8 +1196,8 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
   // Plain <div>, NOT <label>: a <label> around a base-ui Select re-triggers the
   // first control when an item is clicked, cancelling the selection.
   return (
-    <div className="grid gap-1">
-      <span className="text-[11px] text-muted-foreground">{label}</span>
+    <div className="grid min-w-0 gap-1.5">
+      <span className="text-sm font-medium text-foreground">{label}</span>
       {children}
     </div>
   );
@@ -1091,7 +1231,7 @@ function FieldRow({
         onChange={(path) => onChange(makeDdsRef(path))}
       />
       {hint ? (
-        <span className="text-[11px] text-muted-foreground">{hint}</span>
+        <span className="text-xs text-muted-foreground">{hint}</span>
       ) : null}
     </Row>
   );
@@ -1183,7 +1323,7 @@ function FieldRefPicker({
       onValueChange={(v) => onChange(v === NONE ? null : v)}
       disabled={!entity}
     >
-      <SelectTrigger className="h-8 text-xs">
+      <SelectTrigger className="h-9 w-full text-sm">
         <SelectValue placeholder={placeholder}>{selected}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -1246,7 +1386,7 @@ function FieldPathPicker({
           />
         );
       })}
-      {trailing && (
+      {trailing || (!baseEntityId && path.length === 0) ? (
         <FieldRefPicker
           entity={trailing}
           value={null}
@@ -1254,7 +1394,7 @@ function FieldPathPicker({
           placeholder={path.length === 0 ? "Не выбрано" : "↳ через связь…"}
           onChange={(id) => id && onChange([...path, id])}
         />
-      )}
+      ) : null}
     </div>
   );
 }
@@ -1276,7 +1416,7 @@ function EntitySelect({
       value={value ?? NONE}
       onValueChange={(v) => onChange(v === NONE ? null : v)}
     >
-      <SelectTrigger className="h-8 text-xs">
+      <SelectTrigger className="h-9 w-full text-sm">
         <SelectValue placeholder="Не выбрано">{selected}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -1312,16 +1452,14 @@ function IncomeToExpenseEditor({
   if (!hasEntity) return null;
   return (
     <div className="grid gap-2 sm:col-span-2 xl:col-span-3">
-      <span className="text-[11px] text-muted-foreground">
+      <span className="text-sm text-muted-foreground">
         Поступление → в расход — статьи, чьи операции «Поступление» уменьшают
         расход вместо прихода
       </span>
       {loading ? (
-        <span className="text-[11px] text-muted-foreground">
-          Загрузка статей…
-        </span>
+        <span className="text-sm text-muted-foreground">Загрузка статей…</span>
       ) : articles.length === 0 ? (
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-sm text-muted-foreground">
           Нет статей — проверьте поле «Название».
         </span>
       ) : (
@@ -1359,22 +1497,22 @@ function ArticleKindsEditor({
 }) {
   if (!hasEntity) return null;
   return (
-    <div className="grid gap-2 sm:col-span-2 xl:col-span-3">
-      <span className="text-[11px] text-muted-foreground">
+    <div className="grid gap-3 sm:col-span-2 xl:col-span-3">
+      <span className="text-sm text-muted-foreground">
         Виды статей — выберите корневые статьи (потомки наследуют вид)
       </span>
       {loading ? (
-        <span className="text-[11px] text-muted-foreground">
-          Загрузка статей…
-        </span>
+        <span className="text-sm text-muted-foreground">Загрузка статей…</span>
       ) : rootArticles.length === 0 ? (
-        <span className="text-[11px] text-muted-foreground">
+        <span className="text-sm text-muted-foreground">
           Нет корневых статей — проверьте поля «Название» и «Родитель».
         </span>
       ) : (
         DDS_ARTICLE_KIND_KEYS.map((key) => (
-          <div key={key} className="grid gap-1">
-            <span className="text-[11px] font-medium">{KIND_LABELS[key]}</span>
+          <div key={key} className="grid gap-1.5">
+            <span className="text-sm font-medium text-foreground">
+              {KIND_LABELS[key]}
+            </span>
             <div className="flex flex-wrap gap-1.5">
               {rootArticles.map((article) => (
                 <Chip
@@ -1410,7 +1548,7 @@ function OptionSelect({
       onValueChange={(v) => onChange(v === NONE ? null : v)}
       disabled={options.length === 0}
     >
-      <SelectTrigger className="h-8 text-xs">
+      <SelectTrigger className="h-9 w-full text-sm">
         <SelectValue placeholder="Не выбрано">{selected}</SelectValue>
       </SelectTrigger>
       <SelectContent>

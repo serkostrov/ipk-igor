@@ -1,15 +1,12 @@
-import type { ReactNode } from "react";
-
-export function EntitySettingsSkeleton({ leading }: { leading?: ReactNode }) {
+export function EntitySettingsSkeleton() {
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-5"
       aria-busy="true"
       aria-label="Загрузка сущностей"
     >
-      <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
-        <div className="min-w-0 flex-1 overflow-hidden">{leading}</div>
-        <div className="relative z-10 flex shrink-0 items-center gap-2 bg-background pl-2">
+      <div className="sticky top-0 z-20 flex min-h-9 items-center justify-end bg-background pb-3">
+        <div className="flex shrink-0 items-center gap-2">
           <div className="h-9 w-64 animate-pulse rounded-md bg-muted/60" />
           <div className="size-9 animate-pulse rounded-md bg-muted/60" />
           <div className="size-9 animate-pulse rounded-md bg-muted/60" />

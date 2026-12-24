@@ -1,10 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Plus, RefreshCw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
@@ -25,6 +19,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/shared/ui/select";
+import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import {
   getEntityRelationTargetId,
   isEntityNameField,
@@ -375,13 +370,17 @@ function blankHost(): TimesheetSourceConfig["host"] {
 }
 
 /** Settings tab: which entities/fields the timesheet is built from. */
-export function TimesheetSettings({ leading }: { leading?: ReactNode }) {
+export function TimesheetSettings() {
   const { entities } = useEntityConfig();
   // The editable copy of what's currently stored in the DB. Null while loading.
   const [draft, setDraft] = useState<TimesheetSettings | null>(null);
   const [issues, setIssues] = useState<TimesheetSettingsIssue[]>([]);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [saving, setSaving] = useState(false);
+  const [section, setSection] = useState<"sources" | "lookups" | "columns">(
+    "sources",
+  );
+  const [sourceIndex, setSourceIndex] = useState(0);
 
   const entityById = useCallback(
     (id: string | null | undefined): Entity | null =>
@@ -492,130 +491,208 @@ export function TimesheetSettings({ leading }: { leading?: ReactNode }) {
     }
   };
 
+  const sections = [
+    { id: "sources", label: "Источники" },
+    { id: "lookups", label: "Справочники" },
+    { id: "columns", label: "Колонки" },
+  ] as const;
+  const sourceCount = draft?.sources.length ?? 0;
+  const activeSourceIndex =
+    sourceCount === 0 ? 0 : Math.min(sourceIndex, sourceCount - 1);
+  const activeSource = draft?.sources[activeSourceIndex] ?? null;
+
+  const addSource = () => {
+    setDraft((d) => (d ? { ...d, sources: [blankSource(), ...d.sources] } : d));
+    setSourceIndex(0);
+    setSection("sources");
+  };
+
+  const removeSource = (index: number) => {
+    setDraft((d) =>
+      d ? { ...d, sources: d.sources.filter((_, i) => i !== index) } : d,
+    );
+    setSourceIndex((current) => {
+      if (current > index) return current - 1;
+      if (current === index) return Math.max(0, index - 1);
+      return current;
+    });
+  };
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-5">
-      <div className="flex flex-col gap-3">
-        <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
-          <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {leading}
-          </div>
-          <div className="relative z-10 flex shrink-0 items-center gap-2 bg-background pl-2">
-            <Button
-              type="button"
-              onClick={() => void save()}
-              disabled={!draft || saving}
-            >
-              {saving && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}
-              Сохранить
-            </Button>
-          </div>
-        </div>
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Табель</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">
-            Укажите, откуда брать строки табеля и учтённое время. Если структура
-            данных изменится — просто переназначьте поля.
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            Откуда брать строки табеля и учтённое время. Если структура данных
+            изменится, достаточно переназначить поля.
           </p>
         </div>
+        <Button
+          type="button"
+          onClick={() => void save()}
+          disabled={!draft || saving}
+        >
+          {saving && <RefreshCw className="mr-2 h-4 w-4 animate-spin" />}
+          Сохранить
+        </Button>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto pb-8">
-        {isLoading && (
-          <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
-            <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> Загрузка
-            настроек…
-          </div>
-        )}
+      {isLoading && (
+        <div className="flex min-h-40 items-center justify-center text-sm text-muted-foreground">
+          <RefreshCw className="mr-2 h-4 w-4 animate-spin" /> Загрузка настроек…
+        </div>
+      )}
 
-        {loadError != null && (
-          <Alert title="Не удалось загрузить настройки">
-            {loadError instanceof Error
-              ? loadError.message
-              : "Повторите попытку позже."}
-          </Alert>
-        )}
+      {loadError != null && (
+        <Alert title="Не удалось загрузить настройки">
+          {loadError instanceof Error
+            ? loadError.message
+            : "Повторите попытку позже."}
+        </Alert>
+      )}
 
-        {draft && derivedShared && (
-          <div className="space-y-6">
-            {allIssues.length > 0 && (
-              <Alert
-                variant="warning"
-                title={`Устаревшие ссылки (${allIssues.length})`}
+      {draft && derivedShared && (
+        <Tabs
+          value={section}
+          onValueChange={(value) => {
+            if (
+              value === "sources" ||
+              value === "lookups" ||
+              value === "columns"
+            ) {
+              setSection(value);
+            }
+          }}
+          className="min-h-0 flex-1 gap-4 overflow-hidden"
+        >
+          {allIssues.length > 0 && (
+            <Alert
+              variant="warning"
+              title={`Устаревшие ссылки (${allIssues.length})`}
+              className="shrink-0"
+            >
+              <ul className="list-disc pl-5 text-xs">
+                {allIssues.map((issue) => (
+                  <li key={issue.path}>
+                    {issue.path}:{" "}
+                    {issue.kind === "field"
+                      ? `поле «${issue.ref}» удалено`
+                      : `сущность «${issue.ref}» не найдена`}
+                  </li>
+                ))}
+              </ul>
+            </Alert>
+          )}
+
+          <TabsList
+            className="w-full max-w-full shrink-0 justify-start overflow-x-auto"
+            aria-label="Разделы табеля"
+          >
+            {sections.map((item) => (
+              <TabsTrigger
+                key={item.id}
+                value={item.id}
+                className="flex-none px-3"
               >
-                <ul className="list-disc pl-5 text-xs">
-                  {allIssues.map((issue) => (
-                    <li key={issue.path}>
-                      {issue.path}:{" "}
-                      {issue.kind === "field"
-                        ? `поле «${issue.ref}» удалено`
-                        : `сущность «${issue.ref}» не найдена`}
-                    </li>
-                  ))}
-                </ul>
-              </Alert>
-            )}
+                {item.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-semibold">Источники</h3>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() =>
-                    setDraft((d) =>
-                      d ? { ...d, sources: [blankSource(), ...d.sources] } : d,
-                    )
-                  }
-                >
-                  <Plus className="mr-1 h-3.5 w-3.5" /> Добавить источник
-                </Button>
+          <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-6">
+            {section === "sources" ? (
+              <div className="flex min-h-[28rem] flex-col gap-3">
+                <div className="flex min-w-0 items-stretch gap-2">
+                  {draft.sources.length === 0 ? (
+                    <p className="min-w-0 flex-1 text-sm text-muted-foreground">
+                      Источников пока нет
+                    </p>
+                  ) : (
+                    <div
+                      className="flex min-w-0 flex-1 gap-1 overflow-x-auto rounded-lg bg-muted p-[3px]"
+                      role="tablist"
+                      aria-label="Источники табеля"
+                    >
+                      {draft.sources.map((source, index) => {
+                        const host = entityById(source.hostEntityId);
+                        const entry = entityById(source.entryEntityId);
+                        const active = index === activeSourceIndex;
+                        const title =
+                          host?.name ?? entry?.name ?? "Новый источник";
+                        return (
+                          <button
+                            key={`${source.source || "source"}-${index}`}
+                            type="button"
+                            role="tab"
+                            aria-selected={active}
+                            onClick={() => setSourceIndex(index)}
+                            className={cn(
+                              "inline-flex shrink-0 flex-col items-start justify-center rounded-md px-3 py-1.5 text-left whitespace-nowrap transition-colors",
+                              active
+                                ? "bg-background text-foreground shadow-sm"
+                                : "text-muted-foreground hover:text-foreground",
+                            )}
+                          >
+                            <span className="text-sm font-medium">{title}</span>
+                            <span className="text-xs font-normal text-muted-foreground">
+                              {entry?.name ?? "Записи не выбраны"}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="h-auto w-9 shrink-0 self-stretch"
+                    onClick={addSource}
+                    aria-label="Добавить источник"
+                  >
+                    <Plus className="h-4 w-4" />
+                  </Button>
+                </div>
+
+                {activeSource ? (
+                  <SourceCard
+                    source={activeSource}
+                    entities={entities}
+                    entityById={entityById}
+                    nameField={nameField}
+                    onChange={(next) => patchSource(activeSourceIndex, next)}
+                    onRemove={() => removeSource(activeSourceIndex)}
+                  />
+                ) : (
+                  <div className="flex items-center justify-center rounded-xl border border-dashed border-border px-6 py-16 text-center text-sm text-muted-foreground">
+                    Добавьте источник, чтобы настроить строки табеля.
+                  </div>
+                )}
               </div>
+            ) : null}
 
-              {draft.sources.length === 0 && (
-                <p className="text-xs text-muted-foreground">
-                  Источников нет. Нажмите «Добавить источник».
-                </p>
-              )}
+            {section === "lookups" ? (
+              <AutoLookups
+                shared={derivedShared}
+                entities={entities}
+                entityById={entityById}
+                patchShared={patchShared}
+              />
+            ) : null}
 
-              {draft.sources.map((source, index) => (
-                <SourceCard
-                  key={index}
-                  source={source}
-                  entities={entities}
-                  entityById={entityById}
-                  nameField={nameField}
-                  onChange={(next) => patchSource(index, next)}
-                  onRemove={() =>
-                    setDraft((d) =>
-                      d
-                        ? {
-                            ...d,
-                            sources: d.sources.filter((_, i) => i !== index),
-                          }
-                        : d,
-                    )
-                  }
-                />
-              ))}
-            </div>
-
-            <AutoLookups
-              shared={derivedShared}
-              entities={entities}
-              entityById={entityById}
-              patchShared={patchShared}
-            />
-
-            <ColumnsSection
-              columns={draft.columns}
-              availableNames={outputNames}
-              onChange={(columns) =>
-                setDraft((d) => (d ? { ...d, columns } : d))
-              }
-            />
+            {section === "columns" ? (
+              <ColumnsSection
+                columns={draft.columns}
+                availableNames={outputNames}
+                onChange={(columns) =>
+                  setDraft((d) => (d ? { ...d, columns } : d))
+                }
+              />
+            ) : null}
           </div>
-        )}
-      </div>
+        </Tabs>
+      )}
     </div>
   );
 }
@@ -647,7 +724,7 @@ function EntitySelect({
       value={value ?? NONE}
       onValueChange={(v) => onChange(v === NONE ? null : v)}
     >
-      <SelectTrigger className="h-8 text-xs">
+      <SelectTrigger className="h-9 w-full text-sm">
         <SelectValue placeholder={placeholder}>{selected}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -682,7 +759,7 @@ function FieldSelect({
       onValueChange={(v) => onChange(v === NONE ? null : v)}
       disabled={!entity}
     >
-      <SelectTrigger className="h-8 text-xs">
+      <SelectTrigger className="h-9 w-full text-sm">
         <SelectValue placeholder={placeholder}>{selected}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -768,7 +845,7 @@ function FieldRefPicker({
       }}
       disabled={disabled}
     >
-      <SelectTrigger className="h-8 text-xs">
+      <SelectTrigger className="h-9 w-full text-sm">
         <SelectValue placeholder={placeholder}>{selected}</SelectValue>
       </SelectTrigger>
       <SelectContent>
@@ -877,14 +954,14 @@ function Row({
   // item click (bubbling through the portal in the React tree) re-trigger the
   // label's first control (the Select trigger), cancelling the selection.
   return (
-    <div className="grid grid-cols-[minmax(0,10rem)_1fr] items-center gap-2 text-xs text-muted-foreground">
-      <span className="leading-tight">
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <span className="text-sm font-medium text-foreground">
         {label}
-        {hint && (
-          <span className="block text-[10px] text-muted-foreground/70">
+        {hint ? (
+          <span className="mt-0.5 block text-xs font-normal text-muted-foreground">
             {hint}
           </span>
-        )}
+        ) : null}
       </span>
       {children}
     </div>
@@ -902,15 +979,13 @@ function StepHeader({
   hint?: string;
 }) {
   return (
-    <div className="mb-2 flex items-baseline gap-2">
-      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary/10 text-[11px] font-semibold text-primary">
+    <div className="mb-3 flex items-start gap-2.5">
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
         {step}
       </span>
       <div className="min-w-0">
-        <div className="text-xs font-medium text-foreground">{title}</div>
-        {hint && (
-          <div className="text-[11px] text-muted-foreground">{hint}</div>
-        )}
+        <div className="text-sm font-medium text-foreground">{title}</div>
+        {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
       </div>
     </div>
   );
@@ -945,40 +1020,49 @@ function AutoLookups({
     { label: "Этапы", value: name(shared.stageEntityId) },
   ];
   return (
-    <div className="space-y-2">
-      <h3 className="text-sm font-semibold">Справочники имён</h3>
-      <p className="text-xs text-muted-foreground">
-        Определяются автоматически по связям, которые вы указали выше. Менять
-        вручную не нужно.
-      </p>
-      <div className="space-y-2 rounded-md border border-border p-3">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-3">
+    <div className="space-y-4">
+      <div>
+        <h3 className="text-sm font-semibold">Справочники имён</h3>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Определяются автоматически по связям источников. Менять вручную не
+          нужно.
+        </p>
+      </div>
+      <div className="space-y-4 rounded-xl border border-border bg-card p-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {detected.map((item) => (
-            <div key={item.label} className="text-xs">
-              <span className="text-muted-foreground">{item.label}: </span>
-              <span className="font-medium text-foreground">{item.value}</span>
+            <div
+              key={item.label}
+              className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2"
+            >
+              <div className="text-xs text-muted-foreground">{item.label}</div>
+              <div className="mt-0.5 text-sm font-medium text-foreground">
+                {item.value}
+              </div>
             </div>
           ))}
         </div>
-        <div className="mt-1 space-y-2 border-t border-border/60 pt-2">
-          <p className="text-[11px] text-muted-foreground">
-            Поля на сущности «{usersEntity?.name ?? "Пользователи"}» — их нельзя
-            вывести автоматически:
+        <div className="space-y-3 border-t border-border/60 pt-4">
+          <p className="text-sm text-muted-foreground">
+            Поля на сущности «{usersEntity?.name ?? "Пользователи"}» нельзя
+            вывести автоматически.
           </p>
-          <Row label="Поле «Отдел»">
-            <FieldSelect
-              entity={usersEntity}
-              value={shared.userDeptField}
-              onChange={(id) => patchShared({ userDeptField: id })}
-            />
-          </Row>
-          <Row label="Поле «Юрлицо»">
-            <FieldSelect
-              entity={usersEntity}
-              value={shared.userLegalField}
-              onChange={(id) => patchShared({ userLegalField: id })}
-            />
-          </Row>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Row label="Поле «Отдел»">
+              <FieldSelect
+                entity={usersEntity}
+                value={shared.userDeptField}
+                onChange={(id) => patchShared({ userDeptField: id })}
+              />
+            </Row>
+            <Row label="Поле «Юрлицо»">
+              <FieldSelect
+                entity={usersEntity}
+                value={shared.userLegalField}
+                onChange={(id) => patchShared({ userLegalField: id })}
+              />
+            </Row>
+          </div>
         </div>
       </div>
     </div>
@@ -1187,15 +1271,20 @@ function SourceCard({
     setOutputs(outputs.filter((_, i) => i !== index));
 
   return (
-    <div className="space-y-3 rounded-md border border-border p-3">
-      <div className="flex items-center gap-2">
-        <span className="text-sm font-medium">
-          {hostEntity?.name ?? sessionEntity?.name ?? "Новый источник"}
-        </span>
+    <div className="space-y-4 rounded-xl border border-border bg-card p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="truncate text-base font-semibold tracking-tight">
+            {hostEntity?.name ?? sessionEntity?.name ?? "Новый источник"}
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            Строки табеля и записи времени для этого источника.
+          </p>
+        </div>
         <Button
           variant="ghost"
-          size="icon"
-          className="ml-auto h-8 w-8 text-muted-foreground"
+          size="icon-sm"
+          className="text-muted-foreground hover:text-destructive"
           onClick={onRemove}
           aria-label="Удалить источник"
         >
@@ -1203,8 +1292,7 @@ function SourceCard({
         </Button>
       </div>
 
-      {/* ① Source entity — the backbone of each timesheet row. */}
-      <div className="rounded-md bg-muted/40 p-2">
+      <div className="rounded-xl border border-border p-4">
         <StepHeader
           step="1"
           title="Строки табеля"
@@ -1219,14 +1307,13 @@ function SourceCard({
         </Row>
       </div>
 
-      {/* ② Session entity — the logged-time facts linked to the source. */}
-      <div className="rounded-md bg-muted/40 p-2">
+      <div className="rounded-xl border border-border p-4">
         <StepHeader
           step="2"
           title="Учтённое время"
           hint="где лежат записи о затраченном времени"
         />
-        <div className="space-y-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           <Row label="Сущность записей">
             <EntitySelect
               entities={entities}
@@ -1248,8 +1335,8 @@ function SourceCard({
             </Row>
           ))}
           <Row
-            label="Способ (таймер/ручной)"
-            hint="список; можно вглубь по связям"
+            label="Способ"
+            hint="таймер или ручной ввод; можно идти по связям"
           >
             <FieldPathPicker
               entities={entities}
@@ -1266,7 +1353,7 @@ function SourceCard({
                 value={source.fields.timerOption ?? NONE}
                 onValueChange={(v) => setTimerOption(v === NONE ? null : v)}
               >
-                <SelectTrigger className="h-8 text-xs">
+                <SelectTrigger className="h-9 w-full text-sm">
                   <SelectValue placeholder="Не выбрано">
                     {methodOptions.find(
                       (o) => o.id === source.fields.timerOption,
@@ -1287,20 +1374,19 @@ function SourceCard({
         </div>
       </div>
 
-      {/* ③ Source fields — resolved from the source entity, may drill via hops. */}
-      <div className="rounded-md bg-muted/40 p-2">
+      <div className="rounded-xl border border-border p-4">
         <StepHeader
           step="3"
           title="Поля строки"
           hint="от сущности-источника, можно вглубь по связям"
         />
         {!source.hostEntityId && (
-          <p className="mb-2 text-[11px] text-muted-foreground">
-            Сначала выберите сущность-источник в шаге 1 (или поле «Ссылка на
-            источник» — он определится автоматически).
+          <p className="mb-3 text-sm text-muted-foreground">
+            Сначала выберите сущность-источник в шаге 1. Её можно определить и
+            по полю «Ссылка на источник».
           </p>
         )}
-        <div className="space-y-2">
+        <div className="grid gap-3 sm:grid-cols-2">
           {HOST_FIELD_ROWS.map((row) => (
             <Row key={row.key} label={row.label}>
               <FieldPathPicker
@@ -1313,27 +1399,28 @@ function SourceCard({
               />
             </Row>
           ))}
-          {statusField && statusOptions.length > 0 && (
-            <div className="grid grid-cols-[minmax(0,10rem)_1fr] gap-2 text-xs text-muted-foreground">
-              <span>Статусы «завершено»</span>
-              <div className="flex flex-wrap gap-1.5">
-                {statusOptions.map((option) => (
-                  <Chip
-                    key={option.id}
-                    active={source.host.finalStatusOptions.includes(option.id)}
-                    onClick={() => toggleFinal(option.id)}
-                  >
-                    {option.name}
-                  </Chip>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
+        {statusField && statusOptions.length > 0 && (
+          <div className="mt-3 flex flex-col gap-1.5">
+            <span className="text-sm font-medium text-foreground">
+              Статусы «завершено»
+            </span>
+            <div className="flex flex-wrap gap-1.5">
+              {statusOptions.map((option) => (
+                <Chip
+                  key={option.id}
+                  active={source.host.finalStatusOptions.includes(option.id)}
+                  onClick={() => toggleFinal(option.id)}
+                >
+                  {option.name}
+                </Chip>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
 
-      {/* ④ Named outputs — values exposed to {{name}} display columns. */}
-      <div className="rounded-md bg-muted/40 p-2">
+      <div className="rounded-xl border border-border p-4">
         <StepHeader
           step="4"
           title="Поля для колонок"
@@ -1341,8 +1428,8 @@ function SourceCard({
         />
         <div className="space-y-2">
           {outputs.length === 0 && (
-            <p className="text-[11px] text-muted-foreground">
-              Полей нет. Добавьте — напр. «Проект» от «Источник» через связь.
+            <p className="text-sm text-muted-foreground">
+              Полей нет. Добавьте, например, «Проект» через связь источника.
             </p>
           )}
           {outputs.map((out, index) => {
@@ -1350,11 +1437,11 @@ function SourceCard({
             return (
               <div
                 key={out.key}
-                className="space-y-1 rounded border border-border/60 p-2"
+                className="space-y-2 rounded-lg border border-border/70 p-3"
               >
                 <div className="flex items-center gap-2">
                   <Input
-                    className="h-8 flex-1 text-xs"
+                    className="h-9 flex-1"
                     value={out.name}
                     onChange={(e) =>
                       patchOutput(index, { ...out, name: e.target.value })
@@ -1370,7 +1457,7 @@ function SourceCard({
                       })
                     }
                   >
-                    <SelectTrigger className="h-8 w-32 shrink-0 text-xs">
+                    <SelectTrigger className="h-9 w-36 shrink-0">
                       <SelectValue>{ROOT_LABELS[root]}</SelectValue>
                     </SelectTrigger>
                     <SelectContent>
@@ -1383,8 +1470,8 @@ function SourceCard({
                   </Select>
                   <Button
                     variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 shrink-0 text-muted-foreground"
+                    size="icon-sm"
+                    className="shrink-0 text-muted-foreground"
                     onClick={() => removeOutput(index)}
                     aria-label="Удалить поле"
                   >
@@ -1450,14 +1537,13 @@ function ColumnsSection({
       },
     ]);
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h3 className="text-sm font-semibold">Колонки таблицы</h3>
-          <p className="text-xs text-muted-foreground">
-            Столбцы-шаблоны над «полями для колонок» источников. Вставляйте
-            имена полей как <span className="font-mono">{"{{имя}}"}</span> — для
-            каждой строки подставится значение её источника.
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            Столбцы собираются из полей источников. Имена вставляются как{" "}
+            <span className="font-mono">{"{{имя}}"}</span>.
           </p>
         </div>
         <Button variant="outline" size="sm" onClick={addColumn}>
@@ -1465,26 +1551,31 @@ function ColumnsSection({
         </Button>
       </div>
       {availableNames.length > 0 && (
-        <p className="text-[11px] text-muted-foreground">
-          Доступные поля:{" "}
+        <div className="flex flex-wrap gap-1.5">
           {availableNames.map((n) => (
             <span
               key={n}
-              className="mr-1 inline-block font-mono text-foreground/80"
+              className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs text-foreground/80"
             >{`{{${n}}}`}</span>
           ))}
-        </p>
+        </div>
       )}
-      {columns.map((column, index) => (
-        <ColumnCard
-          key={column.key}
-          column={column}
-          onChange={(next) =>
-            onChange(columns.map((c, i) => (i === index ? next : c)))
-          }
-          onRemove={() => onChange(columns.filter((_, i) => i !== index))}
-        />
-      ))}
+      {columns.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+          Колонок пока нет.
+        </p>
+      ) : (
+        columns.map((column, index) => (
+          <ColumnCard
+            key={column.key}
+            column={column}
+            onChange={(next) =>
+              onChange(columns.map((c, i) => (i === index ? next : c)))
+            }
+            onRemove={() => onChange(columns.filter((_, i) => i !== index))}
+          />
+        ))
+      )}
     </div>
   );
 }
@@ -1499,16 +1590,16 @@ function ColumnCard({
   onRemove: () => void;
 }) {
   return (
-    <div className="space-y-2 rounded-md border border-border p-3">
-      <div className="flex items-center gap-2">
+    <div className="space-y-3 rounded-xl border border-border bg-card p-4">
+      <div className="flex flex-wrap items-center gap-2">
         <Input
-          className="h-8 text-xs"
+          className="h-9 min-w-40 flex-1"
           value={column.label}
           onChange={(e) => onChange({ ...column, label: e.target.value })}
           placeholder="Заголовок"
         />
-        <label className="flex items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground">
-          Стики
+        <label className="flex items-center gap-1.5 whitespace-nowrap text-sm text-muted-foreground">
+          Закрепить
           <Switch
             checked={column.sticky}
             onCheckedChange={(v) => onChange({ ...column, sticky: v })}
@@ -1516,17 +1607,18 @@ function ColumnCard({
         </label>
         <Input
           type="number"
-          className="h-8 w-20 text-xs"
+          className="h-9 w-24"
           value={column.width}
           onChange={(e) =>
             onChange({ ...column, width: Number(e.target.value) || 0 })
           }
           placeholder="px"
+          aria-label="Ширина колонки"
         />
         <Button
           variant="ghost"
-          size="icon"
-          className="h-8 w-8 shrink-0 text-muted-foreground"
+          size="icon-sm"
+          className="shrink-0 text-muted-foreground hover:text-destructive"
           onClick={onRemove}
           aria-label="Удалить колонку"
         >
@@ -1534,7 +1626,7 @@ function ColumnCard({
         </Button>
       </div>
       <Textarea
-        className="min-h-14 text-xs"
+        className="min-h-16"
         value={column.template}
         onChange={(e) => onChange({ ...column, template: e.target.value })}
         placeholder="Шаблон, напр.: {{Проект}} / {{Задача}}"

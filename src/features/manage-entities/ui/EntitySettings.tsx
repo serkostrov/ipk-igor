@@ -84,8 +84,6 @@ function ToolbarIconSwap({
 
 type EntitySettingsProps = {
   renderEntityActions?: (entity: Entity) => ReactNode;
-  /** Left side of the top row (e.g. settings tabs). */
-  leading?: ReactNode;
   /** Open entity records page (e.g. from App navigation). */
   onOpenEntity?: (entityId: string) => void;
   /** Selected entity from visit history / URL. */
@@ -278,7 +276,6 @@ function EntityPage({
 
 export function EntitySettings({
   renderEntityActions,
-  leading,
   onOpenEntity,
   selectedEntityId,
   selectedEntityTabId,
@@ -337,7 +334,7 @@ export function EntitySettings({
   }, []);
 
   if (status === "idle" || status === "loading") {
-    return <EntitySettingsSkeleton leading={leading} />;
+    return <EntitySettingsSkeleton />;
   }
 
   const pendingDeleteName =
@@ -467,13 +464,8 @@ export function EntitySettings({
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
-      <div className="sticky top-0 z-40 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
-        <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {leading}
-        </div>
-        <div className="relative z-10 flex shrink-0 items-center gap-2 bg-background pl-2">
-          {toolbar}
-        </div>
+      <div className="sticky top-0 z-40 flex min-h-9 items-center justify-end bg-background pb-3">
+        <div className="flex shrink-0 items-center gap-2">{toolbar}</div>
       </div>
 
       <EntityImportExportDialog

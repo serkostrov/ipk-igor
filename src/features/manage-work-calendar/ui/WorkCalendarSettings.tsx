@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { CalendarDays, List, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   addSpecialDay,
@@ -21,10 +21,6 @@ import { Input } from "@/shared/ui/input";
 import { SettingLabel, SettingSelect } from "@/shared/ui/setting-controls";
 import { Textarea } from "@/shared/ui/textarea";
 import { WorkCalendarYearView } from "./WorkCalendarYearView";
-
-type WorkCalendarSettingsProps = {
-  leading?: ReactNode;
-};
 
 type SettingsView = "edit" | "calendar";
 
@@ -391,7 +387,7 @@ function EditView({
 }
 
 /** Settings tab: weekly weekends + custom holidays, or year calendar view. */
-export function WorkCalendarSettings({ leading }: WorkCalendarSettingsProps) {
+export function WorkCalendarSettings() {
   const config = useWorkCalendarConfig();
   const status = useWorkCalendarStatus();
   const error = useWorkCalendarError();
@@ -410,13 +406,8 @@ export function WorkCalendarSettings({ leading }: WorkCalendarSettingsProps) {
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
-      <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
-        <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {leading}
-        </div>
-        <div className="relative z-10 shrink-0 bg-background pl-2">
-          <ViewToggle value={view} onChange={setView} />
-        </div>
+      <div className="sticky top-0 z-20 flex min-h-9 items-center justify-end bg-background pb-3">
+        <ViewToggle value={view} onChange={setView} />
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-4">

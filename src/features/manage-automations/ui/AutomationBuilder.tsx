@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowUpDown,
   Filter,
@@ -210,7 +210,7 @@ function templatesChanged(
   return !prev || JSON.stringify(prev) !== JSON.stringify(next);
 }
 
-export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
+export function AutomationBuilder() {
   const { entities } = useEntityConfig();
   const { entries: menuEntries } = useMenuConfig();
   const { processes, scenarios, templates, notificationRules } =
@@ -1795,11 +1795,6 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
   if (status === "idle" || status === "loading") {
     return (
       <div className="flex min-h-0 flex-1 flex-col gap-3">
-        <div className="sticky top-0 z-20 -mx-1 flex min-w-0 items-center bg-background px-1 pb-3">
-          <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {leading}
-          </div>
-        </div>
         <div className="flex h-64 flex-col items-center justify-center gap-2 rounded-xl border border-border bg-muted/30 text-sm text-muted-foreground">
           <span>Загрузка автоматизаций…</span>
         </div>
@@ -1926,13 +1921,8 @@ export function AutomationBuilder({ leading }: { leading?: ReactNode }) {
         }}
       />
 
-      <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
-        <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {leading}
-        </div>
-        <div className="relative z-10 shrink-0 bg-background pl-2">
-          {toolbar}
-        </div>
+      <div className="sticky top-0 z-20 flex min-h-9 items-center justify-end bg-background pb-3">
+        {toolbar}
       </div>
 
       {!resolvedEntityId ||

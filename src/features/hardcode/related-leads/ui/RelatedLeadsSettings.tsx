@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   fetchEntityRecordsForEntity,
@@ -14,6 +14,7 @@ import {
 import { notifyError } from "@/shared/lib/notify";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
+import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import {
   Select,
   SelectContent,
@@ -80,7 +81,7 @@ function RecordSelect({
       value={value || NONE}
       onValueChange={(next) => onChange(!next || next === NONE ? "" : next)}
     >
-      <SelectTrigger className="h-8 min-w-40 text-xs">
+      <SelectTrigger className="h-9 w-full min-w-40 text-sm">
         <SelectValue placeholder="Не выбрано">
           {selected ? titleOf(selected) : "Не выбрано"}
         </SelectValue>
@@ -97,7 +98,7 @@ function RecordSelect({
   );
 }
 
-export function RelatedLeadsSettings({ leading }: { leading?: ReactNode }) {
+export function RelatedLeadsSettings() {
   const { entities } = useEntityConfig();
   const departmentsEntity = findDepartmentsEntity(entities);
   const legalEntity = findLegalEntitiesEntity(entities);
@@ -112,6 +113,9 @@ export function RelatedLeadsSettings({ leading }: { leading?: ReactNode }) {
   const [settings, setSettings] = useState<RelatedLeadsSettings | null>(null);
   const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [section, setSection] = useState<
+    "general" | "departments" | "legals" | "fields"
+  >("general");
   const [departments, setDepartments] = useState<EntityRecord[]>([]);
   const [legals, setLegals] = useState<EntityRecord[]>([]);
   const [funnels, setFunnels] = useState<EntityRecord[]>([]);
@@ -195,7 +199,6 @@ export function RelatedLeadsSettings({ leading }: { leading?: ReactNode }) {
   if (!settings) {
     return (
       <div className="flex flex-col gap-3">
-        {leading}
         <p className="text-sm text-muted-foreground">Загрузка настроек…</p>
       </div>
     );
@@ -217,13 +220,21 @@ export function RelatedLeadsSettings({ leading }: { leading?: ReactNode }) {
     });
   };
 
+  const sections = [
+    { id: "general", label: "Основное" },
+    { id: "departments", label: "Отделы" },
+    { id: "legals", label: "Юрлица" },
+    { id: "fields", label: "Поля лида" },
+  ] as const;
+
   return (
-    <div className="flex flex-col gap-4 pb-8">
-      {leading}
-      <div className="flex items-start justify-between gap-3">
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden">
+      <div className="flex shrink-0 flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold">Связанные лиды</h2>
-          <p className="text-sm text-muted-foreground">
+          <h2 className="text-lg font-semibold tracking-tight">
+            Связанные лиды
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             Матрица отделов, юрлиц и воронок. Связанный лид создаётся, когда
             юрлицо отдела отличается от юрлица основного лида.
           </p>
@@ -234,7 +245,10 @@ export function RelatedLeadsSettings({ leading }: { leading?: ReactNode }) {
             void (async () => {
               setSaving(true);
               try {
-                const next = await saveRelatedLeadsSettings(settings, updatedAt);
+                const next = await saveRelatedLeadsSettings(
+                  settings,
+                  updatedAt,
+                );
                 setUpdatedAt(next);
                 toast.success("Настройки сохранены");
               } catch (error) {
@@ -245,238 +259,325 @@ export function RelatedLeadsSettings({ leading }: { leading?: ReactNode }) {
             })();
           }}
         >
-          Сохранить
+          {saving ? "Сохранение…" : "Сохранить"}
         </Button>
       </div>
 
-      <section className="grid gap-3 md:grid-cols-2">
-        <label className="grid gap-1 text-sm">
-          Юрлицо ИПК
-          <RecordSelect
-            records={legals}
-            entity={legalEntity}
-            value={settings.ipkLegalEntityId}
-            onChange={(id) =>
-              setSettings((prev) =>
-                prev ? { ...prev, ipkLegalEntityId: id } : prev,
-              )
-            }
-          />
-        </label>
-        <label className="grid gap-1 text-sm">
-          Воронка ИПК для чужого основного лида
-          <RecordSelect
-            records={funnels}
-            entity={funnelEntity}
-            value={settings.ipkForeignFunnelId}
-            onChange={(id) =>
-              setSettings((prev) =>
-                prev ? { ...prev, ipkForeignFunnelId: id } : prev,
-              )
-            }
-          />
-        </label>
-      </section>
+      <Tabs
+        value={section}
+        onValueChange={(value) => {
+          if (
+            value === "general" ||
+            value === "departments" ||
+            value === "legals" ||
+            value === "fields"
+          ) {
+            setSection(value);
+          }
+        }}
+        className="min-h-0 flex-1 gap-4 overflow-hidden"
+      >
+        <TabsList
+          className="w-full max-w-full shrink-0 justify-start overflow-x-auto"
+          aria-label="Разделы связанных лидов"
+        >
+          {sections.map((item) => (
+            <TabsTrigger
+              key={item.id}
+              value={item.id}
+              className="flex-none px-3"
+            >
+              {item.label}
+            </TabsTrigger>
+          ))}
+        </TabsList>
 
-      <section className="grid gap-2">
-        <h3 className="text-sm font-medium">Отделы</h3>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Отдел</TableHead>
-              <TableHead>Юрлицо</TableHead>
-              <TableHead>Воронка</TableHead>
-              <TableHead>Главный инженер</TableHead>
-              <TableHead>Краткое имя</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {settings.departments.map((row, index) => (
-              <TableRow key={row.departmentId}>
-                <TableCell>
-                  {departmentTitle.get(row.departmentId) ?? row.shortName}
-                </TableCell>
-                <TableCell>
-                  <RecordSelect
-                    records={legals}
-                    entity={legalEntity}
-                    value={row.legalEntityId}
-                    onChange={(id) =>
-                      setSettings((prev) => {
-                        if (!prev) return prev;
-                        const departmentsNext = prev.departments.slice();
-                        departmentsNext[index] = {
-                          ...row,
-                          legalEntityId: id,
-                        };
-                        return { ...prev, departments: departmentsNext };
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <RecordSelect
-                    records={funnels}
-                    entity={funnelEntity}
-                    value={row.funnelId}
-                    onChange={(id) =>
-                      setSettings((prev) => {
-                        if (!prev) return prev;
-                        const departmentsNext = prev.departments.slice();
-                        departmentsNext[index] = { ...row, funnelId: id };
-                        return { ...prev, departments: departmentsNext };
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <RecordSelect
-                    records={users}
-                    entity={usersEntity}
-                    value={row.chiefEngineerUserId}
-                    onChange={(id) =>
-                      setSettings((prev) => {
-                        if (!prev) return prev;
-                        const departmentsNext = prev.departments.slice();
-                        departmentsNext[index] = {
-                          ...row,
-                          chiefEngineerUserId: id,
-                        };
-                        return { ...prev, departments: departmentsNext };
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <Input
-                    className="h-8"
-                    value={row.shortName}
-                    onChange={(event) =>
-                      setSettings((prev) => {
-                        if (!prev) return prev;
-                        const departmentsNext = prev.departments.slice();
-                        departmentsNext[index] = {
-                          ...row,
-                          shortName: event.target.value,
-                        };
-                        return { ...prev, departments: departmentsNext };
-                      })
-                    }
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </section>
+        <div className="min-h-0 min-w-0 flex-1 overflow-y-auto pb-6">
+          {section === "general" ? (
+            <section className="grid gap-3 rounded-xl border border-border bg-card p-4 md:grid-cols-2">
+              <div className="grid gap-1.5">
+                <span className="text-sm font-medium text-foreground">
+                  Юрлицо ИПК
+                </span>
+                <RecordSelect
+                  records={legals}
+                  entity={legalEntity}
+                  value={settings.ipkLegalEntityId}
+                  onChange={(id) =>
+                    setSettings((prev) =>
+                      prev ? { ...prev, ipkLegalEntityId: id } : prev,
+                    )
+                  }
+                />
+              </div>
+              <div className="grid gap-1.5">
+                <span className="text-sm font-medium text-foreground">
+                  Воронка ИПК для чужого основного лида
+                </span>
+                <RecordSelect
+                  records={funnels}
+                  entity={funnelEntity}
+                  value={settings.ipkForeignFunnelId}
+                  onChange={(id) =>
+                    setSettings((prev) =>
+                      prev ? { ...prev, ipkForeignFunnelId: id } : prev,
+                    )
+                  }
+                />
+              </div>
+            </section>
+          ) : null}
 
-      <section className="grid gap-2">
-        <h3 className="text-sm font-medium">Юрлица</h3>
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Юрлицо</TableHead>
-              <TableHead>Контрагент внутреннего заказчика</TableHead>
-              <TableHead>Воронка по умолчанию</TableHead>
-              <TableHead>Краткое имя</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {settings.legalEntities.map((row, index) => (
-              <TableRow key={row.legalEntityId}>
-                <TableCell>{row.shortName || row.legalEntityId}</TableCell>
-                <TableCell>
-                  <RecordSelect
-                    records={counterparties}
-                    entity={counterpartyEntity}
-                    value={row.counterpartyId}
-                    onChange={(id) =>
-                      setSettings((prev) => {
-                        if (!prev) return prev;
-                        const next = prev.legalEntities.slice();
-                        next[index] = { ...row, counterpartyId: id };
-                        return { ...prev, legalEntities: next };
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <RecordSelect
-                    records={funnels}
-                    entity={funnelEntity}
-                    value={row.defaultFunnelId}
-                    onChange={(id) =>
-                      setSettings((prev) => {
-                        if (!prev) return prev;
-                        const next = prev.legalEntities.slice();
-                        next[index] = { ...row, defaultFunnelId: id };
-                        return { ...prev, legalEntities: next };
-                      })
-                    }
-                  />
-                </TableCell>
-                <TableCell>
-                  <Input
-                    className="h-8"
-                    value={row.shortName}
-                    onChange={(event) =>
-                      setSettings((prev) => {
-                        if (!prev) return prev;
-                        const next = prev.legalEntities.slice();
-                        next[index] = {
-                          ...row,
-                          shortName: event.target.value,
-                        };
-                        return { ...prev, legalEntities: next };
-                      })
-                    }
-                  />
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </section>
+          {section === "departments" ? (
+            <section className="grid gap-3 rounded-xl border border-border bg-card p-4">
+              <div>
+                <h3 className="text-sm font-semibold">Отделы</h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Юрлицо, воронка и главный инженер каждого отдела.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Отдел</TableHead>
+                      <TableHead>Юрлицо</TableHead>
+                      <TableHead>Воронка</TableHead>
+                      <TableHead>Главный инженер</TableHead>
+                      <TableHead>Краткое имя</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {settings.departments.map((row, index) => (
+                      <TableRow key={row.departmentId}>
+                        <TableCell>
+                          {departmentTitle.get(row.departmentId) ??
+                            row.shortName}
+                        </TableCell>
+                        <TableCell>
+                          <RecordSelect
+                            records={legals}
+                            entity={legalEntity}
+                            value={row.legalEntityId}
+                            onChange={(id) =>
+                              setSettings((prev) => {
+                                if (!prev) return prev;
+                                const departmentsNext =
+                                  prev.departments.slice();
+                                departmentsNext[index] = {
+                                  ...row,
+                                  legalEntityId: id,
+                                };
+                                return {
+                                  ...prev,
+                                  departments: departmentsNext,
+                                };
+                              })
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <RecordSelect
+                            records={funnels}
+                            entity={funnelEntity}
+                            value={row.funnelId}
+                            onChange={(id) =>
+                              setSettings((prev) => {
+                                if (!prev) return prev;
+                                const departmentsNext =
+                                  prev.departments.slice();
+                                departmentsNext[index] = {
+                                  ...row,
+                                  funnelId: id,
+                                };
+                                return {
+                                  ...prev,
+                                  departments: departmentsNext,
+                                };
+                              })
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <RecordSelect
+                            records={users}
+                            entity={usersEntity}
+                            value={row.chiefEngineerUserId}
+                            onChange={(id) =>
+                              setSettings((prev) => {
+                                if (!prev) return prev;
+                                const departmentsNext =
+                                  prev.departments.slice();
+                                departmentsNext[index] = {
+                                  ...row,
+                                  chiefEngineerUserId: id,
+                                };
+                                return {
+                                  ...prev,
+                                  departments: departmentsNext,
+                                };
+                              })
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Input
+                            className="h-9"
+                            value={row.shortName}
+                            onChange={(event) =>
+                              setSettings((prev) => {
+                                if (!prev) return prev;
+                                const departmentsNext =
+                                  prev.departments.slice();
+                                departmentsNext[index] = {
+                                  ...row,
+                                  shortName: event.target.value,
+                                };
+                                return {
+                                  ...prev,
+                                  departments: departmentsNext,
+                                };
+                              })
+                            }
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </section>
+          ) : null}
 
-      {leadEntity ? (
-        <section className="grid gap-2">
-          <h3 className="text-sm font-medium">Поля лида</h3>
-          <p className="text-sm text-muted-foreground">
-            Синхронизируемые поля обновляются из основного лида, пока связанный
-            лид не изменил их сам. Остальные поля связанный лид ведёт отдельно.
-          </p>
-          <div className="grid gap-1">
-            {leadEntity.fields.map((field) => {
-              const sync = settings.syncFieldIds.includes(field.id);
-              const owned = settings.ownedFieldIds.includes(field.id);
-              return (
-                <div
-                  key={field.id}
-                  className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2 text-sm"
-                >
-                  <span>{field.name}</span>
-                  <div className="flex gap-2">
-                    <Button
-                      size="sm"
-                      variant={sync ? "default" : "outline"}
-                      onClick={() => toggleField(field.id, "sync")}
-                    >
-                      Синхронизировать
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant={owned ? "default" : "outline"}
-                      onClick={() => toggleField(field.id, "owned")}
-                    >
-                      Своё
-                    </Button>
-                  </div>
+          {section === "legals" ? (
+            <section className="grid gap-3 rounded-xl border border-border bg-card p-4">
+              <div>
+                <h3 className="text-sm font-semibold">Юрлица</h3>
+                <p className="mt-1 text-sm text-muted-foreground">
+                  Контрагент внутреннего заказчика и воронка по умолчанию.
+                </p>
+              </div>
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Юрлицо</TableHead>
+                      <TableHead>Контрагент внутреннего заказчика</TableHead>
+                      <TableHead>Воронка по умолчанию</TableHead>
+                      <TableHead>Краткое имя</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {settings.legalEntities.map((row, index) => (
+                      <TableRow key={row.legalEntityId}>
+                        <TableCell>
+                          {row.shortName || row.legalEntityId}
+                        </TableCell>
+                        <TableCell>
+                          <RecordSelect
+                            records={counterparties}
+                            entity={counterpartyEntity}
+                            value={row.counterpartyId}
+                            onChange={(id) =>
+                              setSettings((prev) => {
+                                if (!prev) return prev;
+                                const next = prev.legalEntities.slice();
+                                next[index] = { ...row, counterpartyId: id };
+                                return { ...prev, legalEntities: next };
+                              })
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <RecordSelect
+                            records={funnels}
+                            entity={funnelEntity}
+                            value={row.defaultFunnelId}
+                            onChange={(id) =>
+                              setSettings((prev) => {
+                                if (!prev) return prev;
+                                const next = prev.legalEntities.slice();
+                                next[index] = { ...row, defaultFunnelId: id };
+                                return { ...prev, legalEntities: next };
+                              })
+                            }
+                          />
+                        </TableCell>
+                        <TableCell>
+                          <Input
+                            className="h-9"
+                            value={row.shortName}
+                            onChange={(event) =>
+                              setSettings((prev) => {
+                                if (!prev) return prev;
+                                const next = prev.legalEntities.slice();
+                                next[index] = {
+                                  ...row,
+                                  shortName: event.target.value,
+                                };
+                                return { ...prev, legalEntities: next };
+                              })
+                            }
+                          />
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </section>
+          ) : null}
+
+          {section === "fields" ? (
+            leadEntity ? (
+              <section className="grid gap-3 rounded-xl border border-border bg-card p-4">
+                <div>
+                  <h3 className="text-sm font-semibold">Поля лида</h3>
+                  <p className="mt-1 text-sm text-muted-foreground">
+                    Синхронизируемые поля обновляются из основного лида, пока
+                    связанный лид не изменил их сам. Остальные поля связанный
+                    лид ведёт отдельно.
+                  </p>
                 </div>
-              );
-            })}
-          </div>
-        </section>
-      ) : null}
+                <div className="grid gap-1.5">
+                  {leadEntity.fields.map((field) => {
+                    const sync = settings.syncFieldIds.includes(field.id);
+                    const owned = settings.ownedFieldIds.includes(field.id);
+                    return (
+                      <div
+                        key={field.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border px-3 py-2 text-sm"
+                      >
+                        <span className="font-medium">{field.name}</span>
+                        <div className="flex gap-2">
+                          <Button
+                            size="sm"
+                            variant={sync ? "default" : "outline"}
+                            onClick={() => toggleField(field.id, "sync")}
+                          >
+                            Синхронизировать
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant={owned ? "default" : "outline"}
+                            onClick={() => toggleField(field.id, "owned")}
+                          >
+                            Своё
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : (
+              <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+                Сущность «Лид» не найдена.
+              </p>
+            )
+          ) : null}
+        </div>
+      </Tabs>
     </div>
   );
 }
