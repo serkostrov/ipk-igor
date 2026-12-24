@@ -189,7 +189,12 @@ export { useOpiuReport } from "./opiu/lib/use-opiu-report";
 export { OpiuReportTable } from "./opiu/ui/OpiuReportTable";
 
 export { FinanceDashboardsPage } from "./finance-dashboards/ui/FinanceDashboardsPage";
-export { validateDdsSettings } from "./finance-dashboards/api/dds-settings-api";
+export {
+  loadDdsSettings,
+  readLoadedDdsSettings,
+  validateDdsSettings,
+} from "./finance-dashboards/api/dds-settings-api";
+export { ddsRefPath } from "./finance-dashboards/model/dds-settings";
 
 export {
   calculateReviewCostBreakdown,

@@ -65,6 +65,8 @@ type TimelineGroupRecordsDialogProps = {
       recordIds: readonly string[];
       visibleRecords?: readonly EntityRecord[];
       formatAmount?: (record: EntityRecord) => string;
+      formatPeriod?: (record: EntityRecord) => string | null;
+      formatSubtitle?: (record: EntityRecord) => string | null;
       cellRows?: never;
     }
   | {
@@ -72,6 +74,8 @@ type TimelineGroupRecordsDialogProps = {
       recordIds?: never;
       visibleRecords?: never;
       formatAmount?: never;
+      formatPeriod?: never;
+      formatSubtitle?: never;
     }
 );
 
@@ -82,6 +86,7 @@ export type TimelineCellRow = {
   title: string;
   amount: string | null;
   period: string | null;
+  subtitle?: string | null;
 };
 
 function buildRowModel(
@@ -90,6 +95,8 @@ function buildRowModel(
   setup: EntityTimelineSetup | null,
   valueContext: EntityValueContext,
   formatAmount?: (record: EntityRecord) => string,
+  formatPeriod?: (record: EntityRecord) => string | null,
+  formatSubtitle?: (record: EntityRecord) => string | null,
 ): TimelineCellRow {
   const title = resolveRelationRecordLabel(entity, record.id) ?? "Без названия";
   const amount = formatAmount
@@ -97,14 +104,18 @@ function buildRowModel(
     : setup?.labelField != null
       ? formatRecordFieldValue(valueContext, entity, record, setup.labelField)
       : null;
-  const dates = setup ? getEntityTimelineDates(setup, record) : null;
-  const period =
-    dates == null
-      ? null
-      : dates.start === dates.end
-        ? formatDateDisplay(dates.start)
-        : `${formatDateDisplay(dates.start)} — ${formatDateDisplay(dates.end)}`;
-  return { record, title, amount, period };
+  const fallbackPeriod = (() => {
+    const dates = setup ? getEntityTimelineDates(setup, record) : null;
+    if (dates == null) return null;
+    return dates.start === dates.end
+      ? formatDateDisplay(dates.start)
+      : `${formatDateDisplay(dates.start)} — ${formatDateDisplay(dates.end)}`;
+  })();
+  const period = formatPeriod
+    ? (formatPeriod(record) ?? fallbackPeriod)
+    : fallbackPeriod;
+  const subtitle = formatSubtitle ? formatSubtitle(record) : null;
+  return { record, title, amount, period, subtitle };
 }
 
 /**
@@ -118,6 +129,8 @@ export function TimelineGroupRecordsDialog({
   recordIds: sourceIds,
   visibleRecords,
   formatAmount,
+  formatPeriod,
+  formatSubtitle,
   cellRows,
   groupLabel,
   cellLabel,
@@ -260,7 +273,15 @@ export function TimelineGroupRecordsDialog({
       const record = recordsById.get(id);
       if (!record) continue;
       next.push(
-        buildRowModel(entity, record, setup, valueContext, formatAmount),
+        buildRowModel(
+          entity,
+          record,
+          setup,
+          valueContext,
+          formatAmount,
+          formatPeriod,
+          formatSubtitle,
+        ),
       );
     }
     return next;
@@ -268,6 +289,8 @@ export function TimelineGroupRecordsDialog({
     entity,
     filteredIds,
     formatAmount,
+    formatPeriod,
+    formatSubtitle,
     pageSize,
     pageStart,
     recordsById,
@@ -328,7 +351,15 @@ export function TimelineGroupRecordsDialog({
               ) : (
                 <ul className="divide-y divide-border">
                   {rows.map(
-                    ({ record, title, amount, period, onOpen, action }) => (
+                    ({
+                      record,
+                      title,
+                      amount,
+                      period,
+                      subtitle,
+                      onOpen,
+                      action,
+                    }) => (
                       <li key={record.id} className="flex items-center">
                         <button
                           type="button"
@@ -342,9 +373,26 @@ export function TimelineGroupRecordsDialog({
                             <span className="block truncate text-sm font-medium leading-none text-foreground">
                               {title}
                             </span>
-                            {period ? (
-                              <span className="mt-1 block truncate text-[11px] leading-none text-muted-foreground tabular-nums">
-                                {period}
+                            {period || subtitle ? (
+                              <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-none text-muted-foreground">
+                                {period ? (
+                                  <span className="shrink-0 tabular-nums">
+                                    {period}
+                                  </span>
+                                ) : null}
+                                {period && subtitle ? (
+                                  <span className="shrink-0" aria-hidden>
+                                    ·
+                                  </span>
+                                ) : null}
+                                {subtitle ? (
+                                  <span
+                                    className="min-w-0 truncate"
+                                    title={subtitle}
+                                  >
+                                    {subtitle}
+                                  </span>
+                                ) : null}
                               </span>
                             ) : null}
                           </span>
