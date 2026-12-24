@@ -6,9 +6,12 @@ export function MenuSettingsSkeleton() {
       aria-label="Загрузка меню"
     >
       <div className="flex flex-col gap-1">
-        <h2 className="text-base font-medium">Навигационное меню</h2>
-        <p className="text-muted-foreground text-sm">
-          Структура бокового меню: группы и пункты навигации.
+        <h2 className="text-lg font-semibold tracking-tight">
+          Навигационное меню
+        </h2>
+        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+          Структура бокового меню: группы и пункты. Чтобы изменить порядок,
+          нажмите «Переместить» и выберите место у нужной строки.
         </p>
       </div>
 

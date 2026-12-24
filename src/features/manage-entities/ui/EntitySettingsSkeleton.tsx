@@ -5,10 +5,14 @@ export function EntitySettingsSkeleton() {
       aria-busy="true"
       aria-label="Загрузка сущностей"
     >
-      <div className="sticky top-0 z-20 flex min-h-9 items-center justify-end bg-background pb-3">
-        <div className="flex shrink-0 items-center gap-2">
-          <div className="h-9 w-64 animate-pulse rounded-md bg-muted/60" />
-          <div className="size-9 animate-pulse rounded-md bg-muted/60" />
+      <div className="flex flex-wrap items-start justify-between gap-3 pb-3">
+        <div className="flex flex-col gap-2">
+          <div className="h-6 w-28 animate-pulse rounded-md bg-muted/60" />
+          <div className="h-4 w-72 max-w-full animate-pulse rounded-md bg-muted/40" />
+        </div>
+        <div className="flex items-center gap-2">
+          <div className="h-9 w-44 animate-pulse rounded-md bg-muted/60" />
+          <div className="h-9 w-24 animate-pulse rounded-md bg-muted/60" />
           <div className="size-9 animate-pulse rounded-md bg-muted/60" />
         </div>
       </div>

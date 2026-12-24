@@ -2,24 +2,28 @@ import {
   createContext,
   createElement,
   useContext,
+  useEffect,
   useMemo,
-  useRef,
   useState,
-  type ComponentProps,
-  type DragEvent,
   type ReactNode,
 } from "react";
 import { LayoutGroup, motion } from "motion/react";
-import { EyeOff, Pencil, Plus, Shield, Trash2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRightLeft,
+  ArrowUp,
+  CornerDownRight,
+  EyeOff,
+  Pencil,
+  Plus,
+  Shield,
+  Trash2,
+} from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Label } from "@/shared/ui/label";
 import { Switch } from "@/shared/ui/switch";
 import { TreeBranchGuides } from "@/shared/ui/tree-branch-guides";
 import { cn } from "@/shared/lib/cn";
-import {
-  lockDragSelection,
-  unlockDragSelection,
-} from "@/shared/lib/drag-selection";
 import {
   isEntityInternal,
   useEntityConfig,
@@ -33,6 +37,7 @@ import {
   isSystemMenuItem,
   itemHasProtectedChildren,
   addMenuGroup,
+  getMenuEntryLocation,
   getMenuParentOptions,
   getMenuIcon,
   moveMenuEntry,
@@ -50,6 +55,9 @@ import {
   type MenuItem,
   type MenuItemEntry,
 } from "@/entities/menu";
+import { MenuGroupDialog } from "./MenuGroupDialog";
+import { MenuItemDialog } from "./MenuItemDialog";
+import { MenuSettingsSkeleton } from "./MenuSettingsSkeleton";
 
 function MenuIcon({
   name,
@@ -63,9 +71,6 @@ function MenuIcon({
     "aria-hidden": true,
   });
 }
-import { MenuGroupDialog } from "./MenuGroupDialog";
-import { MenuItemDialog } from "./MenuItemDialog";
-import { MenuSettingsSkeleton } from "./MenuSettingsSkeleton";
 
 type ItemDialogState =
   { mode: "closed" } | { mode: "edit"; groupId: string | null; item: MenuItem };
@@ -73,98 +78,14 @@ type ItemDialogState =
 type GroupDialogState =
   { mode: "closed" } | { mode: "create" } | { mode: "edit"; group: MenuGroup };
 
-type EntryDragPayload = {
-  kind: "entry";
-  id: string;
-  entryType: "group" | "item";
-  parentGroupId: string | null;
-  index: number;
-};
-
-const ENTRY_MIME = "application/x-ipk-menu-entry";
-
-function readPayload(event: DragEvent): EntryDragPayload | null {
-  const raw = event.dataTransfer.getData(ENTRY_MIME);
-  if (!raw) return null;
-  try {
-    const parsed = JSON.parse(raw) as Partial<EntryDragPayload>;
-    if (
-      parsed.kind !== "entry" ||
-      typeof parsed.id !== "string" ||
-      (parsed.entryType !== "group" && parsed.entryType !== "item") ||
-      typeof parsed.index !== "number" ||
-      (parsed.parentGroupId != null && typeof parsed.parentGroupId !== "string")
-    ) {
-      return null;
-    }
-    return {
-      kind: "entry",
-      id: parsed.id,
-      entryType: parsed.entryType,
-      parentGroupId: parsed.parentGroupId ?? null,
-      index: parsed.index,
-    };
-  } catch {
-    return null;
-  }
-}
-
-function getDropEdge(event: DragEvent<HTMLElement>): "before" | "after" {
-  const rect = event.currentTarget.getBoundingClientRect();
-  return event.clientY < rect.top + rect.height / 2 ? "before" : "after";
-}
-
-function hasEntryMime(event: DragEvent) {
-  return [...event.dataTransfer.types].includes(ENTRY_MIME);
-}
-
-function DragHandle({
-  label,
-  active = false,
-}: {
-  label: string;
-  active?: boolean;
-}) {
-  const [hovered, setHovered] = useState(false);
-
-  return (
-    <span
-      data-drag-handle
-      className={cn(
-        "flex h-8 w-2.5 shrink-0 items-center justify-center select-none",
-        active ? "cursor-grabbing" : "cursor-grab",
-      )}
-      aria-label={label}
-      title={label}
-      onPointerDown={() => {
-        window.getSelection()?.removeAllRanges();
-      }}
-      onPointerEnter={() => setHovered(true)}
-      onPointerLeave={() => setHovered(false)}
-      onPointerCancel={() => setHovered(false)}
-      onPointerUp={() => setHovered(false)}
-    >
-      <span
-        aria-hidden
-        className={cn(
-          "h-5 w-1 rounded-full transition-colors",
-          active ? "bg-primary" : hovered ? "bg-primary/75" : "bg-primary/45",
-        )}
-      />
-    </span>
-  );
-}
-
 /**
- * Root header: px-1(4) + handle(10) + gap-1(4) + half icon(16) = 34.
- * Nested header (inside content pad): handle(10) + gap-1(4) + half icon(16) = 30.
- * Arm w-2 (8px) + 12px gap before child handle — arm must not touch the handle.
+ * Root header: px-1(4) + half icon(16) = 20.
+ * Nested header: half icon(16) = 16.
  */
-const TREE_STEM_ROOT = "left-[34px]";
-const TREE_PAD_ROOT = "pl-[54px]";
-const TREE_STEM_NESTED = "left-[30px]";
-const TREE_PAD_NESTED = "pl-[50px]";
-const TREE_DROP_INSET = TREE_STEM_ROOT;
+const TREE_STEM_ROOT = "left-[20px]";
+const TREE_PAD_ROOT = "pl-[40px]";
+const TREE_STEM_NESTED = "left-[16px]";
+const TREE_PAD_NESTED = "pl-[36px]";
 
 const TreeStemContext = createContext({
   stemClassName: TREE_STEM_ROOT,
@@ -178,52 +99,26 @@ const menuLayoutTransition = {
   mass: 0.55,
 };
 
+function entryLabel(entry: MenuEntry): string {
+  const raw = entry.type === "group" ? entry.title : entry.label;
+  return raw.trim() || "Без названия";
+}
+
+function findEntryLabel(entries: MenuEntry[], id: string): string {
+  for (const entry of entries) {
+    if (entry.id === id) return entryLabel(entry);
+    const nested =
+      entry.type === "group" ? entry.entries : (entry.entries ?? []);
+    const found = findEntryLabel(nested, id);
+    if (found) return found;
+  }
+  return "";
+}
+
 function RowActions({ children }: { children: ReactNode }) {
   return (
-    <div className="flex w-[4.25rem] shrink-0 items-center justify-end gap-0.5 pr-0.5">
+    <div className="flex w-[6.5rem] shrink-0 items-center justify-end gap-0.5 pr-0.5">
       {children}
-    </div>
-  );
-}
-
-function DropIndicator({
-  edge,
-  inset = false,
-}: {
-  edge: "before" | "after";
-  inset?: boolean;
-}) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute right-0 z-20 flex items-center",
-        inset ? TREE_DROP_INSET : "left-0",
-        edge === "before"
-          ? "top-0 -translate-y-1/2"
-          : "bottom-0 translate-y-1/2",
-      )}
-    >
-      <span className="relative flex size-2.5 shrink-0 items-center justify-center">
-        <span className="absolute size-2.5 rounded-full bg-primary/30" />
-        <span className="size-1.5 rounded-full bg-primary" />
-      </span>
-      <span className="h-0.5 min-w-0 flex-1 rounded-full bg-primary" />
-    </span>
-  );
-}
-
-function PhantomItem({ active = false }: { active?: boolean }) {
-  return (
-    <div
-      className={cn(
-        "flex h-9 w-full items-center gap-2 rounded-lg border border-dashed px-2.5 text-xs transition-colors",
-        active
-          ? "border-primary bg-primary/8 text-primary"
-          : "border-border bg-muted/25 text-muted-foreground",
-      )}
-    >
-      <Plus className="size-3.5 shrink-0 opacity-80" aria-hidden />
     </div>
   );
 }
@@ -241,7 +136,7 @@ function MenuRowContent({
     <div
       className={cn(
         "flex min-w-0 flex-1 items-center gap-2 rounded-lg py-0.5 transition-colors",
-        active ? "bg-muted/50" : "hover:bg-muted/55",
+        active ? "bg-muted/70" : "hover:bg-muted/55",
       )}
     >
       {icon}
@@ -279,7 +174,6 @@ function InternalMenuBadge() {
 function TreeRail({
   children,
   active = false,
-  /** Children of a nested group — stem under nested parent icon. */
   nestedParent = false,
 }: {
   children: ReactNode;
@@ -301,7 +195,7 @@ function TreeRail({
       <ul
         className={cn(
           "relative overflow-visible rounded-md bg-muted/15 transition-colors",
-          active && "bg-primary/8 ring-1 ring-primary/30",
+          active && "bg-muted/30",
         )}
       >
         {children}
@@ -312,25 +206,21 @@ function TreeRail({
 
 function TreeRow({
   actions,
-  indicator,
-  layoutId,
   className,
   isFirst = false,
   isLast = false,
   children,
-  ...props
-}: ComponentProps<"li"> & {
+}: {
   actions?: ReactNode;
-  indicator?: ReactNode;
-  layoutId?: string;
+  className?: string;
   isFirst?: boolean;
   isLast?: boolean;
+  children: ReactNode;
 }) {
   const { stemClassName, contentPadClassName } = useContext(TreeStemContext);
 
   return (
-    <li className={cn("relative", className)} {...props}>
-      {indicator}
+    <li className={cn("relative", className)}>
       <TreeBranchGuides
         isFirst={isFirst}
         isLast={isLast}
@@ -340,7 +230,6 @@ function TreeRow({
       />
       <motion.div
         layout="position"
-        layoutId={layoutId}
         transition={menuLayoutTransition}
         className="relative flex min-h-10 w-full items-center"
       >
@@ -358,25 +247,12 @@ function TreeRow({
   );
 }
 
-function AddRow({
-  label,
-  onClick,
-  isDropTarget = false,
-}: {
-  label: string;
-  onClick: () => void;
-  isDropTarget?: boolean;
-}) {
+function AddRow({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={cn(
-        "flex h-10 w-full items-center gap-2 rounded-lg border border-dashed px-3 text-left text-sm transition-colors",
-        isDropTarget
-          ? "border-primary bg-primary/8 text-primary"
-          : "border-border text-muted-foreground hover:border-foreground/25 hover:bg-muted/40 hover:text-foreground",
-      )}
+      className="flex h-10 w-full items-center gap-2 rounded-lg border border-dashed border-border px-3 text-left text-sm text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-muted/40 hover:text-foreground"
     >
       <Plus className="size-4 shrink-0" />
       {label}
@@ -384,44 +260,93 @@ function AddRow({
   );
 }
 
-type DropHint =
-  | {
-      type: "sibling";
-      parentGroupId: string | null;
-      entryId: string;
-      edge: "before" | "after";
-    }
-  | { type: "into"; groupId: string }
-  | { type: "root-start" }
-  | { type: "root-end" };
+function PlaceSlot({
+  nested,
+  onPlace,
+}: {
+  nested: boolean;
+  onPlace: () => void;
+}) {
+  const { contentPadClassName } = useContext(TreeStemContext);
+
+  return (
+    <li className={cn("relative py-1", nested && contentPadClassName)}>
+      <button
+        type="button"
+        onClick={onPlace}
+        className="flex h-8 w-full items-center justify-center rounded-md border border-dashed border-border text-xs text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-muted/40 hover:text-foreground"
+      >
+        Поставить сюда
+      </button>
+    </li>
+  );
+}
+
+function PlaceAction({
+  label,
+  onClick,
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      className="flex size-7 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground focus-visible:outline-none"
+    >
+      {children}
+    </button>
+  );
+}
+
+function PlaceActions({
+  before,
+  after,
+  inside,
+}: {
+  before?: () => void;
+  after?: () => void;
+  inside?: () => void;
+}) {
+  if (!before && !after && !inside) return null;
+
+  return (
+    <div className="mr-1 flex shrink-0 items-center rounded-md border border-border bg-background p-0.5">
+      {before ? (
+        <PlaceAction label="Перед" onClick={before}>
+          <ArrowUp className="size-3.5" aria-hidden />
+        </PlaceAction>
+      ) : null}
+      {after ? (
+        <PlaceAction label="После" onClick={after}>
+          <ArrowDown className="size-3.5" aria-hidden />
+        </PlaceAction>
+      ) : null}
+      {inside ? (
+        <PlaceAction label="Внутрь" onClick={inside}>
+          <CornerDownRight className="size-3.5" aria-hidden />
+        </PlaceAction>
+      ) : null}
+    </div>
+  );
+}
 
 type MenuSettingsContext = {
-  draggingId: string | null;
-  dropHint: DropHint | null;
-  handleEpoch: number;
   showInternal: boolean;
   isInternalItem: (itemId: string) => boolean;
-  allowDrag: () => boolean;
-  prepareDrag: (event: { target: EventTarget | null }) => void;
-  clearDrag: (event?: DragEvent) => void;
-  setDragging: (id: string) => void;
-  setDropHint: (hint: DropHint | null) => void;
-  canNestInto: (targetContainerId: string) => boolean;
+  movingId: string | null;
+  canPlaceAt: (to: MenuEntryLocation) => boolean;
+  startMove: (id: string) => void;
+  cancelMove: () => void;
+  placeAt: (to: MenuEntryLocation) => void;
   onEditItem: (groupId: string | null, item: MenuItem) => void;
   onEditGroup: (group: MenuGroup) => void;
 };
-
-function applyDrop(event: DragEvent, to: MenuEntryLocation) {
-  const dragged = readPayload(event);
-  if (!dragged) return;
-  moveMenuEntry(
-    {
-      parentGroupId: dragged.parentGroupId,
-      index: dragged.index,
-    },
-    to,
-  );
-}
 
 function EntryList({
   parentGroupId,
@@ -441,19 +366,19 @@ function EntryList({
       if (entry.type === "group") return !entry.internal;
       return !ctx.isInternalItem(entry.id);
     });
+  if (visible.length === 0) {
+    const emptyPlace: MenuEntryLocation = { parentGroupId, index: 0 };
+    if (!ctx.canPlaceAt(emptyPlace)) return null;
+    return (
+      <PlaceSlot nested={nested} onPlace={() => ctx.placeAt(emptyPlace)} />
+    );
+  }
 
   return (
     <>
       {visible.map(({ entry, index }, visibleIndex) => {
         const isFirst = visibleIndex === 0;
         const isLast = visibleIndex === visible.length - 1;
-        const isDragging = ctx.draggingId === entry.id;
-        const siblingHint =
-          ctx.dropHint?.type === "sibling" &&
-          ctx.dropHint.parentGroupId === parentGroupId &&
-          ctx.dropHint.entryId === entry.id
-            ? ctx.dropHint
-            : null;
 
         if (entry.type === "item") {
           return (
@@ -465,8 +390,6 @@ function EntryList({
               nested={nested}
               isFirst={isFirst}
               isLast={isLast}
-              isDragging={isDragging}
-              siblingHint={siblingHint}
               ctx={ctx}
             />
           );
@@ -481,13 +404,33 @@ function EntryList({
             nested={nested}
             isFirst={isFirst}
             isLast={isLast}
-            isDragging={isDragging}
-            siblingHint={siblingHint}
             ctx={ctx}
           />
         );
       })}
     </>
+  );
+}
+
+function MoveButton({
+  entryId,
+  ctx,
+}: {
+  entryId: string;
+  ctx: MenuSettingsContext;
+}) {
+  const moving = ctx.movingId === entryId;
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon-sm"
+      aria-label={moving ? "Отменить перемещение" : "Переместить"}
+      title={moving ? "Отменить перемещение" : "Переместить"}
+      onClick={() => (moving ? ctx.cancelMove() : ctx.startMove(entryId))}
+    >
+      <ArrowRightLeft />
+    </Button>
   );
 }
 
@@ -498,8 +441,6 @@ function ItemRow({
   nested,
   isFirst = false,
   isLast = false,
-  isDragging,
-  siblingHint,
   ctx,
 }: {
   entry: MenuItemEntry;
@@ -508,8 +449,6 @@ function ItemRow({
   nested: boolean;
   isFirst?: boolean;
   isLast?: boolean;
-  isDragging: boolean;
-  siblingHint: Extract<DropHint, { type: "sibling" }> | null;
   ctx: MenuSettingsContext;
 }) {
   const { stemClassName, contentPadClassName } = useContext(TreeStemContext);
@@ -517,66 +456,16 @@ function ItemRow({
   const isSystem = isSystemMenuItem(entry.id);
   const isInternal = ctx.isInternalItem(entry.id);
   const childEntries = entry.entries ?? [];
-  const intoActive =
-    ctx.dropHint?.type === "into" && ctx.dropHint.groupId === entry.id;
-  const canNest = ctx.canNestInto(entry.id);
+  const moving = ctx.movingId === entry.id;
+  const placing = ctx.movingId != null;
+  const beforeTo: MenuEntryLocation = { parentGroupId, index };
+  const afterTo: MenuEntryLocation = { parentGroupId, index: index + 1 };
+  const nestTo: MenuEntryLocation = {
+    parentGroupId: entry.id,
+    index: childEntries.length,
+  };
   const canRemove = !isProtected && !itemHasProtectedChildren(entry);
 
-  function onHeaderDragOver(event: DragEvent<HTMLElement>) {
-    if (!hasEntryMime(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = "move";
-    const edge = getDropEdge(event);
-    if (edge === "before") {
-      ctx.setDropHint({
-        type: "sibling",
-        parentGroupId,
-        entryId: entry.id,
-        edge: "before",
-      });
-      return;
-    }
-    if (canNest) {
-      ctx.setDropHint({ type: "into", groupId: entry.id });
-      return;
-    }
-    ctx.setDropHint({
-      type: "sibling",
-      parentGroupId,
-      entryId: entry.id,
-      edge: "after",
-    });
-  }
-
-  function onHeaderDrop(event: DragEvent<HTMLElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    const edge = getDropEdge(event);
-    if (edge === "before") {
-      applyDrop(event, { parentGroupId, index });
-      ctx.clearDrag();
-      return;
-    }
-    if (canNest) {
-      applyDrop(event, {
-        parentGroupId: entry.id,
-        index: childEntries.length,
-      });
-      ctx.clearDrag();
-      return;
-    }
-    applyDrop(event, { parentGroupId, index: index + 1 });
-    ctx.clearDrag();
-  }
-
-  const handle = (
-    <DragHandle
-      key={`handle-item-${entry.id}-${ctx.handleEpoch}`}
-      label="Перетащить пункт"
-      active={isDragging}
-    />
-  );
   const icon = (
     <span className="flex size-8 items-center justify-center rounded-md bg-muted text-foreground">
       <MenuIcon name={entry.icon} className="size-4" />
@@ -586,158 +475,98 @@ function ItemRow({
     <>
       {isInternal ? <InternalMenuBadge /> : null}
       {isSystem ? <SystemMenuBadge /> : null}
-      <RowActions>
-        {canRemove ? (
+      {placing ? (
+        moving ? (
+          <span className="mr-2 shrink-0 text-xs text-muted-foreground">
+            Перемещается
+          </span>
+        ) : (
+          <PlaceActions
+            before={
+              ctx.canPlaceAt(beforeTo) ? () => ctx.placeAt(beforeTo) : undefined
+            }
+            after={
+              ctx.canPlaceAt(afterTo) ? () => ctx.placeAt(afterTo) : undefined
+            }
+            inside={
+              ctx.canPlaceAt(nestTo) ? () => ctx.placeAt(nestTo) : undefined
+            }
+          />
+        )
+      ) : (
+        <RowActions>
+          <MoveButton entryId={entry.id} ctx={ctx} />
+          {canRemove ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Удалить"
+              onClick={() => removeMenuItem(entry.id)}
+            >
+              <Trash2 />
+            </Button>
+          ) : isProtected ? null : (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Удалить"
+              disabled
+              title="Нельзя удалить: внутри есть защищённые пункты"
+            >
+              <Trash2 />
+            </Button>
+          )}
           <Button
             type="button"
             variant="ghost"
             size="icon-sm"
-            aria-label="Удалить"
-            onClick={() => removeMenuItem(entry.id)}
+            aria-label="Редактировать"
+            onClick={() => ctx.onEditItem(parentGroupId, entry)}
           >
-            <Trash2 />
+            <Pencil />
           </Button>
-        ) : isProtected ? null : (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Удалить"
-            disabled
-            title="Нельзя удалить: внутри есть защищённые пункты"
-          >
-            <Trash2 />
-          </Button>
-        )}
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Редактировать"
-          onClick={() => ctx.onEditItem(parentGroupId, entry)}
-        >
-          <Pencil />
-        </Button>
-      </RowActions>
+        </RowActions>
+      )}
     </>
   );
 
   const header = (
     <div
-      className="relative flex min-h-10 w-full items-center"
-      onDragOver={onHeaderDragOver}
-      onDrop={onHeaderDrop}
+      className={cn(
+        "relative flex min-h-10 w-full items-center rounded-lg",
+        moving && "bg-muted",
+        placing && !moving && "hover:bg-muted/50",
+      )}
     >
-      {siblingHint && siblingHint.edge === "before" ? (
-        <DropIndicator edge="before" inset={nested} />
-      ) : null}
       <div
         className={cn(
           "flex min-w-0 flex-1 items-center gap-1 py-0.5",
           nested ? "" : "px-1",
         )}
       >
-        {handle}
-        <MenuRowContent active={isDragging} label={entry.label} icon={icon} />
+        <MenuRowContent active={moving} label={entry.label} icon={icon} />
       </div>
       {actions}
     </div>
   );
 
-  const showFolder = childEntries.length > 0 || intoActive;
+  const showFolder = childEntries.length > 0;
   const children = showFolder ? (
-    <TreeRail active={intoActive} nestedParent={nested}>
+    <TreeRail nestedParent={nested}>
       <EntryList
         parentGroupId={entry.id}
         entries={childEntries}
         nested
         ctx={ctx}
       />
-      {childEntries.length === 0 ? (
-        <TreeRow
-          isLast
-          onDragOver={(event) => {
-            if (!hasEntryMime(event) || !canNest) return;
-            event.preventDefault();
-            event.stopPropagation();
-            event.dataTransfer.dropEffect = "move";
-            ctx.setDropHint({ type: "into", groupId: entry.id });
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!canNest) {
-              ctx.clearDrag();
-              return;
-            }
-            applyDrop(event, { parentGroupId: entry.id, index: 0 });
-            ctx.clearDrag();
-          }}
-        >
-          <PhantomItem active={intoActive} />
-        </TreeRow>
-      ) : null}
     </TreeRail>
   ) : null;
 
-  const afterStrip = (
-    <div className="relative h-0">
-      <div
-        className="absolute inset-x-0 -top-1.5 z-10 h-3"
-        onDragOver={(event) => {
-          if (!hasEntryMime(event)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          event.dataTransfer.dropEffect = "move";
-          ctx.setDropHint({
-            type: "sibling",
-            parentGroupId,
-            entryId: entry.id,
-            edge: "after",
-          });
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          applyDrop(event, { parentGroupId, index: index + 1 });
-          ctx.clearDrag();
-        }}
-      >
-        {siblingHint && siblingHint.edge === "after" ? (
-          <DropIndicator edge="before" inset={nested} />
-        ) : null}
-      </div>
-    </div>
-  );
-
-  const dragStart = (event: DragEvent) => {
-    if (!ctx.allowDrag()) {
-      event.preventDefault();
-      return;
-    }
-    const payload: EntryDragPayload = {
-      kind: "entry",
-      id: entry.id,
-      entryType: "item",
-      parentGroupId,
-      index,
-    };
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData(ENTRY_MIME, JSON.stringify(payload));
-    event.stopPropagation();
-    lockDragSelection();
-    ctx.setDragging(entry.id);
-  };
-
   if (nested) {
     return (
-      <li
-        className={cn("relative overflow-visible", isDragging && "opacity-40")}
-        draggable
-        onMouseDown={ctx.prepareDrag}
-        onDragStart={dragStart}
-        onDragEnd={ctx.clearDrag}
-      >
+      <li className="relative overflow-visible">
         <TreeBranchGuides
           isFirst={isFirst}
           isLast={isLast}
@@ -753,20 +582,13 @@ function ItemRow({
         >
           <div className={contentPadClassName}>{header}</div>
           <div className={contentPadClassName}>{children}</div>
-          {afterStrip}
         </motion.div>
       </li>
     );
   }
 
   return (
-    <li
-      className={cn("relative overflow-visible", isDragging && "opacity-40")}
-      draggable
-      onMouseDown={ctx.prepareDrag}
-      onDragStart={dragStart}
-      onDragEnd={ctx.clearDrag}
-    >
+    <li className="relative overflow-visible">
       <motion.div
         layout="position"
         layoutId={`menu-item-${entry.id}`}
@@ -775,7 +597,6 @@ function ItemRow({
       >
         {header}
         {children}
-        {afterStrip}
       </motion.div>
     </li>
   );
@@ -788,8 +609,6 @@ function GroupBlock({
   nested,
   isFirst = false,
   isLast = false,
-  isDragging,
-  siblingHint,
   ctx,
 }: {
   entry: MenuGroupEntry;
@@ -798,86 +617,38 @@ function GroupBlock({
   nested: boolean;
   isFirst?: boolean;
   isLast?: boolean;
-  isDragging: boolean;
-  siblingHint: Extract<DropHint, { type: "sibling" }> | null;
   ctx: MenuSettingsContext;
 }) {
   const { stemClassName, contentPadClassName } = useContext(TreeStemContext);
   const canRemove = !groupHasProtectedItems(entry);
-  const intoActive =
-    ctx.dropHint?.type === "into" && ctx.dropHint.groupId === entry.id;
-  const canNest = ctx.canNestInto(entry.id);
-
-  function onHeaderDragOver(event: DragEvent<HTMLElement>) {
-    if (!hasEntryMime(event)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    event.dataTransfer.dropEffect = "move";
-    const edge = getDropEdge(event);
-    if (edge === "before") {
-      ctx.setDropHint({
-        type: "sibling",
-        parentGroupId,
-        entryId: entry.id,
-        edge: "before",
-      });
-      return;
-    }
-    if (canNest) {
-      ctx.setDropHint({ type: "into", groupId: entry.id });
-      return;
-    }
-    ctx.setDropHint({
-      type: "sibling",
-      parentGroupId,
-      entryId: entry.id,
-      edge: "after",
-    });
-  }
-
-  function onHeaderDrop(event: DragEvent<HTMLElement>) {
-    event.preventDefault();
-    event.stopPropagation();
-    const edge = getDropEdge(event);
-    if (edge === "before") {
-      applyDrop(event, { parentGroupId, index });
-      ctx.clearDrag();
-      return;
-    }
-    if (canNest) {
-      applyDrop(event, {
-        parentGroupId: entry.id,
-        index: entry.entries.length,
-      });
-      ctx.clearDrag();
-      return;
-    }
-    applyDrop(event, { parentGroupId, index: index + 1 });
-    ctx.clearDrag();
-  }
+  const moving = ctx.movingId === entry.id;
+  const placing = ctx.movingId != null;
+  const beforeTo: MenuEntryLocation = { parentGroupId, index };
+  const afterTo: MenuEntryLocation = { parentGroupId, index: index + 1 };
+  const nestTo: MenuEntryLocation = {
+    parentGroupId: entry.id,
+    index: entry.entries.length,
+  };
+  const canPlaceInsideEmpty =
+    entry.entries.length === 0 &&
+    ctx.canPlaceAt({ parentGroupId: entry.id, index: 0 });
 
   const header = (
     <div
-      className="relative flex min-h-10 w-full items-center"
-      onDragOver={onHeaderDragOver}
-      onDrop={onHeaderDrop}
+      className={cn(
+        "relative flex min-h-10 w-full items-center rounded-lg",
+        moving && "bg-muted",
+        placing && !moving && "hover:bg-muted/50",
+      )}
     >
-      {siblingHint && siblingHint.edge === "before" ? (
-        <DropIndicator edge="before" inset={nested} />
-      ) : null}
       <div
         className={cn(
           "flex min-w-0 flex-1 items-center gap-1 py-0.5",
           nested ? "" : "px-1",
         )}
       >
-        <DragHandle
-          key={`handle-group-${entry.id}-${ctx.handleEpoch}`}
-          label="Перетащить группу"
-          active={isDragging}
-        />
         <MenuRowContent
-          active={isDragging}
+          active={moving}
           label={entry.title}
           icon={
             <span className="flex size-8 items-center justify-center rounded-md bg-muted text-foreground">
@@ -887,123 +658,70 @@ function GroupBlock({
         />
       </div>
       {entry.internal ? <InternalMenuBadge /> : null}
-      <RowActions>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Удалить группу"
-          disabled={!canRemove}
-          onClick={() => removeMenuGroup(entry.id)}
-        >
-          <Trash2 />
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          aria-label="Редактировать группу"
-          onClick={() => ctx.onEditGroup(entry)}
-        >
-          <Pencil />
-        </Button>
-      </RowActions>
+      {placing ? (
+        moving ? (
+          <span className="mr-2 shrink-0 text-xs text-muted-foreground">
+            Перемещается
+          </span>
+        ) : (
+          <PlaceActions
+            before={
+              ctx.canPlaceAt(beforeTo) ? () => ctx.placeAt(beforeTo) : undefined
+            }
+            after={
+              ctx.canPlaceAt(afterTo) ? () => ctx.placeAt(afterTo) : undefined
+            }
+            inside={
+              ctx.canPlaceAt(nestTo) ? () => ctx.placeAt(nestTo) : undefined
+            }
+          />
+        )
+      ) : (
+        <RowActions>
+          <MoveButton entryId={entry.id} ctx={ctx} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Удалить группу"
+            disabled={!canRemove}
+            onClick={() => removeMenuGroup(entry.id)}
+          >
+            <Trash2 />
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Редактировать группу"
+            onClick={() => ctx.onEditGroup(entry)}
+          >
+            <Pencil />
+          </Button>
+        </RowActions>
+      )}
     </div>
   );
 
   const children = (
-    <TreeRail active={intoActive} nestedParent={nested}>
+    <TreeRail nestedParent={nested}>
       <EntryList
         parentGroupId={entry.id}
         entries={entry.entries}
         nested
         ctx={ctx}
       />
-      {entry.entries.length === 0 ? (
-        <TreeRow
-          isLast
-          onDragOver={(event) => {
-            if (!hasEntryMime(event) || !canNest) return;
-            event.preventDefault();
-            event.stopPropagation();
-            event.dataTransfer.dropEffect = "move";
-            ctx.setDropHint({ type: "into", groupId: entry.id });
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!canNest) {
-              ctx.clearDrag();
-              return;
-            }
-            applyDrop(event, { parentGroupId: entry.id, index: 0 });
-            ctx.clearDrag();
-          }}
-        >
-          <PhantomItem active={intoActive} />
+      {entry.entries.length === 0 && !canPlaceInsideEmpty ? (
+        <TreeRow isLast>
+          <p className="px-1 text-xs text-muted-foreground">Пустая группа</p>
         </TreeRow>
       ) : null}
     </TreeRail>
   );
 
-  const afterStrip = (
-    <div className="relative h-0">
-      <div
-        className="absolute inset-x-0 -top-1.5 z-10 h-3"
-        onDragOver={(event) => {
-          if (!hasEntryMime(event)) return;
-          event.preventDefault();
-          event.stopPropagation();
-          event.dataTransfer.dropEffect = "move";
-          ctx.setDropHint({
-            type: "sibling",
-            parentGroupId,
-            entryId: entry.id,
-            edge: "after",
-          });
-        }}
-        onDrop={(event) => {
-          event.preventDefault();
-          event.stopPropagation();
-          applyDrop(event, { parentGroupId, index: index + 1 });
-          ctx.clearDrag();
-        }}
-      >
-        {siblingHint && siblingHint.edge === "after" ? (
-          <DropIndicator edge="before" inset={nested} />
-        ) : null}
-      </div>
-    </div>
-  );
-
-  const dragStart = (event: DragEvent) => {
-    if (!ctx.allowDrag()) {
-      event.preventDefault();
-      return;
-    }
-    const payload: EntryDragPayload = {
-      kind: "entry",
-      id: entry.id,
-      entryType: "group",
-      parentGroupId,
-      index,
-    };
-    event.dataTransfer.effectAllowed = "move";
-    event.dataTransfer.setData(ENTRY_MIME, JSON.stringify(payload));
-    event.stopPropagation();
-    lockDragSelection();
-    ctx.setDragging(entry.id);
-  };
-
   if (nested) {
     return (
-      <li
-        className={cn("relative overflow-visible", isDragging && "opacity-40")}
-        draggable
-        onMouseDown={ctx.prepareDrag}
-        onDragStart={dragStart}
-        onDragEnd={ctx.clearDrag}
-      >
+      <li className="relative overflow-visible">
         <TreeBranchGuides
           isFirst={isFirst}
           isLast={isLast}
@@ -1019,20 +737,13 @@ function GroupBlock({
         >
           <div className={contentPadClassName}>{header}</div>
           <div className={contentPadClassName}>{children}</div>
-          {afterStrip}
         </motion.div>
       </li>
     );
   }
 
   return (
-    <li
-      className={cn("relative overflow-visible", isDragging && "opacity-40")}
-      draggable
-      onMouseDown={ctx.prepareDrag}
-      onDragStart={dragStart}
-      onDragEnd={ctx.clearDrag}
-    >
+    <li className="relative overflow-visible">
       <motion.div
         layout="position"
         layoutId={`menu-group-${entry.id}`}
@@ -1041,7 +752,6 @@ function GroupBlock({
       >
         {header}
         {children}
-        {afterStrip}
       </motion.div>
     </li>
   );
@@ -1067,10 +777,7 @@ export function MenuSettings() {
     [config.entries, itemDialog],
   );
   const [showInternal, setShowInternal] = useState(false);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropHint, setDropHint] = useState<DropHint | null>(null);
-  const [handleEpoch, setHandleEpoch] = useState(0);
-  const allowDragRef = useRef(false);
+  const [movingId, setMovingId] = useState<string | null>(null);
 
   const internalEntityIds = useMemo(() => {
     const ids = new Set<string>();
@@ -1084,55 +791,65 @@ export function MenuSettings() {
     return isEntityLinkedMenuItem(itemId) && internalEntityIds.has(itemId);
   }
 
-  function prepareDrag(event: { target: EventTarget | null }) {
-    allowDragRef.current = Boolean(
-      event.target instanceof Element &&
-      event.target.closest("[data-drag-handle]"),
-    );
-    if (allowDragRef.current) {
-      window.getSelection()?.removeAllRanges();
-    }
-  }
+  useEffect(() => {
+    if (!movingId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMovingId(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [movingId]);
 
-  function clearDrag(event?: DragEvent) {
-    allowDragRef.current = false;
-    setDraggingId(null);
-    setDropHint(null);
-    setHandleEpoch((value) => value + 1);
-    unlockDragSelection();
-
-    const target = event?.target;
-    const handle =
-      target instanceof Element ? target.closest("[data-drag-handle]") : null;
-    if (handle instanceof HTMLElement) {
-      handle.style.pointerEvents = "none";
-      requestAnimationFrame(() => {
-        handle.style.pointerEvents = "";
-      });
-    }
-  }
+  const movingLabel = movingId ? findEntryLabel(config.entries, movingId) : "";
 
   const ctx: MenuSettingsContext = {
-    draggingId,
-    dropHint,
-    handleEpoch,
     showInternal,
     isInternalItem,
-    allowDrag: () => allowDragRef.current,
-    prepareDrag,
-    clearDrag,
-    setDragging(id) {
-      setDraggingId(id);
+    movingId,
+    canPlaceAt(to) {
+      if (!movingId) return false;
+      if (
+        to.parentGroupId != null &&
+        (movingId === to.parentGroupId ||
+          isMenuEntryDescendant(config.entries, movingId, to.parentGroupId))
+      ) {
+        return false;
+      }
+      const from = getMenuEntryLocation(movingId);
+      if (!from) return false;
+      if (from.parentGroupId !== to.parentGroupId) return true;
+      return to.index !== from.index && to.index !== from.index + 1;
     },
-    setDropHint,
-    canNestInto(targetContainerId) {
-      if (!draggingId) return true;
-      if (draggingId === targetContainerId) return false;
-      return !isMenuEntryDescendant(
-        config.entries,
-        draggingId,
-        targetContainerId,
-      );
+    startMove(id) {
+      setMovingId(id);
+    },
+    cancelMove() {
+      setMovingId(null);
+    },
+    placeAt(to) {
+      if (!movingId) return;
+      if (
+        to.parentGroupId != null &&
+        (movingId === to.parentGroupId ||
+          isMenuEntryDescendant(config.entries, movingId, to.parentGroupId))
+      ) {
+        return;
+      }
+      const current = getMenuEntryLocation(movingId);
+      if (
+        current &&
+        current.parentGroupId === to.parentGroupId &&
+        (to.index === current.index || to.index === current.index + 1)
+      ) {
+        return;
+      }
+      const from = getMenuEntryLocation(movingId);
+      if (!from) {
+        setMovingId(null);
+        return;
+      }
+      moveMenuEntry(from, to);
+      setMovingId(null);
     },
     onEditItem(groupId, item) {
       setItemDialog({ mode: "edit", groupId, item });
@@ -1142,7 +859,6 @@ export function MenuSettings() {
     },
   };
 
-  // Wait for entities so internal items stay hidden until the «Служебные» toggle.
   if (
     status === "idle" ||
     status === "loading" ||
@@ -1154,12 +870,14 @@ export function MenuSettings() {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          <h2 className="text-base font-medium">Навигационное меню</h2>
-          <p className="text-muted-foreground text-sm">
-            Структура бокового меню: группы и пункты. Перетащите пункт на другой
-            пункт или группу — он станет вложенным.
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold tracking-tight">
+            Навигационное меню
+          </h2>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            Структура бокового меню: группы и пункты. Чтобы изменить порядок,
+            нажмите «Переместить» и выберите место у нужной строки.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2 pt-0.5">
@@ -1179,32 +897,43 @@ export function MenuSettings() {
         </div>
       </div>
 
-      <div
-        className={cn(
-          "relative overflow-visible rounded-xl border border-border bg-card p-3 shadow-xs",
-          draggingId && "select-none",
-        )}
-      >
-        <div
-          className="absolute inset-x-3 top-2 z-20 h-4"
-          onDragOver={(event) => {
-            if (!hasEntryMime(event)) return;
-            event.preventDefault();
-            event.stopPropagation();
-            event.dataTransfer.dropEffect = "move";
-            setDropHint({ type: "root-start" });
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            applyDrop(event, { parentGroupId: null, index: 0 });
-            clearDrag();
-          }}
-        >
-          {dropHint?.type === "root-start" ? (
-            <DropIndicator edge="before" />
-          ) : null}
-        </div>
+      <div className="relative overflow-visible rounded-xl border border-border bg-card p-3 shadow-xs">
+        {movingId ? (
+          <div
+            className="sticky top-0 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2"
+            role="status"
+          >
+            <p className="text-sm text-foreground">
+              <span className="font-medium">
+                Куда поставить «{movingLabel}»?
+              </span>{" "}
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <ArrowUp className="size-3.5" aria-hidden />
+                перед
+              </span>
+              {", "}
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <ArrowDown className="size-3.5" aria-hidden />
+                после
+              </span>
+              {" или "}
+              <span className="inline-flex items-center gap-1 text-muted-foreground">
+                <CornerDownRight className="size-3.5" aria-hidden />
+                внутрь
+              </span>
+              .
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setMovingId(null)}
+            >
+              Отмена
+            </Button>
+          </div>
+        ) : null}
+
         <LayoutGroup id="menu-settings">
           <ul className="flex flex-col">
             <EntryList
@@ -1216,26 +945,9 @@ export function MenuSettings() {
           </ul>
         </LayoutGroup>
 
-        <div
-          className="mt-2 flex flex-col gap-2"
-          onDragOver={(event) => {
-            if (!hasEntryMime(event)) return;
-            event.preventDefault();
-            event.dataTransfer.dropEffect = "move";
-            setDropHint({ type: "root-end" });
-          }}
-          onDrop={(event) => {
-            event.preventDefault();
-            applyDrop(event, {
-              parentGroupId: null,
-              index: config.entries.length,
-            });
-            clearDrag();
-          }}
-        >
+        <div className="mt-2">
           <AddRow
             label="Добавить группу"
-            isDropTarget={dropHint?.type === "root-end"}
             onClick={() => setGroupDialog({ mode: "create" })}
           />
         </div>

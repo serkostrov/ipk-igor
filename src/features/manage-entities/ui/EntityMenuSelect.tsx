@@ -442,7 +442,7 @@ export function EntityMenuSelect({
             type="button"
             variant="outline"
             className={cn(
-              "h-9 w-64 min-w-56 items-center justify-between gap-2 overflow-hidden border-input bg-background px-2.5 py-0 text-sm font-normal shadow-xs hover:bg-background",
+              "h-9 w-max max-w-full min-w-44 items-center justify-between gap-2 overflow-hidden border-input bg-background px-2.5 py-0 text-sm font-normal shadow-xs hover:bg-background",
               !selected && "text-muted-foreground",
               className,
             )}
