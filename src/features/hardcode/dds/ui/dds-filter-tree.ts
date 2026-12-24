@@ -57,6 +57,69 @@ function collectDescendants<T extends HierarchicalOption>(
   return result;
 }
 
+function collectAncestors<T extends HierarchicalOption>(
+  id: string,
+  byId: ReadonlyMap<string, T>,
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>([id]);
+  let parentId = byId.get(id)?.parentId ?? null;
+  while (parentId && byId.has(parentId) && !seen.has(parentId)) {
+    seen.add(parentId);
+    result.push(parentId);
+    parentId = byId.get(parentId)?.parentId ?? null;
+  }
+  return result;
+}
+
+/**
+ * Recompute parent selection flags bottom-up so a group node is present in
+ * `selected` if and only if every one of its descendants is selected.
+ * Keeps `values` compatible with recursive backend group-article expansion
+ * while preserving exact child unchecking (SCRUM-150 + SCRUM-168).
+ */
+function syncGroupSelection<T extends HierarchicalOption>(
+  options: readonly T[],
+  byId: ReadonlyMap<string, T>,
+  childrenByParent: ReadonlyMap<string, T[]>,
+  selected: Set<string>,
+): string[] {
+  const checkedMemo = new Map<string, boolean>();
+  const visiting = new Set<string>();
+
+  const syncNode = (id: string): boolean => {
+    const cached = checkedMemo.get(id);
+    if (cached !== undefined) return cached;
+    if (visiting.has(id)) return selected.has(id);
+    visiting.add(id);
+
+    const children = childrenByParent.get(id) ?? [];
+    let isChecked: boolean;
+    if (children.length === 0) {
+      isChecked = selected.has(id);
+    } else {
+      // Evaluate every child so nested groups are also synchronized.
+      let allChildrenChecked = true;
+      for (const child of children) {
+        if (!syncNode(child.id)) allChildrenChecked = false;
+      }
+      isChecked = allChildrenChecked;
+      if (isChecked) selected.add(id);
+      else selected.delete(id);
+    }
+
+    visiting.delete(id);
+    checkedMemo.set(id, isChecked);
+    return isChecked;
+  };
+
+  for (const option of options) {
+    if (byId.has(option.id)) syncNode(option.id);
+  }
+
+  return options.map((option) => option.id).filter((id) => selected.has(id));
+}
+
 /**
  * Flatten hierarchical options in depth-first order and filter by search query.
  * When a parent matches the query, its descendants stay visible; when a child
@@ -134,44 +197,112 @@ export function getHierarchicalCheckState<T extends HierarchicalOption>(
   item: HierarchicalFilterItem<T>,
   selected: ReadonlySet<string>,
 ): HierarchicalCheckState {
-  const subtree = [item.option.id, ...item.descendantIds];
-  let selectedCount = 0;
-  for (const id of subtree) {
-    if (selected.has(id)) selectedCount += 1;
+  if (item.descendantIds.length === 0) {
+    return selected.has(item.option.id) ? "checked" : "unchecked";
   }
-  if (selectedCount === 0) return "unchecked";
-  if (selectedCount === subtree.length) return "checked";
-  return "indeterminate";
+  let selectedDescendants = 0;
+  for (const id of item.descendantIds) {
+    if (selected.has(id)) selectedDescendants += 1;
+  }
+  if (selectedDescendants === item.descendantIds.length) {
+    return "checked";
+  }
+  if (selectedDescendants > 0 || selected.has(item.option.id)) {
+    return "indeterminate";
+  }
+  return "unchecked";
 }
 
 /**
  * Toggle an option together with all of its descendants:
- * - if the option and all descendants are selected -> unselect the whole subtree;
- * - otherwise -> select the option and all missing descendants.
- * Unchecking a single child removes only that child (leaving siblings and parent
- * intact so parent-only operations remain visible while the child is excluded).
+ * - if the option and all descendants are selected -> unselect the whole subtree
+ *   and its ancestors (ancestors turn indeterminate if siblings remain selected);
+ * - otherwise -> select the option, all of its descendants, and any ancestor
+ *   whose subtree is now completely selected.
  */
 export function toggleHierarchicalOption<T extends HierarchicalOption>(
   options: readonly T[],
   values: readonly string[],
   targetId: string,
 ): string[] {
-  const { childrenByParent } = buildChildrenMap(options);
-  const subtree = [targetId, ...collectDescendants(targetId, childrenByParent)];
+  const { byId, childrenByParent } = buildChildrenMap(options);
+  const descendants = collectDescendants(targetId, childrenByParent);
+  const subtree = [targetId, ...descendants];
   const selected = new Set(values);
-  const allSelected = subtree.every((id) => selected.has(id));
+  const allSelected =
+    descendants.length > 0
+      ? descendants.every((id) => selected.has(id))
+      : selected.has(targetId);
 
   if (allSelected) {
-    const remove = new Set(subtree);
-    return values.filter((id) => !remove.has(id));
+    for (const id of subtree) selected.delete(id);
+    for (const ancestorId of collectAncestors(targetId, byId)) {
+      selected.delete(ancestorId);
+    }
+  } else {
+    for (const id of subtree) selected.add(id);
   }
 
-  const next = [...values];
-  for (const id of subtree) {
-    if (!selected.has(id)) {
-      selected.add(id);
-      next.push(id);
+  return syncGroupSelection(options, byId, childrenByParent, selected);
+}
+
+/**
+ * Select all currently visible options in a filtered tree without inadvertently
+ * checking ancestors whose non-matching children were not visible.
+ */
+export function selectHierarchicalVisible<T extends HierarchicalOption>(
+  options: readonly T[],
+  values: readonly string[],
+  visibleItems: readonly HierarchicalFilterItem<T>[],
+): string[] {
+  const { byId, childrenByParent } = buildChildrenMap(options);
+  const selected = new Set(values);
+  for (const item of visibleItems) {
+    if (item.descendantIds.length === 0) {
+      selected.add(item.option.id);
     }
   }
-  return next;
+  return syncGroupSelection(options, byId, childrenByParent, selected);
+}
+
+/**
+ * Compact display summary for the filter trigger:
+ * - empty -> `allLabel`;
+ * - single selected item OR single fully selected group branch -> that option's name;
+ * - otherwise -> `Выбрано: N` (counting top-level selected branches/items).
+ */
+export function formatHierarchicalSummary<T extends HierarchicalOption>(
+  options: readonly T[],
+  values: readonly string[],
+  allLabel: string,
+): { summary: string; tooltipNames: string[] } {
+  if (values.length === 0) {
+    return { summary: allLabel, tooltipNames: [] };
+  }
+  const { byId, isHierarchical } = buildChildrenMap(options);
+  if (!isHierarchical) {
+    const names = values.map((id) => byId.get(id)?.name ?? id);
+    return {
+      summary:
+        values.length === 1
+          ? (names[0] ?? allLabel)
+          : `Выбрано: ${values.length}`,
+      tooltipNames: names,
+    };
+  }
+
+  const selected = new Set(values);
+  // Keep only top-most selected nodes (skip children whose ancestor is also selected).
+  const topIds = values.filter((id) => {
+    const ancestors = collectAncestors(id, byId);
+    return !ancestors.some((ancestorId) => selected.has(ancestorId));
+  });
+  const topNames = topIds.map((id) => byId.get(id)?.name ?? id);
+  if (topIds.length === 1) {
+    return { summary: topNames[0] ?? allLabel, tooltipNames: topNames };
+  }
+  return {
+    summary: `Выбрано: ${topIds.length}`,
+    tooltipNames: topNames,
+  };
 }
