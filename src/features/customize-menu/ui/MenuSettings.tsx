@@ -10,7 +10,6 @@ import {
 import { LayoutGroup, motion } from "motion/react";
 import {
   ArrowDown,
-  ArrowRightLeft,
   ArrowUp,
   CornerDownRight,
   EyeOff,
@@ -117,7 +116,7 @@ function findEntryLabel(entries: MenuEntry[], id: string): string {
 
 function RowActions({ children }: { children: ReactNode }) {
   return (
-    <div className="flex w-[6.5rem] shrink-0 items-center justify-end gap-0.5 pr-0.5">
+    <div className="flex shrink-0 items-center justify-end gap-0.5 pr-0.5">
       {children}
     </div>
   );
@@ -127,23 +126,29 @@ function MenuRowContent({
   icon,
   label,
   active = false,
+  onClick,
 }: {
   icon: ReactNode;
   label: string;
   active?: boolean;
+  onClick?: () => void;
 }) {
   return (
-    <div
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      title={active ? "Отменить перемещение" : "Нажмите, чтобы переместить"}
       className={cn(
-        "flex min-w-0 flex-1 items-center gap-2 rounded-lg py-0.5 transition-colors",
-        active ? "bg-muted/70" : "hover:bg-muted/55",
+        "flex min-w-0 flex-1 cursor-pointer items-center gap-2 rounded-lg py-0.5 text-left transition-colors",
+        active ? "bg-primary/8" : "hover:bg-muted/55",
       )}
     >
       {icon}
       <span className="min-w-0 flex-1 truncate text-sm font-medium">
         {label}
       </span>
-    </div>
+    </button>
   );
 }
 
@@ -274,7 +279,7 @@ function PlaceSlot({
       <button
         type="button"
         onClick={onPlace}
-        className="flex h-8 w-full items-center justify-center rounded-md border border-dashed border-border text-xs text-muted-foreground transition-colors hover:border-foreground/25 hover:bg-muted/40 hover:text-foreground"
+        className="flex h-8 w-full items-center justify-center rounded-md border border-dashed border-primary/30 text-xs text-primary transition-colors hover:border-primary/50 hover:bg-primary/8"
       >
         Поставить сюда
       </button>
@@ -297,7 +302,7 @@ function PlaceAction({
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="flex size-7 items-center justify-center rounded-[5px] text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:text-foreground focus-visible:outline-none"
+      className="flex size-7 items-center justify-center rounded-[5px] text-primary transition-colors hover:bg-primary/10 focus-visible:bg-primary/10 focus-visible:outline-none"
     >
       {children}
     </button>
@@ -316,7 +321,7 @@ function PlaceActions({
   if (!before && !after && !inside) return null;
 
   return (
-    <div className="mr-1 flex shrink-0 items-center rounded-md border border-border bg-background p-0.5">
+    <div className="mr-1 flex shrink-0 items-center rounded-md border border-primary/20 bg-primary/5 p-0.5">
       {before ? (
         <PlaceAction label="Перед" onClick={before}>
           <ArrowUp className="size-3.5" aria-hidden />
@@ -412,28 +417,6 @@ function EntryList({
   );
 }
 
-function MoveButton({
-  entryId,
-  ctx,
-}: {
-  entryId: string;
-  ctx: MenuSettingsContext;
-}) {
-  const moving = ctx.movingId === entryId;
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon-sm"
-      aria-label={moving ? "Отменить перемещение" : "Переместить"}
-      title={moving ? "Отменить перемещение" : "Переместить"}
-      onClick={() => (moving ? ctx.cancelMove() : ctx.startMove(entryId))}
-    >
-      <ArrowRightLeft />
-    </Button>
-  );
-}
-
 function ItemRow({
   entry,
   parentGroupId,
@@ -477,7 +460,7 @@ function ItemRow({
       {isSystem ? <SystemMenuBadge /> : null}
       {placing ? (
         moving ? (
-          <span className="mr-2 shrink-0 text-xs text-muted-foreground">
+          <span className="mr-2 shrink-0 text-xs font-medium text-primary">
             Перемещается
           </span>
         ) : (
@@ -495,7 +478,15 @@ function ItemRow({
         )
       ) : (
         <RowActions>
-          <MoveButton entryId={entry.id} ctx={ctx} />
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Редактировать"
+            onClick={() => ctx.onEditItem(parentGroupId, entry)}
+          >
+            <Pencil />
+          </Button>
           {canRemove ? (
             <Button
               type="button"
@@ -518,15 +509,6 @@ function ItemRow({
               <Trash2 />
             </Button>
           )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Редактировать"
-            onClick={() => ctx.onEditItem(parentGroupId, entry)}
-          >
-            <Pencil />
-          </Button>
         </RowActions>
       )}
     </>
@@ -536,8 +518,8 @@ function ItemRow({
     <div
       className={cn(
         "relative flex min-h-10 w-full items-center rounded-lg",
-        moving && "bg-muted",
-        placing && !moving && "hover:bg-muted/50",
+        moving && "bg-primary/8",
+        placing && !moving && "hover:bg-primary/5",
       )}
     >
       <div
@@ -546,7 +528,12 @@ function ItemRow({
           nested ? "" : "px-1",
         )}
       >
-        <MenuRowContent active={moving} label={entry.label} icon={icon} />
+        <MenuRowContent
+          active={moving}
+          label={entry.label}
+          icon={icon}
+          onClick={() => (moving ? ctx.cancelMove() : ctx.startMove(entry.id))}
+        />
       </div>
       {actions}
     </div>
@@ -637,8 +624,8 @@ function GroupBlock({
     <div
       className={cn(
         "relative flex min-h-10 w-full items-center rounded-lg",
-        moving && "bg-muted",
-        placing && !moving && "hover:bg-muted/50",
+        moving && "bg-primary/8",
+        placing && !moving && "hover:bg-primary/5",
       )}
     >
       <div
@@ -655,12 +642,13 @@ function GroupBlock({
               <MenuIcon name={entry.icon} className="size-4" />
             </span>
           }
+          onClick={() => (moving ? ctx.cancelMove() : ctx.startMove(entry.id))}
         />
       </div>
       {entry.internal ? <InternalMenuBadge /> : null}
       {placing ? (
         moving ? (
-          <span className="mr-2 shrink-0 text-xs text-muted-foreground">
+          <span className="mr-2 shrink-0 text-xs font-medium text-primary">
             Перемещается
           </span>
         ) : (
@@ -678,17 +666,6 @@ function GroupBlock({
         )
       ) : (
         <RowActions>
-          <MoveButton entryId={entry.id} ctx={ctx} />
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            aria-label="Удалить группу"
-            disabled={!canRemove}
-            onClick={() => removeMenuGroup(entry.id)}
-          >
-            <Trash2 />
-          </Button>
           <Button
             type="button"
             variant="ghost"
@@ -698,6 +675,17 @@ function GroupBlock({
           >
             <Pencil />
           </Button>
+          {canRemove ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-sm"
+              aria-label="Удалить группу"
+              onClick={() => removeMenuGroup(entry.id)}
+            >
+              <Trash2 />
+            </Button>
+          ) : null}
         </RowActions>
       )}
     </div>
@@ -877,7 +865,7 @@ export function MenuSettings() {
           </h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
             Структура бокового меню: группы и пункты. Чтобы изменить порядок,
-            нажмите «Переместить» и выберите место у нужной строки.
+            нажмите на пункт или группу и выберите место у нужной строки.
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2 pt-0.5">
@@ -900,7 +888,7 @@ export function MenuSettings() {
       <div className="relative overflow-visible rounded-xl border border-border bg-card p-3 shadow-xs">
         {movingId ? (
           <div
-            className="sticky top-0 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border bg-card px-3 py-2"
+            className="sticky top-0 z-10 mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/20 bg-[color-mix(in_oklch,var(--primary)_8%,var(--card))] px-3 py-2"
             role="status"
           >
             <p className="text-sm text-foreground">
@@ -908,17 +896,20 @@ export function MenuSettings() {
                 Куда поставить «{movingLabel}»?
               </span>{" "}
               <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <ArrowUp className="size-3.5" aria-hidden />
+                <ArrowUp className="size-3.5 text-primary" aria-hidden />
                 перед
               </span>
               {", "}
               <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <ArrowDown className="size-3.5" aria-hidden />
+                <ArrowDown className="size-3.5 text-primary" aria-hidden />
                 после
               </span>
               {" или "}
               <span className="inline-flex items-center gap-1 text-muted-foreground">
-                <CornerDownRight className="size-3.5" aria-hidden />
+                <CornerDownRight
+                  className="size-3.5 text-primary"
+                  aria-hidden
+                />
                 внутрь
               </span>
               .
