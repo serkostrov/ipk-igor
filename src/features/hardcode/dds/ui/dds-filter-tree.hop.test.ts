@@ -1,12 +1,21 @@
 /**
- * Hierarchical DDS filter selection (SCRUM-150): selecting a parent checks its
- * full subtree; unchecking one child excludes only that child; unchecking a
- * fully checked parent clears the whole subtree; search preserves context.
+ * Hierarchical DDS filter selection (SCRUM-150 + SCRUM-168):
+ * - selecting a group checks its full multi-level subtree;
+ * - unchecking a child removes that child AND its ancestors (ancestors become
+ *   indeterminate when siblings remain, so recursive backend group expansion
+ *   never brings excluded children back);
+ * - unchecking the last remaining child clears the selection to [];
+ * - search + «Выбрать все» only checks matching leaves without checking ancestors
+ *   that have hidden unchecked siblings;
+ * - summary shows the single group name when one full branch is selected.
+ *
  * Run: npx --yes vite-node src/features/hardcode/dds/ui/dds-filter-tree.hop.test.ts
  */
 import {
   buildHierarchicalFilterItems,
+  formatHierarchicalSummary,
   getHierarchicalCheckState,
+  selectHierarchicalVisible,
   toggleHierarchicalOption,
   type HierarchicalOption,
 } from "./dds-filter-tree";
@@ -35,8 +44,16 @@ assertSame(
   ["admin", "office", "rent", "water", "bank"],
   "checking a parent selects its entire multi-level subtree",
 );
+assertSame(
+  formatHierarchicalSummary(ARTICLES, afterParent, "все"),
+  {
+    summary: "Административные расходы",
+    tooltipNames: ["Административные расходы"],
+  },
+  "selecting one full group branch shows the group name in trigger",
+);
 
-// 2. Unchecking a single child excludes only that child; ancestors turn indeterminate.
+// 2. Unchecking a single child removes that child AND its ancestors; ancestors turn indeterminate.
 const afterUncheckChild = toggleHierarchicalOption(
   ARTICLES,
   afterParent,
@@ -44,8 +61,8 @@ const afterUncheckChild = toggleHierarchicalOption(
 );
 assertSame(
   afterUncheckChild,
-  ["admin", "office", "water", "bank"],
-  "unchecking one child removes only that child",
+  ["water", "bank"],
+  "unchecking one child removes the child and its ancestors so excluded child never leaks back",
 );
 
 const { items, isHierarchical } = buildHierarchicalFilterItems(ARTICLES, "");
@@ -82,16 +99,29 @@ assertSame(
   "tri-state reflects partial subtree selection",
 );
 
-// 3. Clicking an indeterminate parent selects the missing child, then next click clears the subtree.
+// 3. Re-checking the missing child automatically restores ancestors bottom-up.
+const restoredViaChild = toggleHierarchicalOption(
+  ARTICLES,
+  afterUncheckChild,
+  "rent",
+);
+assertSame(
+  restoredViaChild,
+  ["admin", "office", "rent", "water", "bank"],
+  "re-checking the last missing child restores parent and grandparent",
+);
+
+// 4. Clicking an indeterminate parent completes its subtree (and ancestors if complete),
+//    and clicking a fully checked parent clears the whole subtree.
 const recheckedOffice = toggleHierarchicalOption(
   ARTICLES,
   afterUncheckChild,
   "office",
 );
 assertSame(
-  recheckedOffice.sort(),
-  ["admin", "bank", "office", "rent", "water"],
-  "clicking indeterminate parent completes its subtree",
+  recheckedOffice,
+  ["admin", "office", "rent", "water", "bank"],
+  "clicking indeterminate parent completes its subtree and parent chain",
 );
 const clearedAdmin = toggleHierarchicalOption(
   ARTICLES,
@@ -104,12 +134,32 @@ assertSame(
   "clicking fully checked parent unchecks its entire subtree",
 );
 
-// 4. Search keeps ancestors of a matching child and descendants of a matching parent.
+// 5. Unchecking all remaining leaves clears selection cleanly (no dangling empty parent).
+const afterUncheckWater = toggleHierarchicalOption(
+  ARTICLES,
+  afterUncheckChild,
+  "water",
+);
+assertSame(afterUncheckWater, ["bank"], "only bank remains");
+const afterUncheckBank = toggleHierarchicalOption(
+  ARTICLES,
+  afterUncheckWater,
+  "bank",
+);
+assertSame(afterUncheckBank, [], "unchecking last leaf leaves empty selection");
+
+// 6. Search keeps ancestors of a matching child and descendants of a matching parent,
+//    and «Выбрать все» on search selects only matching leaves (not unchecked siblings' ancestor).
 const searchChild = buildHierarchicalFilterItems(ARTICLES, "аренда");
 assertSame(
   searchChild.items.map((item) => item.option.id),
   ["admin", "office", "rent"],
   "child search keeps ancestor chain",
+);
+assertSame(
+  selectHierarchicalVisible(ARTICLES, [], searchChild.items),
+  ["rent"],
+  "select all on filtered child picks only matching leaf, not its ancestor group",
 );
 const searchParent = buildHierarchicalFilterItems(ARTICLES, "офиса");
 assertSame(
@@ -117,8 +167,18 @@ assertSame(
   ["admin", "office", "rent", "water"],
   "parent search keeps both ancestors and descendants",
 );
+assertSame(
+  selectHierarchicalVisible(ARTICLES, [], searchParent.items),
+  ["office", "rent", "water"],
+  "select all on filtered group selects that group and all its descendants, not grandparent",
+);
+assertSame(
+  formatHierarchicalSummary(ARTICLES, ["office", "rent", "water"], "все"),
+  { summary: "Содержание офиса", tooltipNames: ["Содержание офиса"] },
+  "summary shows sub-group name when one sub-group is fully selected",
+);
 
-// 5. Flat options stay non-hierarchical.
+// 7. Flat options stay non-hierarchical.
 const flat = buildHierarchicalFilterItems(
   [
     { id: "w1", name: "Основной" },

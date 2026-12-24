@@ -19,7 +19,9 @@ import {
 } from "@/shared/ui/select";
 import {
   buildHierarchicalFilterItems,
+  formatHierarchicalSummary,
   getHierarchicalCheckState,
+  selectHierarchicalVisible,
   toggleHierarchicalOption,
 } from "./dds-filter-tree";
 
@@ -116,17 +118,10 @@ export function DdsMultiFilterSelect({
   const [query, setQuery] = useState("");
 
   const selectedSet = useMemo(() => new Set(values), [values]);
-  const selectedNames = useMemo(() => {
-    if (values.length === 0) return [];
-    const byId = new Map(options.map((option) => [option.id, option.name]));
-    return values.map((id) => byId.get(id) ?? id);
-  }, [options, values]);
-
-  const summary = useMemo(() => {
-    if (values.length === 0) return allLabel;
-    if (values.length === 1) return selectedNames[0] ?? allLabel;
-    return `Выбрано: ${values.length}`;
-  }, [values.length, selectedNames, allLabel]);
+  const { summary, tooltipNames: selectedNames } = useMemo(
+    () => formatHierarchicalSummary(options, values, allLabel),
+    [options, values, allLabel],
+  );
 
   const searchable = options.length > 8;
   const { items: visibleItems, isHierarchical } = useMemo(
@@ -136,7 +131,11 @@ export function DdsMultiFilterSelect({
 
   const allVisibleSelected =
     visibleItems.length > 0 &&
-    visibleItems.every((item) => selectedSet.has(item.option.id));
+    visibleItems.every((item) =>
+      isHierarchical
+        ? item.descendantIds.length > 0 || selectedSet.has(item.option.id)
+        : selectedSet.has(item.option.id),
+    );
 
   function toggleOption(id: string) {
     if (isHierarchical) {
@@ -151,6 +150,10 @@ export function DdsMultiFilterSelect({
   }
 
   function selectAllVisible() {
+    if (isHierarchical) {
+      onChange(selectHierarchicalVisible(options, values, visibleItems));
+      return;
+    }
     const merged = new Set(values);
     for (const item of visibleItems) merged.add(item.option.id);
     onChange([...merged]);
