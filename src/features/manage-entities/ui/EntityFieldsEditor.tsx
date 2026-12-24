@@ -84,7 +84,7 @@ import {
   removeEntityTab,
   renameEntityFieldGroup,
   reorderEntityFields,
-  reorderEntityTabs,
+  setEntityTabs,
   resolveEntityFieldGroups,
   resolvePrimaryEntityFieldGroups,
   resolveEntityListFieldOptions,
@@ -116,7 +116,12 @@ import {
 } from "./EntityFieldDialog";
 import { EntityFieldGroupDialog } from "./EntityFieldGroupDialog";
 import { EntityListSettingsDialog } from "./EntityListSettingsDialog";
-import { excludePaymentRegistryPaidStatusOptions } from "@/features/hardcode";
+import {
+  excludePaymentRegistryPaidStatusOptions,
+  isProjectGanttHardcodeTab,
+  withProjectGanttHardcodeTab,
+} from "@/features/hardcode";
+import { ScheduleSettings } from "@/features/hardcode/project-schedule";
 import {
   EntityFieldsOverviewButton,
   EntityFieldsOverviewDialog,
@@ -3377,7 +3382,9 @@ export function EntityFieldsEditor({
       (id): id is string => Boolean(id),
     ),
   );
-  const entityTabs = entity.tabs;
+  const entityTabs = nested
+    ? entity.tabs
+    : withProjectGanttHardcodeTab(entity.tabs, entity);
   const activeTab =
     entityTabs.find((tab) => tab.id === activeTabId) ?? entityTabs[0] ?? null;
   const resolvedActiveTabId =
@@ -4747,7 +4754,9 @@ export function EntityFieldsEditor({
                       const tabHint =
                         tabDropHint?.tabId === tab.id ? tabDropHint.edge : null;
 
-                      const acceptsFields = isEntityFieldsHostTab(tab);
+                      const acceptsFields =
+                        isEntityFieldsHostTab(tab) &&
+                        !isProjectGanttHardcodeTab(tab);
 
                       return (
                         <TabsTrigger
@@ -4824,6 +4833,10 @@ export function EntityFieldsEditor({
                                 tabId: string;
                                 fromIndex: number;
                               };
+                              const fromIndex = entityTabs.findIndex(
+                                (item) => item.id === payload.tabId,
+                              );
+                              const fromTab = entityTabs[fromIndex];
                               const rect =
                                 event.currentTarget.getBoundingClientRect();
                               const edge =
@@ -4833,11 +4846,20 @@ export function EntityFieldsEditor({
                               let insertAt =
                                 edge === "after" ? tabIndex + 1 : tabIndex;
                               if (isOverview) insertAt = Math.max(insertAt, 1);
-                              reorderEntityTabs(
-                                entity.id,
-                                payload.fromIndex,
-                                insertAt,
-                              );
+                              if (
+                                fromTab &&
+                                !isEntityOverviewTab(fromTab) &&
+                                fromIndex !== insertAt
+                              ) {
+                                const next = [...entityTabs];
+                                const [removed] = next.splice(fromIndex, 1);
+                                if (removed) {
+                                  if (fromIndex < insertAt) insertAt -= 1;
+                                  if (insertAt < 1) insertAt = 1;
+                                  next.splice(insertAt, 0, removed);
+                                  setEntityTabs(entity.id, next);
+                                }
+                              }
                             } catch {
                               // ignore invalid payload
                             }
@@ -4885,7 +4907,7 @@ export function EntityFieldsEditor({
                             ) : null}
                             <span>{tab.name}</span>
                           </span>
-                          {readOnly ? null : (
+                          {readOnly || isProjectGanttHardcodeTab(tab) ? null : (
                             <span
                               className={cn(
                                 "grid transition-[grid-template-columns,opacity] duration-150 ease-out",
@@ -5014,6 +5036,8 @@ export function EntityFieldsEditor({
                   задачи автоматизации.
                 </p>
               </div>
+            ) : activeTab && isProjectGanttHardcodeTab(activeTab) ? (
+              <ScheduleSettings />
             ) : activeTab && isEntityFilesTab(activeTab) ? (
               <EntityFilesTabFoldersEditor
                 entity={entity}

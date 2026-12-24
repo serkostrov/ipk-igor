@@ -80,7 +80,7 @@ function taskCountLabel(count: number): string {
 }
 
 function isSummaryRow(kind: ProjectGanttRow["kind"]): boolean {
-  return kind === "project" || kind === "stage" || kind === "department";
+  return kind === "stage" || kind === "department";
 }
 
 function pinGanttMonthLabels(header: HTMLElement, scrollLeft: number) {
@@ -581,22 +581,22 @@ export function ProjectGanttView({
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                className="h-8"
+                size="icon-sm"
+                aria-label="Развернуть"
+                title="Развернуть"
                 onClick={expandAllGroups}
               >
-                <UnfoldVertical className="mr-1 h-3.5 w-3.5" />
-                Развернуть
+                <UnfoldVertical />
               </Button>
               <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                className="h-8"
+                size="icon-sm"
+                aria-label="Свернуть"
+                title="Свернуть"
                 onClick={collapseAllGroups}
               >
-                <FoldVertical className="mr-1 h-3.5 w-3.5" />
-                Свернуть
+                <FoldVertical />
               </Button>
             </>
           ) : null}
@@ -608,7 +608,7 @@ export function ProjectGanttView({
                 setLinksMode((value as ProjectGanttLinksMode) ?? "selected")
               }
             >
-              <SelectTrigger className="h-8 w-[168px] text-xs">
+              <SelectTrigger size="sm" className="w-[168px] text-xs">
                 <SelectValue placeholder={LINKS_MODE_LABELS[linksMode]}>
                   {LINKS_MODE_LABELS[linksMode]}
                 </SelectValue>
@@ -653,7 +653,7 @@ export function ProjectGanttView({
                 setLayer(value as ProjectGanttLayerMode)
               }
             >
-              <SelectTrigger className="h-8 w-[140px] text-xs">
+              <SelectTrigger size="sm" className="w-[140px] text-xs">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -676,7 +676,7 @@ export function ProjectGanttView({
               value={assignee}
               onValueChange={(value) => setAssignee(value ?? "all")}
             >
-              <SelectTrigger className="h-8 w-[150px] text-xs">
+              <SelectTrigger size="sm" className="w-[150px] text-xs">
                 <SelectValue placeholder="Исполнитель" />
               </SelectTrigger>
               <SelectContent>
@@ -695,7 +695,7 @@ export function ProjectGanttView({
               setState(value as ProjectGanttFilterState)
             }
           >
-            <SelectTrigger className="h-8 w-[148px] text-xs">
+            <SelectTrigger size="sm" className="w-[148px] text-xs">
               <SelectValue>
                 {
                   (
@@ -872,7 +872,6 @@ export function ProjectGanttView({
                       key={row.id}
                       className={cn(
                         "group/row flex items-center gap-1 border-b border-border/60 px-2",
-                        row.kind === "project" && "bg-muted/30",
                         row.kind === "stage" && "bg-muted/15",
                         row.kind === "department" && "bg-muted/10",
                         isLinkFocus && "bg-primary/5",
@@ -942,7 +941,6 @@ export function ProjectGanttView({
                         <span
                           className={cn(
                             "block truncate text-[13px] leading-4",
-                            row.kind === "project" && "font-semibold",
                             (row.kind === "stage" ||
                               row.kind === "department") &&
                               "font-medium",
@@ -1044,7 +1042,6 @@ export function ProjectGanttView({
                       key={row.id}
                       className={cn(
                         "relative border-b border-border/40",
-                        row.kind === "project" && "bg-muted/20",
                         row.kind === "stage" && "bg-muted/10",
                         row.kind === "department" && "bg-muted/5",
                         isLinkFocus && "bg-primary/5",

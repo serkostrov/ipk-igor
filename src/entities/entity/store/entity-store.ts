@@ -2925,6 +2925,13 @@ export function reorderEntityTabs(
   });
 }
 
+export function setEntityTabs(entityId: string, tabs: EntityTab[]) {
+  mapEntity(entityId, (entity) => ({
+    ...entity,
+    tabs: ensureEntityTabs(tabs),
+  }));
+}
+
 export function moveEntityFieldToTab(
   entityId: string,
   fieldId: string,

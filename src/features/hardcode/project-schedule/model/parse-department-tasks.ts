@@ -9,6 +9,7 @@ import {
   blankScheduleSettings,
   type ScheduleSettingsConfig,
 } from "./settings";
+import type { ScheduleTemplateSheet } from "./template-catalog";
 import type { ScheduleImportRow } from "./types";
 
 export type ParsedDepartmentBlock = {
@@ -89,6 +90,48 @@ export function parseDepartmentTaskBlocks(
   }
   pushCurrent();
   return blocks;
+}
+
+export function templateSheetsToBlocks(
+  sheets: readonly ScheduleTemplateSheet[],
+  settings?: ScheduleSettingsConfig,
+): ParsedDepartmentBlock[] {
+  const config = settingsOrDefault(settings);
+  return sheets
+    .map((sheet) => {
+      const code =
+        normalizeDepartmentCode(sheet.departmentCode, config.departments) ??
+        sheet.departmentCode;
+      const tasks = sheet.tasks
+        .map((task) => task.trim())
+        .filter(
+          (task) =>
+            task.length > 0 &&
+            !task.toLocaleLowerCase("ru").includes("только в ткп"),
+        );
+      return {
+        departmentRaw: sheet.departmentCode,
+        departmentCode: code,
+        departmentName: departmentDisplayName(code, config.departments) || code,
+        tasks,
+        kits: [...sheet.kits],
+        sections: [...sheet.sections],
+        unknownDepartment:
+          normalizeDepartmentCode(sheet.departmentCode, config.departments) ==
+          null,
+      } satisfies ParsedDepartmentBlock;
+    })
+    .filter((block) => block.tasks.length > 0);
+}
+
+export function catalogRowsFromSettings(
+  settings?: ScheduleSettingsConfig,
+): ScheduleImportRow[] {
+  const config = settingsOrDefault(settings);
+  return blocksToImportRows(
+    templateSheetsToBlocks(config.templateSheets, config),
+    config,
+  );
 }
 
 export function blocksToImportRows(

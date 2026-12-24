@@ -25,6 +25,8 @@ export type LinkRuleOptions = {
   rdToPdLagBusinessDays?: number;
   departments?: readonly ScheduleDepartmentRef[];
   stageTemplates?: readonly ScheduleStageTemplate[];
+  /** When true, intra-department order follows rowOrder from the wizard. */
+  followRowOrder?: boolean;
 };
 
 export type GeneratedLink = {
@@ -37,6 +39,7 @@ export type GeneratedLink = {
 function byDeptOrder(
   tasks: readonly LinkRuleTask[],
   templates: readonly ScheduleStageTemplate[],
+  followRowOrder = false,
 ): LinkRuleTask[] {
   const byDept = new Map<string, LinkRuleTask[]>();
   const loose: LinkRuleTask[] = [];
@@ -51,8 +54,13 @@ function byDeptOrder(
   }
   const result: LinkRuleTask[] = [...loose];
   for (const dept of [...byDept.keys()].sort((a, b) => a.localeCompare(b, "ru"))) {
+    const deptTasks = byDept.get(dept) ?? [];
     result.push(
-      ...orderDepartmentTasksByTemplates(byDept.get(dept) ?? [], templates),
+      ...(followRowOrder
+        ? [...deptTasks].sort(
+            (a, b) => a.rowOrder - b.rowOrder || a.name.localeCompare(b.name, "ru"),
+          )
+        : orderDepartmentTasksByTemplates(deptTasks, templates)),
     );
   }
   return result;
@@ -65,6 +73,9 @@ export function generateScheduleLinks(
   const lag = options?.rdToPdLagBusinessDays ?? 0;
   const departments = options?.departments ?? SCHEDULE_DEPARTMENTS;
   const templates = options?.stageTemplates ?? SCHEDULE_STAGE_TEMPLATES;
+  const followRowOrder = options?.followRowOrder === true;
+  const orderTasks = (items: readonly LinkRuleTask[]) =>
+    byDeptOrder(items, templates, followRowOrder);
   const links: GeneratedLink[] = [];
   const add = (
     pred: string | undefined | null,
@@ -93,7 +104,7 @@ export function generateScheduleLinks(
 
   // Rule 1: intra-department sequence follows stage templates (ТЗ §5.3 / §6.3)
   let prev: LinkRuleTask | null = null;
-  for (const task of byDeptOrder(tasks, templates)) {
+  for (const task of orderTasks(tasks)) {
     if (!task.departmentId) continue;
     if (prev && prev.departmentId === task.departmentId) {
       add(prev.id, task.id, "rule_1");
@@ -120,7 +131,7 @@ export function generateScheduleLinks(
       departments,
     );
     if (!target || target === assignment.departmentId) continue;
-    const start = byDeptOrder(
+    const start = orderTasks(
       tasks.filter(
         (t) =>
           t.departmentId === target &&
@@ -129,18 +140,16 @@ export function generateScheduleLinks(
             t.taskType === "design_study" ||
             t.taskType === "documentation"),
       ),
-      templates,
     )[0];
     add(assignment.id, start?.id, "rule_3");
   }
 
   // Rule 4: customer approval gates → later assignments
   for (const dept of ["ТХО", "МРО"] as const) {
-    const gate = byDeptOrder(
+    const gate = orderTasks(
       tasks.filter(
         (t) => t.departmentId === dept && t.taskType === "customer_approval",
       ),
-      templates,
     )[0];
     if (!gate) continue;
     for (const assignment of tasks.filter(
@@ -176,9 +185,8 @@ export function generateScheduleLinks(
   }
 
   // Rule 6
-  const rdGp = byDeptOrder(
+  const rdGp = orderTasks(
     tasks.filter((t) => t.departmentId === "ГП" && t.documentType === "РД"),
-    templates,
   )[0];
   if (rdGp) {
     for (const assignment of tasks.filter(
@@ -213,9 +221,8 @@ export function generateScheduleLinks(
   }
 
   // Rule 8
-  const gipRemarks = byDeptOrder(
+  const gipRemarks = orderTasks(
     tasks.filter((t) => t.departmentId === "ГИП" && t.taskType === "remarks"),
-    templates,
   )[0];
   for (const expertise of tasks.filter((t) => t.taskType === "expertise")) {
     add(gipRemarks?.id, expertise.id, "rule_8");

@@ -117,7 +117,15 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
     }
     setSaving(true);
     try {
-      await saveScheduleSettings(draft);
+      await saveScheduleSettings({
+        ...draft,
+        templateSheets: draft.templateSheets
+          .map((sheet) => ({
+            ...sheet,
+            tasks: sheet.tasks.map((task) => task.trim()).filter(Boolean),
+          }))
+          .filter((sheet) => sheet.tasks.length > 0),
+      });
       toast.success("Настройки графика сохранены");
       setReloadToken((value) => value + 1);
     } catch (error) {
@@ -171,9 +179,9 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
         <div>
           <h2 className="text-base font-semibold text-foreground">График</h2>
           <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Справочники администратора: отделы, типы документов, комплекты и
-            шаблоны стадий. Они используются при разборе файла задач и генерации
-            связей.
+            Шаблон графика фиксированный: задачи отделов, длительности и правила
+            связей. График проекта собирается только по этому шаблону, без
+            загрузки своих таблиц.
           </p>
         </div>
         <Button
@@ -194,6 +202,143 @@ export function ScheduleSettings({ leading }: { leading?: ReactNode }) {
       ) : (
         <Alert variant="info">Конфигурация валидна.</Alert>
       )}
+
+      <section className="rounded-xl border border-border bg-card p-4">
+        <h3 className="text-sm font-medium text-foreground">Шаблон задач</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Каталог по отделам из таблицы «Задачи отделов». При создании графика
+          пользователь выбирает задачи из этого списка.
+        </p>
+        <div className="mt-3 flex flex-col gap-3">
+          {current.departments.map((dept) => {
+            const sheetIndex = current.templateSheets.findIndex(
+              (sheet) => sheet.departmentCode === dept.code,
+            );
+            const sheet =
+              sheetIndex >= 0
+                ? current.templateSheets[sheetIndex]
+                : {
+                    sheet: dept.name,
+                    departmentCode: dept.code,
+                    tasks: [] as string[],
+                    kits: [] as string[],
+                    sections: [] as string[],
+                  };
+            const updateSheet = (
+              next: (typeof current.templateSheets)[number],
+            ) => {
+              if (sheetIndex >= 0) {
+                patch({
+                  templateSheets: current.templateSheets.map((item, index) =>
+                    index === sheetIndex ? next : item,
+                  ),
+                });
+                return;
+              }
+              patch({ templateSheets: [...current.templateSheets, next] });
+            };
+            return (
+              <div
+                key={`template-${dept.code}`}
+                className="rounded-lg border border-border p-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="text-sm font-medium text-foreground">
+                      {dept.name}
+                    </div>
+                    <div className="text-xs text-muted-foreground">
+                      Задач: {sheet.tasks.length}
+                    </div>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() =>
+                      updateSheet({
+                        ...sheet,
+                        tasks: [...sheet.tasks, ""],
+                      })
+                    }
+                  >
+                    <Plus className="h-4 w-4" />
+                    Задача
+                  </Button>
+                </div>
+                <div className="mt-2 flex flex-col gap-1.5">
+                  {sheet.tasks.map((task, taskIndex) => (
+                    <div
+                      key={`${dept.code}-task-${taskIndex}`}
+                      className="grid gap-1 sm:grid-cols-[1fr_auto]"
+                    >
+                      <Input
+                        value={task}
+                        className="h-8"
+                        placeholder="Название задачи"
+                        onChange={(e) =>
+                          updateSheet({
+                            ...sheet,
+                            tasks: sheet.tasks.map((item, index) =>
+                              index === taskIndex ? e.target.value : item,
+                            ),
+                          })
+                        }
+                      />
+                      <div className="flex gap-1">
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={taskIndex === 0}
+                          onClick={() =>
+                            updateSheet({
+                              ...sheet,
+                              tasks: moveItem(sheet.tasks, taskIndex, -1),
+                            })
+                          }
+                        >
+                          Выше
+                        </Button>
+                        <Button
+                          type="button"
+                          size="xs"
+                          variant="outline"
+                          disabled={taskIndex === sheet.tasks.length - 1}
+                          onClick={() =>
+                            updateSheet({
+                              ...sheet,
+                              tasks: moveItem(sheet.tasks, taskIndex, 1),
+                            })
+                          }
+                        >
+                          Ниже
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="ghost"
+                          aria-label="Удалить задачу шаблона"
+                          onClick={() =>
+                            updateSheet({
+                              ...sheet,
+                              tasks: sheet.tasks.filter(
+                                (_, index) => index !== taskIndex,
+                              ),
+                            })
+                          }
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </section>
 
       <section className="rounded-xl border border-border bg-card p-4">
         <h3 className="text-sm font-medium text-foreground">Параметры генерации</h3>

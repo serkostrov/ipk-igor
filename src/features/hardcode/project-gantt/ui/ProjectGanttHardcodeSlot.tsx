@@ -5,8 +5,8 @@ import { ProjectSchedulePanel } from "../../project-schedule";
 import { resolveProjectGanttVisibility } from "../model/visibility";
 
 /**
- * Project «График» tab: schedule module (import → generate → Gantt/matrix)
- * backed by project_work_items + RPC (ТЗ R1).
+ * Project «График» tab: schedule module (template wizard → Gantt/matrix)
+ * backed by project_work_items + RPC.
  */
 export function ProjectGanttHardcodeSlot({
   entity,
@@ -27,13 +27,13 @@ export function ProjectGanttHardcodeSlot({
   const canEditSchedule = visibility.canEditSchedule && !readOnly;
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <section className="overflow-hidden rounded-xl border border-border bg-card">
       <ProjectSchedulePanel
         projectEntityId={entity.id}
         projectRecordId={record.id}
         canEdit={canEditSchedule}
         scopeDepartmentId={visibility.scopeDepartmentId}
       />
-    </div>
+    </section>
   );
 }

@@ -19,6 +19,12 @@ export {
   parseDepartmentTasksXlsx,
   parseDepartmentTasksCsv,
   blocksToImportRows,
+  catalogRowsFromSettings,
+  templateSheetsToBlocks,
 } from "./parse-department-tasks";
+export {
+  DEFAULT_SCHEDULE_TEMPLATE_SHEETS,
+  type ScheduleTemplateSheet,
+} from "./template-catalog";
 export { generateScheduleLinks } from "./link-rules";
 export { calculateScheduleCpm } from "./cpm";

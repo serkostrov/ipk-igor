@@ -2,7 +2,11 @@
  * Run: npx --yes vite-node src/features/hardcode/project-schedule/model/settings.test.ts
  */
 import { normalizeDepartmentCode, resolveAssignmentTargetDepartment } from "./catalog";
-import { blocksToImportRows, parseDepartmentTaskBlocks } from "./parse-department-tasks";
+import {
+  blocksToImportRows,
+  catalogRowsFromSettings,
+  parseDepartmentTaskBlocks,
+} from "./parse-department-tasks";
 import { blankScheduleSettings, normalizeScheduleSettings } from "./settings";
 import { orderDepartmentTasksByTemplates } from "./stage-templates";
 import { generateScheduleLinks } from "./link-rules";
@@ -20,6 +24,21 @@ assert(
     "РД-шаблон|ПД-шаблон|Задание-шаблон",
   "stage templates",
 );
+assert(blank.templateSheets.length === 11, "11 template sheets");
+assert(
+  blank.templateSheets.every((sheet) =>
+    sheet.tasks.every(
+      (task) => !task.toLocaleLowerCase("ru").includes("только в ткп"),
+    ),
+  ),
+  "TKP-only rows excluded from schedule template",
+);
+assert(
+  !blank.templateSheets
+    .flatMap((sheet) => sheet.tasks)
+    .some((task) => /командировка|подрядные работы/i.test(task)),
+  "GIP TKP-only commercial rows excluded",
+);
 
 const normalized = normalizeScheduleSettings({
   departments: blank.departments,
@@ -28,6 +47,14 @@ const normalized = normalizeScheduleSettings({
 assert(normalized.documentTypes.length === 11, "missing document types filled");
 assert(normalized.kits.length === blank.kits.length, "missing kits filled");
 assert(normalized.stageTemplates.length === 3, "missing templates filled");
+assert(normalized.templateSheets.length === 11, "missing template sheets filled");
+
+const catalogRows = catalogRowsFromSettings(blank);
+assert(catalogRows.length > 100, "catalog rows from template");
+assert(
+  catalogRows.every((row) => (row.durationBusinessDays ?? 0) >= 1),
+  "catalog durations from settings",
+);
 
 const custom = blankScheduleSettings();
 custom.departments = [
@@ -110,6 +137,41 @@ assert(
       link.successorId === "2",
   ),
   "ОТР before РД by template",
+);
+
+const customOrderLinks = generateScheduleLinks(
+  [
+    {
+      id: "rd",
+      name: "Разработка РД СД",
+      departmentId: "СМО",
+      taskType: "documentation",
+      documentType: "РД",
+      rowOrder: 1,
+    },
+    {
+      id: "otr",
+      name: "Разработка ОТР СД",
+      departmentId: "СМО",
+      taskType: "documentation",
+      documentType: "ОТР",
+      rowOrder: 2,
+    },
+  ],
+  {
+    stageTemplates: blank.stageTemplates,
+    departments: blank.departments,
+    followRowOrder: true,
+  },
+);
+assert(
+  customOrderLinks.some(
+    (link) =>
+      link.ruleCode === "rule_1" &&
+      link.predecessorId === "rd" &&
+      link.successorId === "otr",
+  ),
+  "rule 1 follows wizard order",
 );
 
 console.log("settings.test.ts OK");

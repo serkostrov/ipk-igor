@@ -304,10 +304,11 @@ export {
 } from "./project-gantt";
 export {
   ProjectSchedulePanel,
-  ScheduleImportWizard,
+  ScheduleBuildWizard,
   ScheduleSettings,
   DependencyMatrix,
   commitProjectScheduleImport,
+  generateProjectSchedule,
   generateProjectScheduleLinks,
   fetchProjectScheduleSlice,
   parseDepartmentTasksXlsx,

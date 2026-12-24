@@ -14,6 +14,10 @@ import {
   type ScheduleStageTemplateStep,
   type ScheduleTaskType,
 } from "./catalog";
+import {
+  cloneTemplateSheets,
+  type ScheduleTemplateSheet,
+} from "./template-catalog";
 
 export type ScheduleDepartmentConfig = {
   code: string;
@@ -37,6 +41,7 @@ export type ScheduleSettingsConfig = {
   defaultDurations: Record<ScheduleTaskType, number>;
   rdToPdLagBusinessDays: number;
   milestoneWaitBusinessDays: number;
+  templateSheets: ScheduleTemplateSheet[];
 };
 
 function cloneStep(step: ScheduleStageTemplateStep): ScheduleStageTemplateStep {
@@ -84,7 +89,37 @@ export function blankScheduleSettings(): ScheduleSettingsConfig {
     defaultDurations: { ...DEFAULT_DURATIONS },
     rdToPdLagBusinessDays: 0,
     milestoneWaitBusinessDays: MILESTONE_WAIT_BUSINESS_DAYS,
+    templateSheets: cloneTemplateSheets(),
   };
+}
+
+function normalizeTemplateSheets(
+  value: unknown,
+): ScheduleTemplateSheet[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const rows = value
+    .map((item) => {
+      if (!item || typeof item !== "object") return null;
+      const row = item as Record<string, unknown>;
+      const departmentCode = String(
+        row.departmentCode ?? row.department ?? "",
+      ).trim();
+      const sheet = String(row.sheet ?? departmentCode).trim();
+      if (!departmentCode || !sheet) return null;
+      const tasks = asStringList(row.tasks).filter(
+        (task) => !task.toLocaleLowerCase("ru").includes("только в ткп"),
+      );
+      if (tasks.length === 0) return null;
+      return {
+        sheet,
+        departmentCode,
+        tasks,
+        kits: asStringList(row.kits),
+        sections: asStringList(row.sections),
+      } satisfies ScheduleTemplateSheet;
+    })
+    .filter((item): item is ScheduleTemplateSheet => item != null);
+  return rows.length > 0 ? rows : null;
 }
 
 function asStringList(value: unknown): string[] {
@@ -258,6 +293,9 @@ export function normalizeScheduleSettings(
     base.milestoneWaitBusinessDays = Math.floor(wait);
   }
 
+  base.templateSheets =
+    normalizeTemplateSheets(value.templateSheets) ?? base.templateSheets;
+
   return base;
 }
 
@@ -306,6 +344,14 @@ export function validateScheduleSettingsDraft(
     if (template.steps.length < 2) {
       issues.push(`В шаблоне «${template.name}» нужно минимум два шага`);
     }
+  }
+
+  const templateTaskCount = config.templateSheets.reduce(
+    (sum, sheet) => sum + sheet.tasks.filter((task) => task.trim()).length,
+    0,
+  );
+  if (templateTaskCount === 0) {
+    issues.push("В шаблоне графика нужна хотя бы одна задача");
   }
 
   return issues;

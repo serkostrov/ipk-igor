@@ -227,7 +227,6 @@ function makeStageRow(
     startDate: string | null;
     endDate: string | null;
   },
-  projectRowId: string,
   childDone: boolean,
   childCount: number,
   today: string,
@@ -240,8 +239,8 @@ function makeStageRow(
     id: `stage:${stage.id}`,
     sourceId: stage.id,
     kind: "stage",
-    parentId: projectRowId,
-    depth: 1,
+    parentId: null,
+    depth: 0,
     name: stage.name,
     startDate: stage.startDate,
     endDate: stage.endDate,
@@ -313,49 +312,6 @@ export function buildProjectGanttRows(
   today: string,
 ): ProjectGanttRow[] {
   const rows: ProjectGanttRow[] = [];
-  const projectRowId = `project:${snapshot.project.id}`;
-  const projectDone = /заверш|архив/i.test(snapshot.project.status);
-  const projectOverdue = false;
-  rows.push({
-    id: projectRowId,
-    sourceId: snapshot.project.id,
-    kind: "project",
-    parentId: null,
-    depth: 0,
-    name: snapshot.project.title,
-    startDate: snapshot.project.startDate,
-    endDate: null,
-    plannedHours: null,
-    status: snapshot.project.status,
-    statusColor: projectGanttStatusColor({
-      status: snapshot.project.status,
-      statusColor: null,
-      isDone: projectDone,
-      isOverdue: projectOverdue,
-    }),
-    isDone: projectDone,
-    isOverdue: projectOverdue,
-    assignee:
-      [snapshot.project.gip?.name, snapshot.project.manager?.name]
-        .filter(Boolean)
-        .join(", ") || "Не назначен",
-    role: "ГИП / менеджер",
-    departmentName: null,
-    dependencyLabels: [],
-    dependencyIds: [],
-  });
-
-  const projectRange = dateRangeOf(snapshot.workItems);
-  const projectRow = rows[0]!;
-  if (projectRange.startDate) {
-    projectRow.startDate =
-      !projectRow.startDate || projectRange.startDate < projectRow.startDate
-        ? projectRange.startDate
-        : projectRow.startDate;
-  }
-  if (projectRange.endDate) {
-    projectRow.endDate = projectRange.endDate;
-  }
 
   const subtasksByWorkItem = new Map<string | null, typeof snapshot.subtasks>();
   for (const task of snapshot.subtasks) {
@@ -451,7 +407,7 @@ export function buildProjectGanttRows(
     const groups = groupWorkItemsByDepartment(items);
     const useDepartments = groups.some((group) => group.key !== "__none__");
     if (!useDepartments) {
-      for (const item of items) appendWorkItem(item, stageRowId, 2);
+      for (const item of items) appendWorkItem(item, stageRowId, 1);
       return;
     }
     for (const group of groups) {
@@ -463,7 +419,7 @@ export function buildProjectGanttRows(
         sourceId: group.key,
         kind: "department",
         parentId: stageRowId,
-        depth: 2,
+        depth: 1,
         name: group.name,
         startDate: range.startDate,
         endDate: range.endDate,
@@ -484,7 +440,7 @@ export function buildProjectGanttRows(
         dependencyIds: [],
       });
       for (const item of group.items) {
-        appendWorkItem(item, departmentRowId, 3);
+        appendWorkItem(item, departmentRowId, 2);
       }
     }
   };
@@ -495,7 +451,6 @@ export function buildProjectGanttRows(
     rows.push(
       makeStageRow(
         stage,
-        projectRowId,
         items.every((item) => item.isDone),
         items.length,
         today,
@@ -521,7 +476,6 @@ export function buildProjectGanttRows(
     rows.push(
       makeStageRow(
         { id: "unassigned", name: "Без этапа", startDate: null, endDate: null },
-        projectRowId,
         unassignedItems.every((item) => item.isDone),
         unassignedItems.length + orphanSubtasks.length,
         today,
@@ -536,7 +490,7 @@ export function buildProjectGanttRows(
         sourceId: null,
         kind: "work_item",
         parentId: stageRowId,
-        depth: 2,
+        depth: 1,
         name: "Без привязки к задаче",
         startDate: null,
         endDate: null,
@@ -563,7 +517,7 @@ export function buildProjectGanttRows(
           sourceId: task.id,
           kind: "subtask",
           parentId: itemRowId,
-          depth: 3,
+          depth: 2,
           name: task.title,
           startDate: null,
           endDate: task.dueDate,

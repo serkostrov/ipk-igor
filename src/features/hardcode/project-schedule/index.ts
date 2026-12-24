@@ -1,5 +1,5 @@
 export { ProjectSchedulePanel } from "./ui/ProjectSchedulePanel";
-export { ScheduleImportWizard } from "./ui/ScheduleImportWizard";
+export { ScheduleBuildWizard } from "./ui/ScheduleBuildWizard";
 export { DependencyMatrix } from "./ui/DependencyMatrix";
 export { ScheduleToolbar } from "./ui/ScheduleToolbar";
 export { ScheduleSettings } from "./ui/ScheduleSettings";
@@ -11,6 +11,7 @@ export {
 export {
   fetchProjectScheduleSlice,
   commitProjectScheduleImport,
+  generateProjectSchedule,
   generateProjectScheduleLinks,
   recalcProjectScheduleCpm,
   setProjectScheduleDependency,

@@ -973,6 +973,7 @@ export {
   reorderEntityFields,
   reorderEntityFieldsInGroup,
   reorderEntityTabs,
+  setEntityTabs,
   placeEntityFieldInTable,
   setCurrentAuthUserId,
   setEntityConfig,

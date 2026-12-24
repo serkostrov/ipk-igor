@@ -1673,10 +1673,6 @@ function EntityRecordContent({
     entityTabs.find((tab) => tab.id === locationTabId)?.id ??
     entityTabs[0]?.id ??
     ENTITY_OVERVIEW_TAB_ID;
-  const ganttTabActive = entityTabs.some(
-    (tab) => tab.id === resolvedActiveTabId && isProjectGanttHardcodeTab(tab),
-  );
-
   function setActiveTabId(tabId: string) {
     // In-page tabs must replace history so Back leaves the record immediately.
     replace(recordLocation(entity.id, record.id, tabId));
@@ -1828,22 +1824,9 @@ function EntityRecordContent({
         </div>
       ) : null}
 
-      <div
-        className={cn(
-          "mt-5 min-h-0 flex-1",
-          ganttTabActive
-            ? "flex flex-col overflow-hidden"
-            : "overflow-y-auto pb-2",
-        )}
-      >
-        <div
-          className={cn(
-            "flex flex-col gap-4",
-            ganttTabActive && "min-h-0 flex-1",
-          )}
-        >
-          {!ganttTabActive &&
-          (isUsersEntity
+      <div className="mt-5 min-h-0 flex-1 overflow-y-auto pb-2">
+        <div className="flex flex-col gap-4">
+          {(isUsersEntity
             ? otherPrimaryGroups.some((group) => group.fields.length > 0)
             : primaryGroups.some((group) => group.fields.length > 0)) ? (
             <RecordTabFields
@@ -1858,7 +1841,7 @@ function EntityRecordContent({
             />
           ) : null}
 
-          {!ganttTabActive && hiddenTabGroups.length > 0 ? (
+          {hiddenTabGroups.length > 0 ? (
             <RecordTabFields
               ctx={valueContext}
               record={record}
@@ -1871,7 +1854,7 @@ function EntityRecordContent({
             />
           ) : null}
 
-          {!ganttTabActive && isDealRecord ? (
+          {isDealRecord ? (
             <DealFinanceSummary entity={entity} record={record} />
           ) : null}
 
@@ -1880,7 +1863,7 @@ function EntityRecordContent({
             onValueChange={(tabId) => {
               setActiveTabId(tabId);
             }}
-            className={cn("gap-4", ganttTabActive && "min-h-0 flex-1")}
+            className="gap-4"
           >
             {entityTabs.length > 0 ? (
               <div className="w-full min-w-0 shrink-0 rounded-lg bg-muted">
@@ -1932,11 +1915,7 @@ function EntityRecordContent({
 
               if (isProjectGanttHardcodeTab(tab)) {
                 return (
-                  <TabsContent
-                    key={tab.id}
-                    value={tab.id}
-                    className="mt-0 flex min-h-0 flex-1 flex-col"
-                  >
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
                     <ProjectGanttHardcodeSlot
                       entity={entity}
                       record={record}
@@ -2207,9 +2186,7 @@ function EntityRecordContent({
               );
             })}
           </Tabs>
-          {ganttTabActive ? null : (
-            <RecordCreatedAtMeta entity={entity} createdAt={record.createdAt} />
-          )}
+          <RecordCreatedAtMeta entity={entity} createdAt={record.createdAt} />
         </div>
       </div>
 

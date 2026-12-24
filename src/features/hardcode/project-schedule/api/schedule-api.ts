@@ -179,6 +179,47 @@ export async function generateProjectScheduleLinks(input: {
   return data as { linksCreated: number };
 }
 
+export type ScheduleGenerateLink = {
+  predecessorTempId: string;
+  successorTempId: string;
+  dependencyType?: string;
+  lagBusinessDays?: number;
+  source?: "auto_rule" | "manual";
+  ruleCode?: string | null;
+};
+
+export async function generateProjectSchedule(input: {
+  projectEntityId: string;
+  projectRecordId: string;
+  rows: Array<ScheduleImportRow & { tempId: string }>;
+  links: ScheduleGenerateLink[];
+  startDate?: string | null;
+}): Promise<{ created: number; linksCreated: number; startDate: string }> {
+  const client = requireClient();
+  const payload = input.rows.map((row) => ({
+    tempId: row.tempId,
+    name: row.name,
+    departmentCode: row.departmentCode,
+    departmentName: row.departmentName,
+    taskType: row.taskType,
+    documentType: row.documentType,
+    kitCode: row.kitCode,
+    sectionCodes: row.sectionCodes,
+    stageCode: row.stageCode,
+    durationBusinessDays: row.durationBusinessDays,
+    isMilestone: row.isMilestone,
+  }));
+  const { data, error } = await client.rpc("project_schedule_generate", {
+    p_project_entity_id: input.projectEntityId,
+    p_project_record_id: input.projectRecordId,
+    p_rows: payload,
+    p_links: input.links,
+    p_start_date: input.startDate ?? null,
+  });
+  if (error) throw error;
+  return data as { created: number; linksCreated: number; startDate: string };
+}
+
 export async function recalcProjectScheduleCpm(input: {
   projectEntityId: string;
   projectRecordId: string;

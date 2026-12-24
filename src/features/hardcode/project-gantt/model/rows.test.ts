@@ -80,9 +80,11 @@ const snapshot: ProjectGanttSnapshot = {
 };
 
 const rows = buildProjectGanttRows(snapshot, "2026-12-22");
-const project = rows.find((row) => row.kind === "project");
-assert(project?.startDate === "2026-12-22", "project start from tasks");
-assert(project?.endDate === "2027-01-07", "project end from tasks");
+assert(
+  rows.every((row) => row.kind !== "project"),
+  "project summary row is omitted",
+);
+assert(rows[0]?.kind === "stage" && rows[0]?.depth === 0, "stages are top-level");
 
 const departments = rows.filter((row) => row.kind === "department");
 assert(departments.length === 2, "two department groups");
@@ -91,9 +93,13 @@ assert(
   "department order follows tasks",
 );
 assert(
+  departments.every((row) => row.depth === 1),
+  "departments nest under stages",
+);
+assert(
   rows
     .filter((row) => row.kind === "work_item")
-    .every((row) => row.depth === 3),
+    .every((row) => row.depth === 2),
   "tasks nested under departments",
 );
 
