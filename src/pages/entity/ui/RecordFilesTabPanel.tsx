@@ -188,12 +188,26 @@ export function RecordFilesTabPanel({
 }: RecordFilesTabPanelProps) {
   const role = useCurrentRole();
   const valueKey = getEntityTabFilesValueKey(tab.id);
+  const recordFilesValue = record.values[valueKey] ?? "";
+  const recordEntries = useMemo(
+    () => parseEntityTabFileEntries(recordFilesValue),
+    [recordFilesValue],
+  );
+  // Card reads the server snapshot. Keep the just-saved list on screen until
+  // that snapshot catches up, otherwise a successful upload looks like a no-op.
+  const [savedFiles, setSavedFiles] = useState<{
+    recordId: string;
+    baseValue: string;
+    entries: EntityTabFileEntry[];
+  } | null>(null);
   // Keep the full store list for writes — visibility filter must not wipe
   // hidden «Менеджер» / «ТКП» folders when a department head uploads/renames.
-  const allEntries = useMemo(
-    () => parseEntityTabFileEntries(record.values[valueKey]),
-    [record.values, valueKey],
-  );
+  const allEntries =
+    savedFiles &&
+    savedFiles.recordId === record.id &&
+    savedFiles.baseValue === recordFilesValue
+      ? savedFiles.entries
+      : recordEntries;
   const entries = useMemo(
     () => filterFilesTabEntriesForDepartmentHead(allEntries, role),
     [allEntries, role],
@@ -329,9 +343,11 @@ export function RecordFilesTabPanel({
   );
 
   async function persist(next: EntityTabFileEntry[]) {
+    const baseValue = recordFilesValue;
     await updateEntityRecord(entity.id, record.id, {
       [valueKey]: serializeEntityTabFileEntries(next),
     });
+    setSavedFiles({ recordId: record.id, baseValue, entries: next });
   }
 
   function collectDescendantIds(rootId: string) {
@@ -350,6 +366,7 @@ export function RecordFilesTabPanel({
   }
 
   async function handleCreateFolder() {
+    if (readOnly) return;
     const name = uniqueName(
       folderName.trim() || "Новая папка",
       siblingNames,
@@ -428,6 +445,11 @@ export function RecordFilesTabPanel({
         await updateEntityRecord(entity.id, record.id, {
           ...clearTkpPriceBindKeys(record.values),
           [valueKey]: serializeEntityTabFileEntries(next),
+        });
+        setSavedFiles({
+          recordId: record.id,
+          baseValue: recordFilesValue,
+          entries: next,
         });
       } else {
         await persist(next);
@@ -656,21 +678,23 @@ export function RecordFilesTabPanel({
               className="h-8 bg-background pl-8 text-sm"
             />
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            className="size-8 shrink-0"
-            aria-label="Новая папка"
-            title="Новая папка"
-            disabled={busy}
-            onClick={() => {
-              navigateToFolder(null);
-              openCreateFolderDialog();
-            }}
-          >
-            <FolderPlus className="size-3.5" />
-          </Button>
+          {readOnly ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              className="size-8 shrink-0"
+              aria-label="Новая папка"
+              title="Новая папка"
+              disabled={busy}
+              onClick={() => {
+                navigateToFolder(null);
+                openCreateFolderDialog();
+              }}
+            >
+              <FolderPlus className="size-3.5" />
+            </Button>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
@@ -983,33 +1007,37 @@ export function RecordFilesTabPanel({
                 </span>
                 <div className="flex flex-col gap-1">
                   <p className="text-sm font-medium text-foreground">
-                    Перетащите файлы сюда
+                    {readOnly ? "Файлов пока нет" : "Перетащите файлы сюда"}
                   </p>
-                  <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                    Или загрузите через кнопки — файлы появятся в текущей папке
-                  </p>
+                  {readOnly ? null : (
+                    <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                      Или загрузите через кнопки — файлы появятся в текущей папке
+                    </p>
+                  )}
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload className="size-3.5" />
-                    Загрузить файл
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={openCreateFolderDialog}
-                  >
-                    <FolderPlus className="size-3.5" />
-                    Создать папку
-                  </Button>
-                </div>
+                {readOnly ? null : (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload className="size-3.5" />
+                      Загрузить файл
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={openCreateFolderDialog}
+                    >
+                      <FolderPlus className="size-3.5" />
+                      Создать папку
+                    </Button>
+                  </div>
+                )}
               </div>
             ) : viewMode === "list" ? (
               <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">

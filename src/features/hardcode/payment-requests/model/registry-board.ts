@@ -15,6 +15,10 @@ import { isPaymentRegistryEntity, isPaymentRequestEntity } from "./match";
 
 export const PAYMENT_REGISTRY_COLUMNS = [
   {
+    id: "overdue",
+    title: "Просроченные платежи",
+  },
+  {
     id: "due-current-15",
     title: "Оплатить до 15 числа текущего месяца",
   },
@@ -96,8 +100,9 @@ function addMonths(
 /**
  * Column of a registry row.
  * «Ожидает оплаты» always stays in the waiting column.
- * Rows still on distribution follow the desired payment date:
- * overdue and dates through the 15th of the current month, the rest of the
+ * A row on distribution with a desired date before today is overdue.
+ * Other distribution rows follow the desired payment date:
+ * dates through the 15th of the current month, the rest of the
  * current month (including the 31st), the first half of the next month,
  * and everything later or without a date.
  */
@@ -110,6 +115,12 @@ export function paymentRegistryColumnId(
   const desired = extractIsoDate(desiredDate);
   const current = extractIsoDate(today);
   if (!desired || !current) return "waiting";
+  if (
+    normalizeName(statusName ?? "") === "на распределении" &&
+    desired < current
+  ) {
+    return "overdue";
+  }
 
   const [year, month] = current.split("-").map(Number);
   if (!year || !month) return "waiting";

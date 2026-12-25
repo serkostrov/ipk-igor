@@ -4074,6 +4074,26 @@ export function appendEntityRecord(entityId: string, record: EntityRecord) {
   return normalized;
 }
 
+/**
+ * The record card reads `er_record_get`, not the local store.
+ * After a confirmed write, drop that cache so the card shows the saved values.
+ * Dynamic import avoids a cycle: invalidation reads the entity config.
+ */
+async function refreshRecordQueries(
+  entityId: string,
+  recordIds: readonly string[],
+): Promise<void> {
+  if (!isSupabaseConfigured || recordIds.length === 0) return;
+  try {
+    const { invalidateErEntityRecords } = await import(
+      "../model/er-invalidation"
+    );
+    invalidateErEntityRecords(entityId, recordIds);
+  } catch (error: unknown) {
+    console.error("[entity] record refresh failed", error);
+  }
+}
+
 async function saveRecord(
   entityId: string,
   recordId: string,
@@ -4132,33 +4152,39 @@ async function saveRecord(
           (mergedValues[fieldId] ?? "") !== (previousValues[fieldId] ?? ""),
       ) ?? [];
 
-  if (changedLookupSourceIds.length === 0) return;
+  const savedRecordIds = [recordId];
+  try {
+    if (changedLookupSourceIds.length === 0) return;
 
-  const softFillPatches = await collectLookupSoftFillPatchesFromRelated(
-    config.entities,
-    entityId,
-    recordId,
-    changedLookupSourceIds,
-  );
+    const softFillPatches = await collectLookupSoftFillPatchesFromRelated(
+      config.entities,
+      entityId,
+      recordId,
+      changedLookupSourceIds,
+    );
 
-  // Persist each dependent before reflecting it. A failure here leaves the
-  // already-saved rows in place (both DB and store) — honest partial state,
-  // surfaced to the caller.
-  for (const patch of softFillPatches) {
-    const target = config.entities.find((item) => item.id === patch.entityId);
-    const before =
-      (await getEntityRecordById(target, patch.recordId))?.values ?? {};
-    const delta: Record<string, string> = {};
-    for (const [key, value] of Object.entries(patch.values)) {
-      if ((before[key] ?? "") === (value ?? "")) continue;
-      delta[key] = value ?? "";
+    // Persist each dependent before reflecting it. A failure here leaves the
+    // already-saved rows in place (both DB and store) — honest partial state,
+    // surfaced to the caller.
+    for (const patch of softFillPatches) {
+      const target = config.entities.find((item) => item.id === patch.entityId);
+      const before =
+        (await getEntityRecordById(target, patch.recordId))?.values ?? {};
+      const delta: Record<string, string> = {};
+      for (const [key, value] of Object.entries(patch.values)) {
+        if ((before[key] ?? "") === (value ?? "")) continue;
+        delta[key] = value ?? "";
+      }
+      if (Object.keys(delta).length === 0) continue;
+      if (isSupabaseConfigured) {
+        markLocalRecordWrite(patch.recordId);
+        await updateEntityRecordValues(patch.recordId, delta);
+      }
+      setEntityRecordValuesLocal(patch.entityId, patch.recordId, patch.values);
+      savedRecordIds.push(patch.recordId);
     }
-    if (Object.keys(delta).length === 0) continue;
-    if (isSupabaseConfigured) {
-      markLocalRecordWrite(patch.recordId);
-      await updateEntityRecordValues(patch.recordId, delta);
-    }
-    setEntityRecordValuesLocal(patch.entityId, patch.recordId, patch.values);
+  } finally {
+    await refreshRecordQueries(entityId, savedRecordIds);
   }
 }
 

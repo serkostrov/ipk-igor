@@ -52,6 +52,9 @@ const REGISTRY_KANBAN_VIEW = loadMigration(
 const REGISTRY_QUEUE_AND_WALLET = loadMigration(
   "20261224120000_payment_registry_queue_and_wallet_money.sql",
 );
+const REGISTRY_OVERDUE_COLUMN = loadMigration(
+  "20261225150000_payment_registry_overdue_column.sql",
+);
 
 const db = await newPgLite(["20261220120000_payment_request_payments.sql"]);
 
@@ -1079,6 +1082,40 @@ assert(
 assert(
   queueAndWallet.rows[0]?.filters_count === 1,
   "the registry chrome keeps the filters beside the wallet summary",
+);
+
+await db.exec(REGISTRY_OVERDUE_COLUMN);
+await db.exec(REGISTRY_OVERDUE_COLUMN);
+
+const overdueColumn = await db.query<{
+  first_option: string | null;
+  queue_formula: string | null;
+}>(
+  `select
+     (
+       select f -> 'listOptions' -> 0 ->> 'name'
+       from jsonb_array_elements(e.definition -> 'fields') f
+       where f ->> 'name' = 'Очередь оплаты'
+     ) as first_option,
+     (
+       select f #>> '{formula,expression}'
+       from jsonb_array_elements(e.definition -> 'fields') f
+       where f ->> 'name' = 'Очередь оплаты'
+     ) as queue_formula
+   from public.entities e
+   where e.id = $1`,
+  [paymentId],
+);
+assert(
+  overdueColumn.rows[0]?.first_option === "Просроченные платежи",
+  "the payment queue starts with the overdue column",
+);
+assert(
+  Boolean(
+    overdueColumn.rows[0]?.queue_formula?.includes("Просроченные платежи") &&
+      overdueColumn.rows[0]?.queue_formula?.includes("<TODAY()"),
+  ),
+  "distribution rows with a desired date before today enter the overdue column",
 );
 
 console.log("payment-split.sql.test.ts: ok");

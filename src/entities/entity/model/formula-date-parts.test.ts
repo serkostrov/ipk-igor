@@ -32,9 +32,13 @@ assert(
 );
 
 const queue =
-  'IF({{s}}="Ожидает оплаты";"Ожидает оплаты";IF({{d}}="";"Ожидает оплаты";IF({{d}}<=DATE(YEAR(TODAY());MONTH(TODAY());15);"Оплатить до 15 числа текущего месяца";IF({{d}}<=EOMONTH(TODAY());"Оплатить до 30 числа текущего месяца";IF({{d}}<=DATE(IF(MONTH(TODAY())=12;YEAR(TODAY())+1;YEAR(TODAY()));IF(MONTH(TODAY())=12;1;MONTH(TODAY())+1);15);"Оплатить до 15 числа следующего месяца";"Ожидает оплаты")))))';
+  'IF({{s}}="Ожидает оплаты";"Ожидает оплаты";IF({{d}}="";"Ожидает оплаты";IF({{s}}="На распределении" AND {{d}}<TODAY();"Просроченные платежи";IF({{d}}<=DATE(YEAR(TODAY());MONTH(TODAY());15);"Оплатить до 15 числа текущего месяца";IF({{d}}<=EOMONTH(TODAY());"Оплатить до 30 числа текущего месяца";IF({{d}}<=DATE(IF(MONTH(TODAY())=12;YEAR(TODAY())+1;YEAR(TODAY()));IF(MONTH(TODAY())=12;1;MONTH(TODAY())+1);15);"Оплатить до 15 числа следующего месяца";"Ожидает оплаты"))))))';
 
-function queueOf(desired: string | null, status = "На распределении") {
+function queueOf(
+  desired: string | null,
+  status = "На распределении",
+  onDate = today,
+) {
   return evaluateFormula(
     queue,
     (fieldId) => {
@@ -42,12 +46,21 @@ function queueOf(desired: string | null, status = "На распределени
       if (fieldId === "s") return status;
       return null;
     },
-    today,
+    onDate,
   );
 }
 
 assert(
-  queueOf("2026-12-10") === "Оплатить до 15 числа текущего месяца",
+  queueOf("2026-12-10") === "Просроченные платежи",
+  "a distribution date before today is overdue",
+);
+assert(
+  queueOf("2026-12-23") === "Оплатить до 30 числа текущего месяца",
+  "today stays in the current-month due column",
+);
+assert(
+  queueOf("2026-12-10", "На распределении", "2026-12-05") ===
+    "Оплатить до 15 числа текущего месяца",
   "early current month",
 );
 assert(
@@ -63,6 +76,10 @@ assert(queueOf(null) === "Ожидает оплаты", "empty date waits");
 assert(
   queueOf("2026-12-10", "Ожидает оплаты") === "Ожидает оплаты",
   "waiting-payment status ignores a due date",
+);
+assert(
+  queueOf("2026-12-10", "На распределении") === "Просроченные платежи",
+  "only a distribution row becomes overdue",
 );
 
 console.log("formula-date-parts: ok");
