@@ -17,6 +17,7 @@ import {
 import { addCalendarDays, todayIsoDate } from "@/shared/lib/business-days";
 import type { HistoryPathTab } from "@/shared/lib/navigation";
 import {
+  erOptionsLoader,
   getEntityDisplayName,
   getSystemUsersEntity,
   RelationSelect,
@@ -115,16 +116,7 @@ export function HistoryPage({
       ids.has(option.id),
     );
   }, [role, users]);
-  const recordOptions = useAsyncValue(async () => {
-    if (!entity || !canEntity(role, entity.id, "read")) return [];
-    const visible = await readVisibleEntityRecords(entity);
-    const ids = new Set(visible.map((record) => record.id));
-    return getRelationRecordOptions(entity).filter((option) =>
-      ids.has(option.id),
-    );
-  }, [entity, role]);
   if (userOptions.status === "error") throw userOptions.error;
-  if (recordOptions.status === "error") throw recordOptions.error;
   const query = { from, to, actorId, entityId: entityId || undefined };
   const roleQuery = { from, to, actorId, roleId: roleId || undefined };
   const hasFilters = Boolean(
@@ -209,9 +201,7 @@ export function HistoryPage({
         )}
         {entity && kind === "record" ? (
           <RelationSelect
-            options={
-              recordOptions.status === "ready" ? recordOptions.value : []
-            }
+            loadOptions={erOptionsLoader(entity.id)}
             value={recordId ? serializeEntityRelationIds([recordId]) : ""}
             placeholder="Любая запись"
             aria-label="Запись"
