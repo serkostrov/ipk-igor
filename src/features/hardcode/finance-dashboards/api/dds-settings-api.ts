@@ -1,4 +1,4 @@
-import { invalidateErTable } from "@/entities/entity";
+import { erRecordsPage, invalidateErTable } from "@/entities/entity";
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import type { DdsSettings } from "../model/dds-settings";
 import { DDS_SETTINGS_TABLE, registerDdsInvalidationRules } from "./dds-query";
@@ -19,6 +19,46 @@ export type DdsSettingsIssue = {
   ref: string;
   kind: "entity" | "record" | "field" | "type" | "option";
 };
+
+/** An article as the settings screens offer it: a toggle chip. */
+export type DdsArticleChoice = {
+  id: string;
+  label: string;
+  /** No parent article: the kinds are set on the roots. */
+  isRoot: boolean;
+};
+
+const ARTICLE_PAGE_SIZE = 1000;
+
+/**
+ * Every article of the entity, read on the server page by page, sorted by
+ * name: the settings screens offer them as chips. The entity and its name
+ * and parent fields are those of the settings being edited, not the stored
+ * ones.
+ */
+export async function fetchDdsArticleChoices(input: {
+  entityId: string;
+  nameFieldId: string | null;
+  parentFieldId: string | null;
+}): Promise<DdsArticleChoice[]> {
+  const { entityId, nameFieldId, parentFieldId } = input;
+  const choices: DdsArticleChoice[] = [];
+  for (let offset = 0; ; offset += ARTICLE_PAGE_SIZE) {
+    const page = await erRecordsPage(entityId, {
+      offset,
+      limit: ARTICLE_PAGE_SIZE,
+    });
+    for (const item of page.items) {
+      choices.push({
+        id: item.id,
+        label: (nameFieldId ? item.values[nameFieldId]?.trim() : "") || item.id,
+        isRoot: !parentFieldId || !item.values[parentFieldId]?.trim(),
+      });
+    }
+    if (page.items.length < ARTICLE_PAGE_SIZE) break;
+  }
+  return choices.sort((a, b) => a.label.localeCompare(b.label, "ru"));
+}
 
 /** Config references (entities) that no longer exist. Empty — clean. */
 export async function validateDdsSettings(): Promise<DdsSettingsIssue[]> {

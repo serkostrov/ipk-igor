@@ -30,8 +30,8 @@ import {
   type DdsLevel,
 } from "@/entities/access";
 import {
+  erRecordsByIds,
   getCurrentUserRecordId,
-  getEntityRecordById,
   invalidateErEntityRecords,
   isEntityAutoNumberField,
   normalizeEntityDecimalInput,
@@ -472,7 +472,11 @@ export function DdsRegisterView({
   const copyRecord = async (recordId: string) => {
     if (!onCopyRecord) return;
     try {
-      const record = await getEntityRecordById(entity, recordId);
+      // The stored values of every field, read on the server.
+      const { records } = await erRecordsByIds([recordId], {
+        fieldIds: entity.fields.map((field) => field.id),
+      });
+      const record = records[0];
       if (!record) {
         toast.error("Операция не найдена");
         return;
