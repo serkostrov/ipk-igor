@@ -1147,7 +1147,26 @@ export {
   erRecordsLinked,
   erRecordOptions,
   erRecordsExport,
+  erRecordCreate,
+  erRecordPatch,
+  erRecordDelete,
+  erRecordsDelete,
+  erRecordPatchRelation,
+  erRecordArrayItemApply,
+  type ErArrayItemOp,
+  type ErBulkDeleteResult,
+  type ErDeleteItem,
+  type ErDeleteResult,
+  type ErWriteOptions,
 } from "./api/er-api";
+export {
+  patchErRecord,
+  createErRecord,
+  deleteErRecord,
+  deleteErRecords,
+  patchErRelation,
+  applyErArrayItem,
+} from "./model/er-mutations";
 export { ER_OFFLINE_UID } from "./hooks/use-er-uid";
 export { useErViewer } from "./hooks/use-er-viewer";
 export { useErRecordsPage } from "./hooks/use-er-records-page";

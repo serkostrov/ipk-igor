@@ -100,8 +100,13 @@ import {
   SYSTEM_USERS_ENTITY_ID,
   syncUsersRoleFieldOptions,
 } from "../model/system-entities";
-import { canMutateEntityRecord } from "../model/record-mutation-policy";
+import {
+  canMutateEntityRecord,
+  isTaskFormWriteActive,
+  matchesTaskFormMutationAllowance,
+} from "../model/record-mutation-policy";
 import { ER_COLD_START } from "../model/er-cold-start";
+import { patchErRecord } from "../model/er-mutations";
 import { buildTimeTrackingJournalPlan } from "../model/time-tracking-setup";
 import { isEntityTableParentField } from "../model/table-hierarchy";
 import {
@@ -4070,25 +4075,6 @@ export function appendEntityRecord(entityId: string, record: EntityRecord) {
   return normalized;
 }
 
-/**
- * The record card reads `er_record_get`, not the local store.
- * After a confirmed write, drop that cache so the card shows the saved values.
- * Dynamic import avoids a cycle: invalidation reads the entity config.
- */
-async function refreshRecordQueries(
-  entityId: string,
-  recordIds: readonly string[],
-): Promise<void> {
-  if (!isSupabaseConfigured || recordIds.length === 0) return;
-  try {
-    const { invalidateErEntityRecords } =
-      await import("../model/er-invalidation");
-    invalidateErEntityRecords(entityId, recordIds);
-  } catch (error: unknown) {
-    console.error("[entity] record refresh failed", error);
-  }
-}
-
 async function saveRecord(
   entityId: string,
   recordId: string,
@@ -4119,22 +4105,31 @@ async function saveRecord(
     }
   }
 
-  // DB-first: persist the patch, then reflect it locally. On failure we throw
-  // before touching the store, so there is nothing to roll back.
+  // DB-first: persist via kernel `er_record_patch` (updates react-query cache,
+  // invalidates impacted views, and syncs lookup mirrors in the same transaction).
   if (isSupabaseConfigured) {
     markLocalRecordWrite(recordId);
     try {
-      await updateEntityRecordValues(recordId, values);
+      const result = await patchErRecord({
+        recordId,
+        patch: values,
+        taskFormWrite:
+          isTaskFormWriteActive() ||
+          matchesTaskFormMutationAllowance(entityId, recordId),
+      });
+      if (!ER_COLD_START && result.record) {
+        setEntityRecordValuesLocal(entityId, recordId, result.record.values);
+      }
+      return;
     } catch (error: unknown) {
       handlePersistError(error, "Не удалось обновить запись");
       throw error;
     }
   }
+
   setEntityRecordValuesLocal(entityId, recordId, mergedValues);
 
-  // Related lookup fields (e.g. groups via «Значение из связи») soft-fill when
-  // the source is filled after dependents were already created. Computed from
-  // the now-persisted source state.
+  // Offline-only fallback: mirror lookups locally when Supabase is disabled.
   const sourceEntity = config.entities.find((item) => item.id === entityId);
   const changedLookupSourceIds =
     sourceEntity?.fields
@@ -4147,39 +4142,17 @@ async function saveRecord(
           (mergedValues[fieldId] ?? "") !== (previousValues[fieldId] ?? ""),
       ) ?? [];
 
-  const savedRecordIds = [recordId];
-  try {
-    if (changedLookupSourceIds.length === 0) return;
+  if (changedLookupSourceIds.length === 0) return;
 
-    const softFillPatches = await collectLookupSoftFillPatchesFromRelated(
-      config.entities,
-      entityId,
-      recordId,
-      changedLookupSourceIds,
-    );
+  const softFillPatches = await collectLookupSoftFillPatchesFromRelated(
+    config.entities,
+    entityId,
+    recordId,
+    changedLookupSourceIds,
+  );
 
-    // Persist each dependent before reflecting it. A failure here leaves the
-    // already-saved rows in place (both DB and store) — honest partial state,
-    // surfaced to the caller.
-    for (const patch of softFillPatches) {
-      const target = config.entities.find((item) => item.id === patch.entityId);
-      const before =
-        (await getEntityRecordById(target, patch.recordId))?.values ?? {};
-      const delta: Record<string, string> = {};
-      for (const [key, value] of Object.entries(patch.values)) {
-        if ((before[key] ?? "") === (value ?? "")) continue;
-        delta[key] = value ?? "";
-      }
-      if (Object.keys(delta).length === 0) continue;
-      if (isSupabaseConfigured) {
-        markLocalRecordWrite(patch.recordId);
-        await updateEntityRecordValues(patch.recordId, delta);
-      }
-      setEntityRecordValuesLocal(patch.entityId, patch.recordId, patch.values);
-      savedRecordIds.push(patch.recordId);
-    }
-  } finally {
-    await refreshRecordQueries(entityId, savedRecordIds);
+  for (const patch of softFillPatches) {
+    setEntityRecordValuesLocal(patch.entityId, patch.recordId, patch.values);
   }
 }
 
