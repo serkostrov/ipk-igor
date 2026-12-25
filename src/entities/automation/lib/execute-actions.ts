@@ -699,8 +699,6 @@ async function tryCreateDeptCalculationsFanOut(
     triggerValues: ctx.values,
     createValues: preview,
     entities: ctx.entities,
-    // Always fan out «ГИП» under every selected stage.
-    includeGip: true,
   });
   if (!fanOut) return null;
 

@@ -64,6 +64,7 @@ import {
   withEntityRelationGroupsDefaults,
   type EntityRelationGroupNode,
 } from "./field";
+import { getEntityRecordsLoadStatus } from "./record-load-status";
 import {
   areFormulaActiveSourcesIncomplete,
   evaluateFormula,
@@ -330,6 +331,24 @@ export function collectRelationLabelRefs(
       const targetId = getEntityRelationTargetId(field);
       for (const record of records) {
         addRecordLabelRef(byEntity, targetId, record.values[field.id]);
+      }
+      continue;
+    }
+    if (field.type === "relationGroups" && field.relationGroups) {
+      const levels = field.relationGroups.levels;
+      for (const record of records) {
+        const nodes = parseEntityRelationGroups(record.values[field.id]);
+        for (let depth = 0; depth < levels.length; depth += 1) {
+          const targetId = resolveRelationGroupsBridgeEntityId(
+            field,
+            entities,
+            depth,
+          );
+          if (!targetId) continue;
+          for (const id of collectRelationGroupsIdsAtDepth(nodes, depth)) {
+            addRecordLabelRef(byEntity, targetId, id);
+          }
+        }
       }
       continue;
     }
@@ -3928,12 +3947,13 @@ export function sanitizeEntityRelationGroupsFieldValue(
     }
     const host = levelEntityAt(depth);
     if (!host) return false;
-    return !isEntityRelationRecordGhost(
-      host,
-      itemId,
-      entities,
-      getEntityValueContext(entities),
-    );
+    const ctx = getEntityValueContext(entities);
+    if (ctx.getRecord(host.id, itemId)) {
+      return !isEntityRelationRecordGhost(host, itemId, entities, ctx);
+    }
+    // Catalog rows that are not in the store yet are unknown, not deleted.
+    // Dropping them here writes a truncated «Стадия/отделы» tree.
+    return getEntityRecordsLoadStatus(host.id) !== "loaded";
   }
 
   return pruneEntityRelationGroupsValue(value, isValidId);

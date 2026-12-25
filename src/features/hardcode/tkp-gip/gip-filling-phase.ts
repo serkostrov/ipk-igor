@@ -1,5 +1,6 @@
 /**
- * Ensure «ГИП» (+ selected departments) under every stage of «Разбор ТКП».
+ * Sync selected departments under «Разбор ТКП». «ГИП» is created only when
+ * it was chosen, or later on «На заполнении ГИПа».
  */
 
 import {
@@ -30,9 +31,9 @@ function findDeptCalculationsEntity(
 }
 
 /**
- * Create missing stage×department + stage×ГИП calculation rows for this
- * «Разбор ТКП» parent. Selected departments sync live with host «Стадия/отделы»
- * (add on select, prune on uncheck). `gipOnly` is for view heal only.
+ * Create missing stage×department calculation rows for this «Разбор ТКП»
+ * parent, including «ГИП» only when it was selected or the host is on
+ * «На заполнении ГИПа». `gipOnly` is for view heal only.
  */
 export async function maybeEnsureDeptCalculationGipForParent(options: {
   parentEntity: Entity;
@@ -51,6 +52,7 @@ export async function maybeEnsureDeptCalculationGipForParent(options: {
     parentRecord,
     entities = getEntityConfig().entities,
     gipOnly = false,
+    triggerOptionId = null,
   } = options;
   if (!isTkpAnalysisEntity(parentEntity)) return false;
 
@@ -70,11 +72,12 @@ export async function maybeEnsureDeptCalculationGipForParent(options: {
     parentEntity,
     parentRecord: { ...liveParent, values: parentRecord.values },
     gipOnly,
+    triggerOptionId,
   });
   return true;
 }
 
-/** After a list-stage change on «Разбор ТКП» — ensure ГИП + selected departments. */
+/** After a list-stage change on «Разбор ТКП» — sync selected department rows. */
 export async function maybeEnsureDeptCalculationGipAfterStageChange(options: {
   entity: Entity;
   record: EntityRecord;
@@ -99,7 +102,7 @@ export async function maybeEnsureDeptCalculationGipAfterStageChange(options: {
 }
 
 /**
- * When opening a TKP task — heal stage roots, then sync ГИП + selected
+ * When opening a TKP task — heal stage roots, then sync selected
  * department rows with the host «Стадия/отделы» draft.
  */
 export async function maybeEnsureDeptCalculationGipForTask(options: {
@@ -241,7 +244,7 @@ registerBeforeAutomationStageSpawnHook(async (args) => {
   }
 }, "tkp-gip-dept-calc-stage-spawn");
 
-/** Wire task-complete → sync ГИП + selected departments with host tree. */
+/** Wire task-complete → sync selected departments with the host tree. */
 registerAfterAutomationTaskCompleteHook(
   async ({ entityId, recordId, values, triggerOptionId }) => {
     const entities = getEntityConfig().entities;

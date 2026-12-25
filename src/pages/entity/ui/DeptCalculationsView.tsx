@@ -412,8 +412,8 @@ export function DeptCalculationsView({
     };
   }, [entity, entities, leadParentEntityId, leadParentRecordId, recordIdsKey]);
 
-  // Ensure «ГИП» under every parent stage. Retries only when the missing-set
-  // changes — never on every records mutate (that hung the UI).
+  // Restore missing «ГИП» rows only when they were selected or the host is
+  // on «На заполнении ГИПа». Retries only when the missing-set changes.
   // Selected departments sync from the host tree via task/host ensure (!gipOnly).
   useEffect(() => {
     if (!leadParentEntityId || !leadParentRecordId) return;

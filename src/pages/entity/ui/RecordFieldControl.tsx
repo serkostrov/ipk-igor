@@ -59,7 +59,6 @@ import {
   resolveEntityListFieldOptions,
   resolveEntityLookupTarget,
   resolveEntityScheduleFields,
-  resolveTkpGipDepartmentRecordId,
   type Entity,
   type EntityField,
   type EntityListOption,
@@ -252,8 +251,8 @@ function RequiredMark({ required }: { required?: boolean }) {
 }
 
 /**
- * «Стадия/отделы»: «ГИП» можно выбрать явно. Если выбран только он,
- * работа идёт без других отделов — строка расчёта «ГИП» не дублируется.
+ * «Стадия/отделы»: ГИП выбирает себя, другой отдел или несколько отделов.
+ * Строки расчёта создаются только по этому выбору.
  */
 function TkpRelationGroupsControl({
   id,
@@ -304,15 +303,6 @@ function TkpRelationGroupsControl({
     hostEntity: entity,
     leadParent,
   });
-  const gipDepartmentId = useAsyncValue(
-    () => resolveTkpGipDepartmentRecordId(entity, entities),
-    [entity, entities],
-  );
-  const hiddenNestedRecordIds = useMemo(() => {
-    const gipId =
-      gipDepartmentId.status === "ready" ? gipDepartmentId.value : null;
-    return gipId ? new Set([gipId]) : undefined;
-  }, [gipDepartmentId]);
   const levelEntityIds = useMemo(() => {
     const config = field.relationGroups;
     if (!config) return [] as string[];
@@ -353,7 +343,6 @@ function TkpRelationGroupsControl({
       value={value}
       onChange={onChange}
       mode={mode}
-      hiddenNestedRecordIds={hiddenNestedRecordIds}
       catalogFilterSource={{ entity, record: hostRecord }}
       resolveRecordExtras={resolveRecordExtras}
       allowedRecordIds={

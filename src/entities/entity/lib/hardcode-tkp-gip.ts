@@ -1228,22 +1228,15 @@ export async function resolveDeptCalculationsCreateFanOut(options: {
   createValues?: Record<string, string | undefined>;
   entities?: readonly Entity[];
   /**
-   * When true — also create «ГИП» under every selected stage.
-   * Default true: every stage×department fan-out includes «ГИП».
+   * Kept for callers. Fan-out follows the explicit «Стадия/отделы» selection,
+   * including «ГИП» only when it was chosen.
    */
   includeGip?: boolean;
 }): Promise<{
   groupsField: EntityField;
   pairs: TkpStageDepartmentPair[];
 } | null> {
-  const {
-    triggerEntity,
-    targetEntity,
-    triggerValues,
-    createValues,
-    entities = [],
-    includeGip = true,
-  } = options;
+  const { triggerEntity, targetEntity, triggerValues, createValues } = options;
   if (!isTkpAnalysisEntity(triggerEntity)) return null;
   if (!isDeptCalculationsEntity(targetEntity)) return null;
 
@@ -1266,43 +1259,17 @@ export async function resolveDeptCalculationsCreateFanOut(options: {
 
   // Union mapped + trigger trees so a partial ask/mapping never drops stages.
   const pairByKey = new Map<string, TkpStageDepartmentPair>();
-  const stageIds = new Set<string>();
   for (const source of sources) {
     if (!source) continue;
-    for (const stageId of collectTkpStageRootIds(source)) {
-      stageIds.add(stageId);
-    }
     for (const pair of collectTkpStageDepartmentPairs(source)) {
       const key = `${pair.stageId}\0${pair.departmentId}`;
       if (!pairByKey.has(key)) pairByKey.set(key, pair);
     }
   }
 
-  let pairs: TkpStageDepartmentPair[] = [...pairByKey.values()];
-  const catalog =
-    entities.length > 0 ? entities : [triggerEntity, targetEntity];
-  const gipId = await findGipDepartmentRecordIdFromHost(targetEntity, catalog);
-
-  if (includeGip) {
-    // Empty stage roots (no nested depts yet) still need a «ГИП» row.
-    for (const stageId of stageIds) {
-      if (pairs.some((pair) => pair.stageId === stageId)) continue;
-      pairs.push({ stageId, departmentId: "" });
-    }
-    if (gipId) {
-      pairs = withGipDepartmentPairs(pairs, gipId);
-    } else {
-      pairs = pairs.filter((pair) => Boolean(pair.departmentId.trim()));
-    }
-  } else {
-    // Department-filling: only explicitly selected departments — never ГИП.
-    pairs = pairs.filter((pair) => {
-      const departmentId = pair.departmentId.trim();
-      if (!departmentId) return false;
-      if (gipId && departmentId === gipId) return false;
-      return true;
-    });
-  }
+  const pairs = [...pairByKey.values()].filter((pair) =>
+    Boolean(pair.departmentId.trim()),
+  );
   if (pairs.length === 0) return null;
   return { groupsField, pairs };
 }
@@ -1349,42 +1316,21 @@ async function findGipDepartmentRecordIdFromHost(
 }
 
 /**
- * Hardcode: every stage root always includes nested department «ГИП».
- * Applies to «Разбор ТКП» / «Расчёты отделов» relationGroups values.
+ * «ГИП» is an explicit choice in «Стадия/отделы». Do not append it to stages
+ * that did not select it.
  */
 export async function ensureTkpGipDepartmentInGroupsValue(options: {
   value: string;
   hostEntity: Entity;
   entities: readonly Entity[];
 }): Promise<string> {
-  const { value, hostEntity, entities } = options;
-  if (
-    !isTkpAnalysisEntity(hostEntity) &&
-    !isDeptCalculationsEntity(hostEntity)
-  ) {
-    return value;
-  }
-  const gipId = await findGipDepartmentRecordIdFromHost(hostEntity, entities);
-  if (!gipId) return value;
-  const roots = parseEntityRelationGroups(value);
-  if (roots.length === 0) return value;
-  let changed = false;
-  const next = roots.map((root) => {
-    if (root.children.some((child) => child.id.trim() === gipId)) {
-      return root;
-    }
-    changed = true;
-    return {
-      ...root,
-      children: [...root.children, { id: gipId, children: [] }],
-    };
-  });
-  return changed ? serializeEntityRelationGroups(next) : value;
+  void options.hostEntity;
+  void options.entities;
+  return options.value;
 }
 
 /**
- * UI-only: hide «ГИП» chips from the nested picker while the stored value
- * still keeps them (see `ensureTkpGipDepartmentInGroupsValue`).
+ * Remove nested «ГИП» from a «Стадия/отделы» tree.
  */
 export async function stripTkpGipDepartmentFromGroupsValue(options: {
   value: string;

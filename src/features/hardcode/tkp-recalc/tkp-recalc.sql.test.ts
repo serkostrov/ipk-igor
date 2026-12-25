@@ -25,6 +25,7 @@ const MIGRATIONS = [
   "20261224150000_tkp_recalc_tz_gaps.sql",
   "20261224151000_tkp_recalc_tz_followup.sql",
   "20261224152000_tkp_recalc_history_totals.sql",
+  "20261225183000_tkp_recalc_commit_only_open_version.sql",
 ] as const;
 
 const db = await newPgLite();
@@ -462,6 +463,37 @@ const autoTrigger = await scalar<string>(
 assert(
   autoTrigger === "",
   "recalc templates do not auto-start on stage change",
+);
+
+await db.exec(`
+  insert into public.entity_records (id, entity_id, field_values) values
+  (
+    'tkp-plain',
+    'entity-tkp',
+    '{"tkp-name":"Обычный разбор","tkp-status":"tkp-select","tkp-lead":"lead-empty","tkp-groups":${JSON.stringify(groupsAB)}}'
+  );
+  insert into public.automation_tasks (
+    id, process_id, scenario_id, template_id, entity_id, record_id, status, name
+  ) values (
+    'task-plain-select',
+    'proc-tkp',
+    'sc-tkp',
+    'tmpl-select',
+    'entity-tkp',
+    'tkp-plain',
+    'pending',
+    'Выбрать руководителей отделов для расчета трудозатрат по лиду'
+  );
+  update public.automation_tasks
+  set status = 'completed'
+  where id = 'task-plain-select';
+`);
+const plainStatus = await scalar<string>(
+  `select status from public.automation_tasks where id = 'task-plain-select'`,
+);
+assert(
+  plainStatus === "completed",
+  "ordinary department selection completes without an open recalc",
 );
 
 console.log("tkp-recalc.sql.test.ts: ok");

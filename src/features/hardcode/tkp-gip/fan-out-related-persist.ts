@@ -17,7 +17,6 @@ import {
   deptCalculationSoleStagePair,
   deptCalculationValuesMatchStagePair,
   encodeTkpStageDepartmentPair,
-  ensureTkpGipDepartmentInGroupsValue,
   findDeptCalculationParentLinkFields,
   findDeptCalculationUserFields,
   findDeptCalculationsGroupsField,
@@ -29,13 +28,14 @@ import {
   isDeptCalculationsEntity,
   isGipDepartmentRecord,
   isTkpAnalysisEntity,
+  isTkpGipFillingOptionId,
+  isTkpHostOnGipFillingStage,
   parseEntityRelationIds,
   removeEntityRecord,
   resolveDepartmentEntity,
   serializeEntityRelationIds,
   SYSTEM_USERS_ENTITY_ID,
   updateEntityRecord,
-  withGipDepartmentPairs,
   type Entity,
   type EntityField,
   type EntityRecord,
@@ -724,21 +724,39 @@ export async function missingDeptCalculationGipStageIds(options: {
         Boolean(field.relationGroups?.levels.length),
     ) ??
     null;
+  const parentValue = parentGroups
+    ? parentRecord.values[parentGroups.id]
+    : undefined;
   if (parentGroups) {
-    for (const stageId of collectTkpStageRootIds(
-      parentRecord.values[parentGroups.id],
-    )) {
+    for (const stageId of collectTkpStageRootIds(parentValue)) {
       stages.add(stageId);
     }
   }
 
-  return [...stages].filter((stageId) => !gipStages.has(stageId)).sort();
+  const gipFilling = isTkpHostOnGipFillingStage(
+    parentEntity,
+    parentRecord.values,
+    entities,
+  );
+  const selectedGipStages = new Set<string>();
+  for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
+    if (pair.departmentId.trim() === gipId) {
+      selectedGipStages.add(pair.stageId.trim());
+    }
+  }
+
+  return [...stages]
+    .filter((stageId) => {
+      if (gipStages.has(stageId)) return false;
+      return gipFilling || selectedGipStages.has(stageId);
+    })
+    .sort();
 }
 
 /**
  * Heal missing fan-out rows for this «Разбор ТКП» parent:
- * 1) stage×department pairs already selected on the parent tree (unless gipOnly)
- * 2) stage×ГИП for every selected stage
+ * 1) stage×department pairs already selected on the parent tree, including «ГИП»
+ * 2) on «На заполнении ГИПа» — stage×ГИП for every selected stage
  *
  * Existence is checked among siblings of this parent only — another ТКП
  * already having ПД×ГИП must not block creating it here.
@@ -753,6 +771,8 @@ export async function ensureDeptCalculationGipRows(options: {
   parentRecord?: EntityRecord | null;
   /** View heal: only create missing «ГИП» rows, not other departments. */
   gipOnly?: boolean;
+  /** Task stage before the host record moves to «На заполнении ГИПа». */
+  triggerOptionId?: string | null;
 }): Promise<void> {
   const { entity, records, parentEntity, parentRecord } = options;
   if (!isDeptCalculationsEntity(entity)) return;
@@ -781,6 +801,7 @@ async function runEnsureDeptCalculationGipRows(options: {
   parentEntity?: Entity | null;
   parentRecord?: EntityRecord | null;
   gipOnly?: boolean;
+  triggerOptionId?: string | null;
 }): Promise<void> {
   const {
     entity,
@@ -789,6 +810,7 @@ async function runEnsureDeptCalculationGipRows(options: {
     parentEntity,
     parentRecord,
     gipOnly = false,
+    triggerOptionId = null,
   } = options;
 
   const groupsField = findDeptCalculationsGroupsField(entity);
@@ -860,19 +882,27 @@ async function runEnsureDeptCalculationGipRows(options: {
       for (const stageId of collectTkpStageRootIds(parentValue)) {
         stages.add(stageId);
       }
-      if (!gipOnly) {
-        for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
-          const stageId = pair.stageId.trim();
-          const departmentId = pair.departmentId.trim();
-          if (!stageId || !departmentId || departmentId === gipId) continue;
-          stages.add(stageId);
-          pushMissing(stageId, departmentId);
-        }
+      for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
+        const stageId = pair.stageId.trim();
+        const departmentId = pair.departmentId.trim();
+        if (!stageId || !departmentId) continue;
+        // View heal restores only missing «ГИП» rows that were selected.
+        if (gipOnly && departmentId !== gipId) continue;
+        stages.add(stageId);
+        pushMissing(stageId, departmentId);
       }
     }
   }
 
-  if (gipId) {
+  const gipFilling =
+    Boolean(parentEntity && parentRecord) &&
+    (isTkpHostOnGipFillingStage(
+      parentEntity!,
+      parentRecord!.values,
+      entities,
+    ) ||
+      isTkpGipFillingOptionId(parentEntity!, triggerOptionId ?? "", entities));
+  if (gipId && gipFilling) {
     for (const stageId of stages) {
       pushMissing(stageId, gipId);
     }
@@ -1053,7 +1083,7 @@ async function runEnsureDeptCalculationGipRows(options: {
         for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
           pushKeep(pair.stageId.trim(), pair.departmentId.trim());
         }
-        if (gipId) {
+        if (gipId && gipFilling) {
           for (const stageId of stageRoots) {
             pushKeep(stageId, gipId);
           }
@@ -1173,29 +1203,16 @@ export async function persistDeptCalculationRelatedUpdate(options: {
     return;
   }
 
-  const ensuredGroups = await ensureTkpGipDepartmentInGroupsValue({
-    value: await coerceTkpNestedIdsToDepartments({
-      groupsValue: patch[groupsField.id] ?? "",
-      hostEntity: entity,
-      entities,
-      parentEntity,
-      parentRecord,
-    }),
+  const ensuredGroups = await coerceTkpNestedIdsToDepartments({
+    groupsValue: patch[groupsField.id] ?? "",
     hostEntity: entity,
     entities,
+    parentEntity,
+    parentRecord,
   });
-  let pairs = collectTkpStageDepartmentPairs(ensuredGroups);
-  const leafEntityId =
-    groupsField.relationGroups?.levels[1]?.source.kind === "entity"
-      ? groupsField.relationGroups.levels[1].source.entityId
-      : null;
-  const departmentEntity = leafEntityId
-    ? (entities.find((item) => item.id === leafEntityId) ?? null)
-    : null;
-  const gipId = departmentEntity
-    ? await findGipDepartmentRecordId(departmentEntity, entities)
-    : null;
-  if (gipId) pairs = withGipDepartmentPairs(pairs, gipId);
+  const pairs = collectTkpStageDepartmentPairs(ensuredGroups).filter((pair) =>
+    Boolean(pair.departmentId.trim()),
+  );
 
   const liveEntity =
     getEntityConfig().entities.find((item) => item.id === entity.id) ?? entity;

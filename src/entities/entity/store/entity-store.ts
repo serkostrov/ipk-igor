@@ -32,6 +32,11 @@ import {
   updateEntityRecordValues,
 } from "../api/entity-records-api";
 import { claimRecordIdsToFetch } from "../model/record-prime-store";
+import {
+  getEntityRecordsLoadStatus,
+  markEntityRecordsLoaded,
+  setEntityRecordsLoadStatus,
+} from "../model/record-load-status";
 import { buildClonedEntityPlan } from "../lib/clone-entity";
 import { applyTkpAnalysisCreateDefaults } from "../lib/hardcode-tkp-gip";
 import {
@@ -197,23 +202,12 @@ const pendingRecordInserts = new Map<string, Promise<void>>();
 /** In-flight deletes so fan-out orphan cleanup can await remote removal. */
 const pendingRecordDeletes = new Map<string, Promise<void>>();
 
-/**
- * Page-scoped record loading (path B). `unloaded` = this entity's records are
- * not in the store yet; a page referencing it calls `ensureEntityRecords`.
- * After eager init every entity is `loaded`, so behaviour is unchanged until
- * init is switched to lazy.
- */
-type RecordLoadStatus = "unloaded" | "loading" | "loaded";
-const recordLoadStatus = new Map<string, RecordLoadStatus>();
 const recordLoadInFlight = new Map<string, Promise<void>>();
 
-export function getEntityRecordsLoadStatus(entityId: string): RecordLoadStatus {
-  return recordLoadStatus.get(entityId) ?? "unloaded";
-}
-
-function markEntityRecordsLoaded(entityId: string) {
-  recordLoadStatus.set(entityId, "loaded");
-}
+export {
+  getEntityRecordsLoadStatus,
+  type RecordLoadStatus,
+} from "../model/record-load-status";
 
 /** Merge a fetched full record set into the store, keeping local recent writes. */
 function mergeLoadedEntityRecords(entityId: string, fetched: EntityRecord[]) {
@@ -235,19 +229,21 @@ function mergeLoadedEntityRecords(entityId: string, fetched: EntityRecord[]) {
  */
 export function ensureEntityRecords(entityId: string): Promise<void> {
   if (!isSupabaseConfigured) return Promise.resolve();
-  if (recordLoadStatus.get(entityId) === "loaded") return Promise.resolve();
+  if (getEntityRecordsLoadStatus(entityId) === "loaded") {
+    return Promise.resolve();
+  }
   const inFlight = recordLoadInFlight.get(entityId);
   if (inFlight) return inFlight;
 
-  recordLoadStatus.set(entityId, "loading");
+  setEntityRecordsLoadStatus(entityId, "loading");
   const promise = (async () => {
     try {
       const records = await fetchEntityRecordsForEntity(entityId);
       mergeLoadedEntityRecords(entityId, records);
-      recordLoadStatus.set(entityId, "loaded");
+      markEntityRecordsLoaded(entityId);
       notify();
     } catch (error: unknown) {
-      recordLoadStatus.set(entityId, "unloaded");
+      setEntityRecordsLoadStatus(entityId, "unloaded");
       console.error("[entity] ensureEntityRecords failed", entityId, error);
       throw error;
     } finally {

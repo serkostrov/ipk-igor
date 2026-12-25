@@ -1,17 +1,17 @@
 /**
- * Ensure «Стадия/отделы» on «Разбор ТКП» has stage roots copied from the
- * launch protocol (needed for nested ask mode on step 6).
+ * Ensure «Стадия/отделы» on «Разбор ТКП» keeps every stage from the launch
+ * protocol. Missing roots are added; existing department choices stay.
  */
 
 import { collectRecordsLinkedToParent } from "@/entities/automation";
 import {
-  coerceToEntityRelationGroupsValue,
   findTkpLeadRelationField,
   getEntityConfig,
   getEntityRecordById,
   getEntityRecordsByFieldText,
   getEntityRecordsLinkedByField,
   getEntityRelationTargetId,
+  getEntityValueContext,
   getRelationGroupsLevelEntityId,
   isEntityNameField,
   isEntityRelationRecordGhost,
@@ -20,10 +20,12 @@ import {
   parseEntityRelationGroups,
   parseEntityRelationIds,
   primeEntityRecordsByIds,
+  serializeEntityRelationGroups,
   updateEntityRecord,
   type Entity,
   type EntityField,
   type EntityRecord,
+  type EntityRelationGroupNode,
 } from "@/entities/entity";
 
 const PROTO_STAGE_FIELD_KEYS = [
@@ -137,10 +139,75 @@ function isCatalogRoot(
   entities: readonly Entity[],
 ): boolean {
   const live = liveEntity(catalog);
-  return (
-    live.records.some((record) => record.id === recordId) &&
-    !isEntityRelationRecordGhost(live, recordId, entities)
-  );
+  const ctx = getEntityValueContext(entities);
+  if (!ctx.getRecord(live.id, recordId)) return false;
+  return !isEntityRelationRecordGhost(live, recordId, entities, ctx);
+}
+
+function mergeChildNodes(
+  left: readonly EntityRelationGroupNode[],
+  right: readonly EntityRelationGroupNode[],
+): EntityRelationGroupNode[] {
+  const byId = new Map<string, EntityRelationGroupNode>();
+  for (const node of [...left, ...right]) {
+    const id = node.id.trim();
+    if (!id) continue;
+    const prev = byId.get(id);
+    byId.set(id, {
+      id,
+      children: prev
+        ? mergeChildNodes(prev.children, node.children)
+        : node.children,
+    });
+  }
+  return [...byId.values()];
+}
+
+/**
+ * Keep chosen departments, remap protocol option ids onto catalog stages,
+ * and append protocol stages that are missing from the tree.
+ */
+export function mergeProtocolStageRoots(
+  existing: readonly EntityRelationGroupNode[],
+  protocolRootIds: readonly string[],
+  catalogIdByStoredId: ReadonlyMap<string, string>,
+): EntityRelationGroupNode[] {
+  const merged = new Map<string, EntityRelationGroupNode>();
+  const order: string[] = [];
+
+  const remember = (id: string, children: EntityRelationGroupNode[]) => {
+    const prev = merged.get(id);
+    if (!prev) {
+      merged.set(id, { id, children });
+      order.push(id);
+      return;
+    }
+    merged.set(id, {
+      id,
+      children: mergeChildNodes(prev.children, children),
+    });
+  };
+
+  for (const node of existing) {
+    const storedId = node.id.trim();
+    if (!storedId) continue;
+    const catalogId = catalogIdByStoredId.get(storedId) ?? storedId;
+    remember(catalogId, node.children);
+  }
+  for (const rootId of protocolRootIds) {
+    const id = rootId.trim();
+    if (!id || merged.has(id)) continue;
+    remember(id, []);
+  }
+
+  const protocolOrder = protocolRootIds
+    .map((id) => id.trim())
+    .filter((id, index, all) => id && all.indexOf(id) === index);
+  const protocolSet = new Set(protocolOrder);
+  const extras = order.filter((id) => !protocolSet.has(id));
+  return [...protocolOrder, ...extras]
+    .map((id) => merged.get(id))
+    .filter((node): node is EntityRelationGroupNode => Boolean(node));
 }
 
 async function resolveCatalogRootIds(
@@ -157,25 +224,35 @@ async function resolveCatalogRootIds(
   const seen = new Set<string>();
 
   for (const id of stageIds) {
+    const optionName =
+      stagesField.type === "list"
+        ? (stagesField.listOptions
+            .find((option) => option.id === id)
+            ?.name.trim() ?? "")
+        : "";
     let nextId = "";
-    if (isCatalogRoot(catalog, id, entities)) {
+    // Protocol list ids can collide with a different catalog stage id
+    // (list option «ТР» equals the catalog id of «ОСК»). Match by name first.
+    if (optionName && nameField) {
+      const matches = await getEntityRecordsByFieldText(
+        liveEntity(catalog),
+        nameField.id,
+        optionName,
+      );
+      const named = matches.find((record) => {
+        if (!isCatalogRoot(catalog, record.id, entities)) return false;
+        const ctx = getEntityValueContext(entities);
+        const name = (
+          ctx.getRecord(catalog.id, record.id)?.values[nameField.id] ??
+          record.values[nameField.id] ??
+          ""
+        ).trim();
+        return normalizeName(name) === normalizeName(optionName);
+      });
+      if (named) nextId = named.id;
+    }
+    if (!nextId && isCatalogRoot(catalog, id, entities)) {
       nextId = id;
-    } else if (stagesField.type === "list" && nameField) {
-      const optionName =
-        stagesField.listOptions
-          .find((option) => option.id === id)
-          ?.name.trim() ?? "";
-      if (optionName) {
-        const matches = await getEntityRecordsByFieldText(
-          liveEntity(catalog),
-          nameField.id,
-          optionName,
-        );
-        const named = matches.find((record) =>
-          isCatalogRoot(catalog, record.id, entities),
-        );
-        if (named) nextId = named.id;
-      }
     }
     if (!nextId || seen.has(nextId)) continue;
     seen.add(nextId);
@@ -240,9 +317,45 @@ async function loadProtocolRecords(options: {
   return [...byId.values()];
 }
 
+async function resolveStoredRootCatalogIds(
+  catalog: Entity,
+  stagesField: EntityField,
+  storedIds: readonly string[],
+  entities: readonly Entity[],
+): Promise<Map<string, string>> {
+  await primeEntityRecordsByIds(storedIds);
+  const nameField = liveEntity(catalog).fields.find((field) =>
+    isEntityNameField(field),
+  );
+  const byStored = new Map<string, string>();
+  for (const storedId of storedIds) {
+    // Already a catalog stage: keep it. Do not reinterpret the id as a
+    // protocol list option — «ОСК» catalog id equals protocol option «ТР».
+    if (isCatalogRoot(catalog, storedId, entities)) {
+      byStored.set(storedId, storedId);
+      continue;
+    }
+    const optionName =
+      stagesField.listOptions
+        .find((option) => option.id === storedId)
+        ?.name.trim() ?? "";
+    if (!optionName || !nameField) continue;
+    const matches = await getEntityRecordsByFieldText(
+      liveEntity(catalog),
+      nameField.id,
+      optionName,
+    );
+    const named = matches.find((record) =>
+      isCatalogRoot(catalog, record.id, entities),
+    );
+    if (named) byStored.set(storedId, named.id);
+  }
+  return byStored;
+}
+
 /**
- * Copy protocol project stages into empty «Стадия/отделы» roots on the TKP
- * record. Returns the healed host values (or null when nothing changed).
+ * Copy missing protocol stages into «Стадия/отделы» and remap protocol
+ * option ids to catalog stage records. Existing department choices stay.
  */
 export async function maybeHealTkpStageDepartmentRoots(options: {
   hostEntity: Entity;
@@ -257,12 +370,7 @@ export async function maybeHealTkpStageDepartmentRoots(options: {
 
   const existing = parseEntityRelationGroups(hostRecord.values[groupsField.id]);
   const catalog = catalogEntityForGroups(groupsField, entities);
-  if (existing.length > 0 && catalog) {
-    await primeEntityRecordsByIds(existing.map((node) => node.id));
-    if (existing.every((node) => isCatalogRoot(catalog, node.id, entities))) {
-      return { values: hostRecord.values, healed: false };
-    }
-  } else if (existing.length > 0) {
+  if (existing.length > 0 && !catalog) {
     return { values: hostRecord.values, healed: false };
   }
 
@@ -304,16 +412,38 @@ export async function maybeHealTkpStageDepartmentRoots(options: {
       stageIds.push(id);
     }
   }
-  if (stageIds.length === 0) return null;
+  if (stageIds.length === 0) {
+    return existing.length > 0
+      ? { values: hostRecord.values, healed: false }
+      : null;
+  }
 
   const rootIds = catalog
     ? await resolveCatalogRootIds(catalog, stagesField, stageIds, entities)
     : stageIds;
   if (rootIds.length === 0) return null;
+  if (catalog && rootIds.length !== stageIds.length) {
+    return { values: hostRecord.values, healed: false };
+  }
 
-  const nextGroups = coerceToEntityRelationGroupsValue(JSON.stringify(rootIds));
-  if (!nextGroups || parseEntityRelationGroups(nextGroups).length === 0) {
-    return null;
+  const catalogIdByStoredId = catalog
+    ? await resolveStoredRootCatalogIds(
+        catalog,
+        stagesField,
+        existing.map((node) => node.id),
+        entities,
+      )
+    : new Map(existing.map((node) => [node.id, node.id]));
+
+  const nextNodes = mergeProtocolStageRoots(
+    existing,
+    rootIds,
+    catalogIdByStoredId,
+  );
+  const nextGroups = serializeEntityRelationGroups(nextNodes);
+  const currentGroups = serializeEntityRelationGroups(existing);
+  if (!nextGroups || nextGroups === currentGroups) {
+    return { values: hostRecord.values, healed: false };
   }
 
   await updateEntityRecord(hostEntity.id, hostRecord.id, {
