@@ -1156,6 +1156,7 @@ export { useErRecordsByIds } from "./hooks/use-er-records-by-ids";
 export { useErRecordsLinked } from "./hooks/use-er-records-linked";
 export { useErOptions } from "./hooks/use-er-options";
 export { useErDisplayValueContext } from "./hooks/use-er-display-value-context";
+export { ER_DISABLED_KEY, useErUid } from "./hooks/use-er-uid";
 export {
   erOptionsLoader,
   type ErOptionsLoader,
