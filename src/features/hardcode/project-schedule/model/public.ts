@@ -26,5 +26,8 @@ export {
   DEFAULT_SCHEDULE_TEMPLATE_SHEETS,
   type ScheduleTemplateSheet,
 } from "./template-catalog";
-export { generateScheduleLinks } from "./link-rules";
+export {
+  generateScheduleLinks,
+  keepAcyclicScheduleLinks,
+} from "./link-rules";
 export { calculateScheduleCpm } from "./cpm";

@@ -245,6 +245,72 @@ export function generateScheduleLinks(
   return links;
 }
 
+export type ScheduleLinkEdge = {
+  predecessorId: string;
+  successorId: string;
+};
+
+function linkReaches(
+  next: Map<string, string[]>,
+  from: string,
+  target: string,
+): boolean {
+  const stack = [from];
+  const seen = new Set<string>();
+  while (stack.length > 0) {
+    const id = stack.pop();
+    if (!id || seen.has(id)) continue;
+    if (id === target) return true;
+    seen.add(id);
+    for (const successor of next.get(id) ?? []) stack.push(successor);
+  }
+  return false;
+}
+
+/** True when adding the edge would close a cycle in the current graph. */
+export function scheduleLinkWouldCycle(
+  links: readonly ScheduleLinkEdge[],
+  predecessorId: string,
+  successorId: string,
+): boolean {
+  if (!predecessorId || !successorId || predecessorId === successorId) {
+    return true;
+  }
+  const next = new Map<string, string[]>();
+  for (const link of links) {
+    const list = next.get(link.predecessorId) ?? [];
+    list.push(link.successorId);
+    next.set(link.predecessorId, list);
+  }
+  return linkReaches(next, successorId, predecessorId);
+}
+
+/**
+ * Keep links in the given order and drop any edge that would create a cycle.
+ * Earlier links win, so the department sequence stays intact.
+ */
+export function keepAcyclicScheduleLinks<T extends ScheduleLinkEdge>(
+  links: readonly T[],
+): T[] {
+  const kept: T[] = [];
+  const next = new Map<string, string[]>();
+  for (const link of links) {
+    if (
+      !link.predecessorId ||
+      !link.successorId ||
+      link.predecessorId === link.successorId
+    ) {
+      continue;
+    }
+    if (linkReaches(next, link.successorId, link.predecessorId)) continue;
+    kept.push(link);
+    const list = next.get(link.predecessorId) ?? [];
+    list.push(link.successorId);
+    next.set(link.predecessorId, list);
+  }
+  return kept;
+}
+
 /** Acceptance §10.2 helpers. */
 export function findUnlinkedNonStartTasks(
   tasks: readonly LinkRuleTask[],

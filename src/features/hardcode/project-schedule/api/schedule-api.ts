@@ -14,7 +14,9 @@ function requireClient() {
   return supabase;
 }
 
-function mapWorkItem(row: ScheduleSlice["workItems"][number]): ProjectGanttWorkItem {
+function mapWorkItem(
+  row: ScheduleSlice["workItems"][number],
+): ProjectGanttWorkItem {
   return {
     id: row.id,
     stageId: row.stage_id,
@@ -188,12 +190,19 @@ export type ScheduleGenerateLink = {
   ruleCode?: string | null;
 };
 
+export type ScheduleGenerateStage = {
+  code: string;
+  name: string;
+  order: number;
+};
+
 export async function generateProjectSchedule(input: {
   projectEntityId: string;
   projectRecordId: string;
   rows: Array<ScheduleImportRow & { tempId: string }>;
   links: ScheduleGenerateLink[];
   startDate?: string | null;
+  stages?: ScheduleGenerateStage[];
 }): Promise<{ created: number; linksCreated: number; startDate: string }> {
   const client = requireClient();
   const payload = input.rows.map((row) => ({
@@ -215,6 +224,7 @@ export async function generateProjectSchedule(input: {
     p_rows: payload,
     p_links: input.links,
     p_start_date: input.startDate ?? null,
+    p_stages: input.stages ?? null,
   });
   if (error) throw error;
   return data as { created: number; linksCreated: number; startDate: string };

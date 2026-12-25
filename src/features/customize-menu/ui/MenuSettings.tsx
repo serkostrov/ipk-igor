@@ -675,17 +675,21 @@ function GroupBlock({
           >
             <Pencil />
           </Button>
-          {canRemove ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              aria-label="Удалить группу"
-              onClick={() => removeMenuGroup(entry.id)}
-            >
-              <Trash2 />
-            </Button>
-          ) : null}
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label="Удалить группу"
+            disabled={!canRemove}
+            title={
+              canRemove
+                ? undefined
+                : "Нельзя удалить: внутри есть защищённые пункты"
+            }
+            onClick={() => removeMenuGroup(entry.id)}
+          >
+            <Trash2 />
+          </Button>
         </RowActions>
       )}
     </div>
