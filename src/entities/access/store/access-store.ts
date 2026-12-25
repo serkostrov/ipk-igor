@@ -286,12 +286,20 @@ function publishRoles(next: RolesConfig) {
   notify();
 }
 
+/** Публикация ролей из пути записи (BF-06, план B-03 п. 6): права зрителя
+ *  изменились — данные всех экранов считаются заново, включая ключи вне
+ *  `["er"]`. Пути загрузки вызывают publishRoles напрямую и кэш не трогают. */
+function publishRolesAfterChange(next: RolesConfig) {
+  publishRoles(next);
+  void queryClient.invalidateQueries();
+}
+
 function rememberConfirmed(next: RolesConfig) {
   confirmed = structuredClone(toRolesDocument(next));
 }
 
 function restoreConfirmed() {
-  publishRoles(confirmed);
+  publishRolesAfterChange(confirmed);
 }
 
 /** Canonical JSON: object key order does not matter, role order does. */
@@ -374,7 +382,7 @@ function applyRoles(
   next: RolesConfig,
   persistRemote: boolean,
 ): Promise<RoleSaveResult> {
-  publishRoles(next);
+  publishRolesAfterChange(next);
   if (!persistRemote) return Promise.resolve({ ok: true });
   return schedulePersist();
 }
@@ -585,7 +593,7 @@ export async function applyRolesImportPlan(input: {
     });
     const stored = toRolesDocument(rpcResult.config);
     rememberConfirmed(stored);
-    publishRoles(stored);
+    publishRolesAfterChange(stored);
     setStatus("ready");
     return {
       appliedRoles: rpcResult.appliedRoles,
@@ -628,7 +636,7 @@ export async function applyRolesImportPlan(input: {
 
   const stored = toRolesDocument({ roles: nextRoles });
   rememberConfirmed(stored);
-  publishRoles(stored);
+  publishRolesAfterChange(stored);
   return {
     appliedRoles: incomingRoles.length,
     deletedRoles: deleted,
