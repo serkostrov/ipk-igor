@@ -92,6 +92,8 @@ export type EntityTablePage = {
   facets: Record<string, string[]>;
   isPending: boolean;
   isError: boolean;
+  /** Повторить запрос (кнопка «Повторить» на экране ошибки, BF-03). */
+  refetch: () => void;
   search: string;
   setSearch: (value: string) => void;
   filters: EntityFiltersState;
@@ -247,6 +249,9 @@ export function useEntityTablePage(args: {
     facets: data?.facets ?? {},
     isPending: pageQuery.isPending,
     isError: pageQuery.isError,
+    refetch: () => {
+      void pageQuery.refetch();
+    },
     search,
     setSearch,
     filters,

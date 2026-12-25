@@ -70,6 +70,11 @@ import { useRecordListChange } from "./use-record-list-change";
 import { useRecordTimers, type RecordTimers } from "./use-record-timers";
 import { TimerElapsed } from "./RecordTimer";
 import { HiddenRecordsBar } from "./HiddenRecordsBar";
+import {
+  ServerPageError,
+  ServerPageLimitPlate,
+  ServerPageSkeleton,
+} from "./ServerPageLimitPlate";
 
 function kanbanColumnId(
   ctx: EntityValueContext,
@@ -836,6 +841,15 @@ export function EntityKanbanView({
     );
   }
 
+  // Состояния серверной страницы (BF-03): у встраиваемых досок запрос
+  // выключен (записи приходят пропсом) — их состояния не касаются.
+  if (!boardRecords && page.isPending) {
+    return <ServerPageSkeleton />;
+  }
+  if (!boardRecords && page.isError) {
+    return <ServerPageError onRetry={() => void page.refetch()} />;
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {showHiddenBar ? (
@@ -844,6 +858,11 @@ export function EntityKanbanView({
           showHidden={showHidden}
           onToggle={setShowHidden}
         />
+      ) : null}
+      {!boardRecords &&
+      page.data &&
+      page.data.total.filtered > records.length ? (
+        <ServerPageLimitPlate shown={records.length} />
       ) : null}
       {showFilters ? (
         <div className="shrink-0">
