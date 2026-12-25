@@ -17,12 +17,11 @@ import {
   FORMULA_FUNCTIONS,
   getEntityFormulaOperands,
   getEntityPreviewValueContext,
-  useEntityValueContext,
-  useFirstEntityRecord,
   type Entity,
   type EntityFormulaResultType,
   type EntityNumberDecimals,
 } from "@/entities/entity";
+import { useEntitySampleContext } from "./use-entity-sample";
 import { SettingLabel } from "@/shared/ui/setting-controls";
 import { cn } from "@/shared/lib/cn";
 
@@ -123,13 +122,14 @@ export function FormulaSettings({
   unitSuffix,
   onTextChange,
 }: FormulaSettingsProps) {
-  const valueContext = useEntityValueContext();
+  // Образец с сервера: значения, контекст и явные состояния (BF-09).
+  const { sample, valueContext, isEmpty, isError, refetch } =
+    useEntitySampleContext(entity);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   /** Remount select after insert so the same field can be picked again. */
   const [fieldPickKey, setFieldPickKey] = useState(0);
   const operands = entity ? getEntityFormulaOperands(entity, fieldId) : [];
   const compiled = text.trim() ? compileFormulaText(text, operands) : null;
-  const sample = useFirstEntityRecord(entity) ?? null;
   const preview =
     compiled?.ok && entity && sample
       ? formatEntityFormulaPreview(
@@ -195,6 +195,22 @@ export function FormulaSettings({
       {compiled?.ok === false ? (
         <p className="text-[11px] leading-snug text-destructive">
           {compiled.error}
+        </p>
+      ) : compiled && isError ? (
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          Не удалось загрузить пример для предпросмотра.{" "}
+          <button
+            type="button"
+            className="font-medium text-foreground underline underline-offset-2"
+            onClick={refetch}
+          >
+            Повторить
+          </button>
+        </p>
+      ) : compiled && isEmpty ? (
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          Нет записей для примера — предпросмотр появится после создания первой
+          записи.
         </p>
       ) : preview != null ? (
         <p className="text-[11px] leading-snug text-muted-foreground">
