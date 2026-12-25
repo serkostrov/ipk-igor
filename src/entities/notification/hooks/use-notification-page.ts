@@ -9,8 +9,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useRecordChanges } from "@/entities/entity";
-import { erQueryHash } from "@/entities/entity";
+import {
+  erQueryHash,
+  getCurrentUserRecordId,
+  useEntityConfig,
+  useRecordChanges,
+} from "@/entities/entity";
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import { useSessionUser } from "@/entities/session";
 import type { Notification } from "../model/types";
@@ -50,6 +54,8 @@ export function useNotificationInboxPage(limit = 50): {
   hasMore: boolean;
   isPending: boolean;
   isError: boolean;
+  /** Повторить запрос (кнопка «Повторить» на экране ошибки, BF-05). */
+  refetch: () => void;
 } {
   const sessionUser = useSessionUser();
   const uid = sessionUser?.id ?? null;
@@ -97,6 +103,9 @@ export function useNotificationInboxPage(limit = 50): {
     hasMore: query.data?.hasMore ?? false,
     isPending: query.isPending,
     isError: query.isError,
+    refetch: () => {
+      void query.refetch();
+    },
   };
 }
 
@@ -117,14 +126,27 @@ export function useNotificationUnreadCount(): number {
   return query.data ?? 0;
 }
 
-/** Реалтайм + инвалидация ключей уведомлений (B-03 подписки + B-11). */
+/** Реалтайм + инвалидация ключей уведомлений (B-03 подписки + B-11).
+ *  Скоуп — только строки получателя (BF-05): чужие уведомления не должны
+ *  дёргать инвалидации. Каталог «Пользователи» остаётся в браузере
+ *  (контракт §11.1), id профиля читается синхронно; `useEntityConfig`
+ *  перерисовывается, когда каталог доезжает, — скоуп пересобирается. */
 export function useNotificationInvalidations(): void {
   const queryClient = useQueryClient();
   const sessionUser = useSessionUser();
   const uid = sessionUser?.id ?? null;
+  useEntityConfig();
 
   useRecordChanges(
-    useMemo(() => [{ kind: "table", table: "notifications" } as const], []),
+    useMemo(() => {
+      if (!uid) return [];
+      const profileId = getCurrentUserRecordId();
+      const filter =
+        profileId && profileId !== uid
+          ? `user_id=in.(${uid},${profileId})`
+          : `user_id=eq.${uid}`;
+      return [{ kind: "table", table: "notifications", filter } as const];
+    }, [uid]),
     () => {
       void queryClient.invalidateQueries({
         queryKey: NOTIFICATION_KEYS.all(uid),
