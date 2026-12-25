@@ -12,7 +12,6 @@ import {
   formatNotificationCopy,
   markAllNotificationsRead,
   markNotificationRead,
-  useNotificationInboxStatus,
   type Notification,
 } from "@/entities/notification";
 import { useNotificationInboxPage } from "@/entities/notification";
@@ -34,7 +33,6 @@ export function NotificationInbox({
 }) {
   const inboxPage = useNotificationInboxPage(200);
   const inbox = inboxPage.rows;
-  const status = useNotificationInboxStatus();
   const { entities } = useEntityConfig();
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [page, setPage] = useState(1);
@@ -129,8 +127,22 @@ export function NotificationInbox({
         </div>
       </div>
       <div className="min-h-0 flex-1 overflow-auto p-2">
-        {status === "loading" ? (
+        {inboxPage.isPending ? (
           <div className="h-24 animate-pulse rounded-lg bg-muted/40" />
+        ) : inboxPage.isError ? (
+          <div className="flex flex-col items-center gap-2 px-2 py-10 text-center">
+            <p className="text-sm text-muted-foreground">
+              Не удалось загрузить уведомления
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={inboxPage.refetch}
+            >
+              Повторить
+            </Button>
+          </div>
         ) : items.length === 0 ? (
           <p className="px-2 py-10 text-center text-sm text-muted-foreground">
             {filter === "unread"
