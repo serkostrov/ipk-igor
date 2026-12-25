@@ -267,12 +267,12 @@ async function main() {
 
     const durationCases = [
       {
-        expr: 'DURATION({{start}}; {{end}})',
+        expr: "DURATION({{start}}; {{end}})",
         values: { start: "2026-12-16T10:00", end: "2026-12-17T13:00" },
         expected: "1 день 3 часа",
       },
       {
-        expr: 'СРОК({{start}}; {{end}})',
+        expr: "СРОК({{start}}; {{end}})",
         values: { start: "2026-12-18T18:00", end: "2026-12-21T10:00" },
         expected: "2 дня 16 часов",
       },

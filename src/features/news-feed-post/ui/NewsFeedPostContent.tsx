@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ExternalLink, FileText } from "lucide-react";
+import { Download, ExternalLink, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
   EntityFileViewer,
@@ -13,6 +13,7 @@ import {
   formatFeedFileSize,
   getFeedFileUrl,
   isFeedImageAttachment,
+  isFeedVideoAttachment,
   resolveCityLabel,
   resolveLegalEntityLabel,
   type FeedAttachment,
@@ -23,6 +24,94 @@ import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { downloadBlobAsFile } from "@/shared/lib/download-file";
 import { RichTextContent } from "@/shared/ui/rich-text-content";
 import { NewsFeedPollBlock } from "./NewsFeedPollBlock";
+
+function FeedVideoAttachment({
+  attachment,
+  large,
+}: {
+  attachment: FeedAttachment;
+  large?: boolean;
+}) {
+  const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [downloading, setDownloading] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void getFeedFileUrl(attachment.storagePath)
+      .then((signed) => {
+        if (!cancelled) setUrl(signed);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [attachment.storagePath]);
+
+  function download() {
+    if (downloading) return;
+    setDownloading(true);
+    void downloadFeedFileBlob(attachment.storagePath)
+      .then((blob) => {
+        downloadBlobAsFile(blob, attachment.fileName || "video");
+      })
+      .catch((error: unknown) => {
+        toast.error(
+          error instanceof Error ? error.message : "Не удалось скачать видео",
+        );
+      })
+      .finally(() => setDownloading(false));
+  }
+
+  return (
+    <div className="pointer-events-auto overflow-hidden rounded-xl border border-border/80 bg-muted/15">
+      {failed ? (
+        <div className="space-y-2 px-3 py-6 text-center">
+          <p className="text-sm text-muted-foreground">
+            Браузер не может воспроизвести это видео. Скачайте файл, чтобы
+            открыть его.
+          </p>
+        </div>
+      ) : url ? (
+        <video
+          src={url}
+          controls
+          playsInline
+          preload="metadata"
+          className={
+            large ? "max-h-[36rem] w-full bg-black" : "max-h-80 w-full bg-black"
+          }
+          onError={() => setFailed(true)}
+        >
+          Ваш браузер не поддерживает воспроизведение видео.
+        </video>
+      ) : (
+        <div className="px-3 py-10 text-center text-sm text-muted-foreground">
+          Загрузка…
+        </div>
+      )}
+      <div className="flex items-center gap-2 border-t border-border/70 px-3 py-2">
+        <span className="min-w-0 flex-1 truncate text-sm">
+          {attachment.fileName}
+        </span>
+        <span className="shrink-0 text-xs text-muted-foreground">
+          {formatFeedFileSize(attachment.sizeBytes)}
+        </span>
+        <button
+          type="button"
+          disabled={downloading}
+          className="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-60"
+          aria-label={`Скачать ${attachment.fileName}`}
+          onClick={download}
+        >
+          <Download className="size-3.5" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 function FeedAttachmentThumb({
   attachment,
@@ -147,8 +236,13 @@ export function NewsFeedPostContent({
   const imageAttachments = post.attachments.filter((item) =>
     isFeedImageAttachment(item.mimeType, item.extension),
   );
+  const videoAttachments = post.attachments.filter((item) =>
+    isFeedVideoAttachment(item.mimeType, item.extension),
+  );
   const fileAttachments = post.attachments.filter(
-    (item) => !isFeedImageAttachment(item.mimeType, item.extension),
+    (item) =>
+      !isFeedImageAttachment(item.mimeType, item.extension) &&
+      !isFeedVideoAttachment(item.mimeType, item.extension),
   );
   const [viewerId, setViewerId] = useState<string | null>(null);
   const viewerFiles = useMemo<EntityFileViewerItem[]>(
@@ -231,6 +325,18 @@ export function NewsFeedPostContent({
               attachment={item}
               large={largeMedia}
               onOpenImage={setViewerId}
+            />
+          ))}
+        </div>
+      ) : null}
+
+      {videoAttachments.length > 0 ? (
+        <div className="space-y-2">
+          {videoAttachments.map((item) => (
+            <FeedVideoAttachment
+              key={item.id}
+              attachment={item}
+              large={largeMedia}
             />
           ))}
         </div>

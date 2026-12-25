@@ -92,7 +92,11 @@ async function main() {
           type: "list",
           listOptions: [
             { id: "opt-new", name: "Новая", final: false },
-            { id: "opt-review", name: "На проверке постановщика", final: false },
+            {
+              id: "opt-review",
+              name: "На проверке постановщика",
+              final: false,
+            },
             { id: "opt-done", name: "Принята", final: true },
           ],
         },

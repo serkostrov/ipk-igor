@@ -386,9 +386,7 @@ export function RecordFilesTabPanel({
       setFolderColor(DEFAULT_ENTITY_FOLDER_COLOR);
       setFolderDialogOpen(false);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Не удалось создать папку",
-      );
+      setError(err instanceof Error ? err.message : "Не удалось создать папку");
     }
   }
 
@@ -510,7 +508,9 @@ export function RecordFilesTabPanel({
         }
       }
 
-      const nextEntries = allEntries.filter((entry) => !removeIds.has(entry.id));
+      const nextEntries = allEntries.filter(
+        (entry) => !removeIds.has(entry.id),
+      );
       await persist(nextEntries);
 
       const removed = allEntries.filter((entry) => removeIds.has(entry.id));
@@ -565,9 +565,7 @@ export function RecordFilesTabPanel({
       setRenameState(null);
       setError(null);
     } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Не удалось переименовать",
-      );
+      setError(err instanceof Error ? err.message : "Не удалось переименовать");
     }
   }
 
@@ -1011,7 +1009,8 @@ export function RecordFilesTabPanel({
                   </p>
                   {readOnly ? null : (
                     <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                      Или загрузите через кнопки — файлы появятся в текущей папке
+                      Или загрузите через кнопки — файлы появятся в текущей
+                      папке
                     </p>
                   )}
                 </div>

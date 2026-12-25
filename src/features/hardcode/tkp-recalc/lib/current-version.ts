@@ -20,7 +20,9 @@ export async function filterTkpRecalcCurrentRecords(
   if (host && hostRecord && isRecordFrozen(host, hostRecord)) {
     return records.filter((record) => isRecordFrozen(linkedEntity, record));
   }
-  const open = records.filter((record) => !isRecordFrozen(linkedEntity, record));
+  const open = records.filter(
+    (record) => !isRecordFrozen(linkedEntity, record),
+  );
   return open.length > 0 ? open : records;
 }
 

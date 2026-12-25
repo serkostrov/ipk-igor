@@ -2,6 +2,7 @@ import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import {
   assertFeedFileAllowed,
   getFeedFileExtension,
+  resolveFeedUploadContentType,
 } from "../lib/file-policy";
 import {
   normalizeFeedAttachment,
@@ -143,11 +144,12 @@ export async function uploadFeedAttachment(
   assertFeedFileAllowed(file);
   const client = requireClient();
   const extension = getFeedFileExtension(file.name);
+  const contentType = resolveFeedUploadContentType(file);
   const objectName = `${postId}/${crypto.randomUUID()}${extension ? `.${extension}` : ""}`;
   const { error: uploadError } = await client.storage
     .from("feed-files")
     .upload(objectName, file, {
-      contentType: file.type || "application/octet-stream",
+      contentType,
       upsert: false,
     });
   if (uploadError) throw uploadError;
@@ -157,7 +159,7 @@ export async function uploadFeedAttachment(
     p_file_name: file.name,
     p_extension: extension,
     p_size_bytes: file.size,
-    p_mime_type: file.type || "application/octet-stream",
+    p_mime_type: contentType,
     p_storage_path: objectName,
     p_sort_order: sortOrder,
   });

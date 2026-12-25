@@ -64,7 +64,9 @@ export const SCHEDULE_LINK_RULE_LABELS: Record<string, string> = {
   rule_9: "Документация → нормоконтроль",
 };
 
-export function scheduleLinkRuleLabel(ruleCode: string | null | undefined): string {
+export function scheduleLinkRuleLabel(
+  ruleCode: string | null | undefined,
+): string {
   if (!ruleCode) return "автосвязь";
   return SCHEDULE_LINK_RULE_LABELS[ruleCode] ?? ruleCode;
 }
@@ -148,10 +150,12 @@ export type ScheduleKitRef = {
   name: string;
 };
 
-export const SCHEDULE_KIT_REFS: ScheduleKitRef[] = SCHEDULE_KITS.map((code) => ({
-  code,
-  name: code,
-}));
+export const SCHEDULE_KIT_REFS: ScheduleKitRef[] = SCHEDULE_KITS.map(
+  (code) => ({
+    code,
+    name: code,
+  }),
+);
 
 export type ScheduleStageTemplateStep = {
   code: string;
@@ -358,7 +362,10 @@ export function resolveAssignmentTargetDepartment(
       })),
     )
     .filter((item) => item.alias.length > 0)
-    .sort((a, b) => b.alias.length - a.alias.length || a.alias.localeCompare(b.alias, "ru"));
+    .sort(
+      (a, b) =>
+        b.alias.length - a.alias.length || a.alias.localeCompare(b.alias, "ru"),
+    );
 
   for (const item of ranked) {
     const escaped = item.alias.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -377,9 +384,9 @@ export function matchKitCode(
 ): string | null {
   const text = name.trim();
   if (!text) return null;
-  const ranked = [...new Set(kits.map((kit) => kit.trim()).filter(Boolean))].sort(
-    (a, b) => b.length - a.length || a.localeCompare(b, "ru"),
-  );
+  const ranked = [
+    ...new Set(kits.map((kit) => kit.trim()).filter(Boolean)),
+  ].sort((a, b) => b.length - a.length || a.localeCompare(b, "ru"));
   for (const kit of ranked) {
     const escaped = kit.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const pattern = new RegExp(
@@ -419,8 +426,9 @@ export function resolveStageCode(input: {
     if (/экспертиз/.test(name)) return "control";
     return "survey";
   }
-  const configured = input.departments?.find((item) => item.code === dept)
-    ?.stageCode;
+  const configured = input.departments?.find(
+    (item) => item.code === dept,
+  )?.stageCode;
   if (configured) return configured;
   return DEFAULT_DEPARTMENT_STAGE_CODES[dept] ?? "adjacent";
 }

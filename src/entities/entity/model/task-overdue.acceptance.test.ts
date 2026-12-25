@@ -251,7 +251,9 @@ assert(
 );
 
 console.log("acceptance OK");
-console.log(`- ${overdueTask.values.title}: ${TASK_OVERDUE_LABEL}, first in list`);
+console.log(
+  `- ${overdueTask.values.title}: ${TASK_OVERDUE_LABEL}, first in list`,
+);
 console.log(
   `- ${overdueSubtask.values.title}: ${TASK_OVERDUE_LABEL}, first in sublist`,
 );

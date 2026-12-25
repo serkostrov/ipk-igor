@@ -51,9 +51,19 @@ const statusField = {
   type: "list",
   listOptions: [
     { id: "n", name: DEPT_CALC_STATUS_NEW, color: "", parentOptionId: null },
-    { id: "a", name: DEPT_CALC_STATUS_AWAITING, color: "", parentOptionId: null },
+    {
+      id: "a",
+      name: DEPT_CALC_STATUS_AWAITING,
+      color: "",
+      parentOptionId: null,
+    },
     { id: "r", name: DEPT_CALC_STATUS_REWORK, color: "", parentOptionId: null },
-    { id: "ok", name: DEPT_CALC_STATUS_APPROVED, color: "", parentOptionId: null },
+    {
+      id: "ok",
+      name: DEPT_CALC_STATUS_APPROVED,
+      color: "",
+      parentOptionId: null,
+    },
   ],
 } as EntityField;
 

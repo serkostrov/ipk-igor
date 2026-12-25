@@ -1113,7 +1113,7 @@ assert(
 assert(
   Boolean(
     overdueColumn.rows[0]?.queue_formula?.includes("Просроченные платежи") &&
-      overdueColumn.rows[0]?.queue_formula?.includes("<TODAY()"),
+    overdueColumn.rows[0]?.queue_formula?.includes("<TODAY()"),
   ),
   "distribution rows with a desired date before today enter the overdue column",
 );

@@ -103,7 +103,9 @@ export function resolveEntityForRecord(
     let insertAt = fields.length;
     for (let index = liveIndex - 1; index >= 0; index -= 1) {
       const previousId = liveEntity.fields[index]?.id;
-      const previousIndex = fields.findIndex((field) => field.id === previousId);
+      const previousIndex = fields.findIndex(
+        (field) => field.id === previousId,
+      );
       if (previousIndex >= 0) {
         insertAt = previousIndex + 1;
         break;

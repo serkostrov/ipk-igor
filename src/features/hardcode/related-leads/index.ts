@@ -1,8 +1,5 @@
 export { RelatedLeadsSettings } from "./ui/RelatedLeadsSettings";
-export {
-  RelatedLeadParentBanner,
-  RelatedLeadsTab,
-} from "./ui/RelatedLeadsTab";
+export { RelatedLeadParentBanner, RelatedLeadsTab } from "./ui/RelatedLeadsTab";
 export {
   isRelatedLeadsHardcodeTab,
   withRelatedLeadsHardcodeTab,

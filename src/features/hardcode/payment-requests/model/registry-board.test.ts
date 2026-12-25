@@ -30,7 +30,8 @@ assert(
   "a past date without the distribution status stays in the first due column",
 );
 assert(
-  paymentRegistryColumnId("2026-12-22", today, "На распределении") === "overdue",
+  paymentRegistryColumnId("2026-12-22", today, "На распределении") ===
+    "overdue",
   "a distribution row with a desired date before today is overdue",
 );
 assert(
@@ -83,7 +84,8 @@ assert(
   "a waiting-payment row stays in the waiting column even with a due date",
 );
 assert(
-  paymentRegistryColumnId("2026-12-10", today, "На распределении") === "overdue",
+  paymentRegistryColumnId("2026-12-10", today, "На распределении") ===
+    "overdue",
   "a distribution row before today leaves the current-month due column",
 );
 assert(

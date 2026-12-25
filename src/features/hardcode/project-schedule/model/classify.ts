@@ -86,11 +86,7 @@ export function classifyScheduleTaskName(
     };
   }
   if (
-    includesAny(text, [
-      "изыскан",
-      "обследование строительных",
-      "инженерно-",
-    ])
+    includesAny(text, ["изыскан", "обследование строительных", "инженерно-"])
   ) {
     return {
       taskType: "survey",
@@ -100,12 +96,7 @@ export function classifyScheduleTaskName(
       confidence: 0.95,
     };
   }
-  if (
-    includesAny(text, [
-      "запрос недостающих",
-      "командировка",
-    ])
-  ) {
+  if (includesAny(text, ["запрос недостающих", "командировка"])) {
     return {
       taskType: "organizational",
       documentType: "Прочее",

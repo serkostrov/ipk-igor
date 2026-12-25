@@ -96,10 +96,7 @@ function entity(
   };
 }
 
-function record(
-  id: string,
-  values: Record<string, string>,
-): EntityRecord {
+function record(id: string, values: Record<string, string>): EntityRecord {
   return {
     id,
     values,
@@ -171,10 +168,7 @@ const subtasks = entity("Подзадачи задачника", "Подзада
 
 assert(isTaskOverdueSubjectEntity(tracker), "tracker is overdue subject");
 assert(isTaskTrackerSubtasksEntity(subtasks), "subtasks entity detected");
-assert(
-  !isTaskTrackerSubtasksEntity(tracker),
-  "tracker is not subtasks entity",
-);
+assert(!isTaskTrackerSubtasksEntity(tracker), "tracker is not subtasks entity");
 
 assert(
   isTaskStatusExemptFromOverdue({
@@ -208,21 +202,11 @@ assert(
 
 const now = new Date("2026-12-22T12:00:00+03:00");
 assert(
-  isTaskDeadlinePassed(
-    "2026-12-22T10:00",
-    deadlineWithTime,
-    now,
-    today,
-  ),
+  isTaskDeadlinePassed("2026-12-22T10:00", deadlineWithTime, now, today),
   "datetime before now is overdue",
 );
 assert(
-  !isTaskDeadlinePassed(
-    "2026-12-22T18:00",
-    deadlineWithTime,
-    now,
-    today,
-  ),
+  !isTaskDeadlinePassed("2026-12-22T18:00", deadlineWithTime, now, today),
   "datetime after now is not overdue",
 );
 
@@ -270,10 +254,15 @@ assert(
 
 const sorted = sortTaskRecordsByOverdue(
   tracker,
-  [futureRec, undatedRec, overdueRec, record("t6", {
-    status: "opt-work",
-    deadline: "2026-12-10",
-  })],
+  [
+    futureRec,
+    undatedRec,
+    overdueRec,
+    record("t6", {
+      status: "opt-work",
+      deadline: "2026-12-10",
+    }),
+  ],
   { today },
 );
 assert(sorted[0]?.id === "t6", "earliest overdue first");

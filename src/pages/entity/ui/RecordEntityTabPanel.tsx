@@ -2343,9 +2343,7 @@ export function RecordEntityTabPanel({
     parentRecordValue.status === "ready" ? parentRecordValue.value : null;
   const hostFrozen = Boolean(
     (hostEntity && parentRecord && isRecordFrozen(hostEntity, parentRecord)) ||
-      (isSelfRef &&
-        parentRecord &&
-        isRecordFrozen(linkedEntity, parentRecord)),
+    (isSelfRef && parentRecord && isRecordFrozen(linkedEntity, parentRecord)),
   );
   const readOnly = readOnlyProp || hostFrozen;
   /**

@@ -12,7 +12,11 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-function field(id: string, name: string, type: EntityField["type"]): EntityField {
+function field(
+  id: string,
+  name: string,
+  type: EntityField["type"],
+): EntityField {
   return { id, name, type } as EntityField;
 }
 

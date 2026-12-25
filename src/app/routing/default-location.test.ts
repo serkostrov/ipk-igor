@@ -227,10 +227,7 @@ assertSame(
 const feedHidden = role(["notifications"], []);
 feedHidden.permissions.canAccessNewsFeed = true;
 assertSame(
-  isLocationAllowed(
-    { type: "feed-post", postId: "post-1" },
-    feedHidden,
-  ),
+  isLocationAllowed({ type: "feed-post", postId: "post-1" }, feedHidden),
   true,
   "feed post opens when the feed section is hidden but feed access remains",
 );
@@ -241,10 +238,7 @@ assertSame(
 );
 feedHidden.permissions.canAccessNewsFeed = false;
 assertSame(
-  isLocationAllowed(
-    { type: "feed-post", postId: "post-1" },
-    feedHidden,
-  ),
+  isLocationAllowed({ type: "feed-post", postId: "post-1" }, feedHidden),
   false,
   "feed post is denied without feed access",
 );

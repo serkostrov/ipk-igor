@@ -174,7 +174,9 @@ export function DependencyMatrix({
       {canEdit ? (
         <div className="flex flex-wrap items-end gap-2 rounded-lg border border-border bg-muted/20 p-3">
           <div className="flex flex-col gap-1">
-            <span className="text-xs text-muted-foreground">Предшественник</span>
+            <span className="text-xs text-muted-foreground">
+              Предшественник
+            </span>
             <Select
               value={predId || undefined}
               onValueChange={(value) => setPredId(value ?? "")}
@@ -235,7 +237,10 @@ export function DependencyMatrix({
               const preds = incoming.get(item.id) ?? [];
               const succs = outgoing.get(item.id) ?? [];
               return (
-                <tr key={item.id} className="border-b border-border/70 align-top">
+                <tr
+                  key={item.id}
+                  className="border-b border-border/70 align-top"
+                >
                   <td className="px-3 py-2">
                     <div className="font-medium text-foreground">
                       {item.name}
@@ -259,7 +264,9 @@ export function DependencyMatrix({
                             >
                               <Link2 className="h-3 w-3 shrink-0 text-muted-foreground" />
                               <span>
-                                {pred ? taskLabel(pred) : dep.predecessorWorkItemId}{" "}
+                                {pred
+                                  ? taskLabel(pred)
+                                  : dep.predecessorWorkItemId}{" "}
                                 (
                                 {
                                   WORK_ITEM_DEPENDENCY_TYPE_LABELS[

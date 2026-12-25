@@ -5,10 +5,7 @@
 
 import { extractIsoDate, todayIsoDate } from "@/shared/lib/business-days";
 import { parseLocalDatetime } from "@/shared/lib/datetime";
-import {
-  findEntityFieldByName,
-  isTaskMeetingTracker,
-} from "./task-meeting";
+import { findEntityFieldByName, isTaskMeetingTracker } from "./task-meeting";
 import {
   getEntityFieldDisplayName,
   isEntityDatetimeWithTime,

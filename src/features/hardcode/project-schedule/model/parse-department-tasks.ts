@@ -5,10 +5,7 @@ import {
   resolveStageCode,
 } from "./catalog";
 import { classifyScheduleTaskName } from "./classify";
-import {
-  blankScheduleSettings,
-  type ScheduleSettingsConfig,
-} from "./settings";
+import { blankScheduleSettings, type ScheduleSettingsConfig } from "./settings";
 import type { ScheduleTemplateSheet } from "./template-catalog";
 import type { ScheduleImportRow } from "./types";
 
@@ -47,9 +44,7 @@ export function parseDepartmentTaskBlocks(
   };
 
   for (const row of lines) {
-    const cells = row.map((cell) =>
-      cell == null ? "" : String(cell).trim(),
-    );
+    const cells = row.map((cell) => (cell == null ? "" : String(cell).trim()));
     const head = cells[0] ?? "";
     if (!head) continue;
 
@@ -183,7 +178,10 @@ export function parseDepartmentTasksCsv(
   const lines = text
     .split(/\r?\n/)
     .map((line) => line.split(/;|\t|,/).map((cell) => cell.trim()));
-  return blocksToImportRows(parseDepartmentTaskBlocks(lines, settings), settings);
+  return blocksToImportRows(
+    parseDepartmentTaskBlocks(lines, settings),
+    settings,
+  );
 }
 
 export function parseDepartmentTasksXlsx(

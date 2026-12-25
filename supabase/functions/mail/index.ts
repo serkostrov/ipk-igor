@@ -463,7 +463,11 @@ type ImapClient = {
   logout: () => Promise<void>;
   close: () => void;
   list: () => Promise<ImapBox[]>;
-  mailbox?: { uidValidity?: number | bigint | string; exists?: number; uidNext?: number };
+  mailbox?: {
+    uidValidity?: number | bigint | string;
+    exists?: number;
+    uidNext?: number;
+  };
   getMailboxLock: (path: string) => Promise<ImapLock>;
   search: (
     query: Record<string, unknown>,
@@ -959,16 +963,13 @@ async function materializeFetched(
     size > MAX_SYNC_SOURCE ||
     (item && sourceByteLength(item) > MAX_SYNC_SOURCE)
   ) {
-    return meta || item ? stubFetchedMail(account, box, item ?? meta ?? { uid }) : null;
+    return meta || item
+      ? stubFetchedMail(account, box, item ?? meta ?? { uid })
+      : null;
   }
   if (!item?.source) return null;
   try {
-    const normalized = await parseFetchedMail(
-      account,
-      box,
-      item,
-      simpleParser,
-    );
+    const normalized = await parseFetchedMail(account, box, item, simpleParser);
     return normalized ?? stubFetchedMail(account, box, item);
   } catch {
     return stubFetchedMail(account, box, item);

@@ -38,11 +38,7 @@ export function findLeadRelatedDirectionsField(
 }
 
 export function findLeadRelatedStatusField(entity: Entity): EntityField | null {
-  return findLeadFieldByName(
-    entity,
-    "Статус создания связанного лида",
-    "list",
-  );
+  return findLeadFieldByName(entity, "Статус создания связанного лида", "list");
 }
 
 export function findLeadRelatedErrorField(entity: Entity): EntityField | null {

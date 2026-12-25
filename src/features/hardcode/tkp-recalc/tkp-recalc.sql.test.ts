@@ -138,9 +138,8 @@ await db.exec(`
 `);
 
 for (const file of MIGRATIONS) {
-  const { loadMigration } = await import(
-    "../../../entities/entity/__sql_tests__/sql-test-utils"
-  );
+  const { loadMigration } =
+    await import("../../../entities/entity/__sql_tests__/sql-test-utils");
   await db.exec(loadMigration(file));
 }
 
@@ -258,7 +257,10 @@ assert(frozen === "true", "version 1 review is frozen");
 const protoNote = await scalar<string>(
   `select field_values ->> 'proto-note' from public.entity_records where id = 'proto-1'`,
 );
-assert(protoNote === "старое описание", "frozen protocol keeps original values");
+assert(
+  protoNote === "старое описание",
+  "frozen protocol keeps original values",
+);
 
 const freshStatus = await scalar<string>(
   `select status from public.automation_tasks where id = 'task-fresh'`,
@@ -285,7 +287,10 @@ assert(proto2, "version 2 protocol is created");
 const proto2Note = await scalar<string>(
   `select field_values ->> 'proto-note' from public.entity_records where id = '${proto2}'`,
 );
-assert(proto2Note === "старое описание", "new protocol is copied from previous");
+assert(
+  proto2Note === "старое описание",
+  "new protocol is copied from previous",
+);
 
 await db.exec(`
   update public.entity_records
@@ -437,9 +442,8 @@ const version3 = await scalar<number>(
 assert(version3 === 3, "second recalc creates version 3");
 
 for (const file of MIGRATIONS) {
-  const { loadMigration } = await import(
-    "../../../entities/entity/__sql_tests__/sql-test-utils"
-  );
+  const { loadMigration } =
+    await import("../../../entities/entity/__sql_tests__/sql-test-utils");
   await db.exec(loadMigration(file));
 }
 
@@ -455,6 +459,9 @@ const autoTrigger = await scalar<string>(
      'Заполнить протокол запуска проекта — версия'
    )`,
 );
-assert(autoTrigger === "", "recalc templates do not auto-start on stage change");
+assert(
+  autoTrigger === "",
+  "recalc templates do not auto-start on stage change",
+);
 
 console.log("tkp-recalc.sql.test.ts: ok");

@@ -24,8 +24,14 @@ assert(
   "department no-volume is not a GIP submit",
 );
 assert(isChiefCalcAcceptOutcome("Согласовано"), "chief accept is recognized");
-assert(!isChiefCalcAcceptOutcome("Не согласовано"), "chief reject is not an accept");
-assert(isChiefCalcRejectOutcome("Не согласовано"), "chief reject is recognized");
+assert(
+  !isChiefCalcAcceptOutcome("Не согласовано"),
+  "chief reject is not an accept",
+);
+assert(
+  isChiefCalcRejectOutcome("Не согласовано"),
+  "chief reject is recognized",
+);
 
 const statusField = {
   id: "status",
@@ -46,6 +52,7 @@ assert(
   "department awaiting label does not match the chief option",
 );
 assert(
-  findDeptCalcStatusOptionId(statusField, DEPT_CALC_STATUS_AWAITING_GI) === "gi",
+  findDeptCalcStatusOptionId(statusField, DEPT_CALC_STATUS_AWAITING_GI) ===
+    "gi",
   "chief awaiting option is found by label",
 );

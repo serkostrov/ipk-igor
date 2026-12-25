@@ -55,7 +55,8 @@ export async function advanceTkpWhenOnlyGipDepartment(options: {
   const parentEntity = entities.find((item) => item.id === options.entityId);
   if (!parentEntity || !isTkpAnalysisEntity(parentEntity)) return;
 
-  const live = (await getEntityRecordById(parentEntity, options.recordId)) ?? null;
+  const live =
+    (await getEntityRecordById(parentEntity, options.recordId)) ?? null;
   const parentRecord: EntityRecord = live
     ? { ...live, values: { ...live.values, ...options.values } }
     : {

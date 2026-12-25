@@ -130,9 +130,7 @@ async function departmentLabel(
       : "";
     if (fromStore) return fromStore;
     const live = await getEntityRecordById(paired.entity, paired.record.id);
-    const fromLive = nameField
-      ? (live?.values[nameField.id] ?? "").trim()
-      : "";
+    const fromLive = nameField ? (live?.values[nameField.id] ?? "").trim() : "";
     if (fromLive) return fromLive;
   }
   return "отдел";
@@ -198,7 +196,8 @@ async function spawnApprovalTask(options: {
     p_gip_user_id: options.gipUserId,
     p_title: options.title,
   });
-  if (error) throw new Error(error.message || "Не удалось создать задание ГИПу");
+  if (error)
+    throw new Error(error.message || "Не удалось создать задание ГИПу");
   notifyAutomationTasksChanged();
 }
 
@@ -207,7 +206,8 @@ async function tryAdvanceAfterApprovals(tkpRecordId: string): Promise<void> {
   const { error } = await supabase.rpc("deptcalc_try_advance_after_approvals", {
     p_tkp_record_id: tkpRecordId,
   });
-  if (error) throw new Error(error.message || "Не удалось продолжить разбор ТКП");
+  if (error)
+    throw new Error(error.message || "Не удалось продолжить разбор ТКП");
   notifyAutomationTasksChanged();
 }
 
@@ -246,7 +246,9 @@ export async function submitDeptCalculationsForGipApproval(args: {
   });
   const gipUserId = gipIds[0]?.trim() ?? "";
   if (!gipUserId) {
-    throw new Error("Не найден ГИП лида — некому отправить расчёт на утверждение");
+    throw new Error(
+      "Не найден ГИП лида — некому отправить расчёт на утверждение",
+    );
   }
 
   const entities = getEntityConfig().entities;

@@ -37,9 +37,7 @@ export function isProjectsEntity(
   const names = [entity.name, entity.namePlural].map((value) =>
     normalizeName(value),
   );
-  return names.some(
-    (value) => value === "проекты" || value === "projects",
-  );
+  return names.some((value) => value === "проекты" || value === "projects");
 }
 
 export function isProjectTasksEntity(

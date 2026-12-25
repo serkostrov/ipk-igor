@@ -6,8 +6,7 @@ import {
 
 const TONE = {
   overdue: "border-transparent bg-[#ef4444] text-white",
-  hasOverdueSubtask:
-    "border-[#ef4444]/30 bg-[#ef4444]/10 text-[#b91c1c]",
+  hasOverdueSubtask: "border-[#ef4444]/30 bg-[#ef4444]/10 text-[#b91c1c]",
 } as const;
 
 /** Compact overdue / has-overdue-subtask label for tracker lists. */

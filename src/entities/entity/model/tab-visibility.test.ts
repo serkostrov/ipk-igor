@@ -66,7 +66,9 @@ function field(
   } as EntityField;
 }
 
-function entity(partial: Partial<Entity> & Pick<Entity, "id" | "name">): Entity {
+function entity(
+  partial: Partial<Entity> & Pick<Entity, "id" | "name">,
+): Entity {
   return {
     namePlural: partial.name,
     description: "",
@@ -140,7 +142,9 @@ assert(
 const users = entity({
   id: SYSTEM_USERS_ENTITY_ID,
   name: "Пользователи",
-  fields: [field({ id: SYSTEM_USERS_FIELD_ROLE_ID, name: "Роль", type: "list" })],
+  fields: [
+    field({ id: SYSTEM_USERS_FIELD_ROLE_ID, name: "Роль", type: "list" }),
+  ],
   records: [
     record("user-manager", { [SYSTEM_USERS_FIELD_ROLE_ID]: "role-manager" }),
     record("user-staff", { [SYSTEM_USERS_FIELD_ROLE_ID]: "role-staff" }),

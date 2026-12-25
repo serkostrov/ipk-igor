@@ -95,7 +95,11 @@ export function prepareDeptCalcLineDialogEntity(
   return {
     ...entity,
     fields: orderDeptCalcLineFormFields(entity.fields).map((field) => {
-      if (fields.cost && field.id === fields.cost.id && field.type === "formula") {
+      if (
+        fields.cost &&
+        field.id === fields.cost.id &&
+        field.type === "formula"
+      ) {
         return {
           ...field,
           showOnCreate: true,
@@ -124,7 +128,9 @@ export function prepareDeptCalcLineDialogEntity(
 export function deptCalcLinePreviewFieldIds(entity: Entity): Set<string> {
   const fields = resolveDeptCalculationsSubtaskFields(entity);
   return new Set(
-    [fields.rate?.id, fields.cost?.id].filter((id): id is string => Boolean(id)),
+    [fields.rate?.id, fields.cost?.id].filter((id): id is string =>
+      Boolean(id),
+    ),
   );
 }
 

@@ -77,8 +77,7 @@ export function isPaymentInDistributionOptionId(
   if (!stage) return false;
   return (stage.listOptions ?? []).some(
     (option) =>
-      option.id === id &&
-      normalizeName(option.name) === "в распределении",
+      option.id === id && normalizeName(option.name) === "в распределении",
   );
 }
 

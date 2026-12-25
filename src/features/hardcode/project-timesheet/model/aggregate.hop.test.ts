@@ -8,10 +8,7 @@ import {
   splitTimesheetSessionByMoscowDay,
 } from "./aggregate";
 import type { TimesheetSessionSliceInput } from "./aggregate";
-import type {
-  ProjectTimesheetEntry,
-  ProjectTimesheetRow,
-} from "./contracts";
+import type { ProjectTimesheetEntry, ProjectTimesheetRow } from "./contracts";
 
 function assert(
   condition: boolean,
@@ -93,9 +90,7 @@ function automationSession(
   });
 }
 
-function splitOf(
-  session: TimesheetSessionSliceInput,
-): ProjectTimesheetEntry[] {
+function splitOf(session: TimesheetSessionSliceInput): ProjectTimesheetEntry[] {
   return splitTimesheetSessionByMoscowDay(session, DECEMBER);
 }
 
@@ -216,11 +211,7 @@ approx(
 
 // --- employee totals include automation time; regular rows do not
 
-approx(
-  anna.durationSeconds,
-  2 * HOUR + 3 * HOUR + 2 * HOUR,
-  "Anna fact total",
-);
+approx(anna.durationSeconds, 2 * HOUR + 3 * HOUR + 2 * HOUR, "Anna fact total");
 approx(
   daySeconds(anna.days, "2026-12-10"),
   2 * HOUR + 2.5 * HOUR + 2 * HOUR,

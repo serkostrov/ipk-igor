@@ -63,8 +63,7 @@ async function fetchUsersExportPages(query: ErPageQuery, entityId: string) {
   let offset = 0;
   let shown = Number.POSITIVE_INFINITY;
   let permissions:
-    | Awaited<ReturnType<typeof erRecordsPage>>["permissions"]
-    | null = null;
+    Awaited<ReturnType<typeof erRecordsPage>>["permissions"] | null = null;
 
   while (offset < shown) {
     const page = await erRecordsPage(entityId, {

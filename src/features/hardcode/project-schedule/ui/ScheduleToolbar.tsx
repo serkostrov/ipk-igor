@@ -46,11 +46,7 @@ export function ScheduleToolbar({
         </Tabs>
 
         {canEdit && hasWorkItems ? (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setConfirmOpen(true)}
-          >
+          <Button type="button" size="sm" onClick={() => setConfirmOpen(true)}>
             <GitBranch className="mr-1.5 h-4 w-4" />
             Создать график
           </Button>

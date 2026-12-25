@@ -289,11 +289,7 @@ export function resolveDeptCalculationsSubtaskFields(
     RATE_KEYS,
     (field) => field.type === "lookup" || field.type === "number",
   );
-  const kits = findField(
-    entity,
-    KITS_KEYS,
-    (field) => field.type === "list",
-  );
+  const kits = findField(entity, KITS_KEYS, (field) => field.type === "list");
   return {
     name,
     calcType,

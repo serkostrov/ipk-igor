@@ -126,7 +126,16 @@ export function useProjectTimesheet(
       columns: ready.columns,
       entityNames,
     });
-  }, [ready, month, employeeId, departmentId, projectId, page, pageSize, entityNames]);
+  }, [
+    ready,
+    month,
+    employeeId,
+    departmentId,
+    projectId,
+    page,
+    pageSize,
+    entityNames,
+  ]);
 
   return {
     data,

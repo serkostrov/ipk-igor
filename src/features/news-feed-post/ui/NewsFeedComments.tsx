@@ -1,12 +1,5 @@
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
-import {
-  Copy,
-  EllipsisVertical,
-  Pencil,
-  Reply,
-  Trash2,
-  X,
-} from "lucide-react";
+import { Copy, EllipsisVertical, Pencil, Reply, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { useIsAdmin } from "@/entities/access";
 import {
@@ -399,7 +392,9 @@ export function NewsFeedComments({
                                   {plainBody ? (
                                     <DropdownMenuItem
                                       onClick={() => {
-                                        void copyTextToClipboard(plainBody).then(
+                                        void copyTextToClipboard(
+                                          plainBody,
+                                        ).then(
                                           () => toast.success("Скопировано"),
                                           () =>
                                             toast.error(

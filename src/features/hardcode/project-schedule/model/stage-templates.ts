@@ -1,4 +1,7 @@
-import type { ScheduleStageTemplate, ScheduleStageTemplateStep } from "./catalog";
+import type {
+  ScheduleStageTemplate,
+  ScheduleStageTemplateStep,
+} from "./catalog";
 
 export type StageTemplateTask = {
   id: string;
@@ -49,7 +52,9 @@ export function orderDepartmentTasksByTemplates<T extends StageTemplateTask>(
   const ordered = [...tasks].sort(
     (a, b) => a.rowOrder - b.rowOrder || a.id.localeCompare(b.id),
   );
-  const documentTemplates = templates.filter((item) => item.kind === "document");
+  const documentTemplates = templates.filter(
+    (item) => item.kind === "document",
+  );
   if (documentTemplates.length === 0 || ordered.length === 0) return ordered;
 
   const claims = new Map<string, Claim>();
@@ -70,7 +75,9 @@ export function orderDepartmentTasksByTemplates<T extends StageTemplateTask>(
       .sort((a, b) => {
         const stepA = claims.get(a.id)?.stepIndex ?? 0;
         const stepB = claims.get(b.id)?.stepIndex ?? 0;
-        return stepA - stepB || a.rowOrder - b.rowOrder || a.id.localeCompare(b.id);
+        return (
+          stepA - stepB || a.rowOrder - b.rowOrder || a.id.localeCompare(b.id)
+        );
       });
     queues.set(template.code, claimed);
   }
@@ -102,8 +109,12 @@ export function orderTasksByDepartmentTemplates<T extends StageTemplateTask>(
     byDept.set(task.departmentId, list);
   }
   const result: T[] = [...noDept];
-  for (const dept of [...byDept.keys()].sort((a, b) => a.localeCompare(b, "ru"))) {
-    result.push(...orderDepartmentTasksByTemplates(byDept.get(dept) ?? [], templates));
+  for (const dept of [...byDept.keys()].sort((a, b) =>
+    a.localeCompare(b, "ru"),
+  )) {
+    result.push(
+      ...orderDepartmentTasksByTemplates(byDept.get(dept) ?? [], templates),
+    );
   }
   return result;
 }

@@ -27,10 +27,7 @@ import { requestTkpRecalcStartDialog } from "../model/start-dialog-store";
 let registered = false;
 
 function taskName(value: string | null | undefined): string {
-  return (value ?? "")
-    .trim()
-    .toLocaleLowerCase("ru")
-    .replaceAll("ё", "е");
+  return (value ?? "").trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
 }
 
 export async function maybeStartTkpRecalcOnStageChange(args: {
@@ -40,7 +37,8 @@ export async function maybeStartTkpRecalcOnStageChange(args: {
   toValue: string;
 }): Promise<"skip" | "handled"> {
   const entity =
-    getEntityConfig().entities.find((item) => item.id === args.entityId) ?? null;
+    getEntityConfig().entities.find((item) => item.id === args.entityId) ??
+    null;
   if (!entity || !isTkpRecalcLead(entity)) return "skip";
   const stage = findLeadStageField(entity);
   if (!stage || stage.id !== args.fieldId) return "skip";
@@ -69,7 +67,10 @@ async function handleAfterComplete(args: {
       ? parseEntityRelationIds(args.values[leadField.id] ?? "")[0]
       : null;
     if (!leadId) return;
-    const reasonField = findFieldByName(entity, "Причина возврата на доработку");
+    const reasonField = findFieldByName(
+      entity,
+      "Причина возврата на доработку",
+    );
     const reason =
       (reasonField ? args.values[reasonField.id] : "")?.trim() ||
       "Решение заказчика: нужен пересчет";

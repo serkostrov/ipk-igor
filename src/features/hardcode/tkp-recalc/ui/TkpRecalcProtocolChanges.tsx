@@ -1,4 +1,8 @@
-import { getSystemUserNameByAuthId, type Entity, type EntityRecord } from "@/entities/entity";
+import {
+  getSystemUserNameByAuthId,
+  type Entity,
+  type EntityRecord,
+} from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import {
@@ -31,7 +35,9 @@ export function TkpRecalcProtocolChanges({
     ? Number.parseInt(record.values[versionField.id] ?? "", 10)
     : NaN;
   const relevant =
-    isLaunchProtocolEntity(entity) && leadId !== "" && Number.isFinite(versionNo);
+    isLaunchProtocolEntity(entity) &&
+    leadId !== "" &&
+    Number.isFinite(versionNo);
 
   const compare = useAsyncValue(async () => {
     if (!relevant || versionNo < 2) return null;
@@ -40,7 +46,10 @@ export function TkpRecalcProtocolChanges({
       (item) => item.versionNo === versionNo - 1,
     );
     if (!previous?.protocolId) return null;
-    const rows = await compareTkpRecalcProtocols(previous.protocolId, record.id);
+    const rows = await compareTkpRecalcProtocols(
+      previous.protocolId,
+      record.id,
+    );
     return { previousVersionNo: previous.versionNo, rows };
   }, [leadId, record.id, relevant, versionNo]);
 

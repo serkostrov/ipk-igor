@@ -100,14 +100,20 @@ export function PaymentDistributionSplitPanel({
   );
   const dateField = useMemo(
     () =>
-      findField(entity, ["Согласованная плановая дата", "Плановая дата"], [
-        "datetime",
-      ]),
+      findField(
+        entity,
+        ["Согласованная плановая дата", "Плановая дата"],
+        ["datetime"],
+      ),
     [entity],
   );
   const desiredDateField = useMemo(
     () =>
-      findField(entity, ["Желаемая дата платежа", "Дата платежа"], ["datetime"]),
+      findField(
+        entity,
+        ["Желаемая дата платежа", "Дата платежа"],
+        ["datetime"],
+      ),
     [entity],
   );
   const sourceField = useMemo(
@@ -281,7 +287,9 @@ export function PaymentDistributionSplitPanel({
 
       <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
         <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-medium">Сумма отделения (без НДС)</Label>
+          <Label className="text-xs font-medium">
+            Сумма отделения (без НДС)
+          </Label>
           <Input
             inputMode="decimal"
             value={amountText}
@@ -292,7 +300,9 @@ export function PaymentDistributionSplitPanel({
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-medium">Дата части (опционально)</Label>
+          <Label className="text-xs font-medium">
+            Дата части (опционально)
+          </Label>
           <Input
             type="date"
             value={dateText}

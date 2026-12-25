@@ -297,7 +297,9 @@ export function createSummaryBoardLayout(
         id: recordsId,
         type: "records",
         title: existingRecords?.title ?? null,
-        ...(existingRecords?.mode === "kanban" ? { mode: "kanban" as const } : {}),
+        ...(existingRecords?.mode === "kanban"
+          ? { mode: "kanban" as const }
+          : {}),
       },
     ],
     rows:

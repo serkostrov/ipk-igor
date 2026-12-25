@@ -153,11 +153,7 @@ function installRecordMutationGuard() {
       return false;
     }
     if (action === "update" && context?.patch) {
-      const contentTabIds = tabContentEditTabIds(
-        entity,
-        record,
-        context.patch,
-      );
+      const contentTabIds = tabContentEditTabIds(entity, record, context.patch);
       // Checklist and files follow the role's tab edit, not «Постановщик».
       // Visibility is already checked above; card fields stay setter-only.
       if (

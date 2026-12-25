@@ -4085,9 +4085,8 @@ async function refreshRecordQueries(
 ): Promise<void> {
   if (!isSupabaseConfigured || recordIds.length === 0) return;
   try {
-    const { invalidateErEntityRecords } = await import(
-      "../model/er-invalidation"
-    );
+    const { invalidateErEntityRecords } =
+      await import("../model/er-invalidation");
     invalidateErEntityRecords(entityId, recordIds);
   } catch (error: unknown) {
     console.error("[entity] record refresh failed", error);

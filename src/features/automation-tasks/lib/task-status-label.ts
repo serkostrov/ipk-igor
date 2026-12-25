@@ -7,7 +7,9 @@ const BASE_LABELS: Record<AutomationTask["status"], string> = {
   cancelled: "Отменена",
 };
 
-function isRecalcTask(task: Pick<AutomationTask, "name" | "description">): boolean {
+function isRecalcTask(
+  task: Pick<AutomationTask, "name" | "description">,
+): boolean {
   const text = `${task.name} ${task.description}`
     .trim()
     .toLocaleLowerCase("ru")

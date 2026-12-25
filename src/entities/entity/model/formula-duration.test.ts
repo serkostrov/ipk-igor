@@ -76,7 +76,9 @@ const values: Record<string, string> = {
 };
 assert(
   evaluateFormula(
-    parsed.ok ? 'IF({{published}}; IF({{assigned}}; DURATION({{assigned}}; {{published}}); "Нет даты назначения"); "Не опубликовано")' : "",
+    parsed.ok
+      ? 'IF({{published}}; IF({{assigned}}; DURATION({{assigned}}; {{published}}); "Нет даты назначения"); "Не опубликовано")'
+      : "",
     (id) => values[id] ?? null,
     "2026-12-22",
   ) === "1 день 3 часа",

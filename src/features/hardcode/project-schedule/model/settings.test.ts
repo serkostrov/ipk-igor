@@ -1,7 +1,10 @@
 /**
  * Run: npx --yes vite-node src/features/hardcode/project-schedule/model/settings.test.ts
  */
-import { normalizeDepartmentCode, resolveAssignmentTargetDepartment } from "./catalog";
+import {
+  normalizeDepartmentCode,
+  resolveAssignmentTargetDepartment,
+} from "./catalog";
 import {
   blocksToImportRows,
   catalogRowsFromSettings,
@@ -18,7 +21,10 @@ function assert(condition: unknown, message: string): asserts condition {
 const blank = blankScheduleSettings();
 assert(blank.departments.length === 11, "11 departments");
 assert(blank.documentTypes.length === 11, "11 document types");
-assert(blank.kits.some((kit) => kit.code === "АР"), "kit АР");
+assert(
+  blank.kits.some((kit) => kit.code === "АР"),
+  "kit АР",
+);
 assert(
   blank.stageTemplates.map((item) => item.name).join("|") ===
     "РД-шаблон|ПД-шаблон|Задание-шаблон",
@@ -47,7 +53,10 @@ const normalized = normalizeScheduleSettings({
 assert(normalized.documentTypes.length === 11, "missing document types filled");
 assert(normalized.kits.length === blank.kits.length, "missing kits filled");
 assert(normalized.stageTemplates.length === 3, "missing templates filled");
-assert(normalized.templateSheets.length === 11, "missing template sheets filled");
+assert(
+  normalized.templateSheets.length === 11,
+  "missing template sheets filled",
+);
 
 const catalogRows = catalogRowsFromSettings(blank);
 assert(catalogRows.length > 100, "catalog rows from template");
@@ -66,17 +75,15 @@ assert(
   "custom department alias",
 );
 assert(
-  resolveAssignmentTargetDepartment("Подготовка задания ОВиК", custom.departments) ===
-    "ОВК",
+  resolveAssignmentTargetDepartment(
+    "Подготовка задания ОВиК",
+    custom.departments,
+  ) === "ОВК",
   "assignment target alias",
 );
 
 const blocks = parseDepartmentTaskBlocks(
-  [
-    ["Отдел Лаб."],
-    ["Разработка РД АР"],
-    ["Комплекты:", "АР"],
-  ],
+  [["Отдел Лаб."], ["Разработка РД АР"], ["Комплекты:", "АР"]],
   custom,
 );
 assert(blocks[0]?.departmentCode === "ЛАБ", "parse custom department");

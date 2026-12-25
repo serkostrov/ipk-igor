@@ -128,11 +128,7 @@ export function TkpRecalcHistoryTab({
     rightId || protocolOptions[protocolOptions.length - 1]?.id || "";
 
   const compare = useAsyncValue(async () => {
-    if (
-      !compareLeftId ||
-      !compareRightId ||
-      compareLeftId === compareRightId
-    ) {
+    if (!compareLeftId || !compareRightId || compareLeftId === compareRightId) {
       return [] as TkpRecalcCompareRow[];
     }
     return compareTkpRecalcProtocols(compareLeftId, compareRightId);
@@ -438,7 +434,10 @@ function VersionRow({
     const names: string[] = [];
     for (const row of version.departments) {
       if (row.participation === "исключен") continue;
-      const rec = await getEntityRecordById(departmentsEntity, row.departmentId);
+      const rec = await getEntityRecordById(
+        departmentsEntity,
+        row.departmentId,
+      );
       const nameField = findFieldByName(departmentsEntity, "Название", "text");
       names.push(
         (nameField && rec?.values[nameField.id]) || rec?.id || row.departmentId,
@@ -488,7 +487,9 @@ function VersionRow({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => onOpenRelation?.(reviewEntity.id, version.reviewId!)}
+              onClick={() =>
+                onOpenRelation?.(reviewEntity.id, version.reviewId!)
+              }
             >
               Разбор
             </Button>

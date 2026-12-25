@@ -1826,9 +1826,11 @@ function EntityRecordContent({
 
       <div className="mt-5 min-h-0 flex-1 overflow-y-auto pb-2">
         <div className="flex flex-col gap-4">
-          {(isUsersEntity
-            ? otherPrimaryGroups.some((group) => group.fields.length > 0)
-            : primaryGroups.some((group) => group.fields.length > 0)) ? (
+          {(
+            isUsersEntity
+              ? otherPrimaryGroups.some((group) => group.fields.length > 0)
+              : primaryGroups.some((group) => group.fields.length > 0)
+          ) ? (
             <RecordTabFields
               ctx={valueContext}
               record={record}
@@ -2076,8 +2078,7 @@ function EntityRecordContent({
                       record={record}
                       tab={tab}
                       readOnly={
-                        recordFrozen ||
-                        !canTab(role, entity.id, tab.id, "edit")
+                        recordFrozen || !canTab(role, entity.id, tab.id, "edit")
                       }
                     />
                   </TabsContent>
@@ -2092,8 +2093,7 @@ function EntityRecordContent({
                       record={record}
                       tab={tab}
                       readOnly={
-                        recordFrozen ||
-                        !canTab(role, entity.id, tab.id, "edit")
+                        recordFrozen || !canTab(role, entity.id, tab.id, "edit")
                       }
                     />
                   </TabsContent>

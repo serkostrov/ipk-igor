@@ -49,7 +49,10 @@ export function calculateScheduleCpm(input: {
   const earlyStart: Record<string, string> = {};
   const earlyFinish: Record<string, string> = {};
 
-  const order = topological(tasks.map((t) => t.id), edges);
+  const order = topological(
+    tasks.map((t) => t.id),
+    edges,
+  );
   for (const id of order) {
     const task = byId.get(id)!;
     const dur = Math.max(1, task.durationBusinessDays);

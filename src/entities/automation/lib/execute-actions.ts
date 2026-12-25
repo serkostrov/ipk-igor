@@ -361,7 +361,9 @@ async function pickCurrentLinkedChildId(
 ): Promise<string | null> {
   if (ids.length === 0) return null;
   const records = await getEntityRecordsByIds(childEntity, [...ids]);
-  const open = records.find((record) => !isFrozenRecord(childEntity, record.values));
+  const open = records.find(
+    (record) => !isFrozenRecord(childEntity, record.values),
+  );
   return open?.id ?? null;
 }
 

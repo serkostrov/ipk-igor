@@ -53,12 +53,15 @@ function byDeptOrder(
     byDept.set(task.departmentId, list);
   }
   const result: LinkRuleTask[] = [...loose];
-  for (const dept of [...byDept.keys()].sort((a, b) => a.localeCompare(b, "ru"))) {
+  for (const dept of [...byDept.keys()].sort((a, b) =>
+    a.localeCompare(b, "ru"),
+  )) {
     const deptTasks = byDept.get(dept) ?? [];
     result.push(
       ...(followRowOrder
         ? [...deptTasks].sort(
-            (a, b) => a.rowOrder - b.rowOrder || a.name.localeCompare(b.name, "ru"),
+            (a, b) =>
+              a.rowOrder - b.rowOrder || a.name.localeCompare(b.name, "ru"),
           )
         : orderDepartmentTasksByTemplates(deptTasks, templates)),
     );

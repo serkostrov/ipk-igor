@@ -554,10 +554,7 @@ function automationGroupsByEmployee(
       key,
       entityId,
       entityName: entityNames[entityId] ?? entityId,
-      durationSeconds: days.reduce(
-        (sum, day) => sum + day.durationSeconds,
-        0,
-      ),
+      durationSeconds: days.reduce((sum, day) => sum + day.durationSeconds, 0),
       sessionCount: groupRows.reduce((sum, row) => sum + row.sessionCount, 0),
       days,
       rows: groupRows,
@@ -639,10 +636,7 @@ export function aggregateProjectTimesheet(
   ).map((row) => ({ ...row, plannedHours: null }));
   const filters = filterOptions([...allRows, ...automationRows]);
   const matchesFilters = (
-    row: Pick<
-      ProjectTimesheetRow,
-      "employeeId" | "departmentId" | "projectId"
-    >,
+    row: Pick<ProjectTimesheetRow, "employeeId" | "departmentId" | "projectId">,
   ) =>
     (!options.employeeId || row.employeeId === options.employeeId) &&
     (!options.departmentId || row.departmentId === options.departmentId) &&
@@ -671,10 +665,7 @@ export function aggregateProjectTimesheet(
         (sum, row) => sum + row.durationSeconds,
         0,
       ),
-      sessionCount: countedRows.reduce(
-        (sum, row) => sum + row.sessionCount,
-        0,
-      ),
+      sessionCount: countedRows.reduce((sum, row) => sum + row.sessionCount, 0),
       rowCount: rows.length,
     },
     access: {

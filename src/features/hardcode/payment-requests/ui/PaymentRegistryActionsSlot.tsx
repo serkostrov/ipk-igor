@@ -164,10 +164,7 @@ export function PaymentRegistryActionsSlot({
   }
 
   return (
-    <div
-      className="flex flex-col gap-4"
-      data-testid="payment-registry-actions"
-    >
+    <div className="flex flex-col gap-4" data-testid="payment-registry-actions">
       {startOpen ? null : (
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
           <div className="flex min-w-0 flex-col gap-1">

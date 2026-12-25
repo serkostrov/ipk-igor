@@ -84,7 +84,10 @@ assert(
   rows.every((row) => row.kind !== "project"),
   "project summary row is omitted",
 );
-assert(rows[0]?.kind === "stage" && rows[0]?.depth === 0, "stages are top-level");
+assert(
+  rows[0]?.kind === "stage" && rows[0]?.depth === 0,
+  "stages are top-level",
+);
 
 const departments = rows.filter((row) => row.kind === "department");
 assert(departments.length === 2, "two department groups");

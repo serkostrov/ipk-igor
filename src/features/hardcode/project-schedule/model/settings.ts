@@ -127,7 +127,9 @@ function asStringList(value: unknown): string[] {
   return value.map((item) => String(item).trim()).filter(Boolean);
 }
 
-function normalizeDepartments(value: unknown): ScheduleDepartmentConfig[] | null {
+function normalizeDepartments(
+  value: unknown,
+): ScheduleDepartmentConfig[] | null {
   if (!Array.isArray(value) || value.length === 0) return null;
   const rows = value
     .map((item) => {
@@ -174,7 +176,10 @@ function normalizeDocumentTypes(
           : [code],
       };
     })
-    .filter((item): item is { code: string; name: string; aliases: string[] } => item != null);
+    .filter(
+      (item): item is { code: string; name: string; aliases: string[] } =>
+        item != null,
+    );
   return rows.length > 0 ? rows : null;
 }
 
@@ -266,7 +271,8 @@ export function normalizeScheduleSettings(
   if (!raw || typeof raw !== "object") return base;
   const value = raw as Record<string, unknown>;
 
-  base.departments = normalizeDepartments(value.departments) ?? base.departments;
+  base.departments =
+    normalizeDepartments(value.departments) ?? base.departments;
   base.documentTypes =
     normalizeDocumentTypes(value.documentTypes) ?? base.documentTypes;
   base.kits = normalizeKits(value.kits) ?? base.kits;
@@ -307,7 +313,8 @@ export function validateScheduleSettingsDraft(
   for (const dept of config.departments) {
     const code = dept.code.trim();
     if (!code) issues.push("У отдела должен быть код");
-    else if (deptCodes.has(code)) issues.push(`Повторяется код отдела «${code}»`);
+    else if (deptCodes.has(code))
+      issues.push(`Повторяется код отдела «${code}»`);
     else deptCodes.add(code);
   }
   if (config.departments.length === 0) issues.push("Нужен хотя бы один отдел");

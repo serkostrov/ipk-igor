@@ -1,7 +1,4 @@
-import {
-  normalizeEntityConditions,
-  type EntityCondition,
-} from "./condition";
+import { normalizeEntityConditions, type EntityCondition } from "./condition";
 import type {
   EntityDaysCountConfig,
   EntityFieldType,

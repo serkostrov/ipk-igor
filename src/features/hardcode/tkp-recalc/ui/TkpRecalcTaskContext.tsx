@@ -48,9 +48,9 @@ export function TkpRecalcTaskContext({
   if (!data?.versionNo) return null;
 
   const entities = getEntityConfig().entities;
-  const protocol = entities.find((item) => isLaunchProtocolEntity(item)) ?? null;
-  const review =
-    entities.find((item) => isTkpAnalysisEntity(item)) ?? null;
+  const protocol =
+    entities.find((item) => isLaunchProtocolEntity(item)) ?? null;
+  const review = entities.find((item) => isTkpAnalysisEntity(item)) ?? null;
   const calc = entities.find((item) => isDeptCalculationsEntity(item)) ?? null;
   const lead = entities.find((item) => isLeadsEntity(item)) ?? null;
   const note = participationNote(data.participation, data.versionNo);
@@ -62,7 +62,9 @@ export function TkpRecalcTaskContext({
         <p className="mt-1 text-muted-foreground">Причина: {data.reason}</p>
       ) : null}
       {data.comment ? (
-        <p className="mt-1 text-muted-foreground">Комментарий: {data.comment}</p>
+        <p className="mt-1 text-muted-foreground">
+          Комментарий: {data.comment}
+        </p>
       ) : null}
       {data.startedAt ? (
         <p className="mt-1 text-muted-foreground">
@@ -105,9 +107,7 @@ export function TkpRecalcTaskContext({
           <button
             type="button"
             className="text-primary underline-offset-2 hover:underline"
-            onClick={() =>
-              onOpenRelation?.(review.id, data.previousReviewId!)
-            }
+            onClick={() => onOpenRelation?.(review.id, data.previousReviewId!)}
           >
             Прошлый разбор
           </button>

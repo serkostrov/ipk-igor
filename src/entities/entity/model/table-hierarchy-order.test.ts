@@ -47,8 +47,9 @@ const orderedCollapsed = orderEntityTableHierarchyRowsByRecordIds(
   parentField,
 );
 assert(
-  orderedCollapsed.map((row) => (row.kind === "group" ? row.id : "")).join(",") ===
-    "task-b,task-a,task-c",
+  orderedCollapsed
+    .map((row) => (row.kind === "group" ? row.id : ""))
+    .join(",") === "task-b,task-a,task-c",
   `collapsed groups follow record order, got ${orderedCollapsed
     .map((row) => (row.kind === "group" ? row.id : row.record.id))
     .join(",")}`,

@@ -23,11 +23,14 @@ export {
 export {
   assertFeedFileAllowed,
   assertFeedFilesCount,
+  FEED_FILE_ACCEPT,
   FEED_MAX_FILE_BYTES,
   FEED_MAX_FILES_PER_POST,
+  FEED_MAX_VIDEO_BYTES,
   formatFeedFileSize,
   getFeedFileExtension,
   isFeedImageAttachment,
+  isFeedVideoAttachment,
 } from "./lib/file-policy";
 export {
   expandFeedPollAudience,

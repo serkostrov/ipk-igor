@@ -10,10 +10,7 @@ export {
   normalizeDepartmentCode,
   scheduleLinkRuleLabel,
 } from "./catalog";
-export {
-  blankScheduleSettings,
-  normalizeScheduleSettings,
-} from "./settings";
+export { blankScheduleSettings, normalizeScheduleSettings } from "./settings";
 export { classifyScheduleTaskName } from "./classify";
 export {
   parseDepartmentTasksXlsx,
@@ -26,8 +23,5 @@ export {
   DEFAULT_SCHEDULE_TEMPLATE_SHEETS,
   type ScheduleTemplateSheet,
 } from "./template-catalog";
-export {
-  generateScheduleLinks,
-  keepAcyclicScheduleLinks,
-} from "./link-rules";
+export { generateScheduleLinks, keepAcyclicScheduleLinks } from "./link-rules";
 export { calculateScheduleCpm } from "./cpm";

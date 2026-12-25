@@ -80,7 +80,10 @@ const prepared = prepareDeptCalcLineDialogEntity(entity, {
   selectedCodes: ["OLD"],
 });
 const kits = prepared.fields.find((item) => item.id === "kits");
-assert(Boolean(kits?.listFixed && kits.listMultiple), "kits are a multi fixed list");
+assert(
+  Boolean(kits?.listFixed && kits.listMultiple),
+  "kits are a multi fixed list",
+);
 assert(
   Boolean(kits?.listOptions.some((option) => option.id === "АР")),
   "catalog kit is offered",
@@ -93,11 +96,15 @@ const cost = prepared.fields.find((item) => item.id === "cost");
 assert(cost?.formula?.showOnCreate === true, "cost is shown on create");
 
 const preview = deptCalcLinePreviewFieldIds(entity);
-assert(preview.has("cost") && preview.has("rate"), "rate and cost stay visible");
+assert(
+  preview.has("cost") && preview.has("rate"),
+  "rate and cost stay visible",
+);
 
 assert(
-  formatDeptCalcLineKits(entity, { kits: "АР,OLD" }, [{ code: "АР", name: "АР" }]) ===
-    "АР, OLD",
+  formatDeptCalcLineKits(entity, { kits: "АР,OLD" }, [
+    { code: "АР", name: "АР" },
+  ]) === "АР, OLD",
   "table shows catalog name or saved code",
 );
 

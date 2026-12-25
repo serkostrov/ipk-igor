@@ -115,7 +115,9 @@ function asNumber(value: unknown): number {
 
 function asTotals(value: unknown): TkpRecalcTotals {
   const row =
-    value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+    value && typeof value === "object"
+      ? (value as Record<string, unknown>)
+      : {};
   return {
     hours: asNumber(row.hours),
     labor: asNumber(row.labor),
@@ -276,7 +278,8 @@ export async function fetchTkpRecalcHistory(
     p_lead_id: leadId,
   });
   if (error) throw error;
-  const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  const raw =
+    data && typeof data === "object" ? (data as Record<string, unknown>) : {};
   const versions = Array.isArray(raw.versions)
     ? raw.versions
         .map(asVersion)
@@ -295,7 +298,8 @@ export async function compareTkpRecalcProtocols(
     p_right_id: rightId,
   });
   if (error) throw error;
-  const raw = data && typeof data === "object" ? (data as Record<string, unknown>) : {};
+  const raw =
+    data && typeof data === "object" ? (data as Record<string, unknown>) : {};
   if (!Array.isArray(raw.rows)) return [];
   return raw.rows.flatMap((item) => {
     if (!item || typeof item !== "object") return [];

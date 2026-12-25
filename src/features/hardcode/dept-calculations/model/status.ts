@@ -58,7 +58,10 @@ export function deptCalcStatusIs(
   record: EntityRecord,
   label: string,
 ): boolean {
-  return normalizeName(readDeptCalcStatusName(entity, record)) === normalizeName(label);
+  return (
+    normalizeName(readDeptCalcStatusName(entity, record)) ===
+    normalizeName(label)
+  );
 }
 
 /** New department and GIP calculation rows start as «новый». */

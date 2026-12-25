@@ -15,22 +15,24 @@ function assert(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(message);
 }
 
-const blocks: ParsedDepartmentBlock[] = DEPARTMENT_TASKS_FIXTURE.map((sheet) => {
-  const code =
-    normalizeDepartmentCode(sheet.department) ??
-    normalizeDepartmentCode(sheet.sheet) ??
-    sheet.department ??
-    sheet.sheet;
-  return {
-    departmentRaw: sheet.department ?? sheet.sheet,
-    departmentCode: code,
-    departmentName: code,
-    tasks: sheet.tasks,
-    kits: sheet.kits,
-    sections: sheet.sections,
-    unknownDepartment: false,
-  };
-});
+const blocks: ParsedDepartmentBlock[] = DEPARTMENT_TASKS_FIXTURE.map(
+  (sheet) => {
+    const code =
+      normalizeDepartmentCode(sheet.department) ??
+      normalizeDepartmentCode(sheet.sheet) ??
+      sheet.department ??
+      sheet.sheet;
+    return {
+      departmentRaw: sheet.department ?? sheet.sheet,
+      departmentCode: code,
+      departmentName: code,
+      tasks: sheet.tasks,
+      kits: sheet.kits,
+      sections: sheet.sections,
+      unknownDepartment: false,
+    };
+  },
+);
 
 const rows = blocksToImportRows(blocks);
 const tasks: LinkRuleTask[] = rows.map((row, index) => ({
