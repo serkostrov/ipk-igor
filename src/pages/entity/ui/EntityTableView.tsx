@@ -2165,6 +2165,8 @@ function EntityTableViewInner({
                                         resolveRelationRecordLabel(
                                           relationTarget,
                                           primaryId,
+                                          entities,
+                                          valueContext,
                                         ) ?? "Без названия";
                                       const extraCount = relationIds.length - 1;
                                       const fullTitle =
