@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import {
-  fetchEntityRecordsForEntity,
   getEntityFieldValueKind,
   getEntityRelationTargetId,
   isEntityNameField,
@@ -36,7 +35,10 @@ import {
   type PaymentRequestSettings,
   type PaymentSplitSettings,
 } from "../../deal-card/model/contract-payment-settings";
-import { fetchDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
+import {
+  fetchDdsArticleChoices,
+  fetchDdsSettings,
+} from "../../finance-dashboards/api/dds-settings-api";
 import {
   ddsRefPath,
   type DdsSettings,
@@ -166,7 +168,7 @@ export function PaymentCalendarSettings() {
     [serverIssues, localIssues],
   );
 
-  // Load article records directly from DB (admin settings only; avoids reading full store).
+  // The articles are read on the server (admin settings only).
   const articleEntityId = draft?.articleEntityId || null;
   const articleNameFieldId = useMemo(() => {
     if (!articleEntityId) return null;
@@ -191,24 +193,14 @@ export function PaymentCalendarSettings() {
   }, [articleEntityId, ddsSettings]);
 
   const articleRecords = useAsyncValue(async () => {
-    if (!articleEntityId) return [] as Array<{ id: string; label: string }>;
-    const records = await fetchEntityRecordsForEntity(articleEntityId);
-    const roots = articleParentFieldId
-      ? records.filter(
-          (record) =>
-            String(record.values[articleParentFieldId] ?? "").trim() === "",
-        )
-      : records;
-    const list = roots.length > 0 ? roots : records;
-    return list
-      .map((record) => ({
-        id: record.id,
-        label:
-          (articleNameFieldId
-            ? String(record.values[articleNameFieldId] ?? "").trim()
-            : "") || record.id,
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+    if (!articleEntityId) return [];
+    const articles = await fetchDdsArticleChoices({
+      entityId: articleEntityId,
+      nameFieldId: articleNameFieldId,
+      parentFieldId: articleParentFieldId,
+    });
+    const roots = articles.filter((article) => article.isRoot);
+    return roots.length > 0 ? roots : articles;
   }, [articleEntityId, articleNameFieldId, articleParentFieldId]);
 
   const save = async () => {

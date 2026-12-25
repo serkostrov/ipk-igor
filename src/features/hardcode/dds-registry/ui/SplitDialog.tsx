@@ -1,8 +1,8 @@
 /**
  * «Разбить сумму»: an operation is replaced by 2–20 parts — full operations
  * on its wallet and date with their own amount, article and details. The
- * server writes the split atomically; the stored parts land in the local
- * store and the parts they replaced leave it. Everything the dialog shows
+ * server writes the split atomically; the screens that show the parts and
+ * the parts they replaced re-read them. Everything the dialog shows
  * about records comes from the server: the split with its source's date,
  * wallet and amount, and the options of its pickers (counterparties,
  * projects, articles), read as the user searches — locally it reads the
@@ -14,12 +14,12 @@ import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
   getCurrentUserRecordId,
-  getEntityValueContext,
   invalidateErEntityRecords,
   parseEntityRelationIds,
   RelationSelect,
   resolveEntityListFieldOptions,
   useEntityConfig,
+  useErDisplayValueContext,
   type Entity,
   type RelationRecordOption,
 } from "@/entities/entity";
@@ -164,10 +164,9 @@ function SplitFormBody({
 }) {
   const { entities } = useEntityConfig();
   const fields = useMemo(() => ddsOperationFields(operations), [operations]);
-  const ctx = useMemo(
-    () => getEntityValueContext(entities, getCurrentUserRecordId()),
-    [entities],
-  );
+  // The parts' formulas read their own values only: the context needs the
+  // entities, not records.
+  const ctx = useErDisplayValueContext(null);
   // The pickers read their options on the server as the user searches; the
   // titles already read keep the current values labelled.
   const viewer = useMemo(() => ({ userId: getCurrentUserRecordId() }), []);
