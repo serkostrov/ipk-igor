@@ -13,12 +13,11 @@ import { useCallback, useMemo, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import {
-  appendEntityRecord,
   getCurrentUserRecordId,
   getEntityValueContext,
+  invalidateErEntityRecords,
   parseEntityRelationIds,
   RelationSelect,
-  removeEntityRecordsLocal,
   resolveEntityListFieldOptions,
   useEntityConfig,
   type Entity,
@@ -320,11 +319,11 @@ function SplitFormBody({
         record.source.id,
         values,
       );
-      // The server is done — reflect both what it stored and what it replaced.
-      removeEntityRecordsLocal(result.deleted.map((deleted) => deleted.id));
-      for (const part of result.records) {
-        appendEntityRecord(entity.id, part);
-      }
+      // The server is done: re-read what shows the parts and what they replaced.
+      invalidateErEntityRecords(entity.id, [
+        ...result.deleted.map((deleted) => deleted.id),
+        ...result.records.map((part) => part.id),
+      ]);
       notifyPaymentCalendarDdsChanged();
       toast.success(
         record.parts.length > 0 ? "Разбивка изменена" : "Сумма разбита",

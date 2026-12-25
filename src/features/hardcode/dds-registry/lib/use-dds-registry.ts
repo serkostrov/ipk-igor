@@ -1,7 +1,17 @@
-import { useCallback, useEffect, useState } from "react";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { useCallback, useEffect } from "react";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { notifyError } from "@/shared/lib/notify";
-import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
+import {
+  erQueryHash,
+  getCurrentUserRecordId,
+  useErUid,
+} from "@/entities/entity";
+import { ddsKeys } from "../../finance-dashboards/api/dds-query";
+import { useDdsChanges } from "../../finance-dashboards/lib/use-dds-changes";
 import { fetchDdsRegistryPage } from "../api/registry-api";
 import {
   EMPTY_DDS_REGISTRY_CATALOGS,
@@ -15,11 +25,6 @@ import {
 } from "../model/types";
 
 export type UseDdsRegistryInput = {
-  /**
-   * The bound operations entity. Its identity changes whenever one of its
-   * records does, which is what re-reads the page after an edit or a sync.
-   */
-  entity: Entity;
   filter: DdsRegistryFilter;
   page: number;
   pageSize: number;
@@ -39,6 +44,7 @@ export type UseDdsRegistryResult = {
   displayedDateSort: DdsRegistryDateSort | null;
   /** The failed read of the current page; null when it is fine. */
   error: unknown;
+  /** Re-read every DDS read (the register, its balances and groups). */
   reload: () => void;
 };
 
@@ -48,44 +54,52 @@ let reportedError: unknown;
 
 /**
  * One page of the DDS register, keyed on the filter + page so paging and
- * filtering re-read. `useAsyncValue` keeps the previous value in flight, so
- * the rows and the dropdown catalogs stay visible across a page change (no
- * flash to empty) without any extra state.
+ * filtering re-read. The previous page stays on screen while the next one is
+ * read (no flash to empty), and a change of a bound record re-reads it.
  */
 export function useDdsRegistry(
   input: UseDdsRegistryInput,
 ): UseDdsRegistryResult {
-  const { entity, filter, page, pageSize, dateSort } = input;
-  const [reloadTick, setReloadTick] = useState(0);
-  const reload = useCallback(() => setReloadTick((tick) => tick + 1), []);
+  const { filter, page, pageSize, dateSort } = input;
+  const uid = useErUid();
+  const queryClient = useQueryClient();
+  useDdsChanges();
 
-  const query = useAsyncValue(async () => {
-    // `entity` and `reloadTick` are change signals.
-    void entity;
-    void reloadTick;
-    const result = await fetchDdsRegistryPage(
-      { userId: getCurrentUserRecordId() },
-      filter,
-      Math.max(0, (page - 1) * pageSize),
-      pageSize,
-      dateSort,
-    );
-    return { ...result, dateSort };
-  }, [filter, page, pageSize, entity, dateSort, reloadTick]);
+  const offset = Math.max(0, (page - 1) * pageSize);
+  const query = useQuery({
+    queryKey: ddsKeys.registry(
+      uid,
+      erQueryHash({ filter, offset, pageSize, dateSort }),
+    ),
+    queryFn: async () => {
+      const result = await fetchDdsRegistryPage(
+        { userId: getCurrentUserRecordId() },
+        filter,
+        offset,
+        pageSize,
+        dateSort,
+      );
+      return { ...result, dateSort };
+    },
+    enabled: uid != null,
+    placeholderData: keepPreviousData,
+  });
+
+  const reload = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: ddsKeys.all(uid) });
+  }, [queryClient, uid]);
 
   // A failed read stays on the page as an alert instead of falling out of
   // React (there is no error boundary above the view). Every attempt is
   // announced once — the «Подробнее» holds the technical error.
+  const error = query.isError ? query.error : null;
   useEffect(() => {
-    if (query.status !== "error" || reportedError === query.error) {
-      return;
-    }
-    reportedError = query.error;
-    notifyError("Не удалось загрузить журнал ДДС", query.error);
-  }, [query]);
-  const error = query.status === "error" ? query.error : null;
+    if (!error || reportedError === error) return;
+    reportedError = error;
+    notifyError("Не удалось загрузить журнал ДДС", error);
+  }, [error]);
 
-  const ready = query.status === "ready" ? query.value : null;
+  const ready = error ? null : (query.data ?? null);
 
   return {
     rows: ready?.rows ?? [],
@@ -96,7 +110,7 @@ export function useDdsRegistry(
     catalogs: ready?.catalogs ?? EMPTY_DDS_REGISTRY_CATALOGS,
     columns: ready?.columns ?? NO_DDS_REGISTRY_COLUMNS,
     hasOperations: ready?.hasOperations ?? false,
-    loading: query.status !== "ready",
+    loading: ready == null,
     displayedDateSort: ready?.dateSort ?? null,
     error,
     reload,

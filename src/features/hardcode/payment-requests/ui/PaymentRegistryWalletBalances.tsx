@@ -39,15 +39,12 @@ function CombinedBalances({
 }
 
 function WalletBalancesWithDds({
-  operations,
   reserve,
 }: {
-  operations: Entity;
   reserve: PaymentRegistryReserve;
 }) {
   const today = todayIsoDate();
   const walletBalances = useDdsWalletBalances({
-    entity: operations,
     walletIds: ALL_WALLETS,
     legalIds: ALL_LEGALS,
     dateFrom: null,
@@ -88,7 +85,7 @@ function WalletBalancesPanel({
     return <CombinedBalances legalGroups={[]} reserve={reserve} />;
   }
 
-  return <WalletBalancesWithDds operations={operations} reserve={reserve} />;
+  return <WalletBalancesWithDds reserve={reserve} />;
 }
 
 /**
