@@ -88,7 +88,11 @@ export function NotificationBell({
           </MenuLink>
         </div>
         <div className="max-h-80 overflow-auto p-1">
-          {recent.length === 0 ? (
+          {inboxPage.isError ? (
+            <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+              Не удалось загрузить уведомления
+            </p>
+          ) : recent.length === 0 ? (
             <p className="px-2 py-6 text-center text-xs text-muted-foreground">
               Пока тихо
             </p>

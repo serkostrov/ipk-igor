@@ -1,12 +1,9 @@
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { useCallback, useMemo, type ComponentProps } from "react";
 import { Search, X } from "lucide-react";
 import {
   canField,
   canTab,
-  retainVisibleEntityRecords,
-  useCurrentRole,
   useDisplayValueContext,
   type Role,
 } from "@/entities/access";
@@ -29,7 +26,6 @@ import {
 } from "@/shared/ui/select";
 import { cn } from "@/shared/lib/cn";
 import {
-  collectBrowseFilterPrerequisiteRecordIds,
   collectDistinctBrowseFilterValueIds,
   ENTITY_CREATED_AT_FILTER_ID,
   formatEntityFieldFilesSummary,
@@ -65,11 +61,12 @@ import {
   retainBrowseFilterOptionIds,
   serializeEntityListValueIds,
   serializeEntityRelationIds,
-  useEnsureRecordsByIds,
+  useErRecordsByIds,
   type Entity,
   type EntityField,
   type EntityRecord,
   type EntityValueContext,
+  type ErLabels,
 } from "@/entities/entity";
 import {
   formatDatetimeDisplay,
@@ -383,6 +380,7 @@ export function EntityBrowseFilters({
   scopeRecords = [],
   /** Id-наборы из серверной страницы (facets) — вместо скана scopeRecords (B-05). */
   facetValueIds,
+  pageLabels,
   search,
   onSearchChange,
   filters,
@@ -406,6 +404,12 @@ export function EntityBrowseFilters({
    * Когда переданы — скан `scopeRecords` не выполняется.
    */
   facetValueIds?: Record<string, string[]>;
+  /**
+   * Labels серверной страницы (BF-10): метки id-наборов фильтров-связей,
+   * чтобы панель не читала записи из стора. Дополняется `er_records_by_ids`
+   * для активных значений вне страницы.
+   */
+  pageLabels?: ErLabels | null;
   search: string;
   onSearchChange: (value: string) => void;
   filters: EntityFiltersState;
@@ -417,47 +421,7 @@ export function EntityBrowseFilters({
   layout?: "bar" | "sidebar";
   searchId?: string;
 }) {
-  const role = useCurrentRole();
   const valueContext = useDisplayValueContext(entity);
-
-  const usedValueIdsByField = useMemo(() => {
-    const map = new Map<string, Set<string>>();
-    for (const field of fields) {
-      const used = facetValueIds
-        ? new Set(facetValueIds[field.id] ?? [])
-        : collectDistinctBrowseFilterValueIds(
-            valueContext,
-            entity,
-            field,
-            scopeRecords,
-          );
-      for (const id of getEntityFilterListOptionIds(filters[field.id])) {
-        used.add(id);
-      }
-      map.set(field.id, used);
-    }
-    return map;
-  }, [entity, fields, filters, facetValueIds, scopeRecords, valueContext]);
-
-  const ensureRelationIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const field of fields) {
-      for (const id of collectBrowseFilterPrerequisiteRecordIds(
-        entity,
-        field,
-        scopeRecords,
-        entities,
-      )) {
-        ids.add(id);
-      }
-      for (const id of usedValueIdsByField.get(field.id) ?? []) {
-        ids.add(id);
-      }
-    }
-    return [...ids];
-  }, [entities, entity, fields, scopeRecords, usedValueIdsByField]);
-
-  useEnsureRecordsByIds(ensureRelationIds);
 
   const resolveFilterRelationTarget = useCallback(
     (field: EntityField): Entity | null => {
@@ -481,47 +445,60 @@ export function EntityBrowseFilters({
     [entities, entity],
   );
 
-  const visibleRelationIds = useAsyncValue(async () => {
-    const ids = new Set<string>();
-    if (!role) return ids;
-
-    const candidatesByTarget = new Map<string, Map<string, EntityRecord>>();
+  const usedValueIdsByField = useMemo(() => {
+    const map = new Map<string, Set<string>>();
     for (const field of fields) {
-      const target = resolveFilterRelationTarget(field);
-      if (!target) continue;
-      const used = usedValueIdsByField.get(field.id);
-      if (!used || used.size === 0) continue;
-
-      let bucket = candidatesByTarget.get(target.id);
-      if (!bucket) {
-        bucket = new Map();
-        candidatesByTarget.set(target.id, bucket);
+      const used = facetValueIds
+        ? new Set(facetValueIds[field.id] ?? [])
+        : collectDistinctBrowseFilterValueIds(
+            valueContext,
+            entity,
+            field,
+            scopeRecords,
+          );
+      for (const id of getEntityFilterListOptionIds(filters[field.id])) {
+        used.add(id);
       }
-      for (const id of used) {
-        if (bucket.has(id)) continue;
-        const record = target.records.find((item) => item.id === id);
-        if (record) bucket.set(id, record);
-      }
+      map.set(field.id, used);
     }
+    return map;
+  }, [entity, fields, filters, facetValueIds, scopeRecords, valueContext]);
 
-    for (const [targetId, bucket] of candidatesByTarget) {
-      const target = entities.find((item) => item.id === targetId);
-      if (!target) continue;
-      const visible = await retainVisibleEntityRecords(target, [
-        ...bucket.values(),
-      ]);
-      for (const record of visible) ids.add(record.id);
+  // Серверный режим (BF-10): метки id-наборов фильтров-связей — из labels
+  // страницы, для активных значений вне страницы — `er_records_by_ids`
+  // (стор не читается; видимость применена сервером, п. 5 карточки B-05).
+  const labelMissingIds = useMemo(() => {
+    if (!facetValueIds) return [];
+    const ids: string[] = [];
+    for (const field of fields) {
+      if (!resolveFilterRelationTarget(field)) continue;
+      for (const id of usedValueIdsByField.get(field.id) ?? []) {
+        if (!(id in (pageLabels ?? {}))) ids.push(id);
+      }
     }
     return ids;
   }, [
-    entities,
+    facetValueIds,
     fields,
-    resolveFilterRelationTarget,
-    role,
     usedValueIdsByField,
+    pageLabels,
+    resolveFilterRelationTarget,
   ]);
-  const allowedRelationIds =
-    visibleRelationIds.status === "ready" ? visibleRelationIds.value : null;
+  const byIdsLabels = useErRecordsByIds(
+    labelMissingIds.length > 0 ? labelMissingIds : null,
+  ).data?.labels;
+  // Метки: byIds добавляет активные значения вне страницы; остальное — labels
+  // страницы. Множества не пересекаются (labelMissingIds их исключает).
+  const filterLabels = useMemo(() => {
+    const out: Record<string, string> = {};
+    for (const [id, item] of Object.entries(byIdsLabels ?? {})) {
+      out[id] = item.label;
+    }
+    for (const [id, item] of Object.entries(pageLabels ?? {})) {
+      out[id] = item.label;
+    }
+    return out;
+  }, [pageLabels, byIdsLabels]);
 
   const isSidebar = layout === "sidebar";
   const showCreatedAtFilter = isEntityCreatedAtFilterEnabled(entity);
@@ -719,23 +696,35 @@ export function EntityBrowseFilters({
             const optionIds = getEntityFilterListOptionIds(filters[field.id]);
             const usedIds =
               usedValueIdsByField.get(field.id) ?? new Set<string>();
-            const keep = new Set(optionIds);
-            const scopedTarget = {
-              ...relationTarget,
-              records: relationTarget.records.filter((record) => {
-                if (keep.has(record.id)) return true;
-                if (!usedIds.has(record.id)) return false;
-                if (allowedRelationIds && !allowedRelationIds.has(record.id)) {
-                  return false;
-                }
-                return true;
-              }),
-            };
-            const recordOptions = retainBrowseFilterOptionIds(
-              getRelationRecordOptions(scopedTarget),
-              usedIds,
-              optionIds,
-            );
+            let recordOptions;
+            if (facetValueIds) {
+              // Серверный режим (BF-10): id-набор уже на клиенте (фасеты +
+              // активные значения), метки — labels страницы + byIds.
+              const ids = new Set(optionIds);
+              for (const id of usedIds) ids.add(id);
+              recordOptions = [...ids]
+                .map((id) => ({
+                  id,
+                  label: filterLabels[id] ?? "Без названия",
+                }))
+                .sort((a, b) => a.label.localeCompare(b.label, "ru"));
+            } else {
+              // Локальный режим: как раньше — записи скоупа из стора.
+              const keep = new Set(optionIds);
+              const scopedTarget = {
+                ...relationTarget,
+                records: relationTarget.records.filter((record) => {
+                  if (keep.has(record.id)) return true;
+                  if (!usedIds.has(record.id)) return false;
+                  return true;
+                }),
+              };
+              recordOptions = retainBrowseFilterOptionIds(
+                getRelationRecordOptions(scopedTarget),
+                usedIds,
+                optionIds,
+              );
+            }
             const active = optionIds.length > 0;
             return (
               <div

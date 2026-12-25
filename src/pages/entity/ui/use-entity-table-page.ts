@@ -26,6 +26,7 @@ import {
   type EntityValueContext,
   type ErAggregate,
   type ErFilter,
+  type ErLabels,
   type ErPageQuery,
   type ErTotals,
 } from "@/entities/entity";
@@ -86,12 +87,16 @@ export type EntityTablePage = {
   /** Строки текущей страницы (или до 1000 для иерархии). */
   rows: EntityRecord[];
   valueContext: EntityValueContext;
+  /** Метки всех id, на которые ссылаются строки (BF-10: фильтры-связи). */
+  labels: ErLabels;
   totals: ErTotals;
   aggregates: Record<string, number | null>;
   /** fieldId → distinct id над видимым множеством (до поиска и фильтров). */
   facets: Record<string, string[]>;
   isPending: boolean;
   isError: boolean;
+  /** Повторить запрос (кнопка «Повторить» на экране ошибки, BF-03). */
+  refetch: () => void;
   search: string;
   setSearch: (value: string) => void;
   filters: EntityFiltersState;
@@ -242,11 +247,15 @@ export function useEntityTablePage(args: {
   return {
     rows,
     valueContext,
+    labels: data?.labels ?? {},
     totals: data?.total ?? { visible: 0, filtered: 0, hidden: 0 },
     aggregates: data?.aggregates ?? {},
     facets: data?.facets ?? {},
     isPending: pageQuery.isPending,
     isError: pageQuery.isError,
+    refetch: () => {
+      void pageQuery.refetch();
+    },
     search,
     setSearch,
     filters,
