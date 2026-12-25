@@ -1,4 +1,9 @@
-import { toEntityRecord, useErRecord, type Entity } from "@/entities/entity";
+import {
+  toEntityRecord,
+  useErDisplayValueContext,
+  useErRecord,
+  type Entity,
+} from "@/entities/entity";
 import { entityListLocation, useAppNavigate } from "@/shared/lib/navigation";
 import { Button } from "@/shared/ui/button";
 import {
@@ -61,9 +66,18 @@ export function EntityRecordRoute({
   recordId,
   onOpenRelation,
 }: EntityRecordRouteProps) {
-  const { data, isPending, isError, refetch } = useErRecord(recordId, entity.id);
+  const { data, isPending, isError, refetch } = useErRecord(
+    recordId,
+    entity.id,
+  );
   const { replace, back } = useAppNavigate();
   const goToList = () => replace(entityListLocation(entity.id));
+  // Контекст значений карточки — из ответа `er_record_get` (BF-12): запись,
+  // её related-записи и labels уже в ответе, стор не читается.
+  const serverValueContext = useErDisplayValueContext(
+    data && data.record ? [{ kind: "record", data }] : null,
+    data?.labels ?? null,
+  );
 
   if (isPending) {
     return <EntityPageSkeleton />;
@@ -124,6 +138,7 @@ export function EntityRecordRoute({
       key={`${entity.id}-${record.id}`}
       entity={entity}
       record={record}
+      serverValueContext={serverValueContext}
       onBack={() => back(entityListLocation(entity.id))}
       onDeleted={() => replace(entityListLocation(entity.id))}
       onOpenRelation={onOpenRelation}
