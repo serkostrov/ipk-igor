@@ -16,7 +16,8 @@ import {
   type AutomationNotificationEvent,
   type AutomationNotificationRule,
 } from "@/entities/automation";
-import { useFirstEntityRecord, type Entity } from "@/entities/entity";
+import { type Entity } from "@/entities/entity";
+import { useEntitySampleContext } from "@/features/manage-entities";
 import { ConditionGroupBuilder } from "./ConditionGroupBuilder";
 import { renderTemplateText } from "../lib/template-text";
 import { TemplateFieldInput } from "./TemplateFieldInput";
@@ -57,15 +58,16 @@ export function AutomationNotificationRuleEditor({
     JSON.stringify(draft.recipients) !== JSON.stringify(rule.recipients) ||
     JSON.stringify(draft.conditions) !== JSON.stringify(rule.conditions);
 
-  const previewValues = useFirstEntityRecord(entity)?.values;
+  // Образец с сервера и явные состояния (BF-09).
+  const { sample, isEmpty, isError, refetch } = useEntitySampleContext(entity);
   const previewMessage = useMemo(
     () =>
       renderTemplateText(
         draft.messageTemplate,
-        previewValues ?? {},
+        sample?.values ?? {},
         "Текст уведомления",
       ),
-    [draft.messageTemplate, previewValues],
+    [draft.messageTemplate, sample],
   );
 
   async function handleSave() {
@@ -174,6 +176,23 @@ export function AutomationNotificationRuleEditor({
           <p className="text-[11px] font-medium text-muted-foreground">
             Превью
           </p>
+          {isError ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Не удалось загрузить пример для предпросмотра.{" "}
+              <button
+                type="button"
+                className="font-medium text-foreground underline underline-offset-2"
+                onClick={refetch}
+              >
+                Повторить
+              </button>
+            </p>
+          ) : isEmpty ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Нет записей для примера — предпросмотр появится после создания
+              первой записи.
+            </p>
+          ) : null}
           <p className="mt-1 text-sm leading-relaxed whitespace-pre-wrap">
             {previewMessage || "—"}
           </p>

@@ -19,9 +19,9 @@ import {
 import {
   getEntityFieldDisplayName,
   resolveEntityListFieldOptions,
-  useFirstEntityRecord,
   type Entity,
 } from "@/entities/entity";
+import { useEntitySampleContext } from "@/features/manage-entities";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
@@ -91,7 +91,14 @@ export function NotificationRuleEditor({
   );
   const isStageField = Boolean(draft.fieldId) && draft.fieldId === stageFieldId;
 
-  const previewValues = useFirstEntityRecord(entity)?.values ?? {};
+  // Образец с сервера и явные состояния (BF-09).
+  const {
+    sample: sampleRecord,
+    isEmpty,
+    isError,
+    refetch,
+  } = useEntitySampleContext(entity);
+  const previewValues = sampleRecord?.values ?? {};
   const previewOpts = {
     entity,
     entities,
@@ -483,6 +490,23 @@ export function NotificationRuleEditor({
         )}
       >
         <p className="text-[11px] font-medium text-muted-foreground">Превью</p>
+        {isError ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Не удалось загрузить пример для предпросмотра.{" "}
+            <button
+              type="button"
+              className="font-medium text-foreground underline underline-offset-2"
+              onClick={refetch}
+            >
+              Повторить
+            </button>
+          </p>
+        ) : isEmpty ? (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Нет записей для примера — предпросмотр появится после создания
+            первой записи.
+          </p>
+        ) : null}
         <p className="mt-1 text-sm font-medium">{previewTitle || "—"}</p>
         <p className="mt-0.5 text-xs leading-relaxed whitespace-pre-wrap text-muted-foreground">
           {previewMessage || "—"}
