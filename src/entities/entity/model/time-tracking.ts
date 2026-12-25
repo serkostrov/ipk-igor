@@ -578,6 +578,8 @@ export function useTimerSessionsPage(
   hasMore: boolean;
   isPending: boolean;
   isError: boolean;
+  /** Повторить запрос (кнопка «Повторить» на экране ошибки, BF-04). */
+  refetch: () => void;
 } {
   const sessionUser = useSessionUser();
   const uid = sessionUser?.id ?? null;
@@ -601,6 +603,9 @@ export function useTimerSessionsPage(
     hasMore: query.data?.hasMore ?? false,
     isPending: query.isPending,
     isError: query.isError,
+    refetch: () => {
+      void query.refetch();
+    },
   };
 }
 

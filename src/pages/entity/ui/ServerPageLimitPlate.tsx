@@ -29,12 +29,28 @@ export function ServerPageError({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-/** Ответ обрезан лимитом (иерархия 1000, канбан 1000). */
-export function ServerPageLimitPlate({ shown }: { shown: number }) {
+/** Ответ обрезан лимитом (иерархия/канбан 1000, сессии 200). */
+export function ServerPageLimitPlate({
+  shown,
+  total,
+}: {
+  shown: number;
+  /** Всего записей в выборке — тогда текст «первые shown из total». */
+  total?: number;
+}) {
   return (
     <p className="shrink-0 text-xs text-muted-foreground">
-      Показаны первые {shown.toLocaleString("ru-RU")} записей — уточните поиск
-      или фильтры.
+      {total != null ? (
+        <>
+          Показаны первые {shown.toLocaleString("ru-RU")} из{" "}
+          {total.toLocaleString("ru-RU")} записей.
+        </>
+      ) : (
+        <>
+          Показаны первые {shown.toLocaleString("ru-RU")} записей — уточните
+          поиск или фильтры.
+        </>
+      )}
     </p>
   );
 }
