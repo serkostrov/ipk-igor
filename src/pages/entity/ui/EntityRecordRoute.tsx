@@ -15,6 +15,44 @@ type EntityRecordRouteProps = {
 };
 
 /**
+ * Единый экран-сообщение маршрута записи: заголовок, текст, одна-две кнопки.
+ * Ошибка загрузки, «не найдено» и «нет доступа» — разные экраны (BF-02).
+ */
+function RecordRouteNotice({
+  title,
+  description,
+  retryAction,
+  secondaryAction,
+}: {
+  title: string;
+  description: string;
+  retryAction?: () => void;
+  secondaryAction: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-auto p-8">
+      <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
+      <p className="mt-1 text-sm text-muted-foreground">{description}</p>
+      <div className="mt-4 flex items-center gap-2">
+        {retryAction ? (
+          <Button type="button" className="w-fit" onClick={retryAction}>
+            Повторить
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant={retryAction ? "outline" : "default"}
+          className="w-fit"
+          onClick={secondaryAction.onClick}
+        >
+          {secondaryAction.label}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/**
  * The record route of an entity page (`/e/:entityId/r/:recordId`).
  * The record comes from `er_record_get` — the store is not read (B-08).
  */
@@ -23,71 +61,46 @@ export function EntityRecordRoute({
   recordId,
   onOpenRelation,
 }: EntityRecordRouteProps) {
-  const { data, isPending, isError } = useErRecord(recordId, entity.id);
+  const { data, isPending, isError, refetch } = useErRecord(recordId, entity.id);
   const { replace, back } = useAppNavigate();
+  const goToList = () => replace(entityListLocation(entity.id));
 
   if (isPending) {
     return <EntityPageSkeleton />;
   }
 
-  if (isError || !data) {
+  if (isError) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-8">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Запись не найдена
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Возможно, она была удалена.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-4 w-fit"
-          onClick={() => replace(entityListLocation(entity.id))}
-        >
-          К списку
-        </Button>
-      </div>
+      <RecordRouteNotice
+        title="Не удалось загрузить запись"
+        description="Проверьте соединение и повторите попытку."
+        retryAction={() => void refetch()}
+        secondaryAction={{ label: "К списку", onClick: goToList }}
+      />
     );
+  }
+
+  if (!data) {
+    return <EntityPageSkeleton />;
   }
 
   if (data.status === "not_found") {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-8">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Запись не найдена
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Возможно, она была удалена.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-4 w-fit"
-          onClick={() => replace(entityListLocation(entity.id))}
-        >
-          К списку
-        </Button>
-      </div>
+      <RecordRouteNotice
+        title="Запись не найдена"
+        description="Возможно, она была удалена."
+        secondaryAction={{ label: "К списку", onClick: goToList }}
+      />
     );
   }
 
   if (data.status === "forbidden" || !data.record) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-8">
-        <h1 className="text-2xl font-semibold tracking-tight">Нет доступа</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Недостаточно прав для просмотра этой записи.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-4 w-fit"
-          onClick={() => replace(entityListLocation(entity.id))}
-        >
-          К списку
-        </Button>
-      </div>
+      <RecordRouteNotice
+        title="Нет доступа"
+        description="Недостаточно прав для просмотра этой записи."
+        secondaryAction={{ label: "К списку", onClick: goToList }}
+      />
     );
   }
 
@@ -98,22 +111,11 @@ export function EntityRecordRoute({
     isPaymentRegistryPaidRecord(entity, record)
   ) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto p-8">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          Оплата проведена
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Эта запись больше не входит в реестр платежей.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          className="mt-4 w-fit"
-          onClick={() => replace(entityListLocation(entity.id))}
-        >
-          К реестру
-        </Button>
-      </div>
+      <RecordRouteNotice
+        title="Оплата проведена"
+        description="Эта запись больше не входит в реестр платежей."
+        secondaryAction={{ label: "К реестру", onClick: goToList }}
+      />
     );
   }
 
