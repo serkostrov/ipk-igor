@@ -853,6 +853,7 @@ export function EntityKanbanView({
             entities={entities}
             scopeRecords={boardRecords ? records : []}
             facetValueIds={boardRecords ? undefined : page.data?.facets}
+            pageLabels={boardRecords ? undefined : page.data?.labels}
             search={search}
             onSearchChange={setSearch}
             filters={filters}
