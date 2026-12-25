@@ -1357,6 +1357,7 @@ function EntityTableViewInner({
             entities={entities}
             scopeRecords={server ? [] : records}
             facetValueIds={server?.facets}
+            pageLabels={server ? server.labels : undefined}
             search={search}
             onSearchChange={setSearch}
             filters={filters}
