@@ -26,8 +26,8 @@ import {
   ChevronRight,
   GripVertical,
 } from "lucide-react";
-import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { useQuery } from "@tanstack/react-query";
+import { getCurrentUserRecordId, useErUid } from "@/entities/entity";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { Button } from "@/shared/ui/button";
 import { Loader } from "@/shared/ui/loader";
@@ -41,6 +41,7 @@ import {
 } from "@/shared/ui/table";
 import { cn } from "@/shared/lib/cn";
 import { pluralRu } from "@/shared/lib/plural";
+import { ddsKeys } from "../../finance-dashboards/api/dds-query";
 import { formatMoney } from "../../finance-dashboards/lib/format";
 import { fetchDdsRegistryGroup } from "../api/registry-api";
 import { ddsCorrectionChanges } from "../model/correction";
@@ -107,7 +108,6 @@ function leadWidth(depth: number): number {
 }
 
 export function DdsRegisterTable({
-  entity,
   lines,
   columns,
   visibleColumnKeys,
@@ -129,7 +129,6 @@ export function DdsRegisterTable({
   /** The menu of a record — of a listed line and of one in the details alike. */
   rowActions,
 }: {
-  entity: Entity;
   lines: readonly DdsRegistryLine[];
   columns: DdsRegistryColumns;
   visibleColumnKeys: ReadonlySet<DdsRegisterColumnKey>;
@@ -544,7 +543,6 @@ export function DdsRegisterTable({
                 </TableRow>
                 {open ? (
                   <LineDetails
-                    entity={entity}
                     line={line}
                     columns={columns}
                     columnKeys={columnKeys}
@@ -607,7 +605,6 @@ function LineExpander({
  * others — the two operations of a transfer come both.
  */
 function LineDetails({
-  entity,
   line,
   columns,
   columnKeys,
@@ -617,7 +614,6 @@ function LineDetails({
   onSelect,
   rowActions,
 }: {
-  entity: Entity;
   line: DdsRegistryLine;
   columns: DdsRegistryColumns;
   columnKeys: readonly DdsRegisterColumnKey[];
@@ -628,15 +624,16 @@ function LineDetails({
   onSelect?: (key: string) => void;
   rowActions: (row: DdsRegistryRow) => readonly DdsRowAction[];
 }) {
-  const query = useAsyncValue(async () => {
-    // `entity` is only the change signal: a store change re-reads the group.
-    void entity;
-    return fetchDdsRegistryGroup(
-      { userId: getCurrentUserRecordId() },
-      line.row.id,
-    );
-  }, [entity, line.row.id]);
-  if (query.status === "loading") {
+  // Under the DDS keys: a change the register re-reads on re-reads it too.
+  const uid = useErUid();
+  const query = useQuery({
+    queryKey: ddsKeys.group(uid, line.row.id),
+    queryFn: () =>
+      fetchDdsRegistryGroup({ userId: getCurrentUserRecordId() }, line.row.id),
+    enabled: uid != null,
+  });
+  if (query.isError) throw query.error;
+  if (query.data === undefined) {
     return (
       <TableRow className={DETAIL_ROW_CLASS}>
         <TableCell colSpan={span} className={DETAIL_CELL_CLASS}>
@@ -645,9 +642,8 @@ function LineDetails({
       </TableRow>
     );
   }
-  if (query.status === "error") throw query.error;
 
-  const group = query.value;
+  const group = query.data;
   const rows = new Map(group.rows.map((row) => [row.id, row]));
   const nodes = buildDdsGroupTree(group).filter(
     (node) => line.legs !== null || node.row.id !== line.row.id,

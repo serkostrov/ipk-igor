@@ -12,9 +12,9 @@ import { useCallback, useMemo, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import {
-  appendEntityRecord,
   getCurrentUserRecordId,
   getEntityValueContext,
+  invalidateErEntityRecords,
   RelationSelect,
   useEntityConfig,
   type Entity,
@@ -254,10 +254,11 @@ function TransferFormBody({
         { userId: getCurrentUserRecordId() },
         { linkId, expense: legs.expense, income: legs.income },
       );
-      // The server stored both operations — reflect them before anything else.
-      for (const record of result.records) {
-        appendEntityRecord(entity.id, record);
-      }
+      // The server stored both operations: re-read what shows them.
+      invalidateErEntityRecords(
+        entity.id,
+        result.records.map((record) => record.id),
+      );
       notifyPaymentCalendarDdsChanged();
       toast.success(linkId ? "Перевод изменён" : "Перевод создан");
       onSaved?.();

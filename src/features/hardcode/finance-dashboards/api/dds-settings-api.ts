@@ -1,5 +1,7 @@
+import { invalidateErTable } from "@/entities/entity";
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import type { DdsSettings } from "../model/dds-settings";
+import { DDS_SETTINGS_TABLE, registerDdsInvalidationRules } from "./dds-query";
 
 /** Singleton row id for the DDS dashboard config. */
 const SETTINGS_ID = "default";
@@ -30,7 +32,7 @@ export async function validateDdsSettings(): Promise<DdsSettingsIssue[]> {
 export async function fetchDdsSettings(): Promise<DdsSettings | null> {
   if (!isSupabaseConfigured || !supabase) return null;
   const { data, error } = await supabase
-    .from("dds_settings")
+    .from(DDS_SETTINGS_TABLE)
     .select("config")
     .eq("id", SETTINGS_ID)
     .maybeSingle();
@@ -56,6 +58,7 @@ export function loadDdsSettings(): Promise<DdsSettings | null> {
   settingsRequest ??= fetchDdsSettings()
     .then((settings) => {
       settingsLoaded = settings;
+      registerDdsInvalidationRules(settings);
       return settings;
     })
     .catch((error: unknown) => {
@@ -79,7 +82,7 @@ export async function saveDdsSettings(config: DdsSettings): Promise<void> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase is not configured");
   }
-  const { error } = await supabase.from("dds_settings").upsert(
+  const { error } = await supabase.from(DDS_SETTINGS_TABLE).upsert(
     {
       id: SETTINGS_ID,
       config: config as unknown as Record<string, unknown>,
@@ -90,4 +93,6 @@ export async function saveDdsSettings(config: DdsSettings): Promise<void> {
   if (error) throw error;
   settingsLoaded = config;
   settingsRequest = Promise.resolve(config);
+  registerDdsInvalidationRules(config);
+  invalidateErTable(DDS_SETTINGS_TABLE);
 }

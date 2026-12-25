@@ -1,9 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import type { Entity } from "@/entities/entity";
+import { useEffect, useMemo } from "react";
+import {
+  keepPreviousData,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { erQueryHash, useErUid } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { notifyError } from "@/shared/lib/notify";
+import { ddsKeys } from "../../finance-dashboards/api/dds-query";
 import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
+import { useDdsChanges } from "../../finance-dashboards/lib/use-dds-changes";
 import {
   ddsReportViewer,
   fetchDdsReport,
@@ -168,21 +175,20 @@ export type UseDdsReportResult = {
 /**
  * State and data of the DDS report. The periods follow the scale, the window
  * and the date range; the server sums every figure for them in one read.
- * `entity` is the change signal: its identity changes whenever one of its
- * records does, which re-reads the report after an edit.
+ * A change of a bound record re-reads it.
  */
-export function useDdsReport(entity: Entity): UseDdsReportResult {
+export function useDdsReport(): UseDdsReportResult {
   const [state, setState] = useLocalStorageState<DdsReportState>(
     STORAGE_KEY,
     parseState,
     defaultState(),
   );
-  const [version, setVersion] = useState(0);
+  const uid = useErUid();
+  const queryClient = useQueryClient();
+  useDdsChanges();
 
   const { scale, filter } = state;
   const { dateFrom, dateTo, walletIds, legalIds } = filter;
-  const walletKey = JSON.stringify(walletIds);
-  const legalKey = JSON.stringify(legalIds);
   const hasRange = dateFrom != null && dateTo != null;
   const range = useMemo(
     () => (dateFrom && dateTo ? { from: dateFrom, to: dateTo } : null),
@@ -199,46 +205,44 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
   );
   const periodInput = useMemo(() => toDdsReportPeriodInput(periods), [periods]);
 
-  const dataValue = useAsyncValue(async () => {
-    // Re-read when an operation changes (`entity` gets a new identity) and
-    // on «Обновить»; the catalogs come along, so names never lag behind.
-    void entity;
-    void version;
-    const viewer = ddsReportViewer();
-    const [catalogs, report] = await Promise.all([
-      fetchDdsReportCatalogs(viewer),
-      fetchDdsReport(
-        viewer,
-        {
-          walletIds: JSON.parse(walletKey) as string[],
-          legalIds: JSON.parse(legalKey) as string[],
-        },
-        periodInput,
-      ),
-    ]);
-    return { catalogs, report };
-  }, [entity, version, walletKey, legalKey, periodInput]);
+  // The catalogs come along with the figures, so names never lag behind.
+  const dataQuery = useQuery({
+    queryKey: ddsKeys.report(
+      uid,
+      erQueryHash({ walletIds, legalIds, periods: periodInput }),
+    ),
+    queryFn: async () => {
+      const viewer = ddsReportViewer();
+      const [catalogs, report] = await Promise.all([
+        fetchDdsReportCatalogs(viewer),
+        fetchDdsReport(
+          viewer,
+          { walletIds: [...walletIds], legalIds: [...legalIds] },
+          periodInput,
+        ),
+      ]);
+      return { catalogs, report };
+    },
+    enabled: uid != null,
+    placeholderData: keepPreviousData,
+  });
   const settingsValue = useAsyncValue(loadDdsSettings, []);
 
   // A failed read stays on the page as an alert instead of falling out of
   // React (there is no error boundary above the view). Every attempt is
   // announced once — the «Подробнее» holds the technical error.
+  const error = dataQuery.isError ? dataQuery.error : null;
   useEffect(() => {
-    if (dataValue.status !== "error" || reportedError === dataValue.error) {
-      return;
-    }
-    reportedError = dataValue.error;
-    notifyError("Не удалось загрузить отчёт ДДС", dataValue.error);
-  }, [dataValue]);
-  const error = dataValue.status === "error" ? dataValue.error : null;
+    if (!error || reportedError === error) return;
+    reportedError = error;
+    notifyError("Не удалось загрузить отчёт ДДС", error);
+  }, [error]);
 
-  const report: DdsReportData =
-    dataValue.status === "ready" ? dataValue.value.report : EMPTY_DDS_REPORT;
+  const data = error ? undefined : dataQuery.data;
+  const report: DdsReportData = data?.report ?? EMPTY_DDS_REPORT;
   const catalogs: DdsReportCatalogs =
-    dataValue.status === "ready"
-      ? dataValue.value.catalogs
-      : EMPTY_DDS_REPORT_CATALOGS;
-  const loading = dataValue.status === "loading";
+    data?.catalogs ?? EMPTY_DDS_REPORT_CATALOGS;
+  const loading = !error && data === undefined;
 
   const settings =
     settingsValue.status === "ready" ? settingsValue.value : null;
@@ -298,7 +302,9 @@ export function useDdsReport(entity: Entity): UseDdsReportResult {
     catalogs,
     loading,
     error,
-    reload: () => setVersion((current) => current + 1),
+    reload: () => {
+      void queryClient.invalidateQueries({ queryKey: ddsKeys.all(uid) });
+    },
     isCollapsed: (row) =>
       state.toggled.includes(row.key) ? !row.collapsed : row.collapsed,
     toggleRow: (key) =>
