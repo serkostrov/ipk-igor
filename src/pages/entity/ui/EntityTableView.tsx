@@ -22,6 +22,11 @@ import {
 import { Button } from "@/shared/ui/button";
 import { RecordLink } from "@/shared/ui/app-location-link";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
+import {
+  ServerPageError,
+  ServerPageLimitPlate,
+  ServerPageSkeleton,
+} from "./ServerPageLimitPlate";
 import { useEnsureAutomationTimeHours } from "./use-automation-time-hours";
 import { Switch } from "@/shared/ui/switch";
 import {
@@ -960,6 +965,15 @@ function EntityTableViewInner({
     return <FieldEmptyState title={title} />;
   }
 
+  // Состояния серверной страницы (BF-03): загрузка и ошибка — вместо
+  // пустого состояния «Пока нет записей».
+  if (server?.isPending) {
+    return <ServerPageSkeleton />;
+  }
+  if (server?.isError) {
+    return <ServerPageError onRetry={() => server.refetch()} />;
+  }
+
   const totalRecords = server
     ? server.totals.visible
     : totalRecordCount.status === "ready"
@@ -1343,6 +1357,7 @@ function EntityTableViewInner({
             entities={entities}
             scopeRecords={server ? [] : records}
             facetValueIds={server?.facets}
+            pageLabels={server ? server.labels : undefined}
             search={search}
             onSearchChange={setSearch}
             filters={filters}
@@ -1352,10 +1367,7 @@ function EntityTableViewInner({
       )}
 
       {server && hierarchyRows && server.filteredCount > records.length ? (
-        <p className="shrink-0 text-xs text-muted-foreground">
-          Показаны первые {records.length.toLocaleString("ru-RU")} записей —
-          уточните поиск или фильтры.
-        </p>
+        <ServerPageLimitPlate shown={records.length} />
       ) : null}
 
       {columnResizeMode ? (
@@ -2153,6 +2165,8 @@ function EntityTableViewInner({
                                         resolveRelationRecordLabel(
                                           relationTarget,
                                           primaryId,
+                                          entities,
+                                          valueContext,
                                         ) ?? "Без названия";
                                       const extraCount = relationIds.length - 1;
                                       const fullTitle =

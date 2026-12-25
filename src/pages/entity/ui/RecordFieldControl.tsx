@@ -9,8 +9,7 @@ import { TimePicker } from "@/shared/ui/time-picker";
 import { Loader2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { readVisibleEntityRecords } from "@/entities/access";
+import { useQueries } from "@tanstack/react-query";
 import {
   applyEntityFieldValue,
   applyRelationAutofill,
@@ -65,8 +64,17 @@ import {
   type EntityRecord,
   type EntityRelationGroupsMode,
   type EntityValueContext,
+  erKeys,
   erOptionsLoader,
+  erQueryHash,
+  erRecordsPage,
+  toEntityRecord,
+  useErDisplayValueContext,
+  useErRecord,
 } from "@/entities/entity";
+import { useErUid } from "@/entities/entity/hooks/use-er-uid";
+import type { ErLabels } from "@/entities/entity/model/er-types";
+import type { ErRecordSource } from "@/entities/entity/model/server-value-context";
 import { extractIsoDate } from "@/shared/lib/business-days";
 import { TemplateFieldInput } from "@/features/manage-automations/ui/TemplateFieldInput";
 import {
@@ -250,13 +258,15 @@ function RequiredMark({ required }: { required?: boolean }) {
   return <span className="text-destructive"> *</span>;
 }
 
+/** Страница сущности уровня набора связей (BF-11): справочники маленькие. */
+const LEVEL_GROUPS_QUERY = { limit: 1000 };
+
 /**
  * «Стадия/отделы»: ГИП выбирает себя, другой отдел или несколько отделов.
  * Строки расчёта создаются только по этому выбору.
  */
 function TkpRelationGroupsControl({
   id,
-  ctx,
   entity,
   field,
   value,
@@ -268,7 +278,6 @@ function TkpRelationGroupsControl({
   formValues,
 }: {
   id: string;
-  ctx: EntityValueContext;
   entity: Entity;
   field: EntityField;
   value: string;
@@ -279,17 +288,15 @@ function TkpRelationGroupsControl({
   recordId: string;
   formValues: Record<string, string | undefined>;
 }) {
-  // Live host values come from the store asynchronously; form draft overlays them.
-  const storeHostRecord = useAsyncValue(
-    () => getEntityRecordById(entity, recordId),
-    [entity, recordId],
-  );
-  const storeHostValues =
-    storeHostRecord.status === "ready"
-      ? (storeHostRecord.value?.values ?? EMPTY_HOST_VALUES)
+  // Живые значения хозяина — из er_record_get (BF-11), черновик формы
+  // накладывается сверху; ключ совпадает с карточкой — кэш общий.
+  const hostQuery = useErRecord(recordId || null, entity.id);
+  const hostValues =
+    hostQuery.data?.status === "ok" && hostQuery.data.record
+      ? toEntityRecord(hostQuery.data.record).values
       : EMPTY_HOST_VALUES;
   const hostRecord = createEntityDraftRecord(
-    { ...storeHostValues, ...formValues },
+    { ...hostValues, ...formValues },
     recordId,
   );
   const leadParent = useTkpGipLeadContext({
@@ -297,11 +304,6 @@ function TkpRelationGroupsControl({
     hostRecord,
     entities,
     softFillParent,
-  });
-  const resolveRecordExtras = useTkpGipExtrasResolver({
-    ctx,
-    hostEntity: entity,
-    leadParent,
   });
   const levelEntityIds = useMemo(() => {
     const config = field.relationGroups;
@@ -324,30 +326,58 @@ function TkpRelationGroupsControl({
     }
     return ids;
   }, [entities, field.relationGroups]);
-  const allowedRecordIds = useAsyncValue(async () => {
-    const map = new Map<string, Set<string>>();
-    for (const id of levelEntityIds) {
-      const target = entities.find((item) => item.id === id);
-      if (!target) continue;
-      const visible = await readVisibleEntityRecords(target);
-      map.set(id, new Set(visible.map((record) => record.id)));
+  // Контекст уровней — с сервера (BF-11, вариант A): страница на каждую
+  // сущность уровня (видимость применена сервером), хозяин — из hostQuery.
+  // Формулам уровней хватает сохранённых значений: контрол выбирает из
+  // каталога, черновик пересчёта формул не требует.
+  const uid = useErUid();
+  const levelQueryHash = erQueryHash(LEVEL_GROUPS_QUERY);
+  const levelPages = useQueries({
+    queries: levelEntityIds.map((entityId) => ({
+      queryKey: [...erKeys.page(uid ?? "none", entityId), levelQueryHash],
+      queryFn: () => erRecordsPage(entityId, LEVEL_GROUPS_QUERY),
+      enabled: uid != null,
+    })),
+  });
+  const serverSources = useMemo<ErRecordSource[]>(() => {
+    const sources: ErRecordSource[] = [];
+    for (const [index, query] of levelPages.entries()) {
+      const entityId = levelEntityIds[index];
+      if (entityId && query.data) {
+        sources.push({ kind: "page", entityId, data: query.data });
+      }
     }
-    return map;
-  }, [entities, levelEntityIds]);
+    if (hostQuery.data && hostQuery.data.record) {
+      sources.push({ kind: "record", data: hostQuery.data });
+    }
+    return sources;
+  }, [levelPages, levelEntityIds, hostQuery.data]);
+  const serverCtx = useErDisplayValueContext(
+    serverSources,
+    useMemo(() => {
+      const merged: ErLabels = {};
+      for (const source of serverSources) {
+        Object.assign(merged, source.data.labels);
+      }
+      return merged;
+    }, [serverSources]),
+  );
+  const resolveRecordExtras = useTkpGipExtrasResolver({
+    ctx: serverCtx,
+    hostEntity: entity,
+    leadParent,
+  });
 
   return (
     <RelationGroupsFieldControl
       id={id}
-      ctx={ctx}
+      ctx={serverCtx}
       field={field}
       value={value}
       onChange={onChange}
       mode={mode}
       catalogFilterSource={{ entity, record: hostRecord }}
       resolveRecordExtras={resolveRecordExtras}
-      allowedRecordIds={
-        allowedRecordIds.status === "ready" ? allowedRecordIds.value : new Map()
-      }
     />
   );
 }
@@ -623,7 +653,6 @@ export function RecordFieldControl({
         ) : null}
         <TkpRelationGroupsControl
           id={id}
-          ctx={ctx}
           entity={entity}
           field={field}
           value={value}

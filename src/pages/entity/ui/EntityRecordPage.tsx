@@ -574,6 +574,12 @@ function RecordToolbar({
 type EntityRecordPageProps = {
   entity: Entity;
   record: EntityRecord;
+  /**
+   * Серверный контекст значений из `er_record_get` (BF-12): запись, её
+   * related-записи и labels уже в ответе — стор не читается. Без пропса
+   * карточка работает по-старому, от контекста стора.
+   */
+  serverValueContext?: EntityValueContext;
   onBack: () => void;
   /** After delete — replace URL to list (do not use history.back). */
   onDeleted?: () => void;
@@ -1415,6 +1421,7 @@ export function EntityRecordPage(props: EntityRecordPageProps) {
 function EntityRecordContent({
   entity,
   record,
+  serverValueContext,
   onBack,
   onDeleted,
   onOpenRelation,
@@ -1422,7 +1429,10 @@ function EntityRecordContent({
   const location = useAppLocation();
   const { replace } = useAppNavigate();
   const { entities } = useEntityConfig();
-  const valueContext = useDisplayValueContext(entity);
+  // BF-12: с серверным контекстом карточка не читает стор — запись, её
+  // related-записи и labels приходят из `er_record_get`.
+  const localValueContext = useDisplayValueContext(entity);
+  const valueContext = serverValueContext ?? localValueContext;
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
   const ensureRelationIds = useMemo(
     () =>
@@ -1431,7 +1441,7 @@ function EntityRecordContent({
       ),
     [entities, entity, record],
   );
-  useEnsureRecordsByIds(ensureRelationIds);
+  useEnsureRecordsByIds(serverValueContext ? [] : ensureRelationIds);
   useEnsureAutomationTimeHours(entity, [record.id]);
   useEnsureTkpFinanceIndicators(entity, record);
   useEnsureLeadTkpDepartments(entity, record);

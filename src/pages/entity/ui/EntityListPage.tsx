@@ -20,7 +20,8 @@ import {
   appendEntityRecord,
   getEntityBrowseViews,
   getCurrentUserRecordId,
-  getEntityRecordById,
+  erRecordGet,
+  toEntityRecord,
   getEntityViewLabel,
   inviteSystemUser,
   setSystemUserPassword,
@@ -188,6 +189,29 @@ type EntityListPageProps = {
   onOpenRelation?: (entityId: string, recordId: string) => void;
 };
 
+/**
+ * Представления, которым нужны записи из стора (BF-07). Серверная таблица
+ * и канбан читают `er_records_page`; реестр ДДС и его отчёт — свои RPC.
+ * Пока поток C не перевёл свои представления, скоуп остаётся только там,
+ * где он реально читается.
+ */
+function listViewNeedsScope(
+  entity: Entity,
+  view: EntityBrowseView,
+  ddsRegisterBound: boolean,
+): boolean {
+  if (view === "table") {
+    return (
+      !ddsRegisterBound &&
+      (isDeptCalculationsEntity(entity) || isPaymentRegistryEntity(entity))
+    );
+  }
+  if (view === "kanban") {
+    return isPaymentRegistryEntity(entity) && hasEntityPageLayout(entity);
+  }
+  return !ddsRegisterBound; // timeline: DdsReportView записей не читает
+}
+
 export function EntityListPage({
   entity,
   onOpenRelation,
@@ -195,10 +219,30 @@ export function EntityListPage({
   const { entities } = useEntityConfig();
   const entityId = entity.id;
   const isInternal = isEntityInternal(entity);
-  const { ready: pageRecordsReady } = usePageRecordScope([entityId]);
-  const scope = useEntityRecordScope(entity);
+  // Вид и потребность в скоупе считаются до usePageRecordScope (BF-07):
+  // если записи стора экрану не нужны — сущность целиком не загружается.
+  const location = useAppLocation();
+  const locationView =
+    location.type === "entity" && location.entityId === entityId
+      ? location.view
+      : undefined;
+  const views = getEntityBrowseViews(entity.views);
+  const browseViews =
+    views.length > 0 ? views : (["table"] as EntityBrowseView[]);
+  const preferredView = resolveEntityDefaultView(entity);
+  const activeView =
+    locationView && browseViews.includes(locationView)
+      ? locationView
+      : browseViews.includes(preferredView)
+        ? preferredView
+        : browseViews[0];
   const ddsBinding = useDdsRegisterBinding(entityId);
   const ddsRegisterBound = ddsBinding === "register";
+  const needsScope = listViewNeedsScope(entity, activeView, ddsRegisterBound);
+  const { ready: pageRecordsReady } = usePageRecordScope(
+    needsScope ? [entityId] : [],
+  );
+  const scope = useEntityRecordScope(entity);
   // The register decides what the viewer sees of the operations entity: its
   // generic views (the kanban) never show a record the register hides.
   const ddsHiddenRecordIds = useDdsHiddenRecordIds({
@@ -225,7 +269,6 @@ export function EntityListPage({
     ddsHiddenRecordIds: ddsHiddenRecordIds ?? undefined,
     hierarchy: Boolean(parentField || subgroupField),
   });
-  const location = useAppLocation();
   const { go, replace, openRecord } = useAppNavigate();
   const locationState = useAppLocationState();
   const role = useCurrentRole();
@@ -248,10 +291,6 @@ export function EntityListPage({
         isAdmin: isAdminRole(role),
       });
   }, [authUserId, currentUserRecordId, entity, role]);
-  const locationView =
-    location.type === "entity" && location.entityId === entityId
-      ? location.view
-      : undefined;
   const [createOpen, setCreateOpen] = useState(false);
   const [createHierarchyGroupId, setCreateHierarchyGroupId] = useState<
     string | null
@@ -325,10 +364,14 @@ export function EntityListPage({
     )
       return;
     let active = true;
-    void getEntityRecordById(entity, editRecordId).then((record) => {
+    void erRecordGet(editRecordId).then((result) => {
       if (!active) return;
       setHandledEditId(editRecordId);
-      setEditingRecord(record ?? null);
+      setEditingRecord(
+        result.status === "ok" && result.record
+          ? toEntityRecord(result.record)
+          : null,
+      );
     });
     return () => {
       active = false;
@@ -356,16 +399,6 @@ export function EntityListPage({
     (isDeptCalculationsEntity(currentEntity)
       ? "Для каждого отдела видны руководитель, число подзадач, часы и итоговая сумма. Внутри отдела можно выбрать шаблон подзадачи, указать часы или фиксированную сумму и добавить комментарий."
       : undefined);
-  const views = getEntityBrowseViews(currentEntity.views);
-  const browseViews =
-    views.length > 0 ? views : (["table"] as EntityBrowseView[]);
-  const preferredView = resolveEntityDefaultView(currentEntity);
-  const activeView =
-    locationView && browseViews.includes(locationView)
-      ? locationView
-      : browseViews.includes(preferredView)
-        ? preferredView
-        : browseViews[0];
   const isUsersEntity = currentEntity.systemKey === SYSTEM_ENTITY_KEY_USERS;
   const canOpenRecord = currentEntity.fields.length > 0;
   const hasEditableFields = currentEntity.fields.some((field) =>
@@ -424,10 +457,10 @@ export function EntityListPage({
    * `onSaved` runs once the dialog has saved.
    */
   function editRecordById(recordId: string, onSaved?: () => void) {
-    void getEntityRecordById(currentEntity, recordId).then((record) => {
-      if (!record) return;
+    void erRecordGet(recordId).then((result) => {
+      if (result.status !== "ok" || !result.record) return;
       setEditSaved(() => onSaved ?? null);
-      editRecordLocal(record);
+      editRecordLocal(toEntityRecord(result.record));
     });
   }
 
@@ -443,10 +476,10 @@ export function EntityListPage({
   /** «Исправить»: the same form, prefilled with the record; its save stands
    * in for the record instead of overwriting it. */
   function correctRecordById(recordId: string) {
-    void getEntityRecordById(currentEntity, recordId).then((record) => {
-      if (!record) return;
+    void erRecordGet(recordId).then((result) => {
+      if (result.status !== "ok" || !result.record) return;
       setEditingRecord(null);
-      setCorrectingRecord(record);
+      setCorrectingRecord(toEntityRecord(result.record));
     });
   }
 
