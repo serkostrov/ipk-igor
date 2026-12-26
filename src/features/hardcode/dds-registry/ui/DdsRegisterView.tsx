@@ -30,12 +30,11 @@ import {
   type DdsLevel,
 } from "@/entities/access";
 import {
-  appendEntityRecord,
+  erRecordsByIds,
   getCurrentUserRecordId,
-  getEntityRecordById,
+  invalidateErEntityRecords,
   isEntityAutoNumberField,
   normalizeEntityDecimalInput,
-  removeEntityRecordsLocal,
   type Entity,
 } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
@@ -420,9 +419,8 @@ export function DdsRegisterView({
       ? { start: filter.dateFrom ?? "", end: filter.dateTo ?? "" }
       : null;
 
-  // A store change of this entity (edit, create, sync) gives a new `entity`
-  // identity, which re-reads the page and the balances.
-  const registry = useDdsRegistry({ entity, filter, page, pageSize, dateSort });
+  // A change of a bound record re-reads the page and the balances.
+  const registry = useDdsRegistry({ filter, page, pageSize, dateSort });
   const { columns, catalogs } = registry;
   const sortPending = registry.displayedDateSort !== dateSort;
   const columnOptions = ddsRegisterColumnOptions(
@@ -461,7 +459,6 @@ export function DdsRegisterView({
   const canSplitRow = (row: DdsRegistryRow) =>
     canSplit && ddsCanReplace(viewerLevel, row);
   const walletBalances = useDdsWalletBalances({
-    entity,
     walletIds: criteria.walletIds,
     legalIds: criteria.legalIds,
     dateFrom: criteria.dateFrom,
@@ -475,7 +472,11 @@ export function DdsRegisterView({
   const copyRecord = async (recordId: string) => {
     if (!onCopyRecord) return;
     try {
-      const record = await getEntityRecordById(entity, recordId);
+      // The stored values of every field, read on the server.
+      const { records } = await erRecordsByIds([recordId], {
+        fieldIds: entity.fields.map((field) => field.id),
+      });
+      const record = records[0];
       if (!record) {
         toast.error("Операция не найдена");
         return;
@@ -505,10 +506,11 @@ export function DdsRegisterView({
         row.id,
         archived,
       );
-      // The server stored the whole linked group — reflect it before anything else.
-      for (const record of records) {
-        appendEntityRecord(entity.id, record);
-      }
+      // The server stored the whole linked group: re-read what shows it.
+      invalidateErEntityRecords(
+        entity.id,
+        records.map((record) => record.id),
+      );
       notifyPaymentCalendarDdsChanged();
       toast.success(
         archived
@@ -536,7 +538,10 @@ export function DdsRegisterView({
         { userId: getCurrentUserRecordId() },
         row.id,
       );
-      removeEntityRecordsLocal(deleted.map((record) => record.id));
+      invalidateErEntityRecords(
+        entity.id,
+        deleted.map((record) => record.id),
+      );
       notifyPaymentCalendarDdsChanged();
       toast.success(row.transferId ? "Перевод удалён" : "Операция удалена");
     } catch (error) {
@@ -551,7 +556,10 @@ export function DdsRegisterView({
         { userId: getCurrentUserRecordId() },
         sourceId,
       );
-      removeEntityRecordsLocal(deleted.map((record) => record.id));
+      invalidateErEntityRecords(
+        entity.id,
+        deleted.map((record) => record.id),
+      );
       notifyPaymentCalendarDdsChanged();
       toast.success("Разбивка отменена — операция вернулась в реестр");
     } catch (error) {
@@ -566,7 +574,10 @@ export function DdsRegisterView({
         { userId: getCurrentUserRecordId() },
         recordId,
       );
-      removeEntityRecordsLocal(deleted.map((record) => record.id));
+      invalidateErEntityRecords(
+        entity.id,
+        deleted.map((record) => record.id),
+      );
       notifyPaymentCalendarDdsChanged();
       toast.success("Исправление отменено");
     } catch (error) {
@@ -1098,7 +1109,6 @@ export function DdsRegisterView({
       ) : (
         <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs [scrollbar-gutter:stable]">
           <DdsRegisterTable
-            entity={entity}
             lines={lines}
             columns={columns}
             visibleColumnKeys={visibleColumnKeys}

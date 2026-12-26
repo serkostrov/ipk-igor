@@ -15,7 +15,6 @@ import {
 } from "@/shared/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import {
-  fetchEntityRecordsForEntity,
   getEntityFieldTypeLabel,
   getEntityRelationTargetId,
   resolveEntityListFieldOptions,
@@ -50,6 +49,7 @@ import {
   type WalletPart,
 } from "../../dds/wallet-parts";
 import {
+  fetchDdsArticleChoices,
   fetchDdsSettings,
   saveDdsSettings,
   validateDdsSettings,
@@ -153,8 +153,8 @@ export function DdsSettings() {
   );
 
   // Article kinds map to specific article RECORDS (the one place these settings
-  // reference records). Load the articles dictionary (admin page only) and offer
-  // the ROOT articles as toggle chips; children inherit the root's kind.
+  // reference records). Read the articles on the server (admin page only) and
+  // offer the ROOT articles as toggle chips; children inherit the root's kind.
   const articleEntityId = draft?.articles.entityId ?? null;
   const articleNameLeaf = draft
     ? (ddsRefPath(draft.articles.name).slice(-1)[0] ?? null)
@@ -162,40 +162,25 @@ export function DdsSettings() {
   const articleParentLeaf = draft
     ? (ddsRefPath(draft.articles.parent).slice(-1)[0] ?? null)
     : null;
-  const rootArticlesValue = useAsyncValue(async () => {
-    if (!articleEntityId) return [] as Array<{ id: string; label: string }>;
-    const records = await fetchEntityRecordsForEntity(articleEntityId);
-    return records
-      .filter(
-        (r) =>
-          !articleParentLeaf ||
-          String(r.values[articleParentLeaf] ?? "").trim() === "",
-      )
-      .map((r) => ({
-        id: r.id,
-        label:
-          (articleNameLeaf
-            ? String(r.values[articleNameLeaf] ?? "").trim()
-            : "") || r.id,
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
-  }, [articleEntityId, articleNameLeaf, articleParentLeaf]);
-
-  // All article records (children included) for the «Поступление → в расход»
+  const articlesValue = useAsyncValue(
+    async () =>
+      articleEntityId
+        ? fetchDdsArticleChoices({
+            entityId: articleEntityId,
+            nameFieldId: articleNameLeaf,
+            parentFieldId: articleParentLeaf,
+          })
+        : [],
+    [articleEntityId, articleNameLeaf, articleParentLeaf],
+  );
+  // All articles (children included) are for the «Поступление → в расход»
   // slot: it matches the operation's own article, no kind inheritance.
-  const allArticlesValue = useAsyncValue(async () => {
-    if (!articleEntityId) return [] as Array<{ id: string; label: string }>;
-    const records = await fetchEntityRecordsForEntity(articleEntityId);
-    return records
-      .map((r) => ({
-        id: r.id,
-        label:
-          (articleNameLeaf
-            ? String(r.values[articleNameLeaf] ?? "").trim()
-            : "") || r.id,
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
-  }, [articleEntityId, articleNameLeaf]);
+  const allArticles =
+    articlesValue.status === "ready" ? articlesValue.value : null;
+  const rootArticles = useMemo(
+    () => allArticles?.filter((article) => article.isRoot) ?? null,
+    [allArticles],
+  );
 
   const save = async () => {
     if (!draft) return;
@@ -696,29 +681,15 @@ export function DdsSettings() {
               ) : null}
               <ArticleKindsEditor
                 kinds={articleKinds}
-                rootArticles={
-                  rootArticlesValue.status === "ready"
-                    ? rootArticlesValue.value
-                    : []
-                }
-                loading={
-                  !!draft.articles.entityId &&
-                  rootArticlesValue.status !== "ready"
-                }
+                rootArticles={rootArticles ?? []}
+                loading={!!draft.articles.entityId && rootArticles == null}
                 hasEntity={!!draft.articles.entityId}
                 onToggle={toggleArticleKind}
               />
               <IncomeToExpenseEditor
-                articles={
-                  allArticlesValue.status === "ready"
-                    ? allArticlesValue.value
-                    : []
-                }
+                articles={allArticles ?? []}
                 selected={incomeToExpenseIds}
-                loading={
-                  !!draft.articles.entityId &&
-                  allArticlesValue.status !== "ready"
-                }
+                loading={!!draft.articles.entityId && allArticles == null}
                 hasEntity={!!draft.articles.entityId}
                 onToggle={toggleIncomeToExpense}
               />

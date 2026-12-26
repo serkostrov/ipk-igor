@@ -190,3 +190,92 @@ export async function erRecordsExport(
     EMPTY_PAGE,
   );
 }
+
+// ────────────── write RPCs (A-19) ──────────────
+
+export type ErDeleteItem = { id: string; entityId: string };
+export type ErDeleteResult = { deleted: ErDeleteItem[] };
+export type ErBulkDeleteResult = {
+  deleted: ErDeleteItem[];
+  failed: Array<{ id: string; detail: string }>;
+};
+export type ErWriteOptions = {
+  expectedUpdatedAt?: string | null;
+  id?: string | null;
+  taskId?: string | null;
+  taskFormWrite?: boolean;
+};
+export type ErArrayItemOp = {
+  op: "upsert" | "remove";
+  item: Record<string, unknown>;
+  position?: "start" | "end";
+  expectedUpdatedAt?: string | null;
+  taskId?: string | null;
+  taskFormWrite?: boolean;
+};
+
+export async function erRecordCreate(
+  entityId: string,
+  values: Record<string, string>,
+  options: ErWriteOptions = {},
+): Promise<ErRecordGetResult> {
+  return callEr<ErRecordGetResult>("er_record_create", {
+    p_entity_id: entityId,
+    p_values: values,
+    p_options: options,
+  });
+}
+
+export async function erRecordPatch(
+  recordId: string,
+  patch: Record<string, string | null>,
+  options: ErWriteOptions = {},
+): Promise<ErRecordGetResult> {
+  return callEr<ErRecordGetResult>("er_record_patch", {
+    p_record_id: recordId,
+    p_patch: patch,
+    p_options: options,
+  });
+}
+
+export async function erRecordDelete(
+  recordId: string,
+): Promise<ErDeleteResult> {
+  return callEr<ErDeleteResult>("er_record_delete", {
+    p_record_id: recordId,
+  });
+}
+
+export async function erRecordsDelete(
+  ids: readonly string[],
+): Promise<ErBulkDeleteResult> {
+  return callEr<ErBulkDeleteResult>("er_records_delete", {
+    p_ids: [...ids],
+  });
+}
+
+export async function erRecordPatchRelation(
+  recordId: string,
+  fieldId: string,
+  addIds: readonly string[] = [],
+  removeIds: readonly string[] = [],
+): Promise<ErRecordGetResult> {
+  return callEr<ErRecordGetResult>("er_record_patch_relation", {
+    p_record_id: recordId,
+    p_field_id: fieldId,
+    p_add_ids: [...addIds],
+    p_remove_ids: [...removeIds],
+  });
+}
+
+export async function erRecordArrayItemApply(
+  recordId: string,
+  fieldId: string,
+  op: ErArrayItemOp,
+): Promise<ErRecordGetResult> {
+  return callEr<ErRecordGetResult>("er_record_array_item_apply", {
+    p_record_id: recordId,
+    p_field_id: fieldId,
+    p_op: op,
+  });
+}

@@ -2,7 +2,7 @@
  * «Перевод между кошельками»: creates or changes two linked operations
  * (withdrawal + receipt) in one server call. The dialog collects the details
  * both operations share; their field values are prepared the way the record
- * form would save them, and the stored records land in the local store.
+ * form would save them, and the screens that show them re-read them.
  * The wallets, the articles and the safes of its pickers are read on the
  * server as the user searches — no catalog is passed in. A wallet that keeps
  * safes asks its leg of the transfer for the safe the money sits in.
@@ -12,11 +12,10 @@ import { useCallback, useMemo, useState } from "react";
 import { ArrowRight } from "lucide-react";
 import { toast } from "sonner";
 import {
-  appendEntityRecord,
   getCurrentUserRecordId,
-  getEntityValueContext,
+  invalidateErEntityRecords,
   RelationSelect,
-  useEntityConfig,
+  useErDisplayValueContext,
   type Entity,
 } from "@/entities/entity";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
@@ -153,12 +152,10 @@ function TransferFormBody({
   onOpenChange: (open: boolean) => void;
   onSaved?: () => void;
 }) {
-  const { entities } = useEntityConfig();
   const fields = useMemo(() => ddsOperationFields(operations), [operations]);
-  const ctx = useMemo(
-    () => getEntityValueContext(entities, getCurrentUserRecordId()),
-    [entities],
-  );
+  // The legs' formulas read their own values only: the context needs the
+  // entities, not records.
+  const ctx = useErDisplayValueContext(null);
   const nameFieldId = ddsNameFieldId(entity);
   const [draft, setDraft] = useState<DdsTransferDraft>(() =>
     stored
@@ -254,10 +251,11 @@ function TransferFormBody({
         { userId: getCurrentUserRecordId() },
         { linkId, expense: legs.expense, income: legs.income },
       );
-      // The server stored both operations — reflect them before anything else.
-      for (const record of result.records) {
-        appendEntityRecord(entity.id, record);
-      }
+      // The server stored both operations: re-read what shows them.
+      invalidateErEntityRecords(
+        entity.id,
+        result.records.map((record) => record.id),
+      );
       notifyPaymentCalendarDdsChanged();
       toast.success(linkId ? "Перевод изменён" : "Перевод создан");
       onSaved?.();

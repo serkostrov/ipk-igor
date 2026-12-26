@@ -108,7 +108,7 @@ type DdsReportViewProps = {
  * Every figure comes summed from the server; a click opens its operations.
  */
 export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
-  const report = useDdsReport(entity);
+  const report = useDdsReport();
   const {
     scale,
     columns,

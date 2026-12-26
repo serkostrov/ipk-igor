@@ -1,5 +1,7 @@
+import { erRecordsPage, invalidateErTable } from "@/entities/entity";
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import type { DdsSettings } from "../model/dds-settings";
+import { DDS_SETTINGS_TABLE, registerDdsInvalidationRules } from "./dds-query";
 
 /** Singleton row id for the DDS dashboard config. */
 const SETTINGS_ID = "default";
@@ -18,6 +20,46 @@ export type DdsSettingsIssue = {
   kind: "entity" | "record" | "field" | "type" | "option";
 };
 
+/** An article as the settings screens offer it: a toggle chip. */
+export type DdsArticleChoice = {
+  id: string;
+  label: string;
+  /** No parent article: the kinds are set on the roots. */
+  isRoot: boolean;
+};
+
+const ARTICLE_PAGE_SIZE = 1000;
+
+/**
+ * Every article of the entity, read on the server page by page, sorted by
+ * name: the settings screens offer them as chips. The entity and its name
+ * and parent fields are those of the settings being edited, not the stored
+ * ones.
+ */
+export async function fetchDdsArticleChoices(input: {
+  entityId: string;
+  nameFieldId: string | null;
+  parentFieldId: string | null;
+}): Promise<DdsArticleChoice[]> {
+  const { entityId, nameFieldId, parentFieldId } = input;
+  const choices: DdsArticleChoice[] = [];
+  for (let offset = 0; ; offset += ARTICLE_PAGE_SIZE) {
+    const page = await erRecordsPage(entityId, {
+      offset,
+      limit: ARTICLE_PAGE_SIZE,
+    });
+    for (const item of page.items) {
+      choices.push({
+        id: item.id,
+        label: (nameFieldId ? item.values[nameFieldId]?.trim() : "") || item.id,
+        isRoot: !parentFieldId || !item.values[parentFieldId]?.trim(),
+      });
+    }
+    if (page.items.length < ARTICLE_PAGE_SIZE) break;
+  }
+  return choices.sort((a, b) => a.label.localeCompare(b.label, "ru"));
+}
+
 /** Config references (entities) that no longer exist. Empty — clean. */
 export async function validateDdsSettings(): Promise<DdsSettingsIssue[]> {
   if (!isSupabaseConfigured || !supabase) return [];
@@ -30,7 +72,7 @@ export async function validateDdsSettings(): Promise<DdsSettingsIssue[]> {
 export async function fetchDdsSettings(): Promise<DdsSettings | null> {
   if (!isSupabaseConfigured || !supabase) return null;
   const { data, error } = await supabase
-    .from("dds_settings")
+    .from(DDS_SETTINGS_TABLE)
     .select("config")
     .eq("id", SETTINGS_ID)
     .maybeSingle();
@@ -56,6 +98,7 @@ export function loadDdsSettings(): Promise<DdsSettings | null> {
   settingsRequest ??= fetchDdsSettings()
     .then((settings) => {
       settingsLoaded = settings;
+      registerDdsInvalidationRules(settings);
       return settings;
     })
     .catch((error: unknown) => {
@@ -79,7 +122,7 @@ export async function saveDdsSettings(config: DdsSettings): Promise<void> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase is not configured");
   }
-  const { error } = await supabase.from("dds_settings").upsert(
+  const { error } = await supabase.from(DDS_SETTINGS_TABLE).upsert(
     {
       id: SETTINGS_ID,
       config: config as unknown as Record<string, unknown>,
@@ -90,4 +133,6 @@ export async function saveDdsSettings(config: DdsSettings): Promise<void> {
   if (error) throw error;
   settingsLoaded = config;
   settingsRequest = Promise.resolve(config);
+  registerDdsInvalidationRules(config);
+  invalidateErTable(DDS_SETTINGS_TABLE);
 }
