@@ -29,10 +29,7 @@ import {
   scheduleLinkRuleLabel,
   type ScheduleTaskType,
 } from "../model/catalog";
-import {
-  formatStagePeriod,
-  loadProjectContractStages,
-} from "../model/contract-stages";
+import { formatStagePeriod, loadProjectStages } from "../model/project-stages";
 import {
   generateScheduleLinks,
   keepAcyclicScheduleLinks,
@@ -62,7 +59,7 @@ type WizardLink = {
 };
 
 const STEPS: { id: WizardStep; title: string; hint: string }[] = [
-  { id: 1, title: "Этапы", hint: "Из договора" },
+  { id: 1, title: "Этапы", hint: "Из проекта" },
   { id: 2, title: "Отделы", hint: "Кто участвует" },
   { id: 3, title: "Задачи", hint: "Состав и порядок" },
   { id: 4, title: "Длительности", hint: "Сроки по задачам" },
@@ -111,14 +108,14 @@ export function ScheduleBuildWizard({
   const { entities } = useEntityConfig();
   const settingsLoad = useAsyncValue(() => fetchScheduleSettings(), []);
   const stagesLoad = useAsyncValue(
-    () => loadProjectContractStages(projectEntityId, projectRecordId, entities),
+    () => loadProjectStages(projectEntityId, projectRecordId, entities),
     [projectEntityId, projectRecordId, entities],
   );
   const settings =
     settingsLoad.status === "ready"
       ? settingsLoad.value
       : blankScheduleSettings();
-  const contractStages = useMemo(
+  const projectStages = useMemo(
     () => (stagesLoad.status === "ready" ? stagesLoad.value.stages : []),
     [stagesLoad],
   );
@@ -161,13 +158,13 @@ export function ScheduleBuildWizard({
   const [busy, setBusy] = useState(false);
 
   const selectedStageIds =
-    stageChoice ?? contractStages.map((stage) => stage.id);
-  const selectedStages = contractStages.filter((stage) =>
+    stageChoice ?? projectStages.map((stage) => stage.id);
+  const selectedStages = projectStages.filter((stage) =>
     selectedStageIds.includes(stage.id),
   );
   const stageNameById = useMemo(
-    () => new Map(contractStages.map((stage) => [stage.id, stage.name])),
-    [contractStages],
+    () => new Map(projectStages.map((stage) => [stage.id, stage.name])),
+    [projectStages],
   );
 
   const departmentOptions = useMemo(() => {
@@ -296,7 +293,7 @@ export function ScheduleBuildWizard({
   const goNext = () => {
     if (step === 1) {
       if (selectedStages.length === 0) {
-        toast.error("Выберите хотя бы один этап договора");
+        toast.error("Выберите хотя бы один этап проекта");
         return;
       }
       setStep(2);
@@ -481,24 +478,24 @@ export function ScheduleBuildWizard({
               <div>
                 <div className="text-sm font-medium">Этапы проекта</div>
                 <p className="text-xs text-muted-foreground">
-                  Этапы берутся из договора на вкладке проекта. В график попадут
-                  только отмеченные.
+                  Этапы берутся с вкладки проекта. В график попадут только
+                  отмеченные.
                 </p>
               </div>
-              {contractStages.length > 0 ? (
+              {projectStages.length > 0 ? (
                 <Button
                   type="button"
                   size="xs"
                   variant="outline"
                   onClick={() =>
                     setStageChoice(
-                      selectedStageIds.length === contractStages.length
+                      selectedStageIds.length === projectStages.length
                         ? []
-                        : contractStages.map((stage) => stage.id),
+                        : projectStages.map((stage) => stage.id),
                     )
                   }
                 >
-                  {selectedStageIds.length === contractStages.length
+                  {selectedStageIds.length === projectStages.length
                     ? "Снять все"
                     : "Выбрать все"}
                 </Button>
@@ -507,7 +504,7 @@ export function ScheduleBuildWizard({
             <div className="min-h-0 flex-1 overflow-auto p-3">
               {!stagesReady ? (
                 <p className="px-2 py-10 text-center text-sm text-muted-foreground">
-                  Загружаем этапы договора…
+                  Загружаем этапы проекта…
                 </p>
               ) : stagesMessage ? (
                 <p className="px-2 py-10 text-center text-sm text-muted-foreground">
@@ -515,7 +512,7 @@ export function ScheduleBuildWizard({
                 </p>
               ) : (
                 <div className="space-y-2">
-                  {contractStages.map((stage) => {
+                  {projectStages.map((stage) => {
                     const checked = selectedStageIds.includes(stage.id);
                     const period = formatStagePeriod(
                       stage.startDate,
@@ -542,7 +539,7 @@ export function ScheduleBuildWizard({
                                   (id) => id !== stage.id,
                                 );
                             setStageChoice(
-                              contractStages
+                              projectStages
                                 .map((item) => item.id)
                                 .filter((id) => next.includes(id)),
                             );

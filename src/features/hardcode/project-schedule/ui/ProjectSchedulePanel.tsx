@@ -117,7 +117,7 @@ export function ProjectSchedulePanel({
               График ещё не создан
             </p>
             <p className="max-w-sm text-sm text-muted-foreground">
-              Соберите график по шагам: этапы договора, отделы, задачи,
+              Соберите график по шагам: этапы проекта, отделы, задачи,
               длительности и связи. Затем укажите дату начала проекта.
             </p>
           </div>
@@ -143,8 +143,8 @@ export function ProjectSchedulePanel({
               {hasWorkItems ? "Собрать график заново" : "Создать график"}
             </DialogTitle>
             <DialogDescription>
-              Этапы из договора, затем отделы и задачи. Длительности и связи
-              берутся из шаблона и их можно поправить.
+              Этапы проекта, затем отделы и задачи. Длительности и связи берутся
+              из шаблона и их можно поправить.
             </DialogDescription>
           </DialogHeader>
           <ScheduleBuildWizard
