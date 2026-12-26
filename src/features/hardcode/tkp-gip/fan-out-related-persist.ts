@@ -22,6 +22,7 @@ import {
   findDeptCalculationsGroupsField,
   findEntityManagerUserField,
   findGipDepartmentRecordId,
+  relatedLeadForeignDepartmentIds,
   getEntityConfig,
   getEntityFieldDisplayName,
   getEntityRelationTargetId,
@@ -868,6 +869,11 @@ async function runEnsureDeptCalculationGipRows(options: {
     missingPairs.push({ stageId, departmentId });
   };
 
+  const foreignDepartments =
+    parentRecord && parentEntity && isTkpAnalysisEntity(parentEntity)
+      ? await relatedLeadForeignDepartmentIds(parentRecord.id)
+      : new Set<string>();
+
   if (parentEntity && parentRecord && isTkpAnalysisEntity(parentEntity)) {
     const parentGroups =
       findDeptCalculationsGroupsField(parentEntity) ??
@@ -886,6 +892,8 @@ async function runEnsureDeptCalculationGipRows(options: {
         const stageId = pair.stageId.trim();
         const departmentId = pair.departmentId.trim();
         if (!stageId || !departmentId) continue;
+        // Отдел другого юрлица считается в связанном лиде, не на основном.
+        if (foreignDepartments.has(departmentId)) continue;
         // View heal restores only missing «ГИП» rows that were selected.
         if (gipOnly && departmentId !== gipId) continue;
         stages.add(stageId);

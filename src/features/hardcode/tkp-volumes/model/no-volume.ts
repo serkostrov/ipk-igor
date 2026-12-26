@@ -43,6 +43,79 @@ export function isNoVolumeOutcomeLabel(
   );
 }
 
+/** Issue department labels are stored as «ОСК» or «ОСК, ЭиА». */
+export function noVolumeIssueMatchesDepartment(
+  issue: Pick<TkpNoVolumeIssue, "departmentLabel">,
+  departmentLabel: string,
+): boolean {
+  const wanted = normalizeLabel(departmentLabel);
+  if (!wanted || wanted === "без названия") return false;
+  const labels = issue.departmentLabel
+    .split(",")
+    .map((item) => normalizeLabel(item))
+    .filter(Boolean);
+  return labels.includes(wanted);
+}
+
+export function departmentReportedNoVolume(
+  issues: readonly TkpNoVolumeIssue[],
+  departmentLabel: string,
+): boolean {
+  return issues.some((issue) =>
+    noVolumeIssueMatchesDepartment(issue, departmentLabel),
+  );
+}
+
+export type NoVolumeCalcApproval = {
+  departmentLabel: string;
+  approved: boolean;
+};
+
+function issueDepartmentLabels(
+  issue: Pick<TkpNoVolumeIssue, "departmentLabel">,
+) {
+  return issue.departmentLabel
+    .split(",")
+    .map((item) => normalizeLabel(item))
+    .filter(Boolean);
+}
+
+/**
+ * The GIP decision plaque stays only while a matching department calculation
+ * is not approved yet. An approved «нет объёмов» row no longer needs it.
+ */
+export function noVolumeIssueAwaitsGipDecision(
+  issue: Pick<TkpNoVolumeIssue, "departmentLabel">,
+  calculations: readonly NoVolumeCalcApproval[],
+): boolean {
+  const labels = issueDepartmentLabels(issue);
+  if (labels.length === 0) return true;
+  return labels.some((label) => {
+    const rows = calculations.filter(
+      (item) => normalizeLabel(item.departmentLabel) === label,
+    );
+    if (rows.length === 0) return true;
+    return rows.some((item) => !item.approved);
+  });
+}
+
+/** Drop one department from an open issue after that calculation is returned. */
+export function noVolumeIssueWithoutDepartment(
+  issue: TkpNoVolumeIssue,
+  departmentLabel: string,
+): TkpNoVolumeIssue | null {
+  if (!noVolumeIssueMatchesDepartment(issue, departmentLabel)) return issue;
+  const remaining = issue.departmentLabel
+    .split(",")
+    .map((item) => item.trim())
+    .filter(
+      (item) =>
+        item && normalizeLabel(item) !== normalizeLabel(departmentLabel),
+    );
+  if (remaining.length === 0) return null;
+  return { ...issue, departmentLabel: remaining.join(", ") };
+}
+
 export function parseTkpNoVolumeIssues(
   values: Record<string, string | undefined>,
 ): TkpNoVolumeIssue[] {

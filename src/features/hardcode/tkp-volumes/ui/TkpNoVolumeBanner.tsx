@@ -11,7 +11,9 @@ import {
   type EntityRecord,
 } from "@/entities/entity";
 import { useSessionUser } from "@/entities/session";
+import { loadNoVolumeCalcApprovals } from "../lib/no-volume-approvals";
 import {
+  noVolumeIssueAwaitsGipDecision,
   parseTkpNoVolumeIssues,
   resolveTkpNoVolumeIssue,
   type TkpNoVolumeIssue,
@@ -30,13 +32,23 @@ export function TkpNoVolumeBanner({
   const { entities } = useEntityConfig();
   const liveValue = useAsyncValue(async () => {
     const liveEntity = entities.find((item) => item.id === entity.id);
-    return (
+    const live =
       (liveEntity ? await getEntityRecordById(liveEntity, record.id) : null) ??
-      record
-    );
-  }, [entities, entity.id, record]);
-  const live = liveValue.status === "ready" ? liveValue.value : record;
-  const issues = parseTkpNoVolumeIssues(live.values);
+      record;
+    const approvals = await loadNoVolumeCalcApprovals({
+      hostEntity: entity,
+      hostRecordId: record.id,
+    });
+    return { live, approvals };
+  }, [entities, entity, record]);
+  const live = liveValue.status === "ready" ? liveValue.value.live : record;
+  const approvals =
+    liveValue.status === "ready" ? liveValue.value.approvals : [];
+  const issues = parseTkpNoVolumeIssues(live.values).filter((issue) =>
+    liveValue.status === "ready"
+      ? noVolumeIssueAwaitsGipDecision(issue, approvals)
+      : true,
+  );
   const [busyId, setBusyId] = useState<string | null>(null);
   const [comments, setComments] = useState<Record<string, string>>({});
 

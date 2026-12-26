@@ -699,6 +699,7 @@ async function tryCreateDeptCalculationsFanOut(
     triggerValues: ctx.values,
     createValues: preview,
     entities: ctx.entities,
+    triggerRecordId: ctx.triggerRecordId,
   });
   if (!fanOut) return null;
 

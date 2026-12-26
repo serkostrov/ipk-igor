@@ -42,6 +42,12 @@ import {
   findDeptCalcStatusOptionId,
 } from "../model/status";
 import { isDeptCalculationFillTask } from "./assert-dept-calc-lines";
+import {
+  noVolumeIssueWithoutDepartment,
+  parseTkpNoVolumeIssues,
+  serializeTkpNoVolumeIssues,
+  TKP_NO_VOLUME_ISSUES_KEY,
+} from "../../tkp-volumes/model/no-volume";
 
 const APPROVAL_TASK_MARK = "согласовать расчет отдела";
 const DEPT_CALC_ID_RE = /\[dept-calc:([^\]]+)\]/;
@@ -331,6 +337,12 @@ export async function finishDeptCalcApproval(args: {
     throw new Error("Не найден расчёт отдела для этого задания");
   }
 
+  const decidedDepartment = await departmentLabel(
+    loaded.dept,
+    loaded.row,
+    getEntityConfig().entities,
+  );
+
   if (isAcceptOutcome(args.outcomeLabel)) {
     await writeStatus(loaded.dept, loaded.row, DEPT_CALC_STATUS_APPROVED);
     return;
@@ -338,6 +350,11 @@ export async function finishDeptCalcApproval(args: {
   if (!isReworkOutcome(args.outcomeLabel)) return;
 
   await writeStatus(loaded.dept, loaded.row, DEPT_CALC_STATUS_REWORK);
+  await settleNoVolumeIssuesAfterDecision({
+    parent,
+    departmentLabel: decidedDepartment,
+    decision: "rework",
+  });
 
   const { manager, performer } = findDeptCalculationUserFields(loaded.dept);
   const assigneeIds = new Set<string>();
@@ -384,6 +401,34 @@ export async function finishDeptCalcApproval(args: {
       },
     });
   }
+}
+
+async function settleNoVolumeIssuesAfterDecision(options: {
+  parent: { entity: Entity; record: EntityRecord };
+  departmentLabel: string;
+  decision: "accept" | "rework";
+}): Promise<void> {
+  const live =
+    (await getEntityRecordById(
+      options.parent.entity,
+      options.parent.record.id,
+    )) ?? options.parent.record;
+  const current = parseTkpNoVolumeIssues(live.values);
+  if (current.length === 0) return;
+
+  if (options.decision !== "rework") return;
+  const next = current
+    .map((issue) =>
+      noVolumeIssueWithoutDepartment(issue, options.departmentLabel),
+    )
+    .filter((issue): issue is NonNullable<typeof issue> => issue != null);
+
+  if (serializeTkpNoVolumeIssues(next) === serializeTkpNoVolumeIssues(current)) {
+    return;
+  }
+  await updateEntityRecord(options.parent.entity.id, options.parent.record.id, {
+    [TKP_NO_VOLUME_ISSUES_KEY]: serializeTkpNoVolumeIssues(next),
+  });
 }
 
 export async function advanceTkpAfterDeptCalcApproval(args: {

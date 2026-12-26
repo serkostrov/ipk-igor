@@ -621,6 +621,7 @@ export {
   type InviteUserInput,
 } from "./api/invite-user-api";
 export { ensureCurrentUserProfile } from "./api/ensure-user-profile-api";
+export { relatedLeadForeignDepartmentIds } from "./api/related-lead-foreign-departments";
 export {
   fetchEntityRecordCascadeDependents,
   fetchEntityRecordsByFieldContains,
@@ -904,6 +905,10 @@ export {
   type TkpGipDepartmentUsersResult,
   type TkpStageDepartmentPair,
 } from "./lib/hardcode-tkp-gip";
+export {
+  mapAssigneeValuesToUserIds,
+  resolveUserIdsFromPeopleField,
+} from "./lib/people-field-user-ids";
 export {
   getEntityRecordDependencies,
   getEntityTimelineDates,

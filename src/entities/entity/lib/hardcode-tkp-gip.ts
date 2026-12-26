@@ -26,6 +26,7 @@ import {
   serializeEntityRelationGroups,
 } from "../model/relation-groups";
 import { collectViewerDepartmentIds } from "../model/departments";
+import { relatedLeadForeignDepartmentIds } from "../api/related-lead-foreign-departments";
 import {
   getEntityRecordById,
   getEntityRecords,
@@ -53,6 +54,7 @@ import {
   type EntityValueContext,
 } from "../model/field-value";
 import { findEntityManagerUserField } from "../model/table-hierarchy";
+import { resolveUserIdsFromPeopleField } from "./people-field-user-ids";
 
 /** Merge draft over live without blanking filled lead fields with "". */
 function mergeLeadFieldValues(
@@ -585,13 +587,28 @@ export async function resolveTkpChiefUserIdsFromHost(options: {
   if (!leadEntityId) return [];
   const leadEntity = entities.find((item) => item.id === leadEntityId);
   if (!leadEntity) return [];
-  const chiefField = findLeadChiefEngineerUserField(leadEntity);
+  const chiefField =
+    findLeadChiefEngineerUserField(leadEntity) ??
+    leadEntity.fields.find((field) => {
+      const name = normalizeName(getEntityFieldDisplayName(field));
+      return (
+        (field.type === "lookup" || field.type === "relation") &&
+        name.includes("главн") &&
+        name.includes("инженер")
+      );
+    }) ??
+    null;
   if (!chiefField) return [];
   const leadRecordId = parseEntityRelationIds(hostValues[leadField.id])[0];
   if (!leadRecordId) return [];
   const leadRecord = await getEntityRecordById(leadEntity, leadRecordId);
   if (!leadRecord) return [];
-  return parseEntityRelationIds(leadRecord.values[chiefField.id]);
+  return resolveUserIdsFromPeopleField({
+    entity: leadEntity,
+    field: chiefField,
+    values: leadRecord.values,
+    entities,
+  });
 }
 
 /** Whether `userId` is the lead’s chief engineer for this TKP. */
@@ -1227,6 +1244,8 @@ export async function resolveDeptCalculationsCreateFanOut(options: {
   /** Mapped / ask values for the child (may already copy the full tree). */
   createValues?: Record<string, string | undefined>;
   entities?: readonly Entity[];
+  /** Разбор ТКП: отделы другого юрлица не порождают расчёт на основном лиде. */
+  triggerRecordId?: string | null;
   /**
    * Kept for callers. Fan-out follows the explicit «Стадия/отделы» selection,
    * including «ГИП» only when it was chosen.
@@ -1267,8 +1286,12 @@ export async function resolveDeptCalculationsCreateFanOut(options: {
     }
   }
 
-  const pairs = [...pairByKey.values()].filter((pair) =>
-    Boolean(pair.departmentId.trim()),
+  const foreign = options.triggerRecordId
+    ? await relatedLeadForeignDepartmentIds(options.triggerRecordId)
+    : new Set<string>();
+  const pairs = [...pairByKey.values()].filter(
+    (pair) =>
+      Boolean(pair.departmentId.trim()) && !foreign.has(pair.departmentId.trim()),
   );
   if (pairs.length === 0) return null;
   return { groupsField, pairs };

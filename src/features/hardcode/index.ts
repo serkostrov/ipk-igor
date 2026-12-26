@@ -384,6 +384,7 @@ export { TkpSendToCustomerPanel } from "./tkp-review/ui/TkpSendToCustomerPanel";
 
 export {
   appendTkpNoVolumeIssue,
+  departmentReportedNoVolume,
   isNoVolumeOutcomeLabel,
   parseTkpNoVolumeIssues,
   resolveTkpNoVolumeIssue,
@@ -437,6 +438,7 @@ export {
 import "./tkp-gip/gip-filling-phase";
 import "./tkp-gip/advance-gip-only-after-departments";
 import "./dept-calculations/lib/assert-dept-calc-lines";
+import "./dept-calculations/lib/assert-gip-calc-lines";
 import "./tkp-review/lib/assert-tkp-calc-deadline";
 import "./tkp-review/lib/assert-tkp-revision-files";
 import { registerTkpNoVolumeAfterCompleteHook as __registerTkpNoVolume } from "./tkp-volumes/lib/register-no-volume-hook";

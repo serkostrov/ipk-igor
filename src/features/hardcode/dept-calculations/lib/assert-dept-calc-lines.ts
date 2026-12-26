@@ -4,6 +4,7 @@
  */
 
 import { registerBeforeAutomationTaskCompleteHook } from "@/entities/automation/lib/hardcode-hooks";
+import type { Entity, EntityRecord } from "@/entities/entity";
 import {
   collectDeptCalculationRecordsForParent,
   entityRelationIncludesId,
@@ -12,13 +13,48 @@ import {
   getEntityRecordById,
   getEntityRecords,
   isDeptCalculationsEntity,
+  isEntityNameField,
+  parseEntityRelationIds,
   isTkpAnalysisEntity,
   isTkpGipFillingOptionId,
   resolveEditableDeptCalculationRecordIds,
 } from "@/entities/entity";
+import { fetchScheduleSettings } from "@/features/hardcode/project-schedule";
+import { scheduleKitsForDepartment } from "../model/department-kits";
 import { resolveDeptCalculationsSubtaskFields } from "../model/fields";
 import { resolveDeptCalculationsNestedTarget } from "../model/resolve-nested";
 import { validateDeptCalcLineValues } from "./validate-dept-calc-line";
+
+async function departmentLabelForCalc(
+  dept: Entity,
+  record: EntityRecord,
+  entities: readonly Entity[],
+): Promise<string> {
+  const field = dept.fields.find((item) => {
+    if (item.type !== "relation" && item.type !== "belonging") return false;
+    const name = (item.name ?? "")
+      .trim()
+      .toLocaleLowerCase("ru")
+      .replaceAll("ё", "е");
+    return name === "отдел" || name.startsWith("отдел ");
+  });
+  const departmentId = field
+    ? (parseEntityRelationIds(record.values[field.id])[0] ?? "")
+    : "";
+  const departmentEntity = field?.relationEntityId
+    ? (entities.find((item) => item.id === field.relationEntityId) ?? null)
+    : null;
+  if (!departmentId || !departmentEntity) return "";
+  const departmentRecord = await getEntityRecordById(
+    departmentEntity,
+    departmentId,
+  );
+  const nameField =
+    departmentEntity.fields.find((item) => isEntityNameField(item)) ?? null;
+  return nameField
+    ? (departmentRecord?.values[nameField.id] ?? "").trim()
+    : "";
+}
 
 function isNoVolumeOutcome(label: string | null | undefined): boolean {
   const name = (label ?? "")
@@ -124,11 +160,34 @@ export async function assertDeptCalculationLinesForComplete(options: {
 
   if (!nested) return;
   const lineFields = resolveDeptCalculationsSubtaskFields(nested.entity);
+  const schedule = await fetchScheduleSettings();
   for (const line of scopedLines) {
+    const hostRecord =
+      scoped.find((record) =>
+        entityRelationIncludesId(
+          line.values[nested.parentLinkFieldId],
+          record.id,
+        ),
+      ) ?? null;
+    const departmentLabel = hostRecord
+      ? await departmentLabelForCalc(dept, hostRecord, entities)
+      : "";
+    const scope = scheduleKitsForDepartment({
+      departmentLabel,
+      sheets: schedule.templateSheets,
+      departments: schedule.departments,
+      kits: schedule.kits,
+    });
     const error = validateDeptCalcLineValues({
       fields: lineFields,
       values: line.values,
       entities,
+      departmentKits: {
+        ready: true,
+        matched: scope.matched,
+        departmentLabel,
+        allowedCodes: scope.kits.map((kit) => kit.code),
+      },
     });
     if (error) throw new Error(error);
   }

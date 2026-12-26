@@ -1,6 +1,6 @@
 /**
  * Create/edit form of «Подзадача отдела»: template before name, live cost,
- * kit options from the project-schedule catalog.
+ * kit options limited to the department template sheet.
  */
 
 import {
@@ -88,10 +88,13 @@ export function prepareDeptCalcLineDialogEntity(
   options: {
     kits: readonly ScheduleKitRef[];
     selectedCodes?: readonly string[];
+    kitsRequired?: boolean;
+    kitsHint?: string;
   },
 ): Entity {
   const fields = resolveDeptCalculationsSubtaskFields(entity);
   const kitOptions = kitListOptions(options.kits, options.selectedCodes ?? []);
+  const kitsRequired = options.kitsRequired ?? options.kits.length > 0;
   return {
     ...entity,
     fields: orderDeptCalcLineFormFields(entity.fields).map((field) => {
@@ -114,6 +117,8 @@ export function prepareDeptCalcLineDialogEntity(
           listFixed: true,
           listMultiple: true,
           listOptions: kitOptions,
+          required: kitsRequired,
+          hint: options.kitsHint ?? field.hint,
           showOnCreate: true,
         };
       }

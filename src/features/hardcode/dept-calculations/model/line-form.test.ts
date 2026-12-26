@@ -125,3 +125,31 @@ assert(
   }) == null,
   "hours line with a kit is accepted",
 );
+assert(
+  validateDeptCalcLineValues({
+    fields,
+    values: { calc: "h", hours: "2", kits: "ЭО" },
+    entities: [entity],
+    departmentKits: {
+      ready: true,
+      matched: true,
+      departmentLabel: "АСО",
+      allowedCodes: ["АР", "КЖ", "КМ", "АС"],
+    },
+  }) === "Выберите комплекты только своего отдела",
+  "foreign department kit is rejected",
+);
+assert(
+  validateDeptCalcLineValues({
+    fields,
+    values: { calc: "h", hours: "2", kits: "АР" },
+    entities: [entity],
+    departmentKits: {
+      ready: true,
+      matched: true,
+      departmentLabel: "АСО",
+      allowedCodes: ["АР", "КЖ", "КМ", "АС"],
+    },
+  }) == null,
+  "department kit is accepted",
+);

@@ -83,6 +83,10 @@ import {
 import { validateDeptCalcLineValues } from "@/features/hardcode/dept-calculations/lib/validate-dept-calc-line";
 import { resolveDeptCalculationsNestedTarget } from "@/features/hardcode/dept-calculations/model/resolve-nested";
 import {
+  DEPT_CALC_STATUS_APPROVED,
+  deptCalcStatusIs,
+} from "@/features/hardcode/dept-calculations/model/status";
+import {
   buildDeptCalculationStageGroups,
   resolveDeptCalculationDepartmentLabel,
   resolveDeptCalculationManagerName,
@@ -99,8 +103,21 @@ import {
   useCurrentRole,
   useDisplayValueContext,
 } from "@/entities/access";
+import {
+  departmentReportedNoVolume,
+  parseTkpNoVolumeIssues,
+  type TkpNoVolumeIssue,
+} from "@/features/hardcode/tkp-volumes/model/no-volume";
 import { fetchScheduleSettings } from "@/features/hardcode/project-schedule";
-import type { ScheduleKitRef } from "@/features/hardcode/project-schedule/model/catalog";
+import type {
+  ScheduleDepartmentRef,
+  ScheduleKitRef,
+} from "@/features/hardcode/project-schedule/model/catalog";
+import type { ScheduleTemplateSheet } from "@/features/hardcode/project-schedule/model/template-catalog";
+import {
+  departmentKitsHint,
+  scheduleKitsForDepartment,
+} from "@/features/hardcode/dept-calculations/model/department-kits";
 import {
   deptCalcLinePreviewFieldIds,
   formatDeptCalcLineKits,
@@ -118,6 +135,9 @@ const cellClass = "px-3 py-2.5 align-middle";
 /** Stable loading fallback for the async manager-name map. */
 const EMPTY_MANAGER_NAMES: ReadonlyMap<string, string | null> = new Map();
 const EMPTY_KITS: readonly ScheduleKitRef[] = [];
+const EMPTY_NO_VOLUME_ISSUES: readonly TkpNoVolumeIssue[] = [];
+const EMPTY_SHEETS: readonly ScheduleTemplateSheet[] = [];
+const EMPTY_DEPARTMENTS: readonly ScheduleDepartmentRef[] = [];
 
 function normalizeStatusName(value: string): string {
   return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
@@ -293,9 +313,14 @@ export function DeptCalculationsView({
   const admin = isAdminRole(role);
   const canDeleteHost = useCanEntity(entity.id, "delete");
   const kitsState = useAsyncValue(() => fetchScheduleSettings(), []);
-  const scheduleKits =
-    kitsState.status === "ready" ? kitsState.value.kits : EMPTY_KITS;
-
+  const scheduleReady = kitsState.status === "ready";
+  const scheduleKits = scheduleReady ? kitsState.value.kits : EMPTY_KITS;
+  const scheduleSheets = scheduleReady
+    ? kitsState.value.templateSheets
+    : EMPTY_SHEETS;
+  const scheduleDepartments = scheduleReady
+    ? kitsState.value.departments
+    : EMPTY_DEPARTMENTS;
   // Match TaskWorkspace: hold task-write scope so line create/update and
   // «Шаблоны работ» (bypassCatalogAcl) behave like in the assignment.
   useEffect(() => {
@@ -330,6 +355,20 @@ export function DeptCalculationsView({
   );
   const leadParentEntityId = leadParent?.entity.id ?? "";
   const leadParentRecordId = leadParent?.record.id ?? "";
+  const noVolumeState = useAsyncValue(async () => {
+    if (!leadParent) return EMPTY_NO_VOLUME_ISSUES;
+    const live = await getEntityRecordById(
+      leadParent.entity,
+      leadParent.record.id,
+    );
+    return parseTkpNoVolumeIssues(live?.values ?? leadParent.record.values);
+  }, [leadParent]);
+  const noVolumeIssues =
+    noVolumeState.status === "ready"
+      ? noVolumeState.value
+      : leadParent
+        ? parseTkpNoVolumeIssues(leadParent.record.values)
+        : EMPTY_NO_VOLUME_ISSUES;
   const leadParentStageKey = leadParent
     ? resolveTkpHostStageOptionId(leadParent.entity, leadParent.record.values)
     : "";
@@ -676,6 +715,10 @@ export function DeptCalculationsView({
                       record,
                       entities,
                     );
+                    const noVolume = departmentReportedNoVolume(
+                      noVolumeIssues,
+                      deptLabel,
+                    );
                     const managerName =
                       managerNameByRecordId.get(record.id) ?? null;
                     const deadlineValue = hostFields.deadline
@@ -739,6 +782,12 @@ export function DeptCalculationsView({
                         showFixed={showFixed}
                         columnCount={columnCount}
                         deptLabel={deptLabel}
+                        noVolume={noVolume}
+                        noVolumeAccepted={deptCalcStatusIs(
+                          entity,
+                          record,
+                          DEPT_CALC_STATUS_APPROVED,
+                        )}
                         managerName={managerName}
                         lineCount={breakdown.lineCount || lines.length}
                         hours={breakdown.hours}
@@ -832,13 +881,42 @@ export function DeptCalculationsView({
           onOpenChange={(open) => {
             if (!open) setLineDialog(null);
           }}
-          entity={prepareDeptCalcLineDialogEntity(nested.entity, {
-            kits: scheduleKits,
-            selectedCodes:
-              lineDialog.mode === "edit"
-                ? selectedKitCodes(nested.entity, lineDialog.record.values)
-                : [],
-          })}
+          entity={prepareDeptCalcLineDialogEntity(nested.entity, (() => {
+            const hostRecord = records.find(
+              (item) => item.id === lineDialog.hostId,
+            );
+            const departmentLabel = hostRecord
+              ? resolveDeptCalculationDepartmentLabel(
+                  valueContext,
+                  entity,
+                  hostRecord,
+                  entities,
+                )
+              : "";
+            const scope = scheduleKitsForDepartment({
+              departmentLabel,
+              sheets: scheduleSheets,
+              departments: scheduleDepartments,
+              kits: scheduleKits,
+            });
+            const allowed = new Set(scope.kits.map((kit) => kit.code));
+            return {
+              kits: scope.kits,
+              selectedCodes:
+                lineDialog.mode === "edit"
+                  ? selectedKitCodes(
+                      nested.entity,
+                      lineDialog.record.values,
+                    ).filter((code) => allowed.has(code))
+                  : [],
+              kitsRequired: !scheduleReady || scope.kits.length > 0,
+              kitsHint: departmentKitsHint({
+                departmentLabel,
+                scope,
+                ready: scheduleReady,
+              }),
+            };
+          })())}
           previewComputedFieldIds={deptCalcLinePreviewFieldIds(nested.entity)}
           record={lineDialog.mode === "edit" ? lineDialog.record : null}
           entities={entities}
@@ -892,10 +970,33 @@ export function DeptCalculationsView({
             const lineFieldsForSave = resolveDeptCalculationsSubtaskFields(
               nested.entity,
             );
+            const hostRecord = records.find(
+              (item) => item.id === lineDialog.hostId,
+            );
+            const departmentLabel = hostRecord
+              ? resolveDeptCalculationDepartmentLabel(
+                  valueContext,
+                  entity,
+                  hostRecord,
+                  entities,
+                )
+              : "";
+            const scope = scheduleKitsForDepartment({
+              departmentLabel,
+              sheets: scheduleSheets,
+              departments: scheduleDepartments,
+              kits: scheduleKits,
+            });
             const lineError = validateDeptCalcLineValues({
               fields: lineFieldsForSave,
               values: nextValues,
               entities,
+              departmentKits: {
+                ready: scheduleReady,
+                matched: scope.matched,
+                departmentLabel,
+                allowedCodes: scope.kits.map((kit) => kit.code),
+              },
             });
             if (lineError) throw new Error(lineError);
             if (lineDialog.mode === "create") {
@@ -999,6 +1100,8 @@ function DepartmentBlock({
   showFixed,
   columnCount,
   deptLabel,
+  noVolume = false,
+  noVolumeAccepted = false,
   managerName,
   lineCount,
   hours,
@@ -1037,6 +1140,8 @@ function DepartmentBlock({
   showFixed: boolean;
   columnCount: number;
   deptLabel: string;
+  noVolume?: boolean;
+  noVolumeAccepted?: boolean;
   managerName: string | null;
   lineCount: number;
   hours: number;
@@ -1128,11 +1233,18 @@ function DepartmentBlock({
           </button>
         </TableCell>
         <TableCell className={cellClass}>
-          <span
-            className="truncate text-[13px] font-medium text-foreground"
-            title={deptLabel}
-          >
-            {deptLabel}
+          <span className="flex min-w-0 items-center gap-1.5">
+            <span
+              className="truncate text-[13px] font-medium text-foreground"
+              title={deptLabel}
+            >
+              {deptLabel}
+            </span>
+            {noVolume ? (
+              <span className="shrink-0 rounded-md border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[11px] font-medium text-foreground">
+                Нет объёмов
+              </span>
+            ) : null}
           </span>
         </TableCell>
         <TableCell className={cn(cellClass, "text-right")}>
@@ -1211,6 +1323,18 @@ function DepartmentBlock({
         <TableRow className="border-border/60 bg-muted/10 hover:bg-muted/10">
           <TableCell colSpan={columnCount} className="p-0">
             <div className="space-y-3 border-t border-border/50 px-4 py-4">
+              {noVolume ? (
+                <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+                  <p className="text-sm font-medium text-foreground">
+                    Нет объёмов
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {noVolumeAccepted
+                      ? "Отдел сообщил, что объёмов нет. ГИП принял пустой расчёт."
+                      : "Отдел сообщил, что объёмов нет. Пустой расчёт отправлен на проверку без подзадач."}
+                  </p>
+                </div>
+              ) : null}
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-sm font-medium text-foreground">
