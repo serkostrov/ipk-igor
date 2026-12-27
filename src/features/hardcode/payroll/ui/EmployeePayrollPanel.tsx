@@ -3,6 +3,13 @@ import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Button } from "@/shared/ui/button";
 import { fetchPayrollEmployeeCard } from "../api/payroll-rpc";
 import { currentPayrollMonth, formatPayrollMoney } from "../lib/month";
+import {
+  PAYROLL_PAYOUT_PERIODS,
+  PAYROLL_PAYOUT_STATUSES,
+  payrollStatusLabel,
+} from "../model/labels";
+import { PAYROLL_DAY_LABELS } from "../model/types";
+import { PayrollStatusBadge } from "./PayrollStatusBadge";
 
 export function EmployeePayrollPanel({ employeeId }: { employeeId: string }) {
   const [month] = useState(currentPayrollMonth);
@@ -12,12 +19,15 @@ export function EmployeePayrollPanel({ employeeId }: { employeeId: string }) {
   );
 
   if (card.status === "loading") {
-    return <p className="text-sm text-muted-foreground">Загрузка кадровых данных…</p>;
+    return (
+      <p className="text-sm text-muted-foreground">Загрузка кадровых данных…</p>
+    );
   }
   if (card.status === "error") {
     return (
       <p className="text-sm text-destructive">
-        Не удалось загрузить расчёт. Сформируйте табель на странице «Табель учёта рабочего времени».
+        Не удалось загрузить расчёт. Сформируйте табель на странице «Табель
+        учёта рабочего времени».
       </p>
     );
   }
@@ -41,12 +51,12 @@ export function EmployeePayrollPanel({ employeeId }: { employeeId: string }) {
         />
       </div>
       {timesheet?.days?.length ? (
-        <div className="overflow-auto rounded-lg border border-border">
+        <div className="overflow-auto rounded-xl border border-border bg-card">
           <table className="min-w-full text-xs">
-            <thead className="bg-muted/50">
+            <thead className="bg-muted/60">
               <tr>
                 {timesheet.days.map((day) => (
-                  <th key={day.date} className="px-1 py-2">
+                  <th key={day.date} className="px-1 py-2 font-medium">
                     {day.date.slice(8)}
                   </th>
                 ))}
@@ -55,7 +65,11 @@ export function EmployeePayrollPanel({ employeeId }: { employeeId: string }) {
             <tbody>
               <tr>
                 {timesheet.days.map((day) => (
-                  <td key={day.date} className="px-1 py-1.5 text-center">
+                  <td
+                    key={day.date}
+                    className="px-1 py-1.5 text-center"
+                    title={PAYROLL_DAY_LABELS[day.code] ?? day.code}
+                  >
                     {day.code}
                   </td>
                 ))}
@@ -64,23 +78,29 @@ export function EmployeePayrollPanel({ employeeId }: { employeeId: string }) {
           </table>
         </div>
       ) : null}
-      <div className="rounded-lg border border-border p-3 text-sm">
+      <div className="rounded-xl border border-border bg-card p-3 text-sm">
         <div className="font-medium">Тариф</div>
         <div className="mt-1 text-muted-foreground">
           Оклад {formatPayrollMoney(data.tariff.salary)} · премия{" "}
           {formatPayrollMoney(data.tariff.premium)}
         </div>
       </div>
-      <div className="rounded-lg border border-border p-3 text-sm">
+      <div className="rounded-xl border border-border bg-card p-3 text-sm">
         <div className="font-medium">Выплаты</div>
         {data.payouts.length === 0 ? (
           <p className="mt-1 text-muted-foreground">Выплат за месяц ещё нет.</p>
         ) : (
-          <ul className="mt-2 grid gap-1">
+          <ul className="mt-2 grid gap-2">
             {data.payouts.map((row) => (
-              <li key={row.id}>
-                {row.period === "advance" ? "Аванс" : "Зарплата"}:{" "}
-                {formatPayrollMoney(row.amount)} · {row.status}
+              <li key={row.id} className="flex flex-wrap items-center gap-2">
+                <span>
+                  {payrollStatusLabel(PAYROLL_PAYOUT_PERIODS, row.period)}:{" "}
+                  {formatPayrollMoney(row.amount)}
+                </span>
+                <PayrollStatusBadge
+                  status={row.status}
+                  labels={PAYROLL_PAYOUT_STATUSES}
+                />
               </li>
             ))}
           </ul>
@@ -102,7 +122,7 @@ export function EmployeePayrollPanel({ employeeId }: { employeeId: string }) {
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-border p-3">
+    <div className="rounded-xl border border-border bg-card p-3">
       <div className="text-xs text-muted-foreground">{label}</div>
       <div className="mt-1 text-lg font-semibold tabular-nums">{value}</div>
     </div>

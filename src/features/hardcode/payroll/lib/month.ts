@@ -22,3 +22,33 @@ export function formatPayrollMoney(value: number | null | undefined): string {
     maximumFractionDigits: 2,
   }).format(value ?? 0);
 }
+
+export function payrollMonthStart(month: string): string {
+  return `${month}-01`;
+}
+
+export function payrollMonthEnd(month: string): string {
+  const [year, mon] = month.split("-").map(Number);
+  if (!year || !mon) return `${month}-31`;
+  const last = new Date(Date.UTC(year, mon, 0)).getUTCDate();
+  return `${month}-${String(last).padStart(2, "0")}`;
+}
+
+export function formatPayrollMonth(month: string): string {
+  const [year, mon] = month.split("-").map(Number);
+  if (!year || !mon) return month;
+  return new Intl.DateTimeFormat("ru-RU", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, mon - 1, 1)));
+}
+
+export function payrollWeekday(date: string): string {
+  const [year, month, day] = date.split("-").map(Number);
+  if (!year || !month || !day) return "";
+  return new Intl.DateTimeFormat("ru-RU", {
+    weekday: "short",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, month - 1, day)));
+}
