@@ -17,6 +17,7 @@ import {
   isEntityRelationRecordGhost,
   isTkpAnalysisEntity,
   parseEntityListValueIds,
+  relatedLeadAllowedStageIds,
   parseEntityRelationGroups,
   parseEntityRelationIds,
   primeEntityRecordsByIds,
@@ -426,6 +427,17 @@ export async function maybeHealTkpStageDepartmentRoots(options: {
     return { values: hostRecord.values, healed: false };
   }
 
+  // Связанный лид ОСК, ЦАИ или рисков считает только стадии основного лида.
+  // Протокол основного лида не должен возвращать остальные стадии.
+  const allowedStageIds = await relatedLeadAllowedStageIds(hostRecord.id);
+  const allowedRootIds =
+    allowedStageIds == null
+      ? rootIds
+      : rootIds.filter((id) => allowedStageIds.includes(id));
+  if (allowedStageIds != null && allowedRootIds.length === 0) {
+    return { values: hostRecord.values, healed: false };
+  }
+
   const catalogIdByStoredId = catalog
     ? await resolveStoredRootCatalogIds(
         catalog,
@@ -437,7 +449,7 @@ export async function maybeHealTkpStageDepartmentRoots(options: {
 
   const nextNodes = mergeProtocolStageRoots(
     existing,
-    rootIds,
+    allowedRootIds,
     catalogIdByStoredId,
   );
   const nextGroups = serializeEntityRelationGroups(nextNodes);

@@ -15,3 +15,17 @@ export async function relatedLeadForeignDepartmentIds(
     data.filter((item): item is string => typeof item === "string" && item !== ""),
   );
 }
+
+/** Смежные лиды сдали расчёт отделов: трудозатраты и фикс уже можно брать на основной разбор. */
+export async function relatedLeadForeignCalculationsReady(
+  tkpRecordId: string,
+): Promise<boolean> {
+  const id = tkpRecordId.trim();
+  if (!supabase || !id) return true;
+  const { data, error } = await supabase.rpc(
+    "related_leads_tkp_foreign_calculated",
+    { p_tkp_record_id: id },
+  );
+  if (error) return false;
+  return data === true;
+}

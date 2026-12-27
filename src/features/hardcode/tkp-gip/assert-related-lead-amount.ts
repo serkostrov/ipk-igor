@@ -1,7 +1,6 @@
 /**
- * Parent TKP must not close GIP, chief, or commercial steps until the
- * related lead has handed over its price without VAT. Otherwise the chief
- * approves a total that later jumps when the related amount arrives.
+ * Parent TKP must not close GIP, chief, or commercial steps until related
+ * leads have handed over department cost before the increasing coefficient.
  */
 
 import { registerBeforeAutomationTaskCompleteHook } from "@/entities/automation/lib/hardcode-hooks";
@@ -17,6 +16,7 @@ import {
   isEntityNameField,
   isTkpAnalysisEntity,
   parseEntityRelationIds,
+  relatedLeadForeignCalculationsReady,
   relatedLeadForeignDepartmentIds,
   type Entity,
   type EntityRecord,
@@ -33,15 +33,21 @@ import {
   isTkpGipFillAutomationTask,
 } from "@/features/hardcode/tkp-review/lib/assert-gip-execution-duration";
 
-const RELATED_TKP_LINE_TITLE = "ткп связанного лида";
+const RELATED_TKP_LINE_TITLES = new Set([
+  "ткп связанного лида",
+  "расчет связанного лида",
+  "трудозатраты связанного лида",
+]);
 
 function normalizeName(value: string): string {
   return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
 }
 
-function positiveAmount(raw: string | undefined): boolean {
-  const value = Number((raw ?? "").trim().replace(/\s/g, "").replace(",", "."));
-  return Number.isFinite(value) && value > 0;
+function lineHasAmount(raw: string | undefined): boolean {
+  const text = (raw ?? "").trim();
+  if (!text) return false;
+  const value = Number(text.replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(value) && value >= 0;
 }
 
 function calcDepartmentId(dept: Entity, row: EntityRecord): string {
@@ -128,6 +134,11 @@ export async function assertRelatedLeadAmountForParent(options: {
     options.recordId,
   );
   if (foreignDepartments.size === 0) return;
+  if (!(await relatedLeadForeignCalculationsReady(options.recordId))) {
+    throw new Error(
+      "Смежные лиды ещё не посчитаны отделами. Задание ГИПу появится после расчёта ОСК, ЦАИ или рисков.",
+    );
+  }
 
   const rows = await collectDeptCalculationRecordsForParent(dept, {
     entity: host,
@@ -159,9 +170,11 @@ export async function assertRelatedLeadAmountForParent(options: {
           const title = lineFields.name
             ? normalizeName(line.values[lineFields.name.id] ?? "")
             : "";
+          const hoursField = lineFields.hours;
           return (
-            title === RELATED_TKP_LINE_TITLE &&
-            positiveAmount(line.values[lineFields.sum!.id])
+            RELATED_TKP_LINE_TITLES.has(title) &&
+            (lineHasAmount(line.values[lineFields.sum!.id]) ||
+              (hoursField != null && lineHasAmount(line.values[hoursField.id])))
           );
         })
       ) {
@@ -174,7 +187,7 @@ export async function assertRelatedLeadAmountForParent(options: {
       ? await departmentLabel(dept, departmentRows[0], entities)
       : "отдел";
     throw new Error(
-      `Сумма связанного лида ещё не поступила по отделу «${label}». Дождитесь формирования ТКП связанного лида.`,
+      `Расчёт связанного лида ещё не поступил по отделу «${label}». Дождитесь расчёта отделов смежного лида.`,
     );
   }
 }

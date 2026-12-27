@@ -57,4 +57,17 @@ assert(remapped[0]?.id === "catalog-otr", "protocol option remaps to catalog sta
 assert(remapped[0]?.children[0]?.id === "dept-a", "remap keeps departments");
 assert(remapped[1]?.id === "catalog-osk", "unselected protocol stage is appended");
 
+const relatedOnly = mergeProtocolStageRoots(
+  [
+    {
+      id: "stage-osk",
+      children: [{ id: "dept-osk", children: [] }],
+    },
+  ],
+  ["stage-osk"],
+  new Map([["stage-osk", "stage-osk"]]),
+);
+assert(relatedOnly.length === 1, "related lead keeps only the parent stage");
+assert(relatedOnly[0]?.id === "stage-osk", "related lead stage stays ОСК");
+
 console.log("heal-tkp-stage-roots.test.ts ok");

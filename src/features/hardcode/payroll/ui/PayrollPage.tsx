@@ -253,7 +253,7 @@ export function PayrollPage() {
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
-          <div className="flex h-9 min-w-40 items-center justify-center border-y border-input bg-background px-3 text-sm font-medium capitalize">
+          <div className="flex h-9 min-w-40 items-center justify-center border-y border-input bg-background px-3 text-sm font-medium">
             {formatPayrollMonth(month)}
           </div>
           <Button

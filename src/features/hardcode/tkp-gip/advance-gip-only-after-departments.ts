@@ -18,6 +18,7 @@ import {
   isTkpAnalysisEntity,
   isTkpGipFillingStageName,
   parseEntityRelationIds,
+  relatedLeadForeignCalculationsReady,
   relatedLeadForeignDepartmentIds,
   updateEntityRecord,
   type Entity,
@@ -126,6 +127,12 @@ export async function advanceTkpWhenOnlyGipDepartment(options: {
     break;
   }
   if (hasDepartmentRow || !hasGipRow) return;
+  if (
+    foreignDepartments.size > 0 &&
+    !(await relatedLeadForeignCalculationsReady(parentRecord.id))
+  ) {
+    return;
+  }
 
   const stageField = findTkpAnalysisStageField(parentEntity);
   const gipStageId = findStageOptionId(parentEntity, isTkpGipFillingStageName);

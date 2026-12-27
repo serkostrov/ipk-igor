@@ -622,7 +622,11 @@ export {
   type InviteUserInput,
 } from "./api/invite-user-api";
 export { ensureCurrentUserProfile } from "./api/ensure-user-profile-api";
-export { relatedLeadForeignDepartmentIds } from "./api/related-lead-foreign-departments";
+export {
+  relatedLeadForeignCalculationsReady,
+  relatedLeadForeignDepartmentIds,
+} from "./api/related-lead-foreign-departments";
+export { relatedLeadAllowedStageIds } from "./api/related-lead-allowed-stages";
 export {
   fetchEntityRecordCascadeDependents,
   fetchEntityRecordsByFieldContains,

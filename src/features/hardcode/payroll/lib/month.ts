@@ -37,11 +37,12 @@ export function payrollMonthEnd(month: string): string {
 export function formatPayrollMonth(month: string): string {
   const [year, mon] = month.split("-").map(Number);
   if (!year || !mon) return month;
-  return new Intl.DateTimeFormat("ru-RU", {
+  const label = new Intl.DateTimeFormat("ru-RU", {
     month: "long",
     year: "numeric",
     timeZone: "UTC",
   }).format(new Date(Date.UTC(year, mon - 1, 1)));
+  return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
 export function payrollWeekday(date: string): string {
