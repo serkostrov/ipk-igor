@@ -10,6 +10,7 @@ import {
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   ArrowUpRight,
+  Check,
   ChevronDown,
   ChevronRight,
   Link2,
@@ -29,14 +30,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog";
+import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select";
 import {
   Table,
   TableBody,
@@ -2125,12 +2120,14 @@ function RecordCard({
 function AddChoiceDialog({
   open,
   entityLabel,
+  multiple,
   onOpenChange,
   onCreateNew,
   onPickExisting,
 }: {
   open: boolean;
   entityLabel: string;
+  multiple: boolean;
   onOpenChange: (open: boolean) => void;
   onCreateNew: () => void;
   onPickExisting: () => void;
@@ -2141,7 +2138,9 @@ function AddChoiceDialog({
         <DialogHeader>
           <DialogTitle>Добавить запись</DialogTitle>
           <DialogDescription>
-            Создайте новый {entityLabel} или привяжите уже существующий.
+            {multiple
+              ? `Создайте новый ${entityLabel} или привяжите уже существующие.`
+              : `Создайте новый ${entityLabel} или привяжите уже существующий.`}
           </DialogDescription>
         </DialogHeader>
 
@@ -2174,10 +2173,12 @@ function AddChoiceDialog({
             </span>
             <span className="min-w-0">
               <span className="block text-sm font-medium text-foreground">
-                Выбрать существующую
+                {multiple ? "Выбрать существующие" : "Выбрать существующую"}
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground">
-                Привязать запись, которая уже есть в системе
+                {multiple
+                  ? "Привязать одну или несколько записей, которые уже есть в системе"
+                  : "Привязать запись, которая уже есть в системе"}
               </span>
             </span>
           </button>
@@ -2190,62 +2191,168 @@ function AddChoiceDialog({
 function LinkExistingDialog({
   open,
   options,
+  optionsLoading,
   entityLabel,
+  multiple,
   onOpenChange,
   onSubmit,
 }: {
   open: boolean;
   options: Array<{ id: string; label: string }>;
+  optionsLoading: boolean;
   entityLabel: string;
+  multiple: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (recordId: string) => void;
+  onSubmit: (recordIds: string[]) => Promise<void>;
 }) {
-  const [selectedId, setSelectedId] = useState("");
-  const selected = options.find((item) => item.id === selectedId) ?? null;
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setSelectedIds([]);
+      setQuery("");
+      setSaving(false);
+    }
+  }
+
+  const normalizedQuery = query.trim().toLocaleLowerCase("ru");
+  const visibleOptions = normalizedQuery
+    ? options.filter((option) =>
+        option.label.toLocaleLowerCase("ru").includes(normalizedQuery),
+      )
+    : options;
+  const selected = new Set(selectedIds);
+  const allVisibleSelected =
+    visibleOptions.length > 0 &&
+    visibleOptions.every((option) => selected.has(option.id));
+
+  function toggle(recordId: string) {
+    if (!multiple) {
+      setSelectedIds([recordId]);
+      return;
+    }
+    setSelectedIds((current) =>
+      current.includes(recordId)
+        ? current.filter((id) => id !== recordId)
+        : [...current, recordId],
+    );
+  }
+
+  function toggleVisible() {
+    if (!multiple) return;
+    const visibleIds = visibleOptions.map((option) => option.id);
+    if (allVisibleSelected) {
+      const visible = new Set(visibleIds);
+      setSelectedIds((current) => current.filter((id) => !visible.has(id)));
+      return;
+    }
+    setSelectedIds((current) => [...new Set([...current, ...visibleIds])]);
+  }
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) setSelectedId("");
-        onOpenChange(next);
+      onOpenChange={(nextOpen) => {
+        if (saving && !nextOpen) return;
+        onOpenChange(nextOpen);
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Выбрать существующую</DialogTitle>
+          <DialogTitle>
+            {multiple ? "Выбрать существующие" : "Выбрать существующую"}
+          </DialogTitle>
           <DialogDescription>
-            Выберите {entityLabel}, чтобы показать на этой вкладке.
+            {multiple
+              ? `Отметьте записи «${entityLabel}», которые нужно показать на этой вкладке.`
+              : `Выберите запись «${entityLabel}», чтобы показать на этой вкладке.`}
           </DialogDescription>
         </DialogHeader>
 
-        {options.length === 0 ? (
+        {optionsLoading ? (
+          <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+            Загрузка…
+          </p>
+        ) : options.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
             Нет доступных записей для привязки.
           </p>
         ) : (
           <div className="flex flex-col gap-2">
-            <Label>Запись</Label>
-            <Select
-              value={selectedId || undefined}
-              onValueChange={(value) => {
-                if (value == null) return;
-                setSelectedId(String(value));
-              }}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue>
-                  {selected?.label ?? "Выберите запись"}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {options.map((option) => (
-                  <SelectItem key={option.id} value={option.id}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-2">
+              <Input
+                value={query}
+                placeholder="Поиск…"
+                aria-label="Поиск записей"
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {multiple ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0"
+                  disabled={visibleOptions.length === 0}
+                  onClick={toggleVisible}
+                >
+                  {allVisibleSelected ? "Снять" : "Все"}
+                </Button>
+              ) : null}
+            </div>
+            <Label className="sr-only">Записи</Label>
+            <div className="max-h-72 overflow-y-auto rounded-xl border border-border p-1">
+              {visibleOptions.length === 0 ? (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  Ничего не найдено
+                </p>
+              ) : (
+                visibleOptions.map((option) => {
+                  const checked = selected.has(option.id);
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role={multiple ? "checkbox" : "radio"}
+                      aria-checked={checked}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
+                        checked
+                          ? "bg-primary/8 text-foreground"
+                          : "text-foreground hover:bg-muted/60",
+                      )}
+                      onClick={() => toggle(option.id)}
+                    >
+                      <span
+                        className={cn(
+                          "flex size-4 shrink-0 items-center justify-center border transition-colors",
+                          multiple ? "rounded" : "rounded-full",
+                          checked
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background",
+                        )}
+                        aria-hidden
+                      >
+                        {checked ? <Check className="size-3" /> : null}
+                      </span>
+                      <span
+                        className="min-w-0 flex-1 truncate"
+                        title={option.label}
+                      >
+                        {option.label}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            {selectedIds.length > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Выбрано: {selectedIds.length}
+              </p>
+            ) : null}
           </div>
         )}
 
@@ -2253,20 +2360,25 @@ function LinkExistingDialog({
           <Button
             type="button"
             variant="outline"
+            disabled={saving}
             onClick={() => onOpenChange(false)}
           >
             Отмена
           </Button>
           <Button
             type="button"
-            disabled={!selectedId}
+            disabled={selectedIds.length === 0 || saving || optionsLoading}
             onClick={() => {
-              if (!selectedId) return;
-              onSubmit(selectedId);
-              setSelectedId("");
+              if (selectedIds.length === 0 || saving) return;
+              setSaving(true);
+              void onSubmit(selectedIds).finally(() => setSaving(false));
             }}
           >
-            Добавить
+            {saving
+              ? "Добавление…"
+              : selectedIds.length > 1
+                ? `Добавить ${selectedIds.length}`
+                : "Добавить"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2380,12 +2492,29 @@ export function RecordEntityTabPanel({
         hostRecord: parentRecord,
         tab,
       }));
+  const ownsLinkedRecords =
+    isEntitySubEntity(linkedEntity) &&
+    linkedEntity.parentEntityId === parentEntityId;
   const canAddLinked =
     !hostBlocksLinkedEdit &&
     canCreate &&
     !tab.disableCreate &&
     !deptCalcHardReadOnly &&
     meetingTabAllowsCreate;
+  /**
+   * Create stays closed on tabs like project stages, but existing records
+   * can still be linked. Department calculations are spawned by the process.
+   */
+  const canLinkExisting =
+    !hostBlocksLinkedEdit &&
+    canUpdate &&
+    Boolean(parentLinkFieldId) &&
+    !ownsLinkedRecords &&
+    !isDeptCalculationsEntity(linkedEntity) &&
+    !deptCalcHardReadOnly &&
+    meetingTabAllowsCreate &&
+    !isTaskMeetingCreateOnlyTab(tab);
+  const canOpenAdd = canAddLinked || (tab.disableCreate && canLinkExisting);
   // Stable reference: an inline `{ entity, record }` here re-creates every render
   // and would re-fire the dialog's async GIP overlay in an infinite setValues loop.
   const softFillParent = useMemo(
@@ -2721,13 +2850,14 @@ export function RecordEntityTabPanel({
         }
       : undefined;
 
-  const ownsLinkedRecords =
-    isEntitySubEntity(linkedEntity) &&
-    linkedEntity.parentEntityId === parentEntityId;
-
   function openAdd() {
-    if (atSingleRecordLimit || !canAddLinked) return;
+    if (atSingleRecordLimit || !canOpenAdd) return;
     setCreateHierarchy(null);
+    // Create is closed: only existing records can be attached.
+    if (!canAddLinked) {
+      setAddFlow("existing");
+      return;
+    }
     // Without a parent link field there is nothing to «pick existing» against.
     if (
       ownsLinkedRecords ||
@@ -2858,7 +2988,7 @@ export function RecordEntityTabPanel({
                 ? `${filteredRecords.length} из ${records.length}`
                 : `${records.length} записей`}
             </span>
-            {!atSingleRecordLimit && canAddLinked ? (
+            {!atSingleRecordLimit && canOpenAdd ? (
               <Button
                 type="button"
                 size="sm"
@@ -2866,7 +2996,7 @@ export function RecordEntityTabPanel({
                 onClick={openAdd}
               >
                 <Plus className="size-3.5" />
-                Добавить
+                {canAddLinked ? "Добавить" : "Привязать"}
               </Button>
             ) : null}
           </div>
@@ -2879,15 +3009,17 @@ export function RecordEntityTabPanel({
             <div className="flex flex-col gap-1.5">
               <p className="text-sm font-medium text-foreground">Нет записей</p>
               <p className="max-w-sm text-sm text-muted-foreground">
-                {viewOnlyChrome || tab.disableCreate
+                {viewOnlyChrome || (tab.disableCreate && !canOpenAdd)
                   ? "Связанных записей пока нет."
-                  : (emptyHint ??
-                    (singleRecord
-                      ? "Добавьте запись, чтобы она появилась здесь."
-                      : "Добавьте первую запись, чтобы она появилась здесь."))}
+                  : tab.disableCreate
+                    ? "Привяжите существующие записи, чтобы они появились здесь."
+                    : (emptyHint ??
+                      (singleRecord
+                        ? "Добавьте запись, чтобы она появилась здесь."
+                        : "Добавьте первую запись, чтобы она появилась здесь."))}
               </p>
             </div>
-            {!atSingleRecordLimit && canAddLinked ? (
+            {!atSingleRecordLimit && canOpenAdd ? (
               <Button
                 type="button"
                 size="sm"
@@ -2895,7 +3027,7 @@ export function RecordEntityTabPanel({
                 onClick={openAdd}
               >
                 <Plus className="size-3.5" />
-                Добавить
+                {canAddLinked ? "Добавить" : "Привязать"}
               </Button>
             ) : null}
           </div>
@@ -3031,6 +3163,7 @@ export function RecordEntityTabPanel({
           <AddChoiceDialog
             open={addFlow === "choice"}
             entityLabel={entityLabel}
+            multiple={!singleRecord}
             onOpenChange={(open) => {
               if (!open) setAddFlow("closed");
             }}
@@ -3055,21 +3188,38 @@ export function RecordEntityTabPanel({
           <LinkExistingDialog
             open={addFlow === "existing"}
             options={availableExistingOptions}
-            entityLabel={entityLabel}
+            optionsLoading={availableExistingOptionsValue.status === "loading"}
+            entityLabel={
+              linkedEntity.namePlural.trim().toLowerCase() || entityLabel
+            }
+            multiple={!singleRecord}
             onOpenChange={(open) => {
               if (!open) setAddFlow("closed");
             }}
-            onSubmit={async (recordId) => {
+            onSubmit={async (recordIds) => {
               if (!parentLinkFieldId || atSingleRecordLimit) return;
-              const record = await getEntityRecordById(linkedEntity, recordId);
-              if (!record) return;
-              await updateEntityRecord(linkedEntity.id, recordId, {
-                ...record.values,
-                [parentLinkFieldId]: serializeEntityRelationIds([
-                  ...parseEntityRelationIds(record.values[parentLinkFieldId]),
-                  parentRecordId,
-                ]),
-              });
+              const parentLinkField = linkedEntity.fields.find(
+                (field) => field.id === parentLinkFieldId,
+              );
+              const ids = singleRecord ? recordIds.slice(0, 1) : recordIds;
+              for (const recordId of ids) {
+                const record = await getEntityRecordById(
+                  linkedEntity,
+                  recordId,
+                );
+                if (!record) continue;
+                const nextLink = parentLinkField?.relationMultiple
+                  ? serializeEntityRelationIds([
+                      ...parseEntityRelationIds(
+                        record.values[parentLinkFieldId],
+                      ),
+                      parentRecordId,
+                    ])
+                  : parentRecordId;
+                await updateEntityRecord(linkedEntity.id, recordId, {
+                  [parentLinkFieldId]: nextLink,
+                });
+              }
               setAddFlow("closed");
             }}
           />

@@ -62,6 +62,7 @@ import { entitySchemasEqual } from "../model/schema-changes";
 import { resolveEntityForRecord } from "../model/schema-version";
 import {
   normalizeEntityNumberDecimals,
+  omitLockedComputedFieldValues,
   parseEntityListValueIds,
   serializeEntityDecimal,
   serializeEntityListValueIds,
@@ -4085,9 +4086,13 @@ async function saveRecord(
   if (!existing) {
     throw new Error("Запись не найдена");
   }
+  // Lookup values are computed from the related record. Forms still show them,
+  // but the write RPC rejects a patch that stores «Главный инженер» and the like.
+  const patch = entity ? omitLockedComputedFieldValues(entity, values) : values;
+  if (Object.keys(patch).length === 0) return;
   if (
     !(await canMutateEntityRecord(entityId, "update", existing, {
-      patch: values,
+      patch,
     }))
   ) {
     throw new Error("Недостаточно прав для изменения записи");
@@ -4096,7 +4101,7 @@ async function saveRecord(
   // Match SQL `update_entity_record_values`: callers may pass a partial patch
   // (setField, files tab, upload). Keep the merge local so other fields survive.
   const previousValues = existing.values;
-  const mergedValues = { ...previousValues, ...values };
+  const mergedValues = { ...previousValues, ...patch };
   if (entity) {
     const meetingReason = taskMeetingSaveBlockReason(entity, mergedValues);
     if (meetingReason) {
@@ -4112,7 +4117,7 @@ async function saveRecord(
     try {
       const result = await patchErRecord({
         recordId,
-        patch: values,
+        patch,
         taskFormWrite:
           isTaskFormWriteActive() ||
           matchesTaskFormMutationAllowance(entityId, recordId),

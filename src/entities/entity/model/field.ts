@@ -187,6 +187,42 @@ export function isEntityFieldManualInputEnabled(field: {
 }
 
 /**
+ * Lookup and other computed fields are shown from related data.
+ * A patch must not send them unless «Возможен ручной ввод» is on.
+ */
+export function omitLockedComputedFieldValues(
+  entity: {
+    fields: readonly {
+      id: string;
+      type: EntityFieldType;
+      allowManualInput?: boolean;
+    }[];
+  },
+  values: Record<string, string>,
+): Record<string, string> {
+  const locked = new Set(
+    entity.fields
+      .filter(
+        (field) =>
+          isEntityComputedFieldType(field.type) &&
+          !isEntityFieldManualInputEnabled(field),
+      )
+      .map((field) => field.id),
+  );
+  if (locked.size === 0) return values;
+  let changed = false;
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (locked.has(key)) {
+      changed = true;
+      continue;
+    }
+    next[key] = value;
+  }
+  return changed ? next : values;
+}
+
+/**
  * Whether the field may use the «При создании» visibility toggle.
  * Formula uses its own toggle on `formula.showOnCreate`.
  * Rollup / numberSum are never shown on create — no toggle.

@@ -352,6 +352,7 @@ export {
   isEntityAutoNumberField,
   canEntityFieldAllowManualInput,
   isEntityFieldManualInputEnabled,
+  omitLockedComputedFieldValues,
   isEntityRelationLikeFieldType,
   isEntityStructuredFieldType,
   canEntityFieldToggleShowOnCreate,
