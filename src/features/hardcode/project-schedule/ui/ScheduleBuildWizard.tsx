@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronUp, Loader2 } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { todayIsoDate } from "@/shared/lib/business-days";
 import { cn } from "@/shared/lib/cn";
@@ -13,21 +13,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog";
-import { Input } from "@/shared/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useEntityConfig } from "@/entities/entity";
 import {
   SCHEDULE_TASK_TYPE_LABELS,
   SCHEDULE_TASK_TYPES,
-  scheduleLinkRuleLabel,
-  type ScheduleTaskType,
 } from "../model/catalog";
 import { formatStagePeriod, loadProjectStages } from "../model/project-stages";
 import {
@@ -41,6 +31,15 @@ import { templateTaskKey } from "../model/template-catalog";
 import type { ScheduleImportRow } from "../model/types";
 import { generateProjectSchedule } from "../api/schedule-api";
 import { fetchScheduleSettings } from "../api/schedule-settings-api";
+import { ScheduleWizardDurationsStep } from "./ScheduleWizardDurationsStep";
+import {
+  ScheduleWizardLinksStep,
+  type ScheduleWizardLink,
+} from "./ScheduleWizardLinksStep";
+import {
+  ScheduleWizardTasksStep,
+  type ScheduleWizardCatalogTask,
+} from "./ScheduleWizardTasksStep";
 
 type WizardStep = 1 | 2 | 3 | 4 | 5;
 
@@ -50,13 +49,7 @@ type CatalogTask = ScheduleImportRow & {
   durationBusinessDays: number;
 };
 
-type WizardLink = {
-  predecessorTempId: string;
-  successorTempId: string;
-  lagBusinessDays: number;
-  source: "auto_rule" | "manual";
-  ruleCode: string | null;
-};
+type WizardLink = ScheduleWizardLink;
 
 const STEPS: { id: WizardStep; title: string; hint: string }[] = [
   { id: 1, title: "Этапы", hint: "Из проекта" },
@@ -66,18 +59,23 @@ const STEPS: { id: WizardStep; title: string; hint: string }[] = [
   { id: 5, title: "Связи", hint: "Последовательность" },
 ];
 
-function moveItem<T>(items: T[], index: number, delta: number): T[] {
-  const next = index + delta;
-  if (next < 0 || next >= items.length) return items;
-  const copy = [...items];
-  const [row] = copy.splice(index, 1);
-  if (row === undefined) return items;
-  copy.splice(next, 0, row);
-  return copy;
-}
-
-function taskLabel(task: CatalogTask): string {
-  return `${task.departmentName} · ${task.name}`;
+function orderTasksByStages(
+  selectedIds: string[],
+  stages: { id: string }[],
+  taskStages: Record<string, string>,
+): string[] {
+  const buckets = new Map(stages.map((stage) => [stage.id, [] as string[]]));
+  const leftover: string[] = [];
+  for (const id of selectedIds) {
+    const stageId = taskStages[id];
+    const bucket = stageId ? buckets.get(stageId) : undefined;
+    if (bucket) bucket.push(id);
+    else leftover.push(id);
+  }
+  return [
+    ...stages.flatMap((stage) => buckets.get(stage.id) ?? []),
+    ...leftover,
+  ];
 }
 
 function scheduleErrorMessage(error: unknown, fallback: string): string {
@@ -149,6 +147,7 @@ export function ScheduleBuildWizard({
   const [departmentCodes, setDepartmentCodes] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [taskStages, setTaskStages] = useState<Record<string, string>>({});
+  const [activeStageId, setActiveStageId] = useState("");
   const [durations, setDurations] = useState<Record<string, number>>({});
   const [links, setLinks] = useState<WizardLink[]>([]);
   const [predId, setPredId] = useState("");
@@ -162,11 +161,6 @@ export function ScheduleBuildWizard({
   const selectedStages = projectStages.filter((stage) =>
     selectedStageIds.includes(stage.id),
   );
-  const stageNameById = useMemo(
-    () => new Map(projectStages.map((stage) => [stage.id, stage.name])),
-    [projectStages],
-  );
-
   const departmentOptions = useMemo(() => {
     const counts = new Map<string, number>();
     for (const task of catalog) {
@@ -190,12 +184,37 @@ export function ScheduleBuildWizard({
     [catalog, departmentCodes],
   );
 
+  const resolvedActiveStageId = selectedStageIds.includes(activeStageId)
+    ? activeStageId
+    : (selectedStageIds[0] ?? "");
+
+  const stageOf = (tempId: string) => {
+    const current = taskStages[tempId];
+    if (current && selectedStageIds.includes(current)) return current;
+    return selectedStageIds[0] ?? "";
+  };
+
+  const orderedSelectedIds = orderTasksByStages(
+    selectedIds,
+    selectedStages,
+    Object.fromEntries(selectedIds.map((id) => [id, stageOf(id)] as const)),
+  );
+
   const selectedTasks: CatalogTask[] = [];
-  for (const id of selectedIds) {
+  for (const id of orderedSelectedIds) {
     const task = catalogById.get(id);
     if (task && departmentCodes.includes(String(task.departmentCode))) {
       selectedTasks.push(task);
     }
+  }
+
+  const tasksByStageId = new Map<string, CatalogTask[]>();
+  for (const stage of selectedStages) tasksByStageId.set(stage.id, []);
+  const stageIdByTaskId = new Map<string, string>();
+  for (const task of selectedTasks) {
+    const stageId = stageOf(task.tempId);
+    stageIdByTaskId.set(task.tempId, stageId);
+    tasksByStageId.get(stageId)?.push(task);
   }
 
   const groupedCatalog = useMemo(() => {
@@ -216,51 +235,91 @@ export function ScheduleBuildWizard({
     })).filter((group) => group.tasks.length > 0);
   }, [visibleCatalog, query]);
 
-  const defaultStageId = selectedStages[0]?.id ?? "";
+  const assignTasksToStage = (tempIds: string[], stageId: string) => {
+    if (!stageId || tempIds.length === 0) return;
+    setTaskStages((prev) => {
+      const next = { ...prev };
+      for (const id of tempIds) next[id] = stageId;
+      return next;
+    });
+    setSelectedIds((prev) => {
+      const next = [...prev];
+      for (const id of tempIds) {
+        if (!next.includes(id)) next.push(id);
+      }
+      return next;
+    });
+  };
 
-  const stageOf = (tempId: string) => {
-    const current = taskStages[tempId];
-    if (current && selectedStageIds.includes(current)) return current;
-    return defaultStageId;
+  const removeTasks = (tempIds: string[]) => {
+    if (tempIds.length === 0) return;
+    const drop = new Set(tempIds);
+    setSelectedIds((prev) => prev.filter((id) => !drop.has(id)));
+    setTaskStages((prev) => {
+      const next = { ...prev };
+      for (const id of tempIds) delete next[id];
+      return next;
+    });
+  };
+
+  const pruneTasksToStages = (stageIds: string[]) => {
+    setSelectedIds((prev) =>
+      prev.filter((id) => stageIds.includes(taskStages[id] ?? "")),
+    );
+    setTaskStages((prev) => {
+      const next: Record<string, string> = {};
+      for (const [id, stageId] of Object.entries(prev)) {
+        if (stageIds.includes(stageId)) next[id] = stageId;
+      }
+      return next;
+    });
   };
 
   const toggleTask = (tempId: string, checked: boolean) => {
-    setSelectedIds((prev) => {
-      if (checked) return prev.includes(tempId) ? prev : [...prev, tempId];
-      return prev.filter((id) => id !== tempId);
-    });
-    if (checked && defaultStageId) {
-      setTaskStages((prev) =>
-        prev[tempId] ? prev : { ...prev, [tempId]: defaultStageId },
-      );
+    if (checked) {
+      assignTasksToStage([tempId], resolvedActiveStageId);
+      return;
     }
+    if (stageOf(tempId) === resolvedActiveStageId) removeTasks([tempId]);
   };
 
-  const toggleGroup = (tasks: CatalogTask[], checked: boolean) => {
+  const toggleGroup = (
+    tasks: ScheduleWizardCatalogTask[],
+    checked: boolean,
+  ) => {
     const ids = tasks.map((task) => task.tempId);
-    setSelectedIds((prev) => {
-      if (checked) {
-        const next = [...prev];
-        for (const id of ids) {
-          if (!next.includes(id)) next.push(id);
-        }
-        return next;
-      }
-      return prev.filter((id) => !ids.includes(id));
-    });
-    if (checked && defaultStageId) {
-      setTaskStages((prev) => {
-        const next = { ...prev };
-        for (const id of ids) {
-          if (!next[id]) next[id] = defaultStageId;
-        }
-        return next;
-      });
+    if (checked) {
+      assignTasksToStage(ids, resolvedActiveStageId);
+      return;
     }
+    removeTasks(ids.filter((id) => stageOf(id) === resolvedActiveStageId));
   };
 
-  const durationOf = (task: CatalogTask) =>
-    durations[task.tempId] ?? task.defaultDurationBusinessDays;
+  const moveTaskInStage = (tempId: string, delta: number) => {
+    const stageId = stageOf(tempId);
+    const stageTaskIds = orderedSelectedIds.filter(
+      (id) => stageOf(id) === stageId,
+    );
+    const index = stageTaskIds.indexOf(tempId);
+    const nextIndex = index + delta;
+    if (index < 0 || nextIndex < 0 || nextIndex >= stageTaskIds.length) return;
+    const reordered = [...stageTaskIds];
+    const [row] = reordered.splice(index, 1);
+    if (row === undefined) return;
+    reordered.splice(nextIndex, 0, row);
+    setSelectedIds(
+      selectedStages.flatMap((stage) =>
+        stage.id === stageId
+          ? reordered
+          : orderedSelectedIds.filter((id) => stageOf(id) === stage.id),
+      ),
+    );
+  };
+
+  const durationOf = (task: {
+    tempId: string;
+    defaultDurationBusinessDays: number;
+  }) => durations[task.tempId] ?? task.defaultDurationBusinessDays;
 
   const rebuildLinks = () => {
     const generated = generateScheduleLinks(
@@ -313,6 +372,7 @@ export function ScheduleBuildWizard({
           );
         }),
       );
+      setActiveStageId(selectedStages[0]?.id ?? "");
       setStep(3);
       return;
     }
@@ -487,13 +547,14 @@ export function ScheduleBuildWizard({
                   type="button"
                   size="xs"
                   variant="outline"
-                  onClick={() =>
-                    setStageChoice(
+                  onClick={() => {
+                    const next =
                       selectedStageIds.length === projectStages.length
                         ? []
-                        : projectStages.map((stage) => stage.id),
-                    )
-                  }
+                        : projectStages.map((stage) => stage.id);
+                    setStageChoice(next);
+                    pruneTasksToStages(next);
+                  }}
                 >
                   {selectedStageIds.length === projectStages.length
                     ? "Снять все"
@@ -538,11 +599,11 @@ export function ScheduleBuildWizard({
                               : selectedStageIds.filter(
                                   (id) => id !== stage.id,
                                 );
-                            setStageChoice(
-                              projectStages
-                                .map((item) => item.id)
-                                .filter((id) => next.includes(id)),
-                            );
+                            const ordered = projectStages
+                              .map((item) => item.id)
+                              .filter((id) => next.includes(id));
+                            setStageChoice(ordered);
+                            pruneTasksToStages(ordered);
                           }}
                         />
                         <span className="min-w-0 flex-1">
@@ -634,398 +695,73 @@ export function ScheduleBuildWizard({
         ) : null}
 
         {step === 3 ? (
-          <div className="grid h-full min-h-0 gap-3 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)]">
-            <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border">
-              <div className="border-b border-border p-3">
-                <div className="text-sm font-medium">
-                  Задачи выбранных отделов
-                </div>
-                <Input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Найти задачу, отдел или тип"
-                  className="mt-2 h-8"
-                />
-              </div>
-              <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
-                {groupedCatalog.map(({ type, tasks }) => {
-                  const selectedCount = tasks.filter((task) =>
-                    selectedIds.includes(task.tempId),
-                  ).length;
-                  const allSelected = selectedCount === tasks.length;
-                  return (
-                    <div
-                      key={type}
-                      className="overflow-hidden rounded-lg border border-border"
-                    >
-                      <div className="flex items-center justify-between gap-2 bg-muted/40 px-3 py-2">
-                        <div>
-                          <div className="text-sm font-medium">
-                            {
-                              SCHEDULE_TASK_TYPE_LABELS[
-                                type as ScheduleTaskType
-                              ]
-                            }
-                          </div>
-                          <div className="text-xs text-muted-foreground">
-                            {selectedCount} из {tasks.length}
-                          </div>
-                        </div>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="outline"
-                          onClick={() => toggleGroup(tasks, !allSelected)}
-                        >
-                          {allSelected ? "Снять все" : "Выбрать все"}
-                        </Button>
-                      </div>
-                      <div className="divide-y divide-border/70">
-                        {tasks.map((task) => {
-                          const checked = selectedIds.includes(task.tempId);
-                          return (
-                            <label
-                              key={task.tempId}
-                              className={cn(
-                                "flex cursor-pointer items-start gap-2 px-3 py-2 text-sm hover:bg-muted/30",
-                                checked && "bg-primary/5",
-                              )}
-                            >
-                              <input
-                                type="checkbox"
-                                className="mt-0.5 size-3.5 accent-primary"
-                                checked={checked}
-                                onChange={(event) =>
-                                  toggleTask(task.tempId, event.target.checked)
-                                }
-                              />
-                              <span className="min-w-0">
-                                <span className="block">{task.name}</span>
-                                <span className="text-xs text-muted-foreground">
-                                  {task.departmentName}
-                                </span>
-                              </span>
-                            </label>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-border">
-              <div className="border-b border-border px-3 py-3">
-                <div className="text-sm font-medium">Порядок и этап</div>
-                <div className="text-xs text-muted-foreground">
-                  Выбрано задач: {selectedTasks.length}
-                </div>
-              </div>
-              <div className="min-h-0 flex-1 space-y-1.5 overflow-auto p-3">
-                {selectedTasks.length === 0 ? (
-                  <p className="px-2 py-10 text-center text-sm text-muted-foreground">
-                    Отметьте задачи слева, задайте этап и расставьте порядок.
-                  </p>
-                ) : (
-                  selectedTasks.map((task, index) => (
-                    <div
-                      key={task.tempId}
-                      className="rounded-lg border border-border bg-card px-2 py-2"
-                    >
-                      <div className="flex items-start gap-2">
-                        <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
-                          {index + 1}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm leading-5">{task.name}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {task.departmentName}
-                          </div>
-                        </div>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="outline"
-                          disabled={index === 0}
-                          aria-label="Выше"
-                          onClick={() =>
-                            setSelectedIds((prev) => moveItem(prev, index, -1))
-                          }
-                        >
-                          <ChevronUp />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="outline"
-                          disabled={index === selectedTasks.length - 1}
-                          aria-label="Ниже"
-                          onClick={() =>
-                            setSelectedIds((prev) => moveItem(prev, index, 1))
-                          }
-                        >
-                          <ChevronDown />
-                        </Button>
-                      </div>
-                      <div className="mt-2 pl-8">
-                        <Select
-                          value={stageOf(task.tempId)}
-                          onValueChange={(value) => {
-                            if (!value) return;
-                            setTaskStages((prev) => ({
-                              ...prev,
-                              [task.tempId]: value,
-                            }));
-                          }}
-                        >
-                          <SelectTrigger className="h-8 w-full min-w-0">
-                            <span className="min-w-0 flex-1 truncate text-left">
-                              {stageNameById.get(stageOf(task.tempId)) ??
-                                "Этап"}
-                            </span>
-                          </SelectTrigger>
-                          <SelectContent>
-                            {selectedStages.map((stage) => (
-                              <SelectItem
-                                key={stage.id}
-                                value={stage.id}
-                                label={stage.name}
-                              >
-                                {stage.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </section>
-          </div>
+          <ScheduleWizardTasksStep
+            query={query}
+            onQueryChange={setQuery}
+            groupedCatalog={groupedCatalog}
+            selectedStages={selectedStages}
+            activeStageId={resolvedActiveStageId}
+            onActiveStageChange={setActiveStageId}
+            tasksByStageId={tasksByStageId}
+            stageIdByTaskId={stageIdByTaskId}
+            onToggleTask={toggleTask}
+            onToggleGroup={toggleGroup}
+            onMoveTask={moveTaskInStage}
+            onRemoveTask={(tempId) => removeTasks([tempId])}
+          />
         ) : null}
 
         {step === 4 ? (
-          <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border border-border">
-            <div className="border-b border-border px-4 py-3">
-              <div className="text-sm font-medium">Длительность задач</div>
-              <p className="text-xs text-muted-foreground">
-                По умолчанию стоят сроки из настроек. Их можно поправить только
-                для этого графика.
-              </p>
-            </div>
-            <div className="min-h-0 flex-1 overflow-auto">
-              <table className="w-full min-w-[720px] border-collapse text-left text-sm">
-                <thead className="sticky top-0 bg-muted/80 backdrop-blur">
-                  <tr className="border-b border-border text-xs text-muted-foreground">
-                    <th className="px-4 py-2 font-medium">Этап</th>
-                    <th className="px-3 py-2 font-medium">Задача</th>
-                    <th className="px-3 py-2 font-medium">Отдел</th>
-                    <th className="px-3 py-2 font-medium">Раб. дни</th>
-                    <th className="px-3 py-2 font-medium" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {selectedTasks.map((task) => {
-                    const value = durationOf(task);
-                    const changed = value !== task.defaultDurationBusinessDays;
-                    return (
-                      <tr
-                        key={task.tempId}
-                        className="border-b border-border/70"
-                      >
-                        <td className="px-4 py-2 text-muted-foreground">
-                          {stageNameById.get(stageOf(task.tempId)) ?? "—"}
-                        </td>
-                        <td className="px-3 py-2">{task.name}</td>
-                        <td className="px-3 py-2 text-muted-foreground">
-                          {task.departmentName}
-                        </td>
-                        <td className="px-3 py-2">
-                          <Input
-                            type="number"
-                            min={1}
-                            className="h-8 w-24"
-                            value={value}
-                            onChange={(e) =>
-                              setDurations((prev) => ({
-                                ...prev,
-                                [task.tempId]: Math.max(
-                                  1,
-                                  Math.floor(Number(e.target.value) || 1),
-                                ),
-                              }))
-                            }
-                          />
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {changed ? (
-                            <Button
-                              type="button"
-                              size="xs"
-                              variant="ghost"
-                              onClick={() =>
-                                setDurations((prev) => {
-                                  const next = { ...prev };
-                                  delete next[task.tempId];
-                                  return next;
-                                })
-                              }
-                            >
-                              Вернуть шаблон
-                            </Button>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">
-                              из настроек
-                            </span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <ScheduleWizardDurationsStep
+            selectedStages={selectedStages}
+            tasksByStageId={tasksByStageId}
+            durationOf={durationOf}
+            onDurationChange={(tempId, value) =>
+              setDurations((prev) => ({ ...prev, [tempId]: value }))
+            }
+            onResetDuration={(tempId) =>
+              setDurations((prev) => {
+                const next = { ...prev };
+                delete next[tempId];
+                return next;
+              })
+            }
+          />
         ) : null}
 
         {step === 5 ? (
-          <div className="flex h-full min-h-0 flex-col gap-3">
-            <div className="rounded-xl border border-border bg-muted/20 p-3">
-              <div className="mb-2 text-sm font-medium">Связи шаблона</div>
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="flex flex-col gap-1">
-                  <span className="text-xs text-muted-foreground">
-                    Предшественник
-                  </span>
-                  <Select
-                    value={predId}
-                    onValueChange={(value) => setPredId(value ?? "")}
-                  >
-                    <SelectTrigger className="h-8 w-64">
-                      <SelectValue placeholder="Задача" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {selectedTasks.map((task) => (
-                        <SelectItem key={task.tempId} value={task.tempId}>
-                          {taskLabel(task)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="flex flex-col gap-1">
-                  <span className="text-xs text-muted-foreground">
-                    Последователь
-                  </span>
-                  <Select
-                    value={succId}
-                    onValueChange={(value) => setSuccId(value ?? "")}
-                  >
-                    <SelectTrigger className="h-8 w-64">
-                      <SelectValue placeholder="Задача" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {selectedTasks.map((task) => (
-                        <SelectItem key={task.tempId} value={task.tempId}>
-                          {taskLabel(task)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  disabled={!predId || !succId}
-                  onClick={addManualLink}
-                >
-                  Добавить связь
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={rebuildLinks}
-                >
-                  Вернуть шаблон
-                </Button>
-              </div>
-            </div>
-            <div className="min-h-0 flex-1 overflow-auto rounded-xl border border-border">
-              {links.length === 0 ? (
-                <p className="px-4 py-10 text-center text-sm text-muted-foreground">
-                  Для выбранных задач шаблон не построил связи. Можно добавить
-                  их вручную.
-                </p>
-              ) : (
-                <ul className="divide-y divide-border">
-                  {links.map((link, index) => {
-                    const pred = catalogById.get(link.predecessorTempId);
-                    const succ = catalogById.get(link.successorTempId);
-                    return (
-                      <li
-                        key={`${link.predecessorTempId}-${link.successorTempId}-${index}`}
-                        className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm"
-                      >
-                        <span className="min-w-0 flex-1">
-                          <span className="block">
-                            {pred ? taskLabel(pred) : link.predecessorTempId}
-                          </span>
-                          <span className="text-muted-foreground">
-                            → {succ ? taskLabel(succ) : link.successorTempId}
-                          </span>
-                          <span className="mt-0.5 block text-xs text-muted-foreground">
-                            {link.source === "manual"
-                              ? "вручную"
-                              : scheduleLinkRuleLabel(link.ruleCode)}
-                          </span>
-                        </span>
-                        <label className="flex items-center gap-1 text-xs text-muted-foreground">
-                          Лаг
-                          <Input
-                            type="number"
-                            className="h-8 w-20"
-                            value={link.lagBusinessDays}
-                            aria-label="Лаг, рабочие дни"
-                            onChange={(e) =>
-                              setLinks((prev) =>
-                                prev.map((item, itemIndex) =>
-                                  itemIndex === index
-                                    ? {
-                                        ...item,
-                                        lagBusinessDays: Math.trunc(
-                                          Number(e.target.value) || 0,
-                                        ),
-                                      }
-                                    : item,
-                                ),
-                              )
-                            }
-                          />
-                        </label>
-                        <Button
-                          type="button"
-                          size="xs"
-                          variant="ghost"
-                          onClick={() =>
-                            setLinks((prev) =>
-                              prev.filter(
-                                (_, itemIndex) => itemIndex !== index,
-                              ),
-                            )
-                          }
-                        >
-                          Убрать
-                        </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </div>
+          <ScheduleWizardLinksStep
+            selectedStages={selectedStages}
+            tasksByStageId={tasksByStageId}
+            stageIdByTaskId={stageIdByTaskId}
+            catalogById={catalogById}
+            links={links}
+            predId={predId}
+            succId={succId}
+            onPredIdChange={setPredId}
+            onSuccIdChange={setSuccId}
+            onAddLink={addManualLink}
+            onRebuildLinks={rebuildLinks}
+            onLagChange={(predecessorTempId, successorTempId, value) =>
+              setLinks((prev) =>
+                prev.map((item) =>
+                  item.predecessorTempId === predecessorTempId &&
+                  item.successorTempId === successorTempId
+                    ? { ...item, lagBusinessDays: value }
+                    : item,
+                ),
+              )
+            }
+            onRemoveLink={(predecessorTempId, successorTempId) =>
+              setLinks((prev) =>
+                prev.filter(
+                  (item) =>
+                    item.predecessorTempId !== predecessorTempId ||
+                    item.successorTempId !== successorTempId,
+                ),
+              )
+            }
+          />
         ) : null}
       </div>
 
