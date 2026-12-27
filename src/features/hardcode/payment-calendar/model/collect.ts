@@ -461,8 +461,144 @@ function readReceipts(
   return receipts;
 }
 
-/** Утверждённые заявки на оплату с заполненной согласованной плановой датой. */
+/**
+ * Плановые выбытия календаря: оплаты заявки, если подсущность настроена,
+ * иначе сами заявки (стенд без миграции оплат).
+ */
 export function collectPaymentCalendarRequests(
+  ctx: EntityValueContext,
+  sources: PaymentCalendarSources,
+): CalendarRequest[] {
+  if (sources.payment && sources.settings.payment?.date) {
+    return collectPaymentCalendarPayments(ctx, sources);
+  }
+  return collectPaymentCalendarRequestRows(ctx, sources);
+}
+
+function collectPaymentCalendarPayments(
+  ctx: EntityValueContext,
+  sources: PaymentCalendarSources,
+): CalendarRequest[] {
+  const {
+    payment: entity,
+    request: requestEntity,
+    article,
+    settings,
+  } = sources;
+  const config = settings.payment;
+  const requestConfig = settings.request;
+  if (!entity || !config || !config.date || !requestEntity || !requestConfig) {
+    return [];
+  }
+
+  const dateField = configuredField(entity, config.date);
+  const linkField = configuredField(entity, config.requestLink);
+  if (!dateField || !linkField) return [];
+  const stageField = configuredField(entity, config.stage);
+  const netField = configuredField(entity, config.net);
+  const grossField = configuredField(entity, config.gross);
+  const vatField = configuredField(entity, config.vat);
+  const articleField = configuredField(requestEntity, requestConfig.article);
+  const rateField = configuredField(requestEntity, requestConfig.rate);
+  const legalField = configuredField(requestEntity, requestConfig.legal);
+  const counterpartyField = configuredField(
+    requestEntity,
+    requestConfig.counterparty,
+  );
+  const contractField = configuredField(requestEntity, requestConfig.contract);
+  const dealField = configuredField(requestEntity, requestConfig.deal);
+  const contractStageField = configuredField(
+    requestEntity,
+    requestConfig.contractStage,
+  );
+
+  const setup = sources.dds ? getEntityTimelineSetup(sources.dds) : null;
+  const articleMovement = configuredField(
+    article,
+    settings.dds.articleDirection,
+  );
+  const articleActivity = configuredField(
+    article,
+    setup?.clusterFieldId ?? undefined,
+  );
+
+  const planStages =
+    config.planStages.length > 0 ? config.planStages : requestConfig.planStages;
+  const paidStages =
+    config.paidStages.length > 0 ? config.paidStages : requestConfig.paidStages;
+  const planSet = new Set(planStages);
+  const paidSet = new Set(paidStages);
+  const allowedStages = new Set([...planSet, ...paidSet]);
+
+  const result: CalendarRequest[] = [];
+  for (const record of ctx.getRecords(entity.id)) {
+    const dueDate = extractIsoDate(readRaw(record, dateField));
+    if (!dueDate) continue;
+
+    const stageOpt = stageField
+      ? readConfiguredIds(ctx, entity, record, stageField)[0]
+      : undefined;
+    if (allowedStages.size > 0 && (!stageOpt || !allowedStages.has(stageOpt))) {
+      continue;
+    }
+
+    const requestId = firstRelationId(record, linkField);
+    const requestRecord = requestId
+      ? ctx.getRecord(requestEntity.id, requestId)
+      : null;
+    if (!requestRecord) continue;
+
+    const num = (field: EntityField | null) =>
+      readNumber(ctx, entity, record, field);
+    const rate = readVatRate(ctx, requestEntity, requestRecord, rateField);
+    const net = num(netField);
+    const gross = num(grossField);
+    const vat = num(vatField);
+    const amount =
+      gross ??
+      (net != null
+        ? roundMoney(net + (vat ?? (net * (rate ?? 0)) / 100))
+        : null);
+    if (amount == null || amount <= 0) continue;
+
+    const articleId = firstRelationId(requestRecord, articleField);
+    const articleRecord =
+      article && articleId ? ctx.getRecord(article.id, articleId) : null;
+    const isIncomeArticle =
+      article &&
+      articleRecord &&
+      readConfiguredIds(ctx, article, articleRecord, articleMovement).includes(
+        settings.dds.income,
+      );
+    const activityId =
+      article && articleRecord && articleActivity
+        ? (getRecordFieldIds(ctx, article, articleRecord, articleActivity)[0] ??
+          null)
+        : null;
+
+    result.push({
+      id: record.id,
+      name: getEntityRecordTitle(ctx, entity, record),
+      dueDate,
+      direction: isIncomeArticle ? "income" : "expense",
+      articleId,
+      activityId,
+      contract: readRef(ctx, requestRecord, contractField),
+      dealId: firstRelationId(requestRecord, dealField),
+      linkedStageId: firstRelationId(requestRecord, contractStageField),
+      legal: readRef(ctx, requestRecord, legalField),
+      counterparty: readRef(ctx, requestRecord, counterpartyField),
+      amount: roundMoney(amount),
+      amountWithoutVat: resolveAmountWithoutVat(amount, net, vat, rate),
+      paid: Boolean(stageOpt && paidSet.has(stageOpt)),
+      entityId: entity.id,
+    });
+  }
+  return result;
+}
+
+/** Утверждённые заявки на оплату с заполненной согласованной плановой датой. */
+function collectPaymentCalendarRequestRows(
   ctx: EntityValueContext,
   sources: PaymentCalendarSources,
 ): CalendarRequest[] {

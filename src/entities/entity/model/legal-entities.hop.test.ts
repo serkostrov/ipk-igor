@@ -287,6 +287,16 @@ async function main() {
     ),
     "empty юрлицо stays visible when scope is on (draft / not assigned yet)",
   );
+  assert(
+    await recordMatchesLegalEntityScope(
+      users,
+      users.records[1]!,
+      allowed,
+      legal,
+      entities,
+    ),
+    "users stay visible across юрлица",
+  );
 
   const projectLinked = await collectRecordLegalEntityIds(
     projects,

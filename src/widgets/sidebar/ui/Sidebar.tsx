@@ -6,6 +6,7 @@ import {
   type ReactNode,
 } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { queryClient } from "@/shared/api/query-client";
 import {
   ChevronDown,
   LogOut,
@@ -19,12 +20,14 @@ import { TreeBranchRow } from "@/shared/ui/tree-branch-guides";
 import { cn } from "@/shared/lib/cn";
 import { getPersonInitials } from "@/shared/lib/person";
 import { RunningTimerCard } from "./RunningTimerCard";
+import { AttendanceClockCard } from "@/features/hardcode/payroll";
 import {
   SYSTEM_USERS_ENTITY_ID,
   SYSTEM_USERS_FIELD_EMAIL_ID,
   SYSTEM_USERS_FIELD_NAME_ID,
   getEntityRecords,
   isEntityInternal,
+  useCurrentUserBrandLogo,
   useEntityConfig,
   useEntityStatus,
 } from "@/entities/entity";
@@ -750,6 +753,7 @@ export function Sidebar({
     currentUserValue.status === "ready"
       ? currentUserValue.value
       : deriveUser(null);
+  const brandLogo = useCurrentUserBrandLogo(sessionUser?.id ?? null, collapsed);
 
   function toggleGroup(groupId: string) {
     setCollapsedGroupIds((current) => {
@@ -774,14 +778,25 @@ export function Sidebar({
           collapsed ? "flex-col items-center gap-2" : "items-center gap-2",
         )}
       >
-        <img
-          src={collapsed ? "/logo-mini-light.png" : "/logo-light.png"}
-          alt="Центр ИПК"
-          className={cn(
-            "object-contain",
-            collapsed ? "h-8 w-auto" : "h-10 w-auto max-w-[9.5rem] min-w-0",
-          )}
-        />
+        {brandLogo.compactLabel ? (
+          <span
+            className="max-w-full truncate px-0.5 text-center text-[11px] font-semibold tracking-wide text-sidebar-foreground"
+            title={brandLogo.alt}
+          >
+            {brandLogo.compactLabel}
+          </span>
+        ) : (
+          <img
+            src={brandLogo.src}
+            alt={brandLogo.alt}
+            className={cn(
+              "object-contain",
+              collapsed
+                ? "h-8 w-auto max-w-full object-center"
+                : "h-10 w-auto max-h-10 min-w-0 max-w-full flex-1 object-left",
+            )}
+          />
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -824,6 +839,8 @@ export function Sidebar({
         )}
       </nav>
 
+      <AttendanceClockCard collapsed={collapsed} />
+
       <RunningTimerCard
         collapsed={collapsed}
         onOpenRecord={onOpenRecord}
@@ -844,6 +861,7 @@ export function Sidebar({
               variant="ghost"
               size="icon-sm"
               onClick={() => {
+                queryClient.clear();
                 void signOut();
               }}
               aria-label="Выйти"
@@ -876,6 +894,7 @@ export function Sidebar({
               variant="ghost"
               size="icon-sm"
               onClick={() => {
+                queryClient.clear();
                 void signOut();
               }}
               aria-label="Выйти"

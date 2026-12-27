@@ -24,9 +24,9 @@ import {
   commitEntitySchemaEdit,
   ensureEntitySchemaVersion,
   getEntitySchemaEditSession,
-  getVisibleEntities,
   isEntityInternal,
   isEntitySchemaEditDirty,
+  isEntitySubEntity,
   isSystemEntity,
   removeEntity,
   sortEntitiesByMenuOrder,
@@ -57,35 +57,8 @@ const toolbarIconTransition = {
   mass: 0.6,
 };
 
-function ToolbarIconSwap({
-  swapKey,
-  icon,
-}: {
-  swapKey: string;
-  icon: ReactNode;
-}) {
-  return (
-    <span className="relative flex size-4 items-center justify-center">
-      <AnimatePresence mode="popLayout" initial={false}>
-        <motion.span
-          key={swapKey}
-          className="inline-flex [&_svg]:size-4"
-          initial={{ opacity: 0, scale: 0.55, rotate: -28 }}
-          animate={{ opacity: 1, scale: 1, rotate: 0 }}
-          exit={{ opacity: 0, scale: 0.55, rotate: 28 }}
-          transition={toolbarIconTransition}
-        >
-          {icon}
-        </motion.span>
-      </AnimatePresence>
-    </span>
-  );
-}
-
 type EntitySettingsProps = {
   renderEntityActions?: (entity: Entity) => ReactNode;
-  /** Left side of the top row (e.g. settings tabs). */
-  leading?: ReactNode;
   /** Open entity records page (e.g. from App navigation). */
   onOpenEntity?: (entityId: string) => void;
   /** Selected entity from visit history / URL. */
@@ -278,7 +251,6 @@ function EntityPage({
 
 export function EntitySettings({
   renderEntityActions,
-  leading,
   onOpenEntity,
   selectedEntityId,
   selectedEntityTabId,
@@ -298,14 +270,21 @@ export function EntitySettings({
     string | null
   >(null);
 
+  const menuEntityIds = getEntityLinkedMenuItemIds({ entries });
+  const menuEntityIdSet = new Set(menuEntityIds);
+  // Sub-entities stay out of the list, except those promoted into the menu
+  // (their page opens schema settings by id).
   const entities = sortEntitiesByMenuOrder(
-    getVisibleEntities(config.entities),
-    getEntityLinkedMenuItemIds({ entries }),
+    config.entities.filter(
+      (entity) => !isEntitySubEntity(entity) || menuEntityIdSet.has(entity.id),
+    ),
+    menuEntityIds,
   );
   const selected =
     entities.find((entity) => entity.id === selectedEntityId) ??
     entities[0] ??
     null;
+  const selectedId = selected?.id ?? null;
 
   const editing = selected != null && schemaEdit?.entityId === selected.id;
   const dirty = editing && isEntitySchemaEditDirty();
@@ -313,10 +292,10 @@ export function EntitySettings({
   // Sync URL when falling back to the first entity (no id in history yet).
   useEffect(() => {
     if (status === "idle" || status === "loading") return;
-    if (!selected || !onSelectedEntityIdChange) return;
-    if (selectedEntityId === selected.id) return;
-    onSelectedEntityIdChange(selected.id);
-  }, [status, selected, selectedEntityId, onSelectedEntityIdChange]);
+    if (!selectedId || !onSelectedEntityIdChange) return;
+    if (selectedEntityId === selectedId) return;
+    onSelectedEntityIdChange(selectedId);
+  }, [status, selectedId, selectedEntityId, onSelectedEntityIdChange]);
 
   // Leaving the page / unmount: persist dirty schema so switching settings
   // tabs (which unmounts this panel) does not silently discard work.
@@ -330,7 +309,7 @@ export function EntitySettings({
   }, []);
 
   if (status === "idle" || status === "loading") {
-    return <EntitySettingsSkeleton leading={leading} />;
+    return <EntitySettingsSkeleton />;
   }
 
   const pendingDeleteName =
@@ -387,13 +366,13 @@ export function EntitySettings({
       {onOpenEntity && selected ? (
         <Button
           type="button"
-          size="icon"
           variant="outline"
           aria-label="Открыть записи"
           title="Записи"
           onClick={() => onOpenEntity(selected.id)}
         >
           <Table2 className="size-4" aria-hidden />
+          Записи
         </Button>
       ) : null}
 
@@ -422,26 +401,22 @@ export function EntitySettings({
 
       <Button
         type="button"
-        size="icon"
         variant="outline"
         aria-label={editing ? "Отменить редактирование" : "Редактировать схему"}
         aria-pressed={editing}
-        title={editing ? "Отменить" : "Параметры — режим редактирования схемы"}
+        title={editing ? "Отменить" : "Редактировать схему"}
         disabled={!selected}
         onClick={() => {
           if (editing) requestExitEdit();
           else enterEditMode();
         }}
       >
-        <ToolbarIconSwap
-          swapKey={editing ? "cancel" : "edit"}
-          icon={editing ? <X /> : <Settings />}
-        />
+        {editing ? <X className="size-4" /> : <Settings className="size-4" />}
+        {editing ? "Отмена" : "Изменить"}
       </Button>
 
       <Button
         type="button"
-        size="icon"
         aria-label={editing ? "Сохранить схему" : "Добавить сущность"}
         title={editing ? "Сохранить" : "Добавить сущность"}
         disabled={editing && !selected}
@@ -450,21 +425,23 @@ export function EntitySettings({
           else setDialog({ mode: "create" });
         }}
       >
-        <ToolbarIconSwap
-          swapKey={editing ? "save" : "add"}
-          icon={editing ? <Check /> : <Plus />}
-        />
+        {editing ? <Check className="size-4" /> : <Plus className="size-4" />}
+        {editing ? "Сохранить" : "Добавить"}
       </Button>
     </>
   );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
-      <div className="sticky top-0 z-40 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
-        <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {leading}
+      <div className="sticky top-0 z-40 flex shrink-0 flex-wrap items-start justify-between gap-3 bg-background pb-3">
+        <div className="min-w-0">
+          <h2 className="text-lg font-semibold tracking-tight">Сущности</h2>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            Поля, вкладки и связи. Выберите сущность, чтобы открыть её
+            настройки.
+          </p>
         </div>
-        <div className="relative z-10 flex shrink-0 items-center gap-2 bg-background pl-2">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
           {toolbar}
         </div>
       </div>

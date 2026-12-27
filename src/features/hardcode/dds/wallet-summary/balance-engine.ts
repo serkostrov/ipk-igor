@@ -2,10 +2,11 @@
  * How the wallet balance sheets read their parts. The figures themselves are
  * counted on the server; this only lays them out.
  *
- * Own cash (итог / аналог выписки) = main + deposit.
+ * The wallet row (аналог выписки) = main + overdraft + factoring: used credit
+ * stands in it, the deposit does not — the same set the server's `totals`
+ * sums (each operation once, by its own side).
+ * Own cash (полосы таймлайна) = main + deposit.
  * Overdraft / factoring «использованный» = closing of that part (not turnover).
- * Wallet-total income/expense only include own-cash parts so
- * opening + income − expense = closing always holds on the total row.
  */
 
 import type { EntityAggregateRow } from "@/entities/entity";
@@ -21,6 +22,17 @@ import type { DdsWalletCashFlow, DdsWalletPartBreakdownRow } from "./model";
 export const OWN_CASH_PARTS = [
   "main",
   "deposit",
+] as const satisfies readonly WalletPart[];
+
+/**
+ * Parts the wallet row of the balance panel reads over: the settlement
+ * account plus the used credit. The deposit stands beside the row as its own
+ * line and stays out of it.
+ */
+export const WALLET_ROW_PARTS = [
+  "main",
+  "overdraft",
+  "factoring",
 ] as const satisfies readonly WalletPart[];
 
 export type OwnCashPart = (typeof OWN_CASH_PARTS)[number];
@@ -165,14 +177,29 @@ export function buildOwnAwarePartBreakdown(
 }
 
 /** Own-cash total for a wallet from its part map (timeline). */
+function cashFlowFromPartMap(
+  byPart: Map<WalletPart, DdsWalletCashFlow | null> | undefined,
+  parts: readonly WalletPart[],
+): DdsWalletCashFlow {
+  if (!byPart) return emptyCashFlow();
+  const flows: DdsWalletCashFlow[] = [];
+  for (const part of parts) {
+    const cf = byPart.get(part);
+    if (cf) flows.push(cf);
+  }
+  return cashFlowFromParts(flows);
+}
+
+/** «Свои денежные средства» из карты частей — полосы таймлайна. */
 export function ownCashFromPartMap(
   byPart: Map<WalletPart, DdsWalletCashFlow | null> | undefined,
 ): DdsWalletCashFlow {
-  if (!byPart) return emptyCashFlow();
-  const parts: DdsWalletCashFlow[] = [];
-  for (const part of OWN_CASH_PARTS) {
-    const cf = byPart.get(part);
-    if (cf) parts.push(cf);
-  }
-  return cashFlowFromParts(parts);
+  return cashFlowFromPartMap(byPart, OWN_CASH_PARTS);
+}
+
+/** Строка кошелька (аналог выписки) из карты частей — панель остатков. */
+export function walletRowFromPartMap(
+  byPart: Map<WalletPart, DdsWalletCashFlow | null> | undefined,
+): DdsWalletCashFlow {
+  return cashFlowFromPartMap(byPart, WALLET_ROW_PARTS);
 }

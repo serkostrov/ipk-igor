@@ -188,12 +188,26 @@ export function RecordFilesTabPanel({
 }: RecordFilesTabPanelProps) {
   const role = useCurrentRole();
   const valueKey = getEntityTabFilesValueKey(tab.id);
+  const recordFilesValue = record.values[valueKey] ?? "";
+  const recordEntries = useMemo(
+    () => parseEntityTabFileEntries(recordFilesValue),
+    [recordFilesValue],
+  );
+  // Card reads the server snapshot. Keep the just-saved list on screen until
+  // that snapshot catches up, otherwise a successful upload looks like a no-op.
+  const [savedFiles, setSavedFiles] = useState<{
+    recordId: string;
+    baseValue: string;
+    entries: EntityTabFileEntry[];
+  } | null>(null);
   // Keep the full store list for writes — visibility filter must not wipe
   // hidden «Менеджер» / «ТКП» folders when a department head uploads/renames.
-  const allEntries = useMemo(
-    () => parseEntityTabFileEntries(record.values[valueKey]),
-    [record.values, valueKey],
-  );
+  const allEntries =
+    savedFiles &&
+    savedFiles.recordId === record.id &&
+    savedFiles.baseValue === recordFilesValue
+      ? savedFiles.entries
+      : recordEntries;
   const entries = useMemo(
     () => filterFilesTabEntriesForDepartmentHead(allEntries, role),
     [allEntries, role],
@@ -226,8 +240,7 @@ export function RecordFilesTabPanel({
     if (tab.defaultFolders.length === 0) return;
     seededRef.current = true;
     const seeded = buildEntityTabDefaultFileEntries(tab.defaultFolders);
-    updateEntityRecord(entity.id, record.id, {
-      ...record.values,
+    void updateEntityRecord(entity.id, record.id, {
       [valueKey]: serializeEntityTabFileEntries(seeded),
     });
   }, [entity.id, record.id, record.values, tab.defaultFolders, valueKey]);
@@ -329,11 +342,12 @@ export function RecordFilesTabPanel({
     [entries],
   );
 
-  function persist(next: EntityTabFileEntry[]) {
-    updateEntityRecord(entity.id, record.id, {
-      ...record.values,
+  async function persist(next: EntityTabFileEntry[]) {
+    const baseValue = recordFilesValue;
+    await updateEntityRecord(entity.id, record.id, {
       [valueKey]: serializeEntityTabFileEntries(next),
     });
+    setSavedFiles({ recordId: record.id, baseValue, entries: next });
   }
 
   function collectDescendantIds(rootId: string) {
@@ -352,6 +366,7 @@ export function RecordFilesTabPanel({
   }
 
   async function handleCreateFolder() {
+    if (readOnly) return;
     const name = uniqueName(
       folderName.trim() || "Новая папка",
       siblingNames,
@@ -365,10 +380,14 @@ export function RecordFilesTabPanel({
       createdAt: new Date().toISOString(),
       color: resolveFolderColor(folderColor),
     };
-    persist([...allEntries, entry]);
-    setFolderName("");
-    setFolderColor(DEFAULT_ENTITY_FOLDER_COLOR);
-    setFolderDialogOpen(false);
+    try {
+      await persist([...allEntries, entry]);
+      setFolderName("");
+      setFolderColor(DEFAULT_ENTITY_FOLDER_COLOR);
+      setFolderDialogOpen(false);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось создать папку");
+    }
   }
 
   async function handleUpload(files: FileList | null) {
@@ -421,12 +440,17 @@ export function RecordFilesTabPanel({
       }
 
       if (boundAny) {
-        updateEntityRecord(entity.id, record.id, {
+        await updateEntityRecord(entity.id, record.id, {
           ...clearTkpPriceBindKeys(record.values),
           [valueKey]: serializeEntityTabFileEntries(next),
         });
+        setSavedFiles({
+          recordId: record.id,
+          baseValue: recordFilesValue,
+          entries: next,
+        });
       } else {
-        persist(next);
+        await persist(next);
       }
     } catch (err) {
       setError(
@@ -484,6 +508,11 @@ export function RecordFilesTabPanel({
         }
       }
 
+      const nextEntries = allEntries.filter(
+        (entry) => !removeIds.has(entry.id),
+      );
+      await persist(nextEntries);
+
       const removed = allEntries.filter((entry) => removeIds.has(entry.id));
       for (const entry of removed) {
         if (entry.kind === "file" && entry.storagePath) {
@@ -491,7 +520,6 @@ export function RecordFilesTabPanel({
         }
       }
 
-      persist(allEntries.filter((entry) => !removeIds.has(entry.id)));
       setSelectedIds((current) => current.filter((id) => !removeIds.has(id)));
 
       if (resolvedFolderId && removeIds.has(resolvedFolderId)) {
@@ -504,7 +532,7 @@ export function RecordFilesTabPanel({
     }
   }
 
-  function handleRenameSubmit() {
+  async function handleRenameSubmit() {
     if (!renameState) return;
     const nextName = renameState.name.trim();
     if (!nextName) return;
@@ -520,21 +548,25 @@ export function RecordFilesTabPanel({
       return;
     }
 
-    persist(
-      allEntries.map((entry) => {
-        if (entry.id !== renameState.entry.id) return entry;
-        if (entry.kind === "folder") {
-          return {
-            ...entry,
-            name: nextName,
-            color: resolveFolderColor(renameState.color),
-          };
-        }
-        return { ...entry, name: nextName };
-      }),
-    );
-    setRenameState(null);
-    setError(null);
+    try {
+      await persist(
+        allEntries.map((entry) => {
+          if (entry.id !== renameState.entry.id) return entry;
+          if (entry.kind === "folder") {
+            return {
+              ...entry,
+              name: nextName,
+              color: resolveFolderColor(renameState.color),
+            };
+          }
+          return { ...entry, name: nextName };
+        }),
+      );
+      setRenameState(null);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Не удалось переименовать");
+    }
   }
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
@@ -644,21 +676,23 @@ export function RecordFilesTabPanel({
               className="h-8 bg-background pl-8 text-sm"
             />
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            className="size-8 shrink-0"
-            aria-label="Новая папка"
-            title="Новая папка"
-            disabled={busy}
-            onClick={() => {
-              navigateToFolder(null);
-              openCreateFolderDialog();
-            }}
-          >
-            <FolderPlus className="size-3.5" />
-          </Button>
+          {readOnly ? null : (
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              className="size-8 shrink-0"
+              aria-label="Новая папка"
+              title="Новая папка"
+              disabled={busy}
+              onClick={() => {
+                navigateToFolder(null);
+                openCreateFolderDialog();
+              }}
+            >
+              <FolderPlus className="size-3.5" />
+            </Button>
+          )}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
@@ -971,33 +1005,38 @@ export function RecordFilesTabPanel({
                 </span>
                 <div className="flex flex-col gap-1">
                   <p className="text-sm font-medium text-foreground">
-                    Перетащите файлы сюда
+                    {readOnly ? "Файлов пока нет" : "Перетащите файлы сюда"}
                   </p>
-                  <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
-                    Или загрузите через кнопки — файлы появятся в текущей папке
-                  </p>
+                  {readOnly ? null : (
+                    <p className="max-w-sm text-xs leading-relaxed text-muted-foreground">
+                      Или загрузите через кнопки — файлы появятся в текущей
+                      папке
+                    </p>
+                  )}
                 </div>
-                <div className="flex flex-wrap items-center justify-center gap-2">
-                  <Button
-                    type="button"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => fileInputRef.current?.click()}
-                  >
-                    <Upload className="size-3.5" />
-                    Загрузить файл
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={openCreateFolderDialog}
-                  >
-                    <FolderPlus className="size-3.5" />
-                    Создать папку
-                  </Button>
-                </div>
+                {readOnly ? null : (
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => fileInputRef.current?.click()}
+                    >
+                      <Upload className="size-3.5" />
+                      Загрузить файл
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={openCreateFolderDialog}
+                    >
+                      <FolderPlus className="size-3.5" />
+                      Создать папку
+                    </Button>
+                  </div>
+                )}
               </div>
             ) : viewMode === "list" ? (
               <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
@@ -1278,7 +1317,7 @@ export function RecordFilesTabPanel({
                 onKeyDown={(event) => {
                   if (event.key === "Enter") {
                     event.preventDefault();
-                    handleRenameSubmit();
+                    void handleRenameSubmit();
                   }
                 }}
               />
@@ -1305,7 +1344,7 @@ export function RecordFilesTabPanel({
             <Button
               type="button"
               disabled={!renameState?.name.trim()}
-              onClick={handleRenameSubmit}
+              onClick={() => void handleRenameSubmit()}
             >
               Сохранить
             </Button>

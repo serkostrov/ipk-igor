@@ -5,6 +5,7 @@ import {
 } from "@/shared/lib/business-days";
 import { pluralRu } from "@/shared/lib/plural";
 import { isEntityListOptionFinal } from "./list-process";
+import { isTaskStatusSubmittedForReview } from "./task-overdue";
 import type { Entity, EntityField, EntityRecord } from "./types";
 import { getEntityListOption, resolveEntityListFieldOptions } from "./types";
 
@@ -65,6 +66,28 @@ export function isEntityDeadlineDone(
   return false;
 }
 
+/**
+ * Submitted-for-review statuses are not overdue while waiting for acceptance.
+ * Uses the same list field as «Контроль срока» doneListFieldId when set.
+ */
+export function isEntityDeadlineExemptFromOverdue(
+  entity: Pick<Entity, "fields">,
+  record: EntityRecord,
+  field: EntityField,
+  entities: ReadonlyArray<Pick<Entity, "id" | "fields">>,
+): boolean {
+  if (isEntityDeadlineDone(entity, record, field, entities)) return true;
+  const listFieldId = field.deadline?.doneListFieldId;
+  if (!listFieldId) return false;
+  const listField = entity.fields.find((item) => item.id === listFieldId);
+  if (listField?.type !== "list") return false;
+  const option = getEntityListOption(
+    resolveEntityListFieldOptions(listField, entities),
+    record.values[listField.id],
+  );
+  return isTaskStatusSubmittedForReview(option);
+}
+
 /** Computed due status of a date field with «Контроль срока». */
 export function getEntityDeadlineState(
   entity: Pick<Entity, "fields">,
@@ -77,6 +100,13 @@ export function getEntityDeadlineState(
   if (!date) return { status: "none", daysLeft: null };
   if (isEntityDeadlineDone(entity, record, field, entities)) {
     return { status: "done", daysLeft: null };
+  }
+  if (
+    date < today &&
+    isEntityDeadlineExemptFromOverdue(entity, record, field, entities)
+  ) {
+    // Review: past due but not marked «Просрочено».
+    return { status: "normal", daysLeft: businessDaysUntil(date, today) };
   }
   if (date < today) return { status: "overdue", daysLeft: null };
   if (date === today) return { status: "today", daysLeft: 0 };

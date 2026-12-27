@@ -1,15 +1,19 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { CalendarDays, List, Pencil, Plus, Trash2 } from "lucide-react";
 import {
   addSpecialDay,
+  createWorkCalendarSpecialDay,
   getSpecialDayEndDate,
   removeSpecialDay,
+  setRegionSpecialDays,
   toggleWeekendDay,
   updateSpecialDay,
   useWorkCalendarConfig,
   useWorkCalendarError,
   useWorkCalendarStatus,
+  WORK_CALENDAR_REGIONS,
   WORK_CALENDAR_WEEKDAYS,
+  type WorkCalendarRegionId,
   type WorkCalendarSpecialDay,
 } from "@/entities/work-calendar";
 import { cn } from "@/shared/lib/cn";
@@ -21,10 +25,6 @@ import { Input } from "@/shared/ui/input";
 import { SettingLabel, SettingSelect } from "@/shared/ui/setting-controls";
 import { Textarea } from "@/shared/ui/textarea";
 import { WorkCalendarYearView } from "./WorkCalendarYearView";
-
-type WorkCalendarSettingsProps = {
-  leading?: ReactNode;
-};
 
 type SettingsView = "edit" | "calendar";
 
@@ -90,6 +90,29 @@ function formatSpecialDayRange(day: WorkCalendarSpecialDay) {
 
 function kindLabel(kind: WorkCalendarSpecialDay["kind"]) {
   return KIND_OPTIONS.find((item) => item.value === kind)?.label ?? kind;
+}
+
+function sortSpecialDays(days: WorkCalendarSpecialDay[]) {
+  return [...days].sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      getSpecialDayEndDate(a).localeCompare(getSpecialDayEndDate(b)) ||
+      a.id.localeCompare(b.id),
+  );
+}
+
+function patchSpecialDay(
+  day: WorkCalendarSpecialDay,
+  patch: Partial<Omit<WorkCalendarSpecialDay, "id">>,
+): WorkCalendarSpecialDay {
+  const next = { ...day, ...patch };
+  const date = next.date ?? "";
+  const endDate = next.endDate || date;
+  return {
+    ...next,
+    date,
+    endDate: date && endDate && endDate < date ? date : endDate,
+  };
 }
 
 function SpecialDayCompact({
@@ -159,11 +182,13 @@ function SpecialDayCompact({
 
 function SpecialDayEditor({
   day,
+  onPatch,
   onSave,
   onCancel,
   onRemove,
 }: {
   day: WorkCalendarSpecialDay;
+  onPatch: (patch: Partial<Omit<WorkCalendarSpecialDay, "id">>) => void;
   onSave: () => void;
   onCancel: () => void;
   onRemove: () => void;
@@ -191,7 +216,7 @@ function SpecialDayEditor({
             aria-label="Дата или период особого дня"
             placeholder="Выберите день или период"
             onChange={(next) =>
-              updateSpecialDay(day.id, {
+              onPatch({
                 date: next?.start ?? "",
                 endDate: next?.end ?? "",
               })
@@ -205,7 +230,7 @@ function SpecialDayEditor({
           options={KIND_OPTIONS}
           onChange={(next) => {
             if (next !== "holiday" && next !== "workday") return;
-            updateSpecialDay(day.id, { kind: next });
+            onPatch({ kind: next });
           }}
         />
         <div className="flex flex-col gap-1.5">
@@ -215,9 +240,7 @@ function SpecialDayEditor({
             value={day.title}
             placeholder="Например, Новогодние каникулы"
             className="h-8"
-            onChange={(event) =>
-              updateSpecialDay(day.id, { title: event.target.value })
-            }
+            onChange={(event) => onPatch({ title: event.target.value })}
           />
         </div>
         <div className="flex flex-col gap-1.5 sm:col-span-2">
@@ -227,9 +250,7 @@ function SpecialDayEditor({
             value={day.description}
             placeholder="Почему этот день особый — постановление, перенос…"
             className="min-h-16 resize-y"
-            onChange={(event) =>
-              updateSpecialDay(day.id, { description: event.target.value })
-            }
+            onChange={(event) => onPatch({ description: event.target.value })}
           />
         </div>
       </div>
@@ -254,7 +275,7 @@ function SpecialDayEditor({
             size="sm"
             disabled={!canSave}
             onClick={() => {
-              updateSpecialDay(day.id, {
+              onPatch({
                 title: day.title.trim(),
                 description: day.description.trim(),
               });
@@ -272,37 +293,36 @@ function SpecialDayEditor({
 function SpecialDayCard({
   day,
   editing,
+  onPatch,
   onEdit,
   onSave,
   onCancel,
+  onRemove,
 }: {
   day: WorkCalendarSpecialDay;
   editing: boolean;
+  onPatch: (patch: Partial<Omit<WorkCalendarSpecialDay, "id">>) => void;
   onEdit: () => void;
   onSave: () => void;
   onCancel: () => void;
+  onRemove: () => void;
 }) {
   if (editing) {
     return (
       <SpecialDayEditor
         day={day}
+        onPatch={onPatch}
         onSave={onSave}
         onCancel={onCancel}
         onRemove={() => {
-          removeSpecialDay(day.id);
+          onRemove();
           onCancel();
         }}
       />
     );
   }
 
-  return (
-    <SpecialDayCompact
-      day={day}
-      onEdit={onEdit}
-      onRemove={() => removeSpecialDay(day.id)}
-    />
-  );
+  return <SpecialDayCompact day={day} onEdit={onEdit} onRemove={onRemove} />;
 }
 
 function EditView({
@@ -373,8 +393,10 @@ function EditView({
                 key={day.id}
                 day={day}
                 editing={editingId === day.id}
+                onPatch={(patch) => updateSpecialDay(day.id, patch)}
                 onEdit={() => setEditingId(day.id)}
                 onSave={() => setEditingId(null)}
+                onRemove={() => removeSpecialDay(day.id)}
                 onCancel={() => {
                   if (!day.date) {
                     removeSpecialDay(day.id);
@@ -391,32 +413,21 @@ function EditView({
 }
 
 /** Settings tab: weekly weekends + custom holidays, or year calendar view. */
-export function WorkCalendarSettings({ leading }: WorkCalendarSettingsProps) {
+export function WorkCalendarSettings() {
   const config = useWorkCalendarConfig();
   const status = useWorkCalendarStatus();
   const error = useWorkCalendarError();
   const [view, setView] = useState<SettingsView>("calendar");
 
   const specialDays = useMemo(
-    () =>
-      [...config.specialDays].sort(
-        (a, b) =>
-          a.date.localeCompare(b.date) ||
-          getSpecialDayEndDate(a).localeCompare(getSpecialDayEndDate(b)) ||
-          a.id.localeCompare(b.id),
-      ),
+    () => sortSpecialDays(config.specialDays),
     [config.specialDays],
   );
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-5">
-      <div className="sticky top-0 z-20 -mx-1 flex min-h-9 min-w-0 items-center bg-background px-1 pb-3">
-        <div className="min-w-0 flex-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          {leading}
-        </div>
-        <div className="relative z-10 shrink-0 bg-background pl-2">
-          <ViewToggle value={view} onChange={setView} />
-        </div>
+      <div className="sticky top-0 z-20 flex min-h-9 items-center justify-end bg-background pb-3">
+        <ViewToggle value={view} onChange={setView} />
       </div>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden overflow-y-auto pb-4">
@@ -429,12 +440,114 @@ export function WorkCalendarSettings({ leading }: WorkCalendarSettingsProps) {
         {view === "calendar" ? (
           <WorkCalendarYearView config={config} />
         ) : (
-          <EditView
-            weekendDays={config.weekendDays}
-            specialDays={specialDays}
-          />
+          <>
+            <EditView
+              weekendDays={config.weekendDays}
+              specialDays={specialDays}
+            />
+            <RegionHolidaysEditor regions={config.regions} />
+          </>
         )}
       </div>
     </div>
+  );
+}
+
+function RegionHolidaysEditor({
+  regions,
+}: {
+  regions: Partial<Record<WorkCalendarRegionId, WorkCalendarSpecialDay[]>>;
+}) {
+  const [editingId, setEditingId] = useState<string | null>(() => {
+    for (const region of WORK_CALENDAR_REGIONS) {
+      const draft = (regions[region.id] ?? []).find((day) => !day.date);
+      if (draft) return draft.id;
+    }
+    return null;
+  });
+
+  const replaceRegionDays = (
+    regionId: WorkCalendarRegionId,
+    days: WorkCalendarSpecialDay[],
+  ) => {
+    setRegionSpecialDays(regionId, days);
+  };
+
+  return (
+    <section className="mt-5 rounded-xl border border-border p-4">
+      <h3 className="text-sm font-semibold">Региональные праздники</h3>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        Добавляются к федеральному календарю для сотрудников соответствующего
+        города.
+      </p>
+      <div className="mt-3 flex flex-col gap-4">
+        {WORK_CALENDAR_REGIONS.map((region) => {
+          const days = sortSpecialDays(regions[region.id] ?? []);
+          return (
+            <div key={region.id} className="flex flex-col gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-medium">{region.label}</div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="shrink-0"
+                  onClick={() => {
+                    const day = createWorkCalendarSpecialDay({
+                      kind: "holiday",
+                    });
+                    replaceRegionDays(region.id, [...days, day]);
+                    setEditingId(day.id);
+                  }}
+                >
+                  <Plus className="size-4" />
+                  Добавить
+                </Button>
+              </div>
+              {days.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-xs text-muted-foreground">
+                  Пока нет праздников для этого региона.
+                </p>
+              ) : (
+                days.map((day) => (
+                  <SpecialDayCard
+                    key={day.id}
+                    day={day}
+                    editing={editingId === day.id}
+                    onPatch={(patch) =>
+                      replaceRegionDays(
+                        region.id,
+                        days.map((item) =>
+                          item.id === day.id
+                            ? patchSpecialDay(item, patch)
+                            : item,
+                        ),
+                      )
+                    }
+                    onEdit={() => setEditingId(day.id)}
+                    onSave={() => setEditingId(null)}
+                    onRemove={() =>
+                      replaceRegionDays(
+                        region.id,
+                        days.filter((item) => item.id !== day.id),
+                      )
+                    }
+                    onCancel={() => {
+                      if (!day.date) {
+                        replaceRegionDays(
+                          region.id,
+                          days.filter((item) => item.id !== day.id),
+                        );
+                      }
+                      setEditingId(null);
+                    }}
+                  />
+                ))
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

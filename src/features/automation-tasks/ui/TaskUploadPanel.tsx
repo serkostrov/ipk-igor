@@ -2,6 +2,8 @@ import { useCallback } from "react";
 import type { AutomationTaskUploadTarget } from "@/entities/automation";
 import {
   EntityFilesUploadPanel,
+  getEntityTabFilesValueKey,
+  runAsTaskFormWrite,
   updateEntityRecord,
   type Entity,
   type EntityRecord,
@@ -27,20 +29,21 @@ export function TaskUploadPanel({
 }: TaskUploadPanelProps) {
   const handleValuesChange = useCallback(
     (next: Record<string, string>) => {
-      const patched: Record<string, string> = {};
-      for (const [key, value] of Object.entries(next)) {
-        if (record.values[key] !== value) patched[key] = value;
-      }
-      if (Object.keys(patched).length === 0) return;
-      void updateEntityRecord(entity.id, record.id, patched).catch(
-        (err: unknown) => {
-          onError?.(
-            err instanceof Error ? err.message : "Не удалось сохранить файлы",
-          );
-        },
-      );
+      const valueKey = getEntityTabFilesValueKey(target.filesTabId);
+      const nextValue = next[valueKey];
+      if (nextValue === undefined) return;
+      if ((record.values[valueKey] ?? "") === nextValue) return;
+      // Assignee often has no catalog update on the host record (ПБК / КДП):
+      // the open task is the grant, same as checklist and comments.
+      void runAsTaskFormWrite(() =>
+        updateEntityRecord(entity.id, record.id, { [valueKey]: nextValue }),
+      ).catch((err: unknown) => {
+        onError?.(
+          err instanceof Error ? err.message : "Не удалось сохранить файлы",
+        );
+      });
     },
-    [entity.id, onError, record.id, record.values],
+    [entity.id, onError, record.id, record.values, target.filesTabId],
   );
 
   return (

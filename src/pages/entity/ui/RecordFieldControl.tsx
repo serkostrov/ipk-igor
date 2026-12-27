@@ -9,8 +9,7 @@ import { TimePicker } from "@/shared/ui/time-picker";
 import { Loader2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { readVisibleEntityRecords, useCurrentRole } from "@/entities/access";
+import { useQueries } from "@tanstack/react-query";
 import {
   applyEntityFieldValue,
   applyRelationAutofill,
@@ -32,17 +31,15 @@ import {
   getEntityDisplayName,
   getEntityFieldDisplayName,
   getEntityRelationTargetId,
-  getRelationFieldOptions,
   getRelationNestedParentField,
-  getRelationRecordOptions,
   isEntityComputedAutoValueEmpty,
   isEntityComputedFieldType,
+  isEntityComputedListField,
   isEntityFieldManualInputEnabled,
   isEntityFormulaDateField,
   isEntityNameField,
   isRelationFieldMultiValueInput,
   isValidEntityEmail,
-  resolveTkpGipDepartmentRecordId,
   coerceEntityDatetimeStoredValue,
   clampNumberInputToRestrictionMax,
   getDatetimeRestrictionMinDate,
@@ -67,13 +64,24 @@ import {
   type EntityRecord,
   type EntityRelationGroupsMode,
   type EntityValueContext,
+  erKeys,
+  erOptionsLoader,
+  erQueryHash,
+  erRecordsPage,
+  toEntityRecord,
+  useErDisplayValueContext,
+  useErRecord,
 } from "@/entities/entity";
+import { useErUid } from "@/entities/entity/hooks/use-er-uid";
+import type { ErLabels } from "@/entities/entity/model/er-types";
+import type { ErRecordSource } from "@/entities/entity/model/server-value-context";
 import { extractIsoDate } from "@/shared/lib/business-days";
 import { TemplateFieldInput } from "@/features/manage-automations/ui/TemplateFieldInput";
 import {
   applyPaymentRequestRelationCascade,
   isPaymentRequestRelationCascadeField,
 } from "@/features/hardcode/payment-requests/model/relation-cascade";
+import { excludePaymentRegistryPaidStatusOptions } from "@/features/hardcode/payment-requests/model/registry-board";
 import { joinDatetime, splitDatetime } from "@/shared/lib/format-date";
 import { DependenciesFieldControl } from "./DependenciesFieldControl";
 import { FileFieldControl } from "./FileFieldControl";
@@ -250,41 +258,15 @@ function RequiredMark({ required }: { required?: boolean }) {
   return <span className="text-destructive"> *</span>;
 }
 
-/** Filtered options plus already selected records that the filter hides. */
-function getRelationControlOptions(
-  ctx: EntityValueContext,
-  entity: Entity,
-  field: EntityField,
-  values: Record<string, string | undefined>,
-  recordId: string,
-  target: Entity | null,
-  entities: readonly Entity[],
-) {
-  const options = getRelationFieldOptions(ctx, entity, values, field, recordId);
-  const nestedParent = getRelationNestedParentField(entity, field, entities);
-  // Parent required for nested cascade — don't keep orphans when it's empty.
-  if (
-    nestedParent &&
-    parseEntityRelationIds(values[nestedParent.id]).length === 0
-  ) {
-    return options;
-  }
-  const known = new Set(options.map((option) => option.id));
-  const selected = new Set(parseEntityRelationIds(values[field.id]));
-  const hidden = getRelationRecordOptions(target).filter(
-    (option) => selected.has(option.id) && !known.has(option.id),
-  );
-  return hidden.length > 0 ? [...options, ...hidden] : options;
-}
+/** Страница сущности уровня набора связей (BF-11): справочники маленькие. */
+const LEVEL_GROUPS_QUERY = { limit: 1000 };
 
 /**
- * «Стадия/отделы»: «ГИП» скрыт в пикере (чип + опции). В значение его
- * дописывает только persist/fan-out — не на каждый onChange, иначе правки
- * и удаления перетирались.
+ * «Стадия/отделы»: ГИП выбирает себя, другой отдел или несколько отделов.
+ * Строки расчёта создаются только по этому выбору.
  */
 function TkpRelationGroupsControl({
   id,
-  ctx,
   entity,
   field,
   value,
@@ -296,7 +278,6 @@ function TkpRelationGroupsControl({
   formValues,
 }: {
   id: string;
-  ctx: EntityValueContext;
   entity: Entity;
   field: EntityField;
   value: string;
@@ -307,17 +288,15 @@ function TkpRelationGroupsControl({
   recordId: string;
   formValues: Record<string, string | undefined>;
 }) {
-  // Live host values come from the store asynchronously; form draft overlays them.
-  const storeHostRecord = useAsyncValue(
-    () => getEntityRecordById(entity, recordId),
-    [entity, recordId],
-  );
-  const storeHostValues =
-    storeHostRecord.status === "ready"
-      ? (storeHostRecord.value?.values ?? EMPTY_HOST_VALUES)
+  // Живые значения хозяина — из er_record_get (BF-11), черновик формы
+  // накладывается сверху; ключ совпадает с карточкой — кэш общий.
+  const hostQuery = useErRecord(recordId || null, entity.id);
+  const hostValues =
+    hostQuery.data?.status === "ok" && hostQuery.data.record
+      ? toEntityRecord(hostQuery.data.record).values
       : EMPTY_HOST_VALUES;
   const hostRecord = createEntityDraftRecord(
-    { ...storeHostValues, ...formValues },
+    { ...hostValues, ...formValues },
     recordId,
   );
   const leadParent = useTkpGipLeadContext({
@@ -326,20 +305,6 @@ function TkpRelationGroupsControl({
     entities,
     softFillParent,
   });
-  const resolveRecordExtras = useTkpGipExtrasResolver({
-    ctx,
-    hostEntity: entity,
-    leadParent,
-  });
-  const gipDepartmentId = useAsyncValue(
-    () => resolveTkpGipDepartmentRecordId(entity, entities),
-    [entity, entities],
-  );
-  const hiddenNestedRecordIds = useMemo(() => {
-    const gipId =
-      gipDepartmentId.status === "ready" ? gipDepartmentId.value : null;
-    return gipId ? new Set([gipId]) : undefined;
-  }, [gipDepartmentId]);
   const levelEntityIds = useMemo(() => {
     const config = field.relationGroups;
     if (!config) return [] as string[];
@@ -361,31 +326,58 @@ function TkpRelationGroupsControl({
     }
     return ids;
   }, [entities, field.relationGroups]);
-  const allowedRecordIds = useAsyncValue(async () => {
-    const map = new Map<string, Set<string>>();
-    for (const id of levelEntityIds) {
-      const target = entities.find((item) => item.id === id);
-      if (!target) continue;
-      const visible = await readVisibleEntityRecords(target);
-      map.set(id, new Set(visible.map((record) => record.id)));
+  // Контекст уровней — с сервера (BF-11, вариант A): страница на каждую
+  // сущность уровня (видимость применена сервером), хозяин — из hostQuery.
+  // Формулам уровней хватает сохранённых значений: контрол выбирает из
+  // каталога, черновик пересчёта формул не требует.
+  const uid = useErUid();
+  const levelQueryHash = erQueryHash(LEVEL_GROUPS_QUERY);
+  const levelPages = useQueries({
+    queries: levelEntityIds.map((entityId) => ({
+      queryKey: [...erKeys.page(uid ?? "none", entityId), levelQueryHash],
+      queryFn: () => erRecordsPage(entityId, LEVEL_GROUPS_QUERY),
+      enabled: uid != null,
+    })),
+  });
+  const serverSources = useMemo<ErRecordSource[]>(() => {
+    const sources: ErRecordSource[] = [];
+    for (const [index, query] of levelPages.entries()) {
+      const entityId = levelEntityIds[index];
+      if (entityId && query.data) {
+        sources.push({ kind: "page", entityId, data: query.data });
+      }
     }
-    return map;
-  }, [entities, levelEntityIds]);
+    if (hostQuery.data && hostQuery.data.record) {
+      sources.push({ kind: "record", data: hostQuery.data });
+    }
+    return sources;
+  }, [levelPages, levelEntityIds, hostQuery.data]);
+  const serverCtx = useErDisplayValueContext(
+    serverSources,
+    useMemo(() => {
+      const merged: ErLabels = {};
+      for (const source of serverSources) {
+        Object.assign(merged, source.data.labels);
+      }
+      return merged;
+    }, [serverSources]),
+  );
+  const resolveRecordExtras = useTkpGipExtrasResolver({
+    ctx: serverCtx,
+    hostEntity: entity,
+    leadParent,
+  });
 
   return (
     <RelationGroupsFieldControl
       id={id}
-      ctx={ctx}
+      ctx={serverCtx}
       field={field}
       value={value}
       onChange={onChange}
       mode={mode}
-      hiddenNestedRecordIds={hiddenNestedRecordIds}
       catalogFilterSource={{ entity, record: hostRecord }}
       resolveRecordExtras={resolveRecordExtras}
-      allowedRecordIds={
-        allowedRecordIds.status === "ready" ? allowedRecordIds.value : new Map()
-      }
     />
   );
 }
@@ -481,18 +473,6 @@ export function RecordFieldControl({
   const relationDisabledHint = nestedParentField
     ? `Сначала выберите «${getEntityFieldDisplayName(nestedParentField)}»`
     : undefined;
-  const role = useCurrentRole();
-  const visibleRelationIds = useAsyncValue(async () => {
-    if (bypassCatalogAcl) return null;
-    if (field.type !== "relation" && field.type !== "belonging") return null;
-    const catalog =
-      field.type === "belonging"
-        ? (entities.find((item) => item.id === entity.id) ?? entity)
-        : target;
-    if (!catalog || !role) return new Set<string>();
-    const visible = await readVisibleEntityRecords(catalog);
-    return new Set(visible.map((record) => record.id));
-  }, [bypassCatalogAcl, entities, entity, field.type, role, target]);
 
   const labelNode = (
     <Label htmlFor={id}>
@@ -501,7 +481,10 @@ export function RecordFieldControl({
     </Label>
   );
 
-  if (isEntityComputedFieldType(field.type)) {
+  if (
+    isEntityComputedFieldType(field.type) ||
+    isEntityComputedListField(field)
+  ) {
     const draftRecord = createEntityDraftRecord(values, recordId);
     const sourceCaption = getComputedSourceCaption(entity, field, entities);
     const autoEmpty = isEntityComputedAutoValueEmpty(
@@ -573,7 +556,11 @@ export function RecordFieldControl({
           entities={entities}
           listOptions={
             manualEditField.type === "list"
-              ? resolveEntityListFieldOptions(manualEditField, entities)
+              ? excludePaymentRegistryPaidStatusOptions(
+                  entity,
+                  manualEditField,
+                  resolveEntityListFieldOptions(manualEditField, entities),
+                )
               : listOptions
           }
           listMultiple={
@@ -666,7 +653,6 @@ export function RecordFieldControl({
         ) : null}
         <TkpRelationGroupsControl
           id={id}
-          ctx={ctx}
           entity={entity}
           field={field}
           value={value}
@@ -873,31 +859,13 @@ export function RecordFieldControl({
         ) : (
           <RelationSelect
             id={id}
-            options={(() => {
-              const options = getRelationControlOptions(
-                ctx,
-                entity,
-                field,
-                values,
-                recordId,
-                belongingTarget,
-                entities,
-              );
-              // Task write / bypass: relationFilter already scopes the catalog
-              // (e.g. templates by department) — do not re-cut by data-scope.
-              if (bypassCatalogAcl) return options;
-              // While ACL visibility loads, keep filter-matched options visible
-              // (selected-only would flash «Ничего не найдено» on create).
-              if (visibleRelationIds.status !== "ready") return options;
-              const allowed = visibleRelationIds.value;
-              if (!allowed) return options;
-              const selected = new Set(
-                parseEntityRelationIds(relationParentEmpty ? "" : value),
-              );
-              return options.filter(
-                (option) => allowed.has(option.id) || selected.has(option.id),
-              );
-            })()}
+            loadOptions={erOptionsLoader(
+              (field.type === "belonging" ? entity.id : target?.id) ?? null,
+              {
+                relationFilter: field.relationFilter ?? null,
+                getForm: () => ({ values: stringValues, recordId }),
+              },
+            )}
             value={relationParentEmpty ? "" : value}
             multiple={isRelationFieldMultiValueInput(field, { creating })}
             disabled={relationParentEmpty}

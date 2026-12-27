@@ -400,15 +400,21 @@ function remapTab(
     tabIdMap: Map<string, string>;
     fieldIdMap: Map<string, string>;
     folderIdMap: Map<string, string>;
+    optionIdMap: Map<string, string>;
     entityIdMap: Map<string, string>;
   },
 ): EntityTab {
-  const { tabIdMap, fieldIdMap, folderIdMap, entityIdMap } = maps;
+  const { tabIdMap, fieldIdMap, folderIdMap, optionIdMap, entityIdMap } = maps;
   if (isEntityOverviewTab(tab)) {
     return {
       ...structuredClone(tab),
       id: ENTITY_OVERVIEW_TAB_ID,
       defaultFolders: [],
+      visibilityConditions: remapConditions(
+        tab.visibilityConditions,
+        fieldIdMap,
+        optionIdMap,
+      ),
     };
   }
 
@@ -430,6 +436,11 @@ function remapTab(
       ? (mapId(tabIdMap, tab.sourceTabId) ?? tab.sourceTabId)
       : null,
     defaultFolders: remapFolders(tab.defaultFolders, folderIdMap),
+    visibilityConditions: remapConditions(
+      tab.visibilityConditions,
+      fieldIdMap,
+      optionIdMap,
+    ),
   };
 }
 
@@ -664,6 +675,7 @@ function cloneEntityStructure(
       tabIdMap: maps.tabIdMap,
       fieldIdMap: maps.fieldIdMap,
       folderIdMap: maps.folderIdMap,
+      optionIdMap: maps.optionIdMap,
       entityIdMap: maps.entityIdMap,
     }),
   );

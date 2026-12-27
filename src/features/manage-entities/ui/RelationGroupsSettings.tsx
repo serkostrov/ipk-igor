@@ -14,9 +14,8 @@ import {
   getEntityDisplayName,
   getEntityFieldDisplayName,
   getEntityFieldTypeLabel,
-  filterRelationGroupsCatalogOptions,
   getEntityRelationTargetId,
-  getRelationRecordOptions,
+  erOptionsLoader,
   isEntityNameField,
   isEntityStructuredFieldType,
   ListSelect,
@@ -576,14 +575,6 @@ function LevelEditorPanel({
 
   const levelFilter =
     level.source.kind === "entity" ? (level.source.filter ?? null) : null;
-  const defaultOptions = levelEntity
-    ? filterRelationGroupsCatalogOptions(
-        levelEntity,
-        entities,
-        getRelationRecordOptions(levelEntity, entities),
-        levelFilter,
-      )
-    : [];
 
   return (
     <div className="flex flex-col gap-3">
@@ -764,7 +755,9 @@ function LevelEditorPanel({
           ) : levelEntity ? (
             <RelationSelect
               id={`entity-field-relation-groups-level-${level.id}-default`}
-              options={defaultOptions}
+              loadOptions={erOptionsLoader(levelEntity?.id ?? null, {
+                relationFilter: levelFilter ?? null,
+              })}
               value={serializeEntityRelationIds(defaultIds)}
               multiple
               placeholder="Не заполнять"

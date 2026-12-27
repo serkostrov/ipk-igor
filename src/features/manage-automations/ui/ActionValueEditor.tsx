@@ -26,7 +26,6 @@ import {
   getEntityFieldDisplayName,
   getEntityRelationTargetId,
   getEntityValueContext,
-  getRelationRecordOptions,
   isEntityComputedFieldType,
   isEntityRelationGroupsConfigReady,
   isEntityRelationLikeFieldType,
@@ -45,6 +44,7 @@ import {
   type Entity,
   type EntityField,
   type EntityTab,
+  erOptionsLoader,
 } from "@/entities/entity";
 import { DatePicker } from "@/shared/ui/date-picker";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
@@ -1646,7 +1646,7 @@ function ActionValueEditorBody({
         />
         {relationMode === "custom" ? (
           <RelationSelect
-            options={getRelationRecordOptions(target)}
+            loadOptions={erOptionsLoader(target?.id ?? null)}
             value={
               isAutomationFieldRef(value) ||
               isAutomationEntityPathRef(value) ||

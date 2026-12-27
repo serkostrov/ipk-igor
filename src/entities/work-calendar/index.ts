@@ -1,10 +1,12 @@
 export type {
   WorkCalendarConfig,
+  WorkCalendarRegionId,
   WorkCalendarSpecialDay,
   WorkCalendarWeekday,
 } from "./model/types";
 export {
   DEFAULT_WEEKEND_DAYS,
+  WORK_CALENDAR_REGIONS,
   WORK_CALENDAR_WEEKDAYS,
   createDefaultWorkCalendarConfig,
   createWorkCalendarSpecialDay,
@@ -35,6 +37,7 @@ export {
   getWorkCalendarStatus,
   initWorkCalendarConfig,
   removeSpecialDay,
+  setRegionSpecialDays,
   setWeekendDays,
   setWorkCalendarConfig,
   subscribeWorkCalendarConfig,

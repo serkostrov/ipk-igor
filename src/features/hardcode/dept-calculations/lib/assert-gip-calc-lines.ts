@@ -1,0 +1,166 @@
+/**
+ * «Готово» on the GIP fill task needs labor on every GIP section.
+ * An empty stage row must not go to the chief engineer.
+ */
+
+import { registerBeforeAutomationTaskCompleteHook } from "@/entities/automation/lib/hardcode-hooks";
+import {
+  childValuesSelectGipDepartment,
+  collectDeptCalculationRecordsForParent,
+  filterDeptCalculationRowsToSelectedGipStages,
+  getEntityConfig,
+  getEntityRecordById,
+  getEntityRecordsLinkedByField,
+  isDeptCalculationsEntity,
+  isTkpAnalysisEntity,
+  type Entity,
+  type EntityRecord,
+} from "@/entities/entity";
+import { isGipFillSubmitOutcome } from "./gip-calc-status";
+import { isTkpGipFillAutomationTask } from "@/features/hardcode/tkp-review/lib/assert-gip-execution-duration";
+import {
+  resolveDeptCalculationsHostFields,
+  resolveDeptCalculationsSubtaskFields,
+} from "../model/fields";
+import { resolveDeptCalculationsNestedTarget } from "../model/resolve-nested";
+import { buildDeptCalculationStageGroups } from "../model/stage-groups";
+
+function positiveAmount(raw: string | undefined): boolean {
+  const value = Number((raw ?? "").trim().replace(/\s/g, "").replace(",", "."));
+  return Number.isFinite(value) && value > 0;
+}
+
+function lineHasLabor(
+  values: Record<string, string | undefined>,
+  hoursFieldId: string | undefined,
+  sumFieldId: string | undefined,
+): boolean {
+  if (hoursFieldId && positiveAmount(values[hoursFieldId])) return true;
+  if (sumFieldId && positiveAmount(values[sumFieldId])) return true;
+  return false;
+}
+
+export function gipSectionFillError(options: {
+  stageLabel: string;
+  deadline: string;
+  deadlineRequired: boolean;
+  lineCount: number;
+}): string | null {
+  const stage = options.stageLabel.trim() || "раздел";
+  if (options.deadlineRequired && !options.deadline.trim()) {
+    return `Укажите срок выполнения работ ГИПа по разделу «${stage}»`;
+  }
+  if (options.lineCount === 0) {
+    return `Заполните трудозатраты ГИПа по разделу «${stage}»: добавьте хотя бы одну подзадачу`;
+  }
+  return null;
+}
+
+async function gipRowsForTkp(
+  dept: Entity,
+  host: Entity,
+  hostRecord: EntityRecord,
+  entities: readonly Entity[],
+): Promise<EntityRecord[]> {
+  const linked = await filterDeptCalculationRowsToSelectedGipStages({
+    entity: dept,
+    records: await collectDeptCalculationRecordsForParent(dept, {
+      entity: host,
+      recordId: hostRecord.id,
+    }),
+    entities,
+    parentEntity: host,
+    parentRecord: hostRecord,
+  });
+  const rows: EntityRecord[] = [];
+  for (const row of linked) {
+    if (
+      await childValuesSelectGipDepartment({
+        childEntity: dept,
+        childValues: row.values,
+        entities,
+      })
+    ) {
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
+export async function assertGipCalculationLinesForComplete(options: {
+  entityId: string;
+  recordId: string;
+  triggerOptionId?: string | null;
+  taskName?: string | null;
+  outcomeLabel?: string | null;
+}): Promise<void> {
+  if (
+    !isTkpGipFillAutomationTask({
+      entityId: options.entityId,
+      triggerOptionId: options.triggerOptionId,
+      taskName: options.taskName,
+    })
+  ) {
+    return;
+  }
+  if (!isGipFillSubmitOutcome(options.outcomeLabel)) return;
+
+  const entities = getEntityConfig().entities;
+  const host = entities.find((item) => item.id === options.entityId);
+  const dept = entities.find((item) => isDeptCalculationsEntity(item));
+  if (!host || !dept || !isTkpAnalysisEntity(host)) return;
+  const hostRecord = await getEntityRecordById(host, options.recordId);
+  if (!hostRecord) return;
+
+  const rows = await gipRowsForTkp(dept, host, hostRecord, entities);
+  if (rows.length === 0) {
+    throw new Error("Нет расчёта ГИПа для этого разбора ТКП");
+  }
+
+  const hostFields = resolveDeptCalculationsHostFields(dept);
+  const nested = resolveDeptCalculationsNestedTarget(dept, entities);
+  const lineFields = nested
+    ? resolveDeptCalculationsSubtaskFields(nested.entity)
+    : null;
+  const stageByRecordId = new Map<string, string>();
+  for (const group of buildDeptCalculationStageGroups(dept, rows, entities)) {
+    for (const row of group.records) {
+      stageByRecordId.set(row.id, group.label);
+    }
+  }
+  for (const row of rows) {
+    const stageLabel = stageByRecordId.get(row.id) ?? "раздел";
+    const lines = nested
+      ? await getEntityRecordsLinkedByField(
+          nested.entity,
+          nested.parentLinkFieldId,
+          row.id,
+        )
+      : [];
+    const sectionError = gipSectionFillError({
+      stageLabel,
+      deadline: hostFields.deadline
+        ? (row.values[hostFields.deadline.id] ?? "")
+        : "",
+      deadlineRequired: Boolean(hostFields.deadline),
+      lineCount: lines.length,
+    });
+    if (sectionError) throw new Error(sectionError);
+
+    if (!lineFields) continue;
+    for (const line of lines) {
+      if (
+        !lineHasLabor(line.values, lineFields.hours?.id, lineFields.sum?.id)
+      ) {
+        throw new Error(
+          `Укажите часы или сумму в трудозатратах ГИПа по разделу «${stageLabel}»`,
+        );
+      }
+    }
+  }
+}
+
+registerBeforeAutomationTaskCompleteHook(
+  (args) => assertGipCalculationLinesForComplete(args),
+  "gip-calc-lines",
+);

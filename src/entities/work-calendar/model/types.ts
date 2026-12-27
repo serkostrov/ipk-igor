@@ -25,11 +25,29 @@ export type WorkCalendarSpecialDay = {
   kind: "holiday" | "workday";
 };
 
+export type WorkCalendarRegionId =
+  | "bashkortostan"
+  | "tatarstan"
+  | "belgorod"
+  | "stavropol";
+
+export const WORK_CALENDAR_REGIONS: Array<{
+  id: WorkCalendarRegionId;
+  label: string;
+}> = [
+  { id: "bashkortostan", label: "Башкортостан" },
+  { id: "tatarstan", label: "Татарстан" },
+  { id: "belgorod", label: "Белгородская область" },
+  { id: "stavropol", label: "Ставропольский край" },
+];
+
 export type WorkCalendarConfig = {
   /** Weekdays treated as weekends every week. */
   weekendDays: WorkCalendarWeekday[];
   /** One-off holidays / forced workdays with notes. */
   specialDays: WorkCalendarSpecialDay[];
+  /** Regional holidays added on top of the federal calendar. */
+  regions: Partial<Record<WorkCalendarRegionId, WorkCalendarSpecialDay[]>>;
 };
 
 export const WORK_CALENDAR_WEEKDAYS: Array<{
@@ -52,6 +70,7 @@ export function createDefaultWorkCalendarConfig(): WorkCalendarConfig {
   return {
     weekendDays: [...DEFAULT_WEEKEND_DAYS],
     specialDays: [],
+    regions: {},
   };
 }
 

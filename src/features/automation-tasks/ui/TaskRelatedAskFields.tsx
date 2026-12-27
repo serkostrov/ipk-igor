@@ -4,14 +4,12 @@ import { useCurrentRole } from "@/entities/access";
 import {
   collectDeptCalculationSiblingRecords,
   collectTkpStageDepartmentPairs,
-  createEntityDraftRecord,
   findDeptCalculationsGroupsField,
   getEntityFieldDisplayName,
   getEntityListParentField,
   getVisibleListOptions,
   isDeptCalculationsEntity,
   isEntityNameField,
-  isEntityFieldVisibleByConditions,
   parseEntityListValueIds,
   resolveEntityListFieldPresentation,
   serializeTkpStageDepartmentPairs,
@@ -29,6 +27,7 @@ import {
   isTkpGipRole,
   isTkpLeadGipRole,
   roleCanEditDeptCalculations,
+  excludePaymentRegistryPaidStatusOptions,
   resolveDeptCalculationsHostFields,
   resolveEditableDeptCalculationRecordIds,
   TkpGipExecutionDurationAsk,
@@ -555,30 +554,20 @@ export function TaskRelatedAskFields({
               ) {
                 relatedMerged[groupsField.id] = group.mergedGroupsValue;
               }
-              const relatedDraft = createEntityDraftRecord(
-                relatedMerged,
-                group.relatedRecordId,
-              );
-              if (
-                !isEntityFieldVisibleByConditions(
-                  ctx,
-                  relatedEntity,
-                  relatedDraft,
-                  field,
-                )
-              ) {
-                return null;
-              }
               const parentValue = parentField
                 ? (relatedMerged[parentField.id] ?? "")
                 : undefined;
               const listOptions =
                 field.type === "list"
-                  ? getVisibleListOptions(
+                  ? excludePaymentRegistryPaidStatusOptions(
+                      relatedEntity,
                       field,
-                      parentValue,
-                      parentField,
-                      entities,
+                      getVisibleListOptions(
+                        field,
+                        parentValue,
+                        parentField,
+                        entities,
+                      ),
                     )
                   : field.listOptions;
               const listPresentation = resolveEntityListFieldPresentation(

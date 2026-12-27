@@ -68,6 +68,8 @@ export type DealCardData = {
   contracts: DealCardContract[];
   acts: DealCardAct[];
   requests: DealCardRequest[];
+  /** Paid-expense source after request split. Empty when payments are not configured. */
+  payments: DealCardRequest[];
   receipts: DealCardReceipt[];
   /** Sum of all linked contracts (stage rollups); `null` without contracts. */
   contractTotals: MoneyTriple | null;
@@ -314,6 +316,82 @@ function readRequests(
     });
 }
 
+/** Payments whose parent request is linked to the deal. */
+function readPayments(
+  ctx: EntityValueContext,
+  sources: DealCardSources,
+  requests: readonly DealCardRequest[],
+): DealCardRequest[] {
+  const entity = sources.payment;
+  const requestEntity = sources.request;
+  if (!entity || !requestEntity) return [];
+  const requestIds = new Set(requests.map((item) => item.id));
+  if (requestIds.size === 0) return [];
+
+  const link =
+    configuredField(entity, sources.paymentSettings?.payment?.requestLink) ??
+    findRelationTo(entity, requestEntity, ["Заявка на оплату"]);
+  const field = (names: readonly string[]) => findNamedField(entity, names);
+  const status = field(["Стадия", "Статус"]);
+  const desiredDate = field([
+    "Согласованная плановая дата",
+    "Желаемая дата платежа",
+    "Дата платежа",
+  ]);
+  const withoutVat = field(["Сумма платежа (без НДС)", "Сумма без НДС"]);
+  const withVat = field(["Сумма платежа (с НДС)", "Сумма с НДС"]);
+  const rate = field(["Ставка НДС"]);
+  const articleLink = findRelationTo(requestEntity, sources.article, [
+    "Статья затрат",
+    "Статья",
+  ]);
+
+  return ctx
+    .getRecords(entity.id)
+    .filter((record) => {
+      const requestId = firstRelationId(record, link);
+      return Boolean(requestId && requestIds.has(requestId));
+    })
+    .map((record) => {
+      const requestId = firstRelationId(record, link);
+      const requestRecord = requestId
+        ? ctx.getRecord(requestEntity.id, requestId)
+        : null;
+      const article = readArticle(
+        ctx,
+        sources,
+        requestRecord ? firstRelationId(requestRecord, articleLink) : null,
+      );
+      const statusText = readText(ctx, entity, record, status);
+      const amountWithVat = readNumber(ctx, entity, record, withVat);
+      const vatRate =
+        readNumber(ctx, entity, record, rate) ??
+        (requestRecord
+          ? readNumber(
+              ctx,
+              requestEntity,
+              requestRecord,
+              findNamedField(requestEntity, ["Ставка НДС"]),
+            )
+          : null);
+      return {
+        id: record.id,
+        title: getEntityRecordTitle(ctx, entity, record),
+        status: statusText,
+        paid: statusText.toLocaleLowerCase("ru").includes("оплачен"),
+        articleName: article.name,
+        category: classifyDealExpense(article.name, article.parentName),
+        desiredDate: readRaw(record, desiredDate) || null,
+        amountWithoutVat: resolveRequestAmountWithoutVat({
+          withoutVat: readNumber(ctx, entity, record, withoutVat),
+          withVat: amountWithVat,
+          vatRate,
+        }),
+        amountWithVat,
+      };
+    });
+}
+
 /** Incoming ДДС operations linked to the deal (movement «Поступление»). */
 function readReceipts(
   ctx: EntityValueContext,
@@ -398,11 +476,13 @@ export function collectDealCardData(
           vat: sumPresent(contracts.map((item) => item.vat)),
         };
 
+  const requests = readRequests(ctx, sources, links);
   return {
     deal: readDeal(ctx, sources, dealRecord),
     contracts,
     acts: readActs(ctx, sources, links),
-    requests: readRequests(ctx, sources, links),
+    requests,
+    payments: readPayments(ctx, sources, requests),
     receipts: readReceipts(ctx, sources, dealRecord.id),
     contractTotals,
   };

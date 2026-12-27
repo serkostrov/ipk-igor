@@ -2,6 +2,7 @@ import { McpServer } from "npm:@modelcontextprotocol/sdk@1.32.2/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "npm:@modelcontextprotocol/sdk@1.32.2/server/webStandardStreamableHttp.js";
 import { createClient } from "npm:@supabase/supabase-js@2.117.2";
 import { z } from "npm:zod@3.25.76";
+import { registerHrEmployeeTools } from "./hr-employees.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL");
 // Newer self-hosted stacks pass the opaque secret key instead of the JWT one.
@@ -864,14 +865,17 @@ Deno.serve(async (request) => {
   }
 
   const server = new McpServer(
-    { name: "ipk-crm", version: "2.10.0" },
+    { name: "ipk-crm", version: "2.11.0" },
     {
       instructions: [
-        "Работа с общими задачами CRM и лентой новостей от имени владельца токена.",
+        "Работа с общими задачами CRM, лентой новостей и кадровыми карточками сотрудников от имени владельца токена.",
         "Разделы CRM (лиды, сделки, проекты, отделы, контрагенты, договоры, финансы и др.) доступны для чтения по правам роли. Сначала запроси актуальный список разделов через list_crm_sections (поле menuPath помогает отличить одноимённые разделы).",
+        "Для кадровой работы с карточками сотрудников и документами (трудовые договоры, допсоглашения, пакеты PDF/сканов) используй search_employees (по ФИО и юрлицу-работодателю), get_employee_card, update_employee_card, prepare_employee_document_upload / upload_employee_document и attach_employee_documents. Структуру карточки, настройки и роли/права доступа менять нельзя.",
+        "Обязательный порядок для одного документа и пакета документов сотрудников: 1) найди карточку через search_employees (если найдено несколько или 0 — не прикрепляй и уточни у пользователя); 2) вызови get_employee_card, чтобы увидеть доступные для редактирования поля, юрлица и существующие договоры; 3) вызови update_employee_card(dryRun: true) и attach_employee_documents(dryRun: true) для каждой карточки и покажи пользователю сводку: какие поля изменятся (было → станет) и какие исходные файлы в какую папку/договор загрузятся; 4) только после подтверждения пользователя применяй с dryRun: false и новым requestId.",
+        "Трудовой договор (documentKind: employment_contract, укажи contractKey, например «ТД №12 от 01.03.2026») и каждое допсоглашение (documentKind: addendum, привяжи к своему договору через contractFolderId, contractEntryId или contractKey) загружай как отдельные исходные файлы без изменений во вкладку «Документы» через attach_employee_documents, а не в комментарии. Если договор для допсоглашения нельзя определить однозначно — не прикрепляй до уточнения.",
         "Для отправки обращения в раздел «Разработчикам» сначала вызови get_dev_request_form (получишь актуальные поля и варианты), затем create_dev_request — он вернёт ссылку url на созданную заявку.",
         "Изменения (создание, правка, действия, комментарии, публикации) — только по явной просьбе пользователя.",
-        "Сотрудников ищи через find_users; если найдено несколько — уточни у пользователя.",
+        "Сотрудников для задач ищи через find_users; если найдено несколько — уточни у пользователя.",
         "Для @упоминаний в комментариях к задачам передавай ID сотрудников из find_users в mentionUserIds.",
         "Статус задачи меняется только кнопками из actions в get_task (task_action), как в CRM.",
         "Для каждого изменения передавай новый requestId; при повторе того же запроса — тот же.",
@@ -1790,6 +1794,21 @@ Deno.serve(async (request) => {
         };
       }),
   );
+
+  registerHrEmployeeTools({
+    server,
+    request,
+    readRpc,
+    respond,
+    recordLink,
+    publicStorageLink,
+    taskStorage,
+    storeFile,
+    downloadChatFile,
+    inlineBytes,
+    fileUploadId,
+    createError: (message) => new CrmError(message),
+  });
 
   const storage = db.storage.from(feedBucket);
   const withPostLink = (data: Record<string, unknown>) => ({

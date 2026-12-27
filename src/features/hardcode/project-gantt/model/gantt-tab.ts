@@ -1,7 +1,7 @@
 import type { Entity, EntityTab } from "@/entities/entity";
 import { isProjectsEntity } from "../match";
 
-/** Virtual record tab — not stored in entity schema. */
+/** Virtual record tab. Position is stored in entity.tabs after the first reorder. */
 export const PROJECT_GANTT_HARDCODE_TAB_ID = "hardcode-project-gantt";
 export const PROJECT_GANTT_HARDCODE_TAB_NAME = "График";
 

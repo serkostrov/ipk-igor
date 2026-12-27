@@ -5,6 +5,7 @@
  */
 
 import {
+  getEntityTabRecordsValueKey,
   parseEntityTabRecordEntries,
   serializeEntityTabRecordEntries,
   type EntityRecord,
@@ -13,6 +14,17 @@ import {
 
 function isTabRecordsValueKey(key: string): boolean {
   return key.startsWith("__tab_records__:");
+}
+
+/** Single-key patch for notes — never spread a full record / task-form snapshot. */
+export function entityTabRecordsPatch(
+  tabId: string,
+  entries: readonly EntityTabRecordEntry[],
+): Record<string, string> {
+  return {
+    [getEntityTabRecordsValueKey(tabId)]:
+      serializeEntityTabRecordEntries(entries),
+  };
 }
 
 function entryPayload(entry: EntityTabRecordEntry): string {

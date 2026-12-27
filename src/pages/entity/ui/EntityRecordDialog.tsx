@@ -44,6 +44,7 @@ import {
   isEntityComputedAutoValueEmpty,
   isEntityAutoNumberField,
   isEntityComputedFieldType,
+  isEntityComputedListField,
   isEntityFieldManualInputEnabled,
   isEntityFieldVisibleByConditions,
   isEntityFieldVisibleOnCreate,
@@ -51,6 +52,8 @@ import {
   isEntityInternal,
   isEntityNameField,
   isValidEntityEmail,
+  resolveTaskMeetingHeaderField,
+  taskMeetingSaveBlockReason,
   normalizeEntityFieldInputValue,
   parseEntityFieldFileValue,
   parseEntityListValueIds,
@@ -72,6 +75,7 @@ import {
   useDisplayValueContext,
 } from "@/entities/access";
 import {
+  excludePaymentRegistryPaidStatusOptions,
   isDdsOperationsEntity,
   notifyPaymentCalendarDdsChanged,
   PaymentPlanLinkSection,
@@ -106,6 +110,11 @@ type EntityRecordDialogProps = {
    * even when the catalog role has no «Создавать» on this entity.
    */
   bypassCatalogAcl?: boolean;
+  /**
+   * Computed fields that stay visible in a task-form dialog
+   * (dept-calc line: «Ставка» and «Стоимость»).
+   */
+  previewComputedFieldIds?: ReadonlySet<string>;
   titleOverride?: string;
   submitLabel?: string;
   /** When creating a Users account — require password and pass it in meta. */
@@ -183,7 +192,8 @@ function canSubmitRecord(
   const draft = createEntityDraftRecord(values, recordId);
   const fieldsOk = fields.every((field) => {
     if (
-      isEntityComputedFieldType(field.type) &&
+      (isEntityComputedFieldType(field.type) ||
+        isEntityComputedListField(field)) &&
       !isEntityFieldManualInputEnabled(field)
     ) {
       return true;
@@ -214,6 +224,7 @@ function canSubmitRecord(
     return raw.trim().length > 0;
   });
   if (!fieldsOk) return false;
+  if (taskMeetingSaveBlockReason(entity, values)) return false;
   // Upload UI / __tab_files__ seeding are create-only — do not gate edit.
   if (!requireCreateUpload) return true;
   if (!entity.createUpload?.required) return true;
@@ -243,6 +254,7 @@ function EntityRecordForm({
   softFillParent = null,
   hiddenFieldIds,
   bypassCatalogAcl = false,
+  previewComputedFieldIds,
   titleOverride,
   submitLabel,
   requireAccountPassword = false,
@@ -260,6 +272,7 @@ function EntityRecordForm({
   softFillParent?: { entity: Entity; record: EntityRecord } | null;
   hiddenFieldIds?: Set<string>;
   bypassCatalogAcl?: boolean;
+  previewComputedFieldIds?: ReadonlySet<string>;
   titleOverride?: string;
   submitLabel?: string;
   requireAccountPassword?: boolean;
@@ -286,7 +299,13 @@ function EntityRecordForm({
         if (hiddenFieldIds?.has(field.id)) return false;
         // The database gives and keeps the number: never a form input.
         if (isEntityAutoNumberField(field)) return false;
-        if (bypassCatalogAcl) return !isEntityComputedFieldType(field.type);
+        if (previewComputedFieldIds?.has(field.id)) return true;
+        if (bypassCatalogAcl) {
+          return (
+            !isEntityComputedFieldType(field.type) &&
+            !isEntityComputedListField(field)
+          );
+        }
         if (isEdit) {
           return canField(role, entity.id, field.id, "edit");
         }
@@ -294,7 +313,15 @@ function EntityRecordForm({
         if (!canEntity(role, entity.id, "create")) return false;
         return canField(role, entity.id, field.id, "edit");
       }),
-    [bypassCatalogAcl, entity.fields, entity.id, hiddenFieldIds, isEdit, role],
+    [
+      bypassCatalogAcl,
+      entity.fields,
+      entity.id,
+      hiddenFieldIds,
+      isEdit,
+      previewComputedFieldIds,
+      role,
+    ],
   );
   // UI: honour «При создании». Values still include all editable fields so
   // lookups / formulas can resolve through hidden sources.
@@ -464,6 +491,7 @@ function EntityRecordForm({
   const needsPassword = requireAccountPassword && !isEdit;
   const showPasswordField =
     needsPassword || (allowAccountPasswordReset && isEdit);
+  const meetingBlockReason = taskMeetingSaveBlockReason(entity, displayValues);
   const canSubmit =
     canSubmitRecord(
       entity,
@@ -473,6 +501,7 @@ function EntityRecordForm({
       draftRecordId,
       !isEdit,
     ) &&
+    !meetingBlockReason &&
     (!needsPassword || password.length >= 6) &&
     (!showPasswordField ||
       !isEdit ||
@@ -483,7 +512,8 @@ function EntityRecordForm({
     [visibleFields],
   );
   const headerField = useMemo(() => {
-    const field = getEntityHeaderField(entity);
+    const field =
+      resolveTaskMeetingHeaderField(entity) ?? getEntityHeaderField(entity);
     if (
       !field ||
       hiddenFieldIds?.has(field.id) ||
@@ -637,7 +667,11 @@ function EntityRecordForm({
     const parentValue = parentField ? values[parentField.id] : undefined;
     const listOptions =
       field.type === "list"
-        ? getVisibleListOptions(field, parentValue, parentField, entities)
+        ? excludePaymentRegistryPaidStatusOptions(
+            entity,
+            field,
+            getVisibleListOptions(field, parentValue, parentField, entities),
+          )
         : field.listOptions;
     const listPresentation = resolveEntityListFieldPresentation(
       field,
@@ -823,6 +857,11 @@ function EntityRecordForm({
         ) : null}
       </div>
 
+      {meetingBlockReason ? (
+        <p className="text-sm text-destructive" role="alert">
+          {meetingBlockReason}
+        </p>
+      ) : null}
       {submitError ? (
         <p className="text-sm text-destructive" role="alert">
           {submitError}
@@ -986,6 +1025,7 @@ export function EntityRecordDialog({
   softFillParent = null,
   hiddenFieldIds,
   bypassCatalogAcl = false,
+  previewComputedFieldIds,
   titleOverride,
   submitLabel,
   requireAccountPassword = false,
@@ -1073,6 +1113,7 @@ export function EntityRecordDialog({
                 softFillParent={softFillParent}
                 hiddenFieldIds={hiddenFieldIds}
                 bypassCatalogAcl={bypassCatalogAcl}
+                previewComputedFieldIds={previewComputedFieldIds}
                 titleOverride={titleOverride}
                 submitLabel={submitLabel}
                 requireAccountPassword={requireAccountPassword}
@@ -1083,14 +1124,21 @@ export function EntityRecordDialog({
                 onSubmit={async (values, meta) => {
                   if (onSubmit) {
                     await onSubmit(values, meta);
-                    return;
-                  }
-                  if (record) {
+                  } else if (record) {
                     await updateEntityRecord(entity.id, record.id, values);
+                  } else {
+                    await createEntityRecordsWithUserSpawn(entity, values, {
+                      recordId: meta.recordId,
+                    });
                     return;
                   }
-                  await createEntityRecordsWithUserSpawn(entity, values, {
-                    recordId: meta.recordId,
+                  if (!record) return;
+                  const { syncRelatedLeadsAfterRecordSave } =
+                    await import("@/features/hardcode");
+                  await syncRelatedLeadsAfterRecordSave({
+                    entityId: entity.id,
+                    recordId: record.id,
+                    patch: values,
                   });
                 }}
               />

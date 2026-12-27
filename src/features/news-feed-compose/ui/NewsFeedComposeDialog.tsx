@@ -17,7 +17,10 @@ import {
   assertFeedFileAllowed,
   assertFeedFilesCount,
   expandFeedPollAudience,
+  FEED_FILE_ACCEPT,
+  FEED_MAX_FILE_BYTES,
   FEED_MAX_FILES_PER_POST,
+  FEED_MAX_VIDEO_BYTES,
   formatFeedFileSize,
   type FeedLinkInput,
   type FeedPollAudienceTarget,
@@ -582,7 +585,9 @@ function NewsFeedComposeForm({
           <div className="flex items-center justify-between gap-2">
             <Label>Вложения</Label>
             <span className="text-[11px] text-muted-foreground">
-              до {FEED_MAX_FILES_PER_POST} файлов, 25 МБ
+              до {FEED_MAX_FILES_PER_POST} файлов, документы до{" "}
+              {FEED_MAX_FILE_BYTES / (1024 * 1024)} МБ, видео до{" "}
+              {FEED_MAX_VIDEO_BYTES / (1024 * 1024)} МБ
             </span>
           </div>
           {visibleAttachments.length > 0 ? (
@@ -647,6 +652,7 @@ function NewsFeedComposeForm({
             <input
               type="file"
               multiple
+              accept={FEED_FILE_ACCEPT}
               className="hidden"
               onChange={(event) => {
                 onPickFiles(event.target.files);
@@ -654,7 +660,10 @@ function NewsFeedComposeForm({
               }}
             />
             <span className="inline-flex h-9 items-center rounded-md border border-border bg-background px-3 text-sm shadow-xs">
-              Добавить файлы
+              Добавить файлы или видео
+            </span>
+            <span className="mt-2 text-xs text-muted-foreground">
+              MP4, MOV, AVI, MKV, WebM и другие видеоформаты
             </span>
           </label>
         </div>

@@ -62,9 +62,20 @@ export function parseWorkCalendarConfig(value: unknown): WorkCalendarConfig {
         )
     : [];
 
+  const regions: WorkCalendarConfig["regions"] = {};
+  if (isRecord(value.regions)) {
+    for (const [regionId, days] of Object.entries(value.regions)) {
+      if (!Array.isArray(days)) continue;
+      regions[regionId as keyof WorkCalendarConfig["regions"]] = days
+        .map(normalizeSpecialDay)
+        .filter((day): day is WorkCalendarSpecialDay => day != null);
+    }
+  }
+
   return {
     weekendDays: weekendDays.length > 0 ? weekendDays : fallback.weekendDays,
     specialDays,
+    regions,
   };
 }
 

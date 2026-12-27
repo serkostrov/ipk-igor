@@ -1,3 +1,15 @@
+/** Condition subject: the signed-in user, not a field on the record. */
+export const CURRENT_USER_CONDITION_FIELD_ID = "__current_user__";
+/** Condition subject: the signed-in user's role. */
+export const CURRENT_USER_ROLE_CONDITION_FIELD_ID = "__current_user_role__";
+
+export function isViewerConditionFieldId(fieldId: string) {
+  return (
+    fieldId === CURRENT_USER_CONDITION_FIELD_ID ||
+    fieldId === CURRENT_USER_ROLE_CONDITION_FIELD_ID
+  );
+}
+
 /** Value family of a field for conditions and formulas. */
 export type EntityValueKind =
   "list" | "relation" | "boolean" | "number" | "date" | "text";

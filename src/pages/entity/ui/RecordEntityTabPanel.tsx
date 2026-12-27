@@ -10,6 +10,7 @@ import {
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   ArrowUpRight,
+  Check,
   ChevronDown,
   ChevronRight,
   Link2,
@@ -29,14 +30,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog";
+import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/shared/ui/select";
 import {
   Table,
   TableBody,
@@ -55,6 +50,7 @@ import {
   entityRelationIncludesId,
   entityTableDisplayColumnIncludeInTotal,
   flattenEntityTableHierarchyRows,
+  orderEntityTableHierarchyRowsByRecordIds,
   flattenEntityTableNestedRows,
   isEntityTableSelfHierarchyField,
   formatEntityDecimalTotal,
@@ -97,12 +93,24 @@ import {
   useCurrentUserRecordId,
   useEntityConfig,
   useEntityValueContext,
+  canCreateFromTaskMeetingTab,
+  finalizeTaskMeetingLinkedCreate,
+  isMeetingEntity,
+  isTaskMeetingCreateOnlyTab,
+  isTaskMeetingTracker,
+  isTaskOverdueSubjectEntity,
+  isTaskRecordOverdue,
+  recordBelongsToTaskMeetingTab,
+  sortTaskRecordsByOverdue,
+  TaskOverdueChip,
+  taskMeetingTabPresets,
   viewerMayEditProjectTaskRecord,
   type Entity,
   type EntityField,
   type EntityRecord,
   type EntityTab,
   type EntityTableDisplayColumn,
+  type EntityTableHierarchyRow,
   type EntityValueContext,
 } from "@/entities/entity";
 import {
@@ -135,6 +143,11 @@ import {
   type DeptCalcTabEditGrant,
   type PlanLinkItem,
   TkpReviewHardcodeSlot,
+  excludePaymentRegistryPaidStatusOptions,
+  filterTkpRecalcCurrentRecords,
+  isRecordFrozen,
+  isPaymentRegistryEntity,
+  isPaymentRegistryPaidRecord,
   useDetailsPostpayDate,
 } from "@/features/hardcode";
 import {
@@ -275,14 +288,18 @@ function NestedRecordFieldValue({
     const presentation = resolveEntityListFieldPresentation(field, entities);
     return (
       <ListValueDisplay
-        options={resolveEntityListFieldOptions(field, entities)}
+        options={excludePaymentRegistryPaidStatusOptions(
+          entity,
+          field,
+          resolveEntityListFieldOptions(field, entities),
+        )}
         value={record.values[field.id]}
         multiple={presentation.listMultiple}
         showColors={presentation.listUseColors}
       />
     );
   }
-  if (isRecordValueDecorated(field)) {
+  if (isRecordValueDecorated(field, entity)) {
     return (
       <RecordValue
         ctx={valueContext}
@@ -362,6 +379,7 @@ function RecordsTableFieldCell({
   isGroupStart = false,
   isGroupEnd = false,
   leading = null,
+  trailing = null,
   emphasize = false,
   onOpenRecord,
   linkRecord = false,
@@ -378,6 +396,8 @@ function RecordsTableFieldCell({
   isGroupEnd?: boolean;
   /** Content before the value (e.g. hierarchy expand control). */
   leading?: ReactNode;
+  /** Content after the value (e.g. overdue chip). */
+  trailing?: ReactNode;
   emphasize?: boolean;
   onOpenRecord?: (record: EntityRecord) => void;
   /** First column: real href for middle-click / open in new tab. */
@@ -410,12 +430,16 @@ function RecordsTableFieldCell({
     <>
       {field.type === "list" && listPresentation ? (
         <ListValueDisplay
-          options={resolveEntityListFieldOptions(field, entities)}
+          options={excludePaymentRegistryPaidStatusOptions(
+            entity,
+            field,
+            resolveEntityListFieldOptions(field, entities),
+          )}
           value={record.values[field.id]}
           multiple={listPresentation.listMultiple}
           showColors={listPresentation.listUseColors}
         />
-      ) : isRecordValueDecorated(field) ? (
+      ) : isRecordValueDecorated(field, entity) ? (
         <RecordValue
           ctx={valueContext}
           entity={entity}
@@ -467,13 +491,14 @@ function RecordsTableFieldCell({
           elbowTopPx={18}
         />
       ) : null}
-      {leading ? (
+      {leading || trailing ? (
         <div
           className="flex min-w-0 items-center gap-1.5"
           style={indent ? { paddingLeft: contentPadPx } : undefined}
         >
           {leading}
           <div className="min-w-0 flex-1">{value}</div>
+          {trailing}
         </div>
       ) : (
         <div
@@ -527,6 +552,7 @@ function RecordsTable({
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
   const role = useCurrentRole();
+  const trackerOverdueList = isTaskOverdueSubjectEntity(entity);
   const [draftColumnPercents, setDraftColumnPercents] = useState<
     number[] | null
   >(null);
@@ -660,8 +686,34 @@ function RecordsTable({
     valueContext,
     visibleNested,
   ]);
-  const hierarchyRows =
+  const hierarchyRowsRaw =
     hierarchyRowsValue.status === "ready" ? hierarchyRowsValue.value : null;
+  const hierarchyRows = useMemo(() => {
+    if (
+      !hierarchyRowsRaw ||
+      nestedTarget ||
+      !parentField ||
+      isSelfHierarchy ||
+      !trackerOverdueList
+    ) {
+      return hierarchyRowsRaw;
+    }
+    if (hierarchyRowsRaw.some((row) => row.kind === "nested")) {
+      return hierarchyRowsRaw;
+    }
+    return orderEntityTableHierarchyRowsByRecordIds(
+      hierarchyRowsRaw as EntityTableHierarchyRow[],
+      records,
+      parentField,
+    );
+  }, [
+    hierarchyRowsRaw,
+    isSelfHierarchy,
+    nestedTarget,
+    parentField,
+    records,
+    trackerOverdueList,
+  ]);
 
   /** Child counts for nested groups (even when collapsed). */
   const nestedChildCountByParentIdValue = useAsyncValue(async () => {
@@ -709,9 +761,11 @@ function RecordsTable({
     const primary = column.fields[0];
     const listLabels =
       column.fields.length === 1 && primary?.type === "list"
-        ? resolveEntityListFieldOptions(primary, entities).map(
-            (option) => option.name,
-          )
+        ? excludePaymentRegistryPaidStatusOptions(
+            entity,
+            primary,
+            resolveEntityListFieldOptions(primary, entities),
+          ).map((option) => option.name)
         : undefined;
     return getEntityTableHeaderMinWidth(column.label, {
       first: index === 0,
@@ -1089,11 +1143,32 @@ function RecordsTable({
                 if (parentRecord && nestedTarget) {
                   const nestedLabel = nestedTarget.label.trim() || "Связанные";
                   const showEmptyAdd = expanded && nestedCount === 0;
+                  const parentOverdue =
+                    trackerOverdueList &&
+                    isTaskRecordOverdue(entity, parentRecord, {
+                      entities: valueContext.entities,
+                      today: valueContext.today,
+                    });
+                  const parentHasOverdueSubtask =
+                    trackerOverdueList &&
+                    !parentOverdue &&
+                    isTaskOverdueSubjectEntity(nestedTarget.entity) &&
+                    (visibleNested ?? []).some(
+                      (child) =>
+                        parseEntityRelationIds(
+                          child.values[nestedTarget.parentLinkFieldId],
+                        ).includes(parentRecord.id) &&
+                        isTaskRecordOverdue(nestedTarget.entity, child, {
+                          entities: valueContext.entities,
+                          today: valueContext.today,
+                        }),
+                    );
                   return (
                     <Fragment key={`group:${groupId}`}>
                       <TableRow
                         className={cn(
                           "border-border/70 hover:bg-muted/35",
+                          parentOverdue && "bg-destructive/[0.04]",
                           onOpenRecord && "cursor-pointer",
                           expanded && "border-b-transparent",
                         )}
@@ -1127,6 +1202,11 @@ function RecordsTable({
                                     </span>
                                   ) : null}
                                 </span>
+                              ) : null
+                            }
+                            trailing={
+                              index === 0 && parentHasOverdueSubtask ? (
+                                <TaskOverdueChip kind="hasOverdueSubtask" />
                               ) : null
                             }
                           />
@@ -1313,12 +1393,21 @@ function RecordsTable({
                 const showAddAfter =
                   isLastChild && Boolean(onCreateNestedChild) && nestedTarget;
                 const restColSpan = Math.max(columns.length - 1, 0);
+                const nestedOverdue = isTaskRecordOverdue(
+                  nestedEntity,
+                  row.record,
+                  {
+                    entities: valueContext.entities,
+                    today: valueContext.today,
+                  },
+                );
 
                 return (
                   <Fragment key={`nested:${row.record.id}`}>
                     <TableRow
                       className={cn(
                         "group/nested cursor-pointer border-border/70 hover:bg-muted/40",
+                        nestedOverdue && "bg-destructive/[0.04]",
                         isLastChild && !showAddAfter
                           ? "border-b-border/70"
                           : "border-b-transparent",
@@ -1336,12 +1425,14 @@ function RecordsTable({
                           elbowTopPx={18}
                         />
                         <div className="relative ml-8 min-w-0 py-0.5">
-                          <span
-                            className="block truncate text-sm font-medium text-foreground"
-                            title={title}
-                          >
-                            {title}
-                          </span>
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span
+                              className="block min-w-0 truncate text-sm font-medium text-foreground"
+                              title={title}
+                            >
+                              {title}
+                            </span>
+                          </div>
                           {nestedFields.length > 0 && restColSpan === 0 ? (
                             <div className="mt-1.5">
                               <NestedRecordFieldsStrip
@@ -1463,11 +1554,18 @@ function RecordsTable({
                   </button>
                 ) : null;
 
+              const recordOverdue =
+                trackerOverdueList &&
+                isTaskRecordOverdue(entity, record, {
+                  entities: valueContext.entities,
+                  today: valueContext.today,
+                });
               return (
                 <TableRow
                   key={rowKey}
                   className={cn(
                     "border-border/70 hover:bg-muted/35",
+                    recordOverdue && "bg-destructive/[0.04]",
                     onOpenRecord && "cursor-pointer",
                   )}
                   onClick={
@@ -1662,7 +1760,11 @@ function RecordCardFieldValue({
       {field.type === "list" && listPresentation ? (
         <div className="mt-1">
           <ListValueDisplay
-            options={resolveEntityListFieldOptions(field, entities)}
+            options={excludePaymentRegistryPaidStatusOptions(
+              entity,
+              field,
+              resolveEntityListFieldOptions(field, entities),
+            )}
             value={record.values[field.id]}
             multiple={listPresentation.listMultiple}
             showColors={listPresentation.listUseColors}
@@ -1697,7 +1799,7 @@ function RecordCardFieldValue({
             </RecordLink>
           ))}
         </div>
-      ) : isRecordValueDecorated(field) ? (
+      ) : isRecordValueDecorated(field, entity) ? (
         <RecordValue
           ctx={valueContext}
           entity={entity}
@@ -2018,12 +2120,14 @@ function RecordCard({
 function AddChoiceDialog({
   open,
   entityLabel,
+  multiple,
   onOpenChange,
   onCreateNew,
   onPickExisting,
 }: {
   open: boolean;
   entityLabel: string;
+  multiple: boolean;
   onOpenChange: (open: boolean) => void;
   onCreateNew: () => void;
   onPickExisting: () => void;
@@ -2034,7 +2138,9 @@ function AddChoiceDialog({
         <DialogHeader>
           <DialogTitle>Добавить запись</DialogTitle>
           <DialogDescription>
-            Создайте новый {entityLabel} или привяжите уже существующий.
+            {multiple
+              ? `Создайте новый ${entityLabel} или привяжите уже существующие.`
+              : `Создайте новый ${entityLabel} или привяжите уже существующий.`}
           </DialogDescription>
         </DialogHeader>
 
@@ -2067,10 +2173,12 @@ function AddChoiceDialog({
             </span>
             <span className="min-w-0">
               <span className="block text-sm font-medium text-foreground">
-                Выбрать существующую
+                {multiple ? "Выбрать существующие" : "Выбрать существующую"}
               </span>
               <span className="mt-0.5 block text-xs text-muted-foreground">
-                Привязать запись, которая уже есть в системе
+                {multiple
+                  ? "Привязать одну или несколько записей, которые уже есть в системе"
+                  : "Привязать запись, которая уже есть в системе"}
               </span>
             </span>
           </button>
@@ -2083,62 +2191,168 @@ function AddChoiceDialog({
 function LinkExistingDialog({
   open,
   options,
+  optionsLoading,
   entityLabel,
+  multiple,
   onOpenChange,
   onSubmit,
 }: {
   open: boolean;
   options: Array<{ id: string; label: string }>;
+  optionsLoading: boolean;
   entityLabel: string;
+  multiple: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (recordId: string) => void;
+  onSubmit: (recordIds: string[]) => Promise<void>;
 }) {
-  const [selectedId, setSelectedId] = useState("");
-  const selected = options.find((item) => item.id === selectedId) ?? null;
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [query, setQuery] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [wasOpen, setWasOpen] = useState(open);
+
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) {
+      setSelectedIds([]);
+      setQuery("");
+      setSaving(false);
+    }
+  }
+
+  const normalizedQuery = query.trim().toLocaleLowerCase("ru");
+  const visibleOptions = normalizedQuery
+    ? options.filter((option) =>
+        option.label.toLocaleLowerCase("ru").includes(normalizedQuery),
+      )
+    : options;
+  const selected = new Set(selectedIds);
+  const allVisibleSelected =
+    visibleOptions.length > 0 &&
+    visibleOptions.every((option) => selected.has(option.id));
+
+  function toggle(recordId: string) {
+    if (!multiple) {
+      setSelectedIds([recordId]);
+      return;
+    }
+    setSelectedIds((current) =>
+      current.includes(recordId)
+        ? current.filter((id) => id !== recordId)
+        : [...current, recordId],
+    );
+  }
+
+  function toggleVisible() {
+    if (!multiple) return;
+    const visibleIds = visibleOptions.map((option) => option.id);
+    if (allVisibleSelected) {
+      const visible = new Set(visibleIds);
+      setSelectedIds((current) => current.filter((id) => !visible.has(id)));
+      return;
+    }
+    setSelectedIds((current) => [...new Set([...current, ...visibleIds])]);
+  }
 
   return (
     <Dialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) setSelectedId("");
-        onOpenChange(next);
+      onOpenChange={(nextOpen) => {
+        if (saving && !nextOpen) return;
+        onOpenChange(nextOpen);
       }}
     >
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Выбрать существующую</DialogTitle>
+          <DialogTitle>
+            {multiple ? "Выбрать существующие" : "Выбрать существующую"}
+          </DialogTitle>
           <DialogDescription>
-            Выберите {entityLabel}, чтобы показать на этой вкладке.
+            {multiple
+              ? `Отметьте записи «${entityLabel}», которые нужно показать на этой вкладке.`
+              : `Выберите запись «${entityLabel}», чтобы показать на этой вкладке.`}
           </DialogDescription>
         </DialogHeader>
 
-        {options.length === 0 ? (
+        {optionsLoading ? (
+          <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+            Загрузка…
+          </p>
+        ) : options.length === 0 ? (
           <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
             Нет доступных записей для привязки.
           </p>
         ) : (
           <div className="flex flex-col gap-2">
-            <Label>Запись</Label>
-            <Select
-              value={selectedId || undefined}
-              onValueChange={(value) => {
-                if (value == null) return;
-                setSelectedId(String(value));
-              }}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue>
-                  {selected?.label ?? "Выберите запись"}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {options.map((option) => (
-                  <SelectItem key={option.id} value={option.id}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <div className="flex items-center gap-2">
+              <Input
+                value={query}
+                placeholder="Поиск…"
+                aria-label="Поиск записей"
+                onChange={(event) => setQuery(event.target.value)}
+              />
+              {multiple ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="shrink-0"
+                  disabled={visibleOptions.length === 0}
+                  onClick={toggleVisible}
+                >
+                  {allVisibleSelected ? "Снять" : "Все"}
+                </Button>
+              ) : null}
+            </div>
+            <Label className="sr-only">Записи</Label>
+            <div className="max-h-72 overflow-y-auto rounded-xl border border-border p-1">
+              {visibleOptions.length === 0 ? (
+                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
+                  Ничего не найдено
+                </p>
+              ) : (
+                visibleOptions.map((option) => {
+                  const checked = selected.has(option.id);
+                  return (
+                    <button
+                      key={option.id}
+                      type="button"
+                      role={multiple ? "checkbox" : "radio"}
+                      aria-checked={checked}
+                      className={cn(
+                        "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
+                        checked
+                          ? "bg-primary/8 text-foreground"
+                          : "text-foreground hover:bg-muted/60",
+                      )}
+                      onClick={() => toggle(option.id)}
+                    >
+                      <span
+                        className={cn(
+                          "flex size-4 shrink-0 items-center justify-center border transition-colors",
+                          multiple ? "rounded" : "rounded-full",
+                          checked
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-background",
+                        )}
+                        aria-hidden
+                      >
+                        {checked ? <Check className="size-3" /> : null}
+                      </span>
+                      <span
+                        className="min-w-0 flex-1 truncate"
+                        title={option.label}
+                      >
+                        {option.label}
+                      </span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            {selectedIds.length > 0 ? (
+              <p className="text-xs text-muted-foreground">
+                Выбрано: {selectedIds.length}
+              </p>
+            ) : null}
           </div>
         )}
 
@@ -2146,20 +2360,25 @@ function LinkExistingDialog({
           <Button
             type="button"
             variant="outline"
+            disabled={saving}
             onClick={() => onOpenChange(false)}
           >
             Отмена
           </Button>
           <Button
             type="button"
-            disabled={!selectedId}
+            disabled={selectedIds.length === 0 || saving || optionsLoading}
             onClick={() => {
-              if (!selectedId) return;
-              onSubmit(selectedId);
-              setSelectedId("");
+              if (selectedIds.length === 0 || saving) return;
+              setSaving(true);
+              void onSubmit(selectedIds).finally(() => setSaving(false));
             }}
           >
-            Добавить
+            {saving
+              ? "Добавление…"
+              : selectedIds.length > 1
+                ? `Добавить ${selectedIds.length}`
+                : "Добавить"}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -2174,7 +2393,7 @@ export function RecordEntityTabPanel({
   parentRecordId,
   entities,
   onOpenRelation,
-  readOnly = false,
+  readOnly: readOnlyProp = false,
   revealDespiteScope = false,
   emptyHint,
   extraRecordIds,
@@ -2193,36 +2412,6 @@ export function RecordEntityTabPanel({
   const deptCalcHardReadOnly =
     isDeptCalculationsEntity(linkedEntity) &&
     isDeptCalculationsHardReadOnly(role, linkedEntity.id);
-  /**
-   * Host TKP is often view-only for GIP/chief while «Расчёты отделов» may
-   * still allow correction when Role Editor grants linked `update`.
-   */
-  const hostBlocksLinkedEdit =
-    readOnly &&
-    !(
-      isDeptCalculationsEntity(linkedEntity) &&
-      roleCanEditDeptCalculations(role, linkedEntity.id)
-    );
-  /** Parent may force read-only (task preview); ACL update gates edit/delete. */
-  const canEditLinked = !hostBlocksLinkedEdit && canUpdate;
-  const canMutateLinkedRecord = (record: EntityRecord) =>
-    canEditLinked &&
-    viewerMayEditProjectTaskRecord(linkedEntity, record, {
-      authUserId,
-      currentUserRecordId,
-      isAdmin: isAdminRole(role),
-    });
-  /**
-   * Dept-calc table: name-based browse/head defaults stay add-locked unless
-   * Role Editor grants `update` (correction mode).
-   */
-  const canAddLinked =
-    !hostBlocksLinkedEdit &&
-    canCreate &&
-    !tab.disableCreate &&
-    !deptCalcHardReadOnly;
-  /** View-only chrome when neither create nor update is allowed. */
-  const viewOnlyChrome = hostBlocksLinkedEdit || (!canUpdate && !canCreate);
   const parentLinkFieldId =
     resolveLinkedTabParentLinkFieldId(tab, linkedEntity, parentEntityId) ??
     tab.parentLinkFieldId;
@@ -2264,6 +2453,68 @@ export function RecordEntityTabPanel({
   }, [hostEntity, isSelfRef, linkedEntity, parentRecordId]);
   const parentRecord =
     parentRecordValue.status === "ready" ? parentRecordValue.value : null;
+  const hostFrozen = Boolean(
+    (hostEntity && parentRecord && isRecordFrozen(hostEntity, parentRecord)) ||
+    (isSelfRef && parentRecord && isRecordFrozen(linkedEntity, parentRecord)),
+  );
+  const readOnly = readOnlyProp || hostFrozen;
+  /**
+   * Host TKP is often view-only for GIP/chief while «Расчёты отделов» may
+   * still allow correction when Role Editor grants linked `update`.
+   * Зафиксированная версия расчёта остаётся только для чтения.
+   */
+  const hostBlocksLinkedEdit =
+    hostFrozen ||
+    (readOnly &&
+      !(
+        isDeptCalculationsEntity(linkedEntity) &&
+        roleCanEditDeptCalculations(role, linkedEntity.id)
+      ));
+  /** Parent may force read-only (task preview); ACL update gates edit/delete. */
+  const canEditLinked = !hostBlocksLinkedEdit && canUpdate;
+  const canMutateLinkedRecord = (record: EntityRecord) =>
+    canEditLinked &&
+    viewerMayEditProjectTaskRecord(linkedEntity, record, {
+      authUserId,
+      currentUserRecordId,
+      isAdmin: isAdminRole(role),
+    });
+  /** View-only chrome when neither create nor update is allowed. */
+  const viewOnlyChrome = hostBlocksLinkedEdit || (!canUpdate && !canCreate);
+  const meetingHost =
+    hostEntity != null &&
+    (isTaskMeetingTracker(hostEntity) || isMeetingEntity(hostEntity));
+  const meetingTabAllowsCreate =
+    !meetingHost ||
+    (parentRecord != null &&
+      canCreateFromTaskMeetingTab({
+        hostEntity,
+        hostRecord: parentRecord,
+        tab,
+      }));
+  const ownsLinkedRecords =
+    isEntitySubEntity(linkedEntity) &&
+    linkedEntity.parentEntityId === parentEntityId;
+  const canAddLinked =
+    !hostBlocksLinkedEdit &&
+    canCreate &&
+    !tab.disableCreate &&
+    !deptCalcHardReadOnly &&
+    meetingTabAllowsCreate;
+  /**
+   * Create stays closed on tabs like project stages, but existing records
+   * can still be linked. Department calculations are spawned by the process.
+   */
+  const canLinkExisting =
+    !hostBlocksLinkedEdit &&
+    canUpdate &&
+    Boolean(parentLinkFieldId) &&
+    !ownsLinkedRecords &&
+    !isDeptCalculationsEntity(linkedEntity) &&
+    !deptCalcHardReadOnly &&
+    meetingTabAllowsCreate &&
+    !isTaskMeetingCreateOnlyTab(tab);
+  const canOpenAdd = canAddLinked || (tab.disableCreate && canLinkExisting);
   // Stable reference: an inline `{ entity, record }` here re-creates every render
   // and would re-fire the dialog's async GIP overlay in an infinite setValues loop.
   const softFillParent = useMemo(
@@ -2299,7 +2550,17 @@ export function RecordEntityTabPanel({
     // Preserve caller order (link collection, then extras).
     const linked = ids
       .map((id) => byId.get(id))
-      .filter((record): record is EntityRecord => record != null);
+      .filter((record): record is EntityRecord => record != null)
+      .filter((record) =>
+        hostEntity
+          ? recordBelongsToTaskMeetingTab({
+              hostEntity,
+              tab,
+              linkedEntity,
+              record,
+            })
+          : true,
+      );
     const sessionId = getSessionUser()?.id ?? null;
     let rows = linked;
     if (restrictDeptToOwn && isDeptCalculationsEntity(linkedEntity)) {
@@ -2320,13 +2581,24 @@ export function RecordEntityTabPanel({
       });
     }
     // Assigned task viewTabs already grant context — do not re-hide by scope.
-    if (revealDespiteScope) return rows;
-    return await filterVisibleEntityRecords(role, linkedEntity, rows, {
-      entities,
-      authUserId: sessionId,
-      currentUserRecordId,
-      valueContext,
-    });
+    const visibleRows = revealDespiteScope
+      ? rows
+      : await filterVisibleEntityRecords(role, linkedEntity, rows, {
+          entities,
+          authUserId: sessionId,
+          currentUserRecordId,
+          valueContext,
+        });
+    const currentRows = await filterTkpRecalcCurrentRecords(
+      linkedEntity,
+      visibleRows,
+      hostEntity,
+      parentRecord ?? null,
+    );
+    if (!isPaymentRegistryEntity(linkedEntity)) return currentRows;
+    return currentRows.filter(
+      (record) => !isPaymentRegistryPaidRecord(linkedEntity, record),
+    );
   }, [
     currentUserRecordId,
     entities,
@@ -2360,7 +2632,12 @@ export function RecordEntityTabPanel({
         option.id !== parentRecordId && !linkedRecordIds.has(option.id),
     );
     const visible = await readVisibleEntityRecords(linkedEntity);
-    const ids = new Set(visible.map((record) => record.id));
+    const visibleRows = isPaymentRegistryEntity(linkedEntity)
+      ? visible.filter(
+          (record) => !isPaymentRegistryPaidRecord(linkedEntity, record),
+        )
+      : visible;
+    const ids = new Set(visibleRows.map((record) => record.id));
     return options.filter((option) => ids.has(option.id));
   }, [linkedEntity, linkedRecordIds, parentLinkFieldId, parentRecordId, role]);
   const availableExistingOptions =
@@ -2391,7 +2668,13 @@ export function RecordEntityTabPanel({
 
   const dialogTitle =
     dialogRecord === "new"
-      ? `Новый ${entityLabel}`
+      ? tab.name === "Встречи"
+        ? "Новая встреча"
+        : tab.name === "Задачи по итогам"
+          ? "Новая задача"
+          : tab.name === "Подзадачи по итогам"
+            ? "Новая подзадача"
+            : `Новый ${entityLabel}`
       : dialogRecord
         ? "Редактировать запись"
         : "";
@@ -2468,26 +2751,33 @@ export function RecordEntityTabPanel({
     filterPrefs.hiddenFilterFieldIds,
   );
 
-  const filteredRecords = useMemo(
-    () =>
-      records.filter(
-        (record) =>
-          recordMatchesSearch(
-            linkedValueContext,
-            linkedEntity,
-            record,
-            search,
-          ) &&
-          recordMatchesFilters(
-            linkedValueContext,
-            linkedEntity,
-            record,
-            filterFields,
-            filters,
-          ),
-      ),
-    [filterFields, filters, linkedEntity, linkedValueContext, records, search],
-  );
+  const filteredRecords = useMemo(() => {
+    const filtered = records.filter(
+      (record) =>
+        recordMatchesSearch(linkedValueContext, linkedEntity, record, search) &&
+        recordMatchesFilters(
+          linkedValueContext,
+          linkedEntity,
+          record,
+          filterFields,
+          filters,
+        ),
+    );
+    if (isTaskOverdueSubjectEntity(linkedEntity)) {
+      return sortTaskRecordsByOverdue(linkedEntity, filtered, {
+        entities: linkedValueContext.entities,
+        today: linkedValueContext.today,
+      });
+    }
+    return filtered;
+  }, [
+    filterFields,
+    filters,
+    linkedEntity,
+    linkedValueContext,
+    records,
+    search,
+  ]);
 
   const showTableChrome =
     recordsDisplay === "table" &&
@@ -2527,6 +2817,14 @@ export function RecordEntityTabPanel({
     dialogRecord === "new"
       ? {
           ...(createPresetValues ?? {}),
+          ...(hostEntity && parentRecord
+            ? taskMeetingTabPresets({
+                hostEntity,
+                hostRecord: parentRecord,
+                tab,
+                linkedEntity,
+              })
+            : {}),
           ...(parentLinkFieldId ? { [parentLinkFieldId]: parentRecordId } : {}),
           ...(createHierarchy && tableParentField
             ? {
@@ -2552,15 +2850,20 @@ export function RecordEntityTabPanel({
         }
       : undefined;
 
-  const ownsLinkedRecords =
-    isEntitySubEntity(linkedEntity) &&
-    linkedEntity.parentEntityId === parentEntityId;
-
   function openAdd() {
-    if (atSingleRecordLimit || !canAddLinked) return;
+    if (atSingleRecordLimit || !canOpenAdd) return;
     setCreateHierarchy(null);
+    // Create is closed: only existing records can be attached.
+    if (!canAddLinked) {
+      setAddFlow("existing");
+      return;
+    }
     // Without a parent link field there is nothing to «pick existing» against.
-    if (ownsLinkedRecords || !parentLinkFieldId) {
+    if (
+      ownsLinkedRecords ||
+      !parentLinkFieldId ||
+      isTaskMeetingCreateOnlyTab(tab)
+    ) {
       setDialogRecord("new");
       return;
     }
@@ -2601,7 +2904,10 @@ export function RecordEntityTabPanel({
       if (!isDeptCalculationsEntity(linkedEntity)) {
         return { editableRecordIds: null, taskWriteParity: false };
       }
-      if (readOnly && !roleCanEditDeptCalculations(role, linkedEntity.id)) {
+      if (
+        hostFrozen ||
+        (readOnly && !roleCanEditDeptCalculations(role, linkedEntity.id))
+      ) {
         return { editableRecordIds: new Set(), taskWriteParity: false };
       }
       const openTasks: AutomationTask[] = await fetchAutomationTasks({
@@ -2622,6 +2928,7 @@ export function RecordEntityTabPanel({
       deptCalcViewerUserIds,
       entities,
       linkedEntity,
+      hostFrozen,
       parentRecordId,
       readOnly,
       records,
@@ -2681,7 +2988,7 @@ export function RecordEntityTabPanel({
                 ? `${filteredRecords.length} из ${records.length}`
                 : `${records.length} записей`}
             </span>
-            {!atSingleRecordLimit && canAddLinked ? (
+            {!atSingleRecordLimit && canOpenAdd ? (
               <Button
                 type="button"
                 size="sm"
@@ -2689,7 +2996,7 @@ export function RecordEntityTabPanel({
                 onClick={openAdd}
               >
                 <Plus className="size-3.5" />
-                Добавить
+                {canAddLinked ? "Добавить" : "Привязать"}
               </Button>
             ) : null}
           </div>
@@ -2702,15 +3009,17 @@ export function RecordEntityTabPanel({
             <div className="flex flex-col gap-1.5">
               <p className="text-sm font-medium text-foreground">Нет записей</p>
               <p className="max-w-sm text-sm text-muted-foreground">
-                {viewOnlyChrome || tab.disableCreate
+                {viewOnlyChrome || (tab.disableCreate && !canOpenAdd)
                   ? "Связанных записей пока нет."
-                  : (emptyHint ??
-                    (singleRecord
-                      ? "Добавьте запись, чтобы она появилась здесь."
-                      : "Добавьте первую запись, чтобы она появилась здесь."))}
+                  : tab.disableCreate
+                    ? "Привяжите существующие записи, чтобы они появились здесь."
+                    : (emptyHint ??
+                      (singleRecord
+                        ? "Добавьте запись, чтобы она появилась здесь."
+                        : "Добавьте первую запись, чтобы она появилась здесь."))}
               </p>
             </div>
-            {!atSingleRecordLimit && canAddLinked ? (
+            {!atSingleRecordLimit && canOpenAdd ? (
               <Button
                 type="button"
                 size="sm"
@@ -2718,7 +3027,7 @@ export function RecordEntityTabPanel({
                 onClick={openAdd}
               >
                 <Plus className="size-3.5" />
-                Добавить
+                {canAddLinked ? "Добавить" : "Привязать"}
               </Button>
             ) : null}
           </div>
@@ -2854,6 +3163,7 @@ export function RecordEntityTabPanel({
           <AddChoiceDialog
             open={addFlow === "choice"}
             entityLabel={entityLabel}
+            multiple={!singleRecord}
             onOpenChange={(open) => {
               if (!open) setAddFlow("closed");
             }}
@@ -2878,21 +3188,38 @@ export function RecordEntityTabPanel({
           <LinkExistingDialog
             open={addFlow === "existing"}
             options={availableExistingOptions}
-            entityLabel={entityLabel}
+            optionsLoading={availableExistingOptionsValue.status === "loading"}
+            entityLabel={
+              linkedEntity.namePlural.trim().toLowerCase() || entityLabel
+            }
+            multiple={!singleRecord}
             onOpenChange={(open) => {
               if (!open) setAddFlow("closed");
             }}
-            onSubmit={async (recordId) => {
+            onSubmit={async (recordIds) => {
               if (!parentLinkFieldId || atSingleRecordLimit) return;
-              const record = await getEntityRecordById(linkedEntity, recordId);
-              if (!record) return;
-              await updateEntityRecord(linkedEntity.id, recordId, {
-                ...record.values,
-                [parentLinkFieldId]: serializeEntityRelationIds([
-                  ...parseEntityRelationIds(record.values[parentLinkFieldId]),
-                  parentRecordId,
-                ]),
-              });
+              const parentLinkField = linkedEntity.fields.find(
+                (field) => field.id === parentLinkFieldId,
+              );
+              const ids = singleRecord ? recordIds.slice(0, 1) : recordIds;
+              for (const recordId of ids) {
+                const record = await getEntityRecordById(
+                  linkedEntity,
+                  recordId,
+                );
+                if (!record) continue;
+                const nextLink = parentLinkField?.relationMultiple
+                  ? serializeEntityRelationIds([
+                      ...parseEntityRelationIds(
+                        record.values[parentLinkFieldId],
+                      ),
+                      parentRecordId,
+                    ])
+                  : parentRecordId;
+                await updateEntityRecord(linkedEntity.id, recordId, {
+                  [parentLinkFieldId]: nextLink,
+                });
+              }
               setAddFlow("closed");
             }}
           />
@@ -2921,7 +3248,7 @@ export function RecordEntityTabPanel({
             onOpenRelation={onOpenRelation}
             onSubmit={async (values, meta) => {
               if (dialogRecord === "new" && atSingleRecordLimit) return;
-              const nextValues = parentLinkFieldId
+              const linkedValues = parentLinkFieldId
                 ? {
                     ...values,
                     [parentLinkFieldId]: serializeEntityRelationIds([
@@ -2934,6 +3261,16 @@ export function RecordEntityTabPanel({
                     ]),
                   }
                 : values;
+              const nextValues =
+                dialogRecord === "new" && hostEntity && parentRecord
+                  ? finalizeTaskMeetingLinkedCreate({
+                      hostEntity,
+                      hostRecord: parentRecord,
+                      tab,
+                      linkedEntity,
+                      values: linkedValues,
+                    })
+                  : linkedValues;
               if (dialogRecord === "new") {
                 if (!canCreate) return;
                 const created = await createEntityRecordsWithUserSpawn(

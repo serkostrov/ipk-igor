@@ -1,5 +1,41 @@
 export { getPaymentRequestDraftSummary } from "./payment-requests/model/draft-summary";
 export {
+  AttendanceClockCard,
+  EmployeePayrollPanel,
+  PaymentRequestFillButton,
+  PayrollPage,
+  PayrollSettings,
+} from "./payroll";
+export { isEmployeePaymentRequest, isUsersPayrollTab } from "./payroll/model/tabs";
+export {
+  isPaymentDistributionSplitTask,
+  isPaymentRegistryEntity,
+  isPaymentRequestEntity,
+} from "./payment-requests/model/match";
+export {
+  isPaymentRegistryActionsHardcodeTab,
+  withPaymentRegistryActionsHardcodeTab,
+} from "./payment-requests/model/registry-actions-tab";
+export { PaymentDistributionSplitPanel } from "./payment-requests/ui/PaymentDistributionSplitPanel";
+export { PaymentRegistryActionsSlot } from "./payment-requests/ui/PaymentRegistryActionsSlot";
+export { PaymentRegistrySplitDialog } from "./payment-requests/ui/PaymentRegistrySplitDialog";
+export { PaymentRegistryWalletBalances } from "./payment-requests/ui/PaymentRegistryWalletBalances";
+export {
+  PAYMENT_REGISTRY_COLUMNS,
+  buildPaymentRegistryReserve,
+  excludePaymentRegistryPaidStatusOptions,
+  isPaymentRegistryDistributionRecord,
+  isPaymentRegistryPaidRecord,
+  isPaymentRegistryPaidStatusOption,
+  paymentRegistryColumnAmount,
+  paymentRegistryColumnId,
+  paymentRegistryDesiredDate,
+  paymentRegistryReserveAmount,
+  paymentRegistryStatusName,
+  paymentRegistryUnallocatedRemainder,
+  type PaymentRegistryReserve,
+} from "./payment-requests/model/registry-board";
+export {
   applyPaymentRequestRelationCascade,
   isPaymentRequestRelationCascadeField,
 } from "./payment-requests/model/relation-cascade";
@@ -88,6 +124,12 @@ export {
 } from "./dept-calculations/model/assignee-records";
 export { isDeptCalculationFillTask } from "./dept-calculations/lib/assert-dept-calc-lines";
 export {
+  deptCalcApprovalDisplayDescription,
+  deptCalcApprovalRecordId,
+  isDeptCalcApprovalTask,
+  registerDeptCalcApprovalHooks,
+} from "./dept-calculations/lib/dept-calc-approval";
+export {
   isDeptCalculationsHardReadOnly,
   isTkpDeptCalcInteractiveFillTask,
   resolveDeptCalcTabEditGrant,
@@ -155,7 +197,12 @@ export { useOpiuReport } from "./opiu/lib/use-opiu-report";
 export { OpiuReportTable } from "./opiu/ui/OpiuReportTable";
 
 export { FinanceDashboardsPage } from "./finance-dashboards/ui/FinanceDashboardsPage";
-export { validateDdsSettings } from "./finance-dashboards/api/dds-settings-api";
+export {
+  loadDdsSettings,
+  readLoadedDdsSettings,
+  validateDdsSettings,
+} from "./finance-dashboards/api/dds-settings-api";
+export { ddsRefPath } from "./finance-dashboards/model/dds-settings";
 
 export {
   calculateReviewCostBreakdown,
@@ -264,6 +311,20 @@ export {
   type ProjectGanttVisibility,
 } from "./project-gantt";
 export {
+  ProjectSchedulePanel,
+  ScheduleBuildWizard,
+  ScheduleSettings,
+  DependencyMatrix,
+  commitProjectScheduleImport,
+  generateProjectSchedule,
+  generateProjectScheduleLinks,
+  fetchProjectScheduleSlice,
+  parseDepartmentTasksXlsx,
+  classifyScheduleTaskName,
+  generateScheduleLinks,
+  calculateScheduleCpm,
+} from "./project-schedule";
+export {
   CONTRACT_STAGE_ENTITY_KEYS,
   DealCardHardcodeSlot,
   DealFinanceSummary,
@@ -331,6 +392,7 @@ export { TkpSendToCustomerPanel } from "./tkp-review/ui/TkpSendToCustomerPanel";
 
 export {
   appendTkpNoVolumeIssue,
+  departmentReportedNoVolume,
   isNoVolumeOutcomeLabel,
   parseTkpNoVolumeIssues,
   resolveTkpNoVolumeIssue,
@@ -351,21 +413,54 @@ export { TkpMissingSourceAsk } from "./tkp-volumes/ui/TkpMissingSourceAsk";
 export { registerTkpNoVolumeAfterCompleteHook } from "./tkp-volumes/lib/register-no-volume-hook";
 export { registerTkpApprovalAfterCompleteHook } from "./tkp-review/lib/register-tkp-approval-hook";
 export { registerLeadTkpDepartmentsAfterCompleteHook } from "./tkp-gip/register-lead-tkp-departments-hook";
+export {
+  findLeadParentField,
+  isRelatedLeadsHardcodeTab,
+  RelatedLeadParentBanner,
+  RelatedLeadsSettings,
+  RelatedLeadsTab,
+  syncRelatedLeadsAfterRecordSave,
+  withRelatedLeadsHardcodeTab,
+} from "./related-leads";
 export { useEnsureLeadTkpDepartments } from "./tkp-gip/use-ensure-lead-tkp-departments";
 export {
   LEAD_TKP_DEPARTMENTS_FIELD_ID,
   LEAD_TKP_STAGE_DEPARTMENTS_FIELD_ID,
   syncTkpDepartmentsToLead,
 } from "./tkp-gip/sync-lead-tkp-departments";
+export {
+  filterTkpRecalcCurrentRecords,
+  isRecordFrozen,
+  isTkpRecalcHistoryHardcodeTab,
+  maybeStartTkpRecalcOnStageChange,
+  pickUnfrozenLinkedChildId,
+  TkpRecalcFrozenBanner,
+  TkpRecalcHistoryTab,
+  TkpRecalcProtocolChanges,
+  TkpRecalcStartDialogHost,
+  TkpRecalcTaskContext,
+  withTkpRecalcHistoryHardcodeTab,
+} from "./tkp-recalc";
 
 // Side-effect: register after-complete hardcode handlers.
 import "./tkp-gip/gip-filling-phase";
+import "./tkp-gip/advance-gip-only-after-departments";
 import "./dept-calculations/lib/assert-dept-calc-lines";
+import "./dept-calculations/lib/assert-gip-calc-lines";
 import "./tkp-review/lib/assert-tkp-calc-deadline";
 import "./tkp-review/lib/assert-tkp-revision-files";
+import "./tkp-gip/assert-related-lead-amount";
 import { registerTkpNoVolumeAfterCompleteHook as __registerTkpNoVolume } from "./tkp-volumes/lib/register-no-volume-hook";
 import { registerTkpApprovalAfterCompleteHook as __registerTkpApproval } from "./tkp-review/lib/register-tkp-approval-hook";
 import { registerLeadTkpDepartmentsAfterCompleteHook as __registerLeadTkpDepartments } from "./tkp-gip/register-lead-tkp-departments-hook";
+import { registerDeptCalcApprovalHooks as __registerDeptCalcApproval } from "./dept-calculations/lib/dept-calc-approval";
+import { registerGipCalcStatusHooks as __registerGipCalcStatus } from "./dept-calculations/lib/gip-calc-status";
+import { registerRelatedLeadsAfterCompleteHook as __registerRelatedLeads } from "./related-leads/lib/register-related-leads-hook";
+import { registerTkpRecalcHooks as __registerTkpRecalc } from "./tkp-recalc/lib/register-tkp-recalc-hooks";
 __registerTkpNoVolume();
 __registerTkpApproval();
 __registerLeadTkpDepartments();
+__registerDeptCalcApproval();
+__registerGipCalcStatus();
+__registerRelatedLeads();
+__registerTkpRecalc();

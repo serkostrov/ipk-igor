@@ -169,6 +169,19 @@ export function removeSpecialDay(id: string) {
   });
 }
 
+export function setRegionSpecialDays(
+  regionId: string,
+  days: WorkCalendarSpecialDay[],
+) {
+  persistUserEdit({
+    ...config,
+    regions: {
+      ...config.regions,
+      [regionId]: days,
+    },
+  });
+}
+
 export function setWorkCalendarConfig(next: WorkCalendarConfig) {
   persistUserEdit(next);
 }

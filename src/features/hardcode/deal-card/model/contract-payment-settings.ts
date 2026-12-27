@@ -29,6 +29,18 @@ export type PaymentRequestSettings = {
   paidStages: string[];
 };
 
+/** Child payment of a payment request. Article and parties stay on the request. */
+export type PaymentSplitSettings = {
+  requestLink: string;
+  date: string;
+  stage: string;
+  net: string;
+  gross: string;
+  vat: string;
+  planStages: string[];
+  paidStages: string[];
+};
+
 export type ContractPaymentSettings = {
   dealEntityId: string;
   contractEntityId: string;
@@ -39,6 +51,7 @@ export type ContractPaymentSettings = {
   legalEntityId: string;
   counterpartyEntityId: string;
   requestEntityId?: string;
+  paymentEntityId?: string;
   stage: Fields<
     "contract" | "start" | "end" | "order" | "gross" | "net" | "vat" | "rate"
   > &
@@ -91,6 +104,7 @@ export type ContractPaymentSettings = {
     Partial<Fields<"stage" | "contract">>;
   planArticles: string[];
   request?: PaymentRequestSettings;
+  payment?: PaymentSplitSettings;
 };
 
 const documentKey = "contract_payment_settings";
@@ -112,6 +126,19 @@ export function subscribeContractPaymentSettings(listener: () => void) {
 
 export function getContractPaymentSettingsVersion() {
   return settingsVersion;
+}
+
+export function blankPaymentSplitSettings(): PaymentSplitSettings {
+  return {
+    requestLink: "",
+    date: "",
+    stage: "",
+    net: "",
+    gross: "",
+    vat: "",
+    planStages: [],
+    paidStages: [],
+  };
 }
 
 export function blankPaymentRequestSettings(): PaymentRequestSettings {
@@ -144,6 +171,7 @@ export function blankContractPaymentSettings(): ContractPaymentSettings {
     legalEntityId: "",
     counterpartyEntityId: "",
     requestEntityId: "",
+    paymentEntityId: "",
     stage: {
       contract: "",
       start: "",
@@ -196,6 +224,7 @@ export function blankContractPaymentSettings(): ContractPaymentSettings {
     },
     planArticles: [],
     request: blankPaymentRequestSettings(),
+    payment: blankPaymentSplitSettings(),
   };
 }
 
@@ -231,7 +260,9 @@ export function normalizeContractPaymentSettings(
   const deal = asRecord(root.deal);
   const dds = asRecord(root.dds);
   const request = asRecord(root.request);
+  const payment = asRecord(root.payment);
   const requestEntityId = asString(root.requestEntityId);
+  const paymentEntityId = asString(root.paymentEntityId);
   const planArticles = asStringArray(root.planArticles);
   const normalizedRequest: PaymentRequestSettings = {
     date: asString(request.date),
@@ -254,6 +285,21 @@ export function normalizeContractPaymentSettings(
     Object.values(normalizedRequest).some((item) =>
       Array.isArray(item) ? item.length > 0 : item.length > 0,
     );
+  const normalizedPayment: PaymentSplitSettings = {
+    requestLink: asString(payment.requestLink),
+    date: asString(payment.date),
+    stage: asString(payment.stage),
+    net: asString(payment.net),
+    gross: asString(payment.gross),
+    vat: asString(payment.vat),
+    planStages: asStringArray(payment.planStages),
+    paidStages: asStringArray(payment.paidStages),
+  };
+  const hasPaymentConfig =
+    paymentEntityId.length > 0 ||
+    Object.values(normalizedPayment).some((item) =>
+      Array.isArray(item) ? item.length > 0 : item.length > 0,
+    );
 
   return {
     dealEntityId: asString(root.dealEntityId),
@@ -265,6 +311,7 @@ export function normalizeContractPaymentSettings(
     legalEntityId: asString(root.legalEntityId),
     counterpartyEntityId: asString(root.counterpartyEntityId),
     ...(requestEntityId ? { requestEntityId } : {}),
+    ...(paymentEntityId ? { paymentEntityId } : {}),
     stage: {
       contract: asString(stage.contract),
       start: asString(stage.start),
@@ -362,6 +409,7 @@ export function normalizeContractPaymentSettings(
     },
     planArticles,
     ...(hasRequestConfig ? { request: normalizedRequest } : {}),
+    ...(hasPaymentConfig ? { payment: normalizedPayment } : {}),
   };
 }
 

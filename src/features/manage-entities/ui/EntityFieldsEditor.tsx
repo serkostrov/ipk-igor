@@ -84,7 +84,7 @@ import {
   removeEntityTab,
   renameEntityFieldGroup,
   reorderEntityFields,
-  reorderEntityTabs,
+  setEntityTabs,
   resolveEntityFieldGroups,
   resolvePrimaryEntityFieldGroups,
   resolveEntityListFieldOptions,
@@ -116,6 +116,12 @@ import {
 } from "./EntityFieldDialog";
 import { EntityFieldGroupDialog } from "./EntityFieldGroupDialog";
 import { EntityListSettingsDialog } from "./EntityListSettingsDialog";
+import {
+  excludePaymentRegistryPaidStatusOptions,
+  isProjectGanttHardcodeTab,
+  withProjectGanttHardcodeTab,
+} from "@/features/hardcode";
+import { ScheduleSettings } from "@/features/hardcode/project-schedule";
 import {
   EntityFieldsOverviewButton,
   EntityFieldsOverviewDialog,
@@ -3376,7 +3382,9 @@ export function EntityFieldsEditor({
       (id): id is string => Boolean(id),
     ),
   );
-  const entityTabs = entity.tabs;
+  const entityTabs = nested
+    ? entity.tabs
+    : withProjectGanttHardcodeTab(entity.tabs, entity);
   const activeTab =
     entityTabs.find((tab) => tab.id === activeTabId) ?? entityTabs[0] ?? null;
   const resolvedActiveTabId =
@@ -4174,7 +4182,11 @@ export function EntityFieldsEditor({
       : null;
   const dialogListOptionCount =
     dialogListField != null
-      ? resolveEntityListFieldOptions(dialogListField, entities).length
+      ? excludePaymentRegistryPaidStatusOptions(
+          entity,
+          dialogListField,
+          resolveEntityListFieldOptions(dialogListField, entities),
+        ).length
       : 0;
   const tableDisplayColumns = getEntityTableDisplayColumns(entity.fields);
   const editingInTable =
@@ -4742,7 +4754,9 @@ export function EntityFieldsEditor({
                       const tabHint =
                         tabDropHint?.tabId === tab.id ? tabDropHint.edge : null;
 
-                      const acceptsFields = isEntityFieldsHostTab(tab);
+                      const acceptsFields =
+                        isEntityFieldsHostTab(tab) &&
+                        !isProjectGanttHardcodeTab(tab);
 
                       return (
                         <TabsTrigger
@@ -4819,6 +4833,10 @@ export function EntityFieldsEditor({
                                 tabId: string;
                                 fromIndex: number;
                               };
+                              const fromIndex = entityTabs.findIndex(
+                                (item) => item.id === payload.tabId,
+                              );
+                              const fromTab = entityTabs[fromIndex];
                               const rect =
                                 event.currentTarget.getBoundingClientRect();
                               const edge =
@@ -4828,11 +4846,20 @@ export function EntityFieldsEditor({
                               let insertAt =
                                 edge === "after" ? tabIndex + 1 : tabIndex;
                               if (isOverview) insertAt = Math.max(insertAt, 1);
-                              reorderEntityTabs(
-                                entity.id,
-                                payload.fromIndex,
-                                insertAt,
-                              );
+                              if (
+                                fromTab &&
+                                !isEntityOverviewTab(fromTab) &&
+                                fromIndex !== insertAt
+                              ) {
+                                const next = [...entityTabs];
+                                const [removed] = next.splice(fromIndex, 1);
+                                if (removed) {
+                                  if (fromIndex < insertAt) insertAt -= 1;
+                                  if (insertAt < 1) insertAt = 1;
+                                  next.splice(insertAt, 0, removed);
+                                  setEntityTabs(entity.id, next);
+                                }
+                              }
                             } catch {
                               // ignore invalid payload
                             }
@@ -4880,7 +4907,7 @@ export function EntityFieldsEditor({
                             ) : null}
                             <span>{tab.name}</span>
                           </span>
-                          {readOnly ? null : (
+                          {readOnly || isProjectGanttHardcodeTab(tab) ? null : (
                             <span
                               className={cn(
                                 "grid transition-[grid-template-columns,opacity] duration-150 ease-out",
@@ -5009,6 +5036,8 @@ export function EntityFieldsEditor({
                   задачи автоматизации.
                 </p>
               </div>
+            ) : activeTab && isProjectGanttHardcodeTab(activeTab) ? (
+              <ScheduleSettings />
             ) : activeTab && isEntityFilesTab(activeTab) ? (
               <EntityFilesTabFoldersEditor
                 entity={entity}
@@ -5331,6 +5360,9 @@ export function EntityFieldsEditor({
           tableFlat={subEntitySettingsTab.tableFlat}
           disableCreate={subEntitySettingsTab.disableCreate}
           showOnRecord={subEntitySettingsTab.showOnRecord}
+          visibilityConditions={subEntitySettingsTab.visibilityConditions ?? []}
+          parentEntity={entity}
+          entities={entities}
           entity={subEntitySettingsEntity}
         />
       ) : null}
@@ -5352,6 +5384,11 @@ export function EntityFieldsEditor({
           tabDialog.mode === "edit"
             ? tabDialog.tab.showOnRecord !== false
             : true
+        }
+        initialVisibilityConditions={
+          tabDialog.mode === "edit"
+            ? (tabDialog.tab.visibilityConditions ?? [])
+            : []
         }
         hostEntity={entity}
         entities={entities}
@@ -5393,12 +5430,14 @@ export function EntityFieldsEditor({
                 sourceRelationFieldId: data.sourceRelationFieldId,
                 sourceTabId: data.sourceTabId,
                 showOnRecord: data.showOnRecord,
+                visibilityConditions: data.visibilityConditions,
               });
               return;
             }
             updateEntityTab(entity.id, tabDialog.tab.id, {
               name: data.name,
               showOnRecord: data.showOnRecord,
+              visibilityConditions: data.visibilityConditions,
             });
             return;
           }

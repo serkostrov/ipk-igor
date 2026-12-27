@@ -96,9 +96,12 @@ export type SettingsTabId =
   | "notifications"
   | "roles"
   | "timesheet"
+  | "schedule"
   | "finance"
   | "payment-calendar"
-  | "calendar";
+  | "related-leads"
+  | "calendar"
+  | "payroll";
 
 export type RolePermissions = {
   menuItemIds: string[] | "*";
@@ -109,6 +112,11 @@ export type RolePermissions = {
   menuFlat: boolean;
   settingsTabs: SettingsTabId[] | "*";
   canInviteUsers: boolean;
+  /**
+   * Excel export of the Users directory.
+   * Default false. Full entity access (`entities: "*"`) grants it.
+   */
+  canExportUsers: boolean;
   canAccessHistory: boolean;
   canAccessAutomationTasks: boolean;
   /** Delete automation task instances from the tasks list / page. */
@@ -210,9 +218,12 @@ export const SETTINGS_TAB_IDS: SettingsTabId[] = [
   "notifications",
   "roles",
   "timesheet",
+  "schedule",
   "finance",
   "payment-calendar",
+  "related-leads",
   "calendar",
+  "payroll",
 ];
 
 export function isSettingsTabId(value: string): value is SettingsTabId {
@@ -230,6 +241,7 @@ export function createAdminRole(): Role {
       menuFlat: false,
       settingsTabs: "*",
       canInviteUsers: true,
+      canExportUsers: false,
       canAccessHistory: true,
       canAccessAutomationTasks: true,
       canDeleteAutomationTasks: true,
@@ -256,6 +268,7 @@ export function createEmployeeRole(): Role {
       menuFlat: false,
       settingsTabs: [],
       canInviteUsers: false,
+      canExportUsers: false,
       canAccessHistory: true,
       canAccessAutomationTasks: true,
       canDeleteAutomationTasks: false,

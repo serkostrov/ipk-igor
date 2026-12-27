@@ -16,6 +16,8 @@ import { useSessionUser } from "@/entities/session";
 export type EntityRecordScope = {
   /** Records after the hidden-options rule. */
   records: EntityRecord[];
+  /** Role-visible records, including hidden list options. */
+  allRecords: EntityRecord[];
   hiddenCount: number;
   showHidden: boolean;
   setShowHidden: (showHidden: boolean) => void;
@@ -55,6 +57,7 @@ export function useEntityRecordScope(entity: Entity | null): EntityRecordScope {
     if (!entity) {
       return {
         records: [],
+        allRecords: [],
         hiddenCount: 0,
         hiddenOptionIds: new Map<string, Set<string>>(),
       };
@@ -79,6 +82,7 @@ export function useEntityRecordScope(entity: Entity | null): EntityRecordScope {
     );
     return {
       records: showHidden ? scopedRecords : unhidden,
+      allRecords: scopedRecords,
       hiddenCount: scopedRecords.length - unhidden.length,
       hiddenOptionIds,
     };
@@ -99,6 +103,7 @@ export function useEntityRecordScope(entity: Entity | null): EntityRecordScope {
       ? scope.value
       : {
           records: [],
+          allRecords: [],
           hiddenCount: 0,
           hiddenOptionIds: new Map<string, Set<string>>(),
         }),

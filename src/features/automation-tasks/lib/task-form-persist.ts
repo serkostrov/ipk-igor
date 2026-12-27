@@ -2,7 +2,11 @@ import {
   getAutomationConfig,
   type AutomationOutcome,
 } from "@/entities/automation";
-import type { Entity } from "@/entities/entity";
+import {
+  isEntityComputedFieldType,
+  isEntityFieldManualInputEnabled,
+  type Entity,
+} from "@/entities/entity";
 import { getOutcomeSetFieldActions } from "./apply-outcome-autofill";
 import {
   buildRelatedAskPersistUpdates,
@@ -78,7 +82,14 @@ export function buildTaskFormPersistPatch(options: {
   });
   const patch: Record<string, string> = {};
   for (const fieldId of fieldIds) {
-    if (!options.entity.fields.some((field) => field.id === fieldId)) continue;
+    const field = options.entity.fields.find((item) => item.id === fieldId);
+    if (!field) continue;
+    if (
+      isEntityComputedFieldType(field.type) &&
+      !isEntityFieldManualInputEnabled(field)
+    ) {
+      continue;
+    }
     if (options.values[fieldId] === undefined) continue;
     const next = options.values[fieldId]!;
     if (

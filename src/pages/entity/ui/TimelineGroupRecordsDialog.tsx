@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, SlidersHorizontal } from "lucide-react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Button } from "@/shared/ui/button";
 import { Loader } from "@/shared/ui/loader";
@@ -44,7 +44,7 @@ import {
 } from "./EntityBrowseFilters";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 
-const PAGE_SIZES = [10, 25, 50] as const;
+const PAGE_SIZES = [10, 25, 50, 100] as const;
 type DialogPageSize = (typeof PAGE_SIZES)[number];
 
 /** Stable identity for the loading fallback so renders don't churn. */
@@ -60,11 +60,17 @@ type TimelineGroupRecordsDialogProps = {
   entity: Entity;
   groupLabel: string;
   cellLabel?: string | null;
+  /** Wide compact single-line table (Дата · Контрагент · Расшифровка · Сумма). */
+  compactTable?: boolean;
+  /** Hide the filter bar by default behind a compact «Фильтры» toggle button. */
+  filtersCollapsible?: boolean;
 } & (
   | {
       recordIds: readonly string[];
       visibleRecords?: readonly EntityRecord[];
       formatAmount?: (record: EntityRecord) => string;
+      formatPeriod?: (record: EntityRecord) => string | null;
+      formatSubtitle?: (record: EntityRecord) => string | null;
       cellRows?: never;
     }
   | {
@@ -72,6 +78,8 @@ type TimelineGroupRecordsDialogProps = {
       recordIds?: never;
       visibleRecords?: never;
       formatAmount?: never;
+      formatPeriod?: never;
+      formatSubtitle?: never;
     }
 );
 
@@ -82,6 +90,7 @@ export type TimelineCellRow = {
   title: string;
   amount: string | null;
   period: string | null;
+  subtitle?: string | null;
 };
 
 function buildRowModel(
@@ -90,6 +99,8 @@ function buildRowModel(
   setup: EntityTimelineSetup | null,
   valueContext: EntityValueContext,
   formatAmount?: (record: EntityRecord) => string,
+  formatPeriod?: (record: EntityRecord) => string | null,
+  formatSubtitle?: (record: EntityRecord) => string | null,
 ): TimelineCellRow {
   const title = resolveRelationRecordLabel(entity, record.id) ?? "Без названия";
   const amount = formatAmount
@@ -97,14 +108,18 @@ function buildRowModel(
     : setup?.labelField != null
       ? formatRecordFieldValue(valueContext, entity, record, setup.labelField)
       : null;
-  const dates = setup ? getEntityTimelineDates(setup, record) : null;
-  const period =
-    dates == null
-      ? null
-      : dates.start === dates.end
-        ? formatDateDisplay(dates.start)
-        : `${formatDateDisplay(dates.start)} — ${formatDateDisplay(dates.end)}`;
-  return { record, title, amount, period };
+  const fallbackPeriod = (() => {
+    const dates = setup ? getEntityTimelineDates(setup, record) : null;
+    if (dates == null) return null;
+    return dates.start === dates.end
+      ? formatDateDisplay(dates.start)
+      : `${formatDateDisplay(dates.start)} — ${formatDateDisplay(dates.end)}`;
+  })();
+  const period = formatPeriod
+    ? (formatPeriod(record) ?? fallbackPeriod)
+    : fallbackPeriod;
+  const subtitle = formatSubtitle ? formatSubtitle(record) : null;
+  return { record, title, amount, period, subtitle };
 }
 
 /**
@@ -118,9 +133,13 @@ export function TimelineGroupRecordsDialog({
   recordIds: sourceIds,
   visibleRecords,
   formatAmount,
+  formatPeriod,
+  formatSubtitle,
   cellRows,
   groupLabel,
   cellLabel,
+  compactTable = false,
+  filtersCollapsible = false,
 }: TimelineGroupRecordsDialogProps) {
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
@@ -147,14 +166,18 @@ export function TimelineGroupRecordsDialog({
   const [editing, setEditing] = useState<EntityRecord | null>(null);
   const [search, setSearch] = useState("");
   const [filters, setFilters] = useState<EntityFiltersState>({});
+  const [filtersOpen, setFiltersOpen] = useState(!filtersCollapsible);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<DialogPageSize>(10);
+  const [pageSize, setPageSize] = useState<DialogPageSize>(
+    compactTable ? 25 : 10,
+  );
   const sessionKey = `${open ? "1" : "0"}|${recordIds.length}|${groupLabel}|${cellLabel ?? ""}`;
   const [activeSessionKey, setActiveSessionKey] = useState(sessionKey);
   if (activeSessionKey !== sessionKey) {
     setActiveSessionKey(sessionKey);
     setSearch("");
     setFilters({});
+    setFiltersOpen(!filtersCollapsible);
     setPage(1);
     setEditing(null);
   }
@@ -260,7 +283,15 @@ export function TimelineGroupRecordsDialog({
       const record = recordsById.get(id);
       if (!record) continue;
       next.push(
-        buildRowModel(entity, record, setup, valueContext, formatAmount),
+        buildRowModel(
+          entity,
+          record,
+          setup,
+          valueContext,
+          formatAmount,
+          formatPeriod,
+          formatSubtitle,
+        ),
       );
     }
     return next;
@@ -268,6 +299,8 @@ export function TimelineGroupRecordsDialog({
     entity,
     filteredIds,
     formatAmount,
+    formatPeriod,
+    formatSubtitle,
     pageSize,
     pageStart,
     recordsById,
@@ -275,6 +308,10 @@ export function TimelineGroupRecordsDialog({
     suppliedRows,
     valueContext,
   ]);
+
+  const activeFilterCount =
+    Object.keys(filters).length + (search.trim().length > 0 ? 1 : 0);
+  const showFilters = !filtersCollapsible || filtersOpen;
 
   const filteredLabel =
     total === sourceCount
@@ -290,30 +327,67 @@ export function TimelineGroupRecordsDialog({
           onOpenChange(next);
         }}
       >
-        <DialogContent className="flex h-[min(92vh,56rem)] w-full min-w-[min(100%,22rem)] max-w-[min(92vw,32rem)] flex-col gap-2.5 overflow-hidden sm:max-w-[min(92vw,32rem)]">
-          <DialogHeader className="shrink-0 gap-1 pr-6">
-            <DialogTitle className="truncate">{groupLabel}</DialogTitle>
-            <DialogDescription className="truncate">
-              {cellLabel ? `${cellLabel} · ${filteredLabel}` : filteredLabel}
-            </DialogDescription>
+        <DialogContent
+          className={cn(
+            "flex h-[min(92vh,56rem)] w-full min-w-[min(100%,22rem)] flex-col gap-2.5 overflow-hidden",
+            compactTable
+              ? "max-w-[min(94vw,56rem)] sm:max-w-[min(94vw,56rem)]"
+              : "max-w-[min(92vw,32rem)] sm:max-w-[min(92vw,32rem)]",
+          )}
+        >
+          <DialogHeader className="shrink-0 gap-1 pr-7">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0 flex-1">
+                <DialogTitle className="truncate">{groupLabel}</DialogTitle>
+                <DialogDescription className="mt-0.5 truncate">
+                  {cellLabel
+                    ? `${cellLabel} · ${filteredLabel}`
+                    : filteredLabel}
+                </DialogDescription>
+              </div>
+              {filtersCollapsible ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  aria-expanded={filtersOpen}
+                  className={cn(
+                    "h-7 shrink-0 gap-1.5 px-2.5 text-xs font-normal",
+                    (filtersOpen || activeFilterCount > 0) &&
+                      "border-primary/40 text-primary",
+                  )}
+                  onClick={() => setFiltersOpen((prev) => !prev)}
+                >
+                  <SlidersHorizontal className="size-3.5" aria-hidden />
+                  Фильтры
+                  {activeFilterCount > 0 ? (
+                    <span className="rounded-full bg-primary/15 px-1.5 text-[10px] font-medium tabular-nums text-primary">
+                      {activeFilterCount}
+                    </span>
+                  ) : null}
+                </Button>
+              ) : null}
+            </div>
           </DialogHeader>
 
-          <div className="shrink-0">
-            <EntityBrowseFilters
-              entity={entity}
-              fields={filterFields}
-              entities={entities}
-              scopeRecords={recordIds
-                .map((id) => recordsById.get(id))
-                .filter((record): record is EntityRecord => record != null)}
-              search={search}
-              onSearchChange={setSearch}
-              filters={filters}
-              onFiltersChange={setFilters}
-              compact
-              searchId="timeline-group-records-search"
-            />
-          </div>
+          {showFilters ? (
+            <div className="shrink-0">
+              <EntityBrowseFilters
+                entity={entity}
+                fields={filterFields}
+                entities={entities}
+                scopeRecords={recordIds
+                  .map((id) => recordsById.get(id))
+                  .filter((record): record is EntityRecord => record != null)}
+                search={search}
+                onSearchChange={setSearch}
+                filters={filters}
+                onFiltersChange={setFilters}
+                compact
+                searchId="timeline-group-records-search"
+              />
+            </div>
+          ) : null}
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border">
             <div className="min-h-0 flex-1 overflow-y-auto">
@@ -325,10 +399,86 @@ export function TimelineGroupRecordsDialog({
                     ? "Нет записей за этот период"
                     : "Ничего не найдено"}
                 </p>
+              ) : compactTable ? (
+                <div className="min-w-[36rem]">
+                  <div className="sticky top-0 z-10 flex items-center gap-3 border-b border-border bg-muted/60 px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground backdrop-blur-xs">
+                    <span className="w-[5.25rem] shrink-0">Дата</span>
+                    <span className="w-[12rem] shrink-0 sm:w-[14rem]">
+                      Контрагент
+                    </span>
+                    <span className="min-w-0 flex-1">Расшифровка</span>
+                    <span className="w-[7rem] shrink-0 text-right">Сумма</span>
+                  </div>
+                  <ul className="divide-y divide-border">
+                    {rows.map(
+                      ({
+                        record,
+                        title,
+                        amount,
+                        period,
+                        subtitle,
+                        onOpen,
+                        action,
+                      }) => (
+                        <li key={record.id} className="flex items-center">
+                          <button
+                            type="button"
+                            className="flex w-full min-w-0 items-center gap-3 px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-muted/50"
+                            disabled={onOpen === null}
+                            onClick={onOpen ?? (() => setEditing(record))}
+                          >
+                            <span className="w-[5.25rem] shrink-0 tabular-nums text-muted-foreground">
+                              {period ?? "—"}
+                            </span>
+                            <span
+                              className={cn(
+                                "w-[12rem] shrink-0 truncate sm:w-[14rem]",
+                                subtitle
+                                  ? "text-foreground"
+                                  : "text-muted-foreground/70",
+                              )}
+                              title={subtitle ?? undefined}
+                            >
+                              {subtitle ?? "—"}
+                            </span>
+                            <span
+                              className="min-w-0 flex-1 truncate text-foreground"
+                              title={title}
+                            >
+                              {title}
+                            </span>
+                            <span className="w-[7rem] shrink-0 text-right font-medium tabular-nums text-foreground">
+                              {amount && amount !== "—" ? amount : "—"}
+                            </span>
+                          </button>
+                          {action && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="mr-2 h-6 px-2 text-[11px]"
+                              onClick={action.run}
+                            >
+                              {action.label}
+                            </Button>
+                          )}
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </div>
               ) : (
                 <ul className="divide-y divide-border">
                   {rows.map(
-                    ({ record, title, amount, period, onOpen, action }) => (
+                    ({
+                      record,
+                      title,
+                      amount,
+                      period,
+                      subtitle,
+                      onOpen,
+                      action,
+                    }) => (
                       <li key={record.id} className="flex items-center">
                         <button
                           type="button"
@@ -342,9 +492,26 @@ export function TimelineGroupRecordsDialog({
                             <span className="block truncate text-sm font-medium leading-none text-foreground">
                               {title}
                             </span>
-                            {period ? (
-                              <span className="mt-1 block truncate text-[11px] leading-none text-muted-foreground tabular-nums">
-                                {period}
+                            {period || subtitle ? (
+                              <span className="mt-1 flex min-w-0 items-center gap-1.5 text-[11px] leading-none text-muted-foreground">
+                                {period ? (
+                                  <span className="shrink-0 tabular-nums">
+                                    {period}
+                                  </span>
+                                ) : null}
+                                {period && subtitle ? (
+                                  <span className="shrink-0" aria-hidden>
+                                    ·
+                                  </span>
+                                ) : null}
+                                {subtitle ? (
+                                  <span
+                                    className="min-w-0 truncate"
+                                    title={subtitle}
+                                  >
+                                    {subtitle}
+                                  </span>
+                                ) : null}
                               </span>
                             ) : null}
                           </span>

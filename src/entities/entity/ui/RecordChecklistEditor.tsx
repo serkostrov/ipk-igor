@@ -77,7 +77,6 @@ export function RecordChecklistEditor({
     setError(null);
     try {
       await updateEntityRecord(entity.id, record.id, {
-        ...record.values,
         [valueKey]: serializeEntityTabChecklistItems(next),
       });
     } catch (err: unknown) {

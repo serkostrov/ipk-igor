@@ -947,6 +947,7 @@ function summarizeRoleChanges(existing: Role | null, mapped: Role): string[] {
   }
   if (
     existing.permissions.canInviteUsers !== mapped.permissions.canInviteUsers ||
+    existing.permissions.canExportUsers !== mapped.permissions.canExportUsers ||
     existing.permissions.canAccessHistory !==
       mapped.permissions.canAccessHistory ||
     existing.permissions.canAccessNotifications !==

@@ -65,12 +65,15 @@ export function TaskDeptCalculationsReviewPanel({
   readOnly = false,
   /** Chief / GIP final review: every department, not assignee-scoped. */
   forceShowAll = false,
+  onlyRecordIds = null,
 }: {
   parentEntity: Entity;
   parentRecord: EntityRecord;
   assigneeUserId?: string | null;
   readOnly?: boolean;
   forceShowAll?: boolean;
+  /** When set, the table shows only these calculation rows. */
+  onlyRecordIds?: ReadonlySet<string> | null;
 }) {
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
@@ -110,7 +113,7 @@ export function TaskDeptCalculationsReviewPanel({
       deptEntity,
       softFillParent,
     );
-    return filterDeptCalculationRecordsForAssignee({
+    const scoped = await filterDeptCalculationRecordsForAssignee({
       entity: deptEntity,
       records: loaded,
       entities,
@@ -120,11 +123,14 @@ export function TaskDeptCalculationsReviewPanel({
       restrictToOwnDepartments,
       forceShowAllDepartments,
     });
+    if (!onlyRecordIds) return scoped;
+    return scoped.filter((record) => onlyRecordIds.has(record.id));
   }, [
     assigneeUserId,
     deptEntity,
     entities,
     forceShowAllDepartments,
+    onlyRecordIds,
     restrictToOwnDepartments,
     softFillParent,
     viewerUserIds,

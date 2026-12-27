@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Button } from "@/shared/ui/button";
 import {
   describeEntityRecordChanges,
   RecordChangeList,
   useEntityValueContext,
+  useRecordChanges,
   type Entity,
   type EntityRecord,
   type EntityTab,
@@ -20,9 +21,6 @@ import {
   getLocalTimestampParts,
 } from "@/shared/lib/format-date";
 import { getPersonInitials } from "@/shared/lib/person";
-
-/** Server writes are async: refetch a moment after a local change. */
-const HISTORY_REFRESH_DELAY_MS = 1200;
 
 type RecordHistoryTabPanelProps = {
   entity: Entity;
@@ -96,15 +94,19 @@ export function RecordHistoryTabPanel({
   tab,
 }: RecordHistoryTabPanelProps) {
   const valueContext = useEntityValueContext();
-  const [reloadToken, setReloadToken] = useState(record.values);
-  useEffect(() => {
-    if (reloadToken === record.values) return;
-    const timer = window.setTimeout(
-      () => setReloadToken(record.values),
-      HISTORY_REFRESH_DELAY_MS,
-    );
-    return () => window.clearTimeout(timer);
-  }, [record.values, reloadToken]);
+  const [reloadToken, setReloadToken] = useState(0);
+  // Журнал пишется синхронным AFTER-триггером: своя правка перечитывается
+  // сразу после сохранения (record.values ниже), чужая — по realtime из
+  // публикации entity_records (BF-08; таймер 1,2 с удалён, план B-10 п. 5).
+  useRecordChanges(
+    useMemo(
+      () => [{ kind: "records", entityId: entity.id } as const],
+      [entity.id],
+    ),
+    (event) => {
+      if (event.recordId === record.id) setReloadToken((token) => token + 1);
+    },
+  );
 
   const { events, hasMore, status, error, loadingMore, loadMore, labels } =
     useEntityRecordEvents({ recordId: record.id }, reloadToken);

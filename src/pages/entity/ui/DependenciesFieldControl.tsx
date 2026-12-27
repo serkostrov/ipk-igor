@@ -1,7 +1,5 @@
-import { useState } from "react";
-import { retainVisibleEntityRecords } from "@/entities/access";
+import { useMemo, useState } from "react";
 import { X } from "lucide-react";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import {
@@ -15,24 +13,20 @@ import {
   createEntityDraftRecord,
   ENTITY_DEPENDENCY_TYPE_LABELS,
   ENTITY_DEPENDENCY_TYPES,
+  erOptionsLoader,
   getEntityFieldDisplayName,
   getRecordFieldIds,
-  getEntityRecords,
-  getRelationRecordOptions,
   parseEntityDependencies,
   parseEntityRelationIds,
   RelationSelect,
   serializeEntityDependencies,
+  useErRecordsByIds,
   type Entity,
   type EntityDependency,
   type EntityDependencyType,
   type EntityField,
-  type EntityRecord,
   type EntityValueContext,
 } from "@/entities/entity";
-
-/** Stable identity for the loading fallback so renders don't churn. */
-const EMPTY_RECORDS_BY_ID = new Map<string, EntityRecord>();
 
 type DependenciesFieldControlProps = {
   id: string;
@@ -103,38 +97,41 @@ export function DependenciesFieldControl({
       )
     : [];
   const scopeMissing = scopeField != null && scopeIds.length === 0;
-  const allOptions = getRelationRecordOptions(entity);
   const usedIds = new Set(dependencies.map((item) => item.recordId));
-  const recordsByIdValue = useAsyncValue(async () => {
-    const visible = await retainVisibleEntityRecords(
-      entity,
-      await getEntityRecords(entity),
-    );
-    return new Map(visible.map((record) => [record.id, record]));
-  }, [entity]);
-  const recordsById =
-    recordsByIdValue.status === "ready"
-      ? recordsByIdValue.value
-      : EMPTY_RECORDS_BY_ID;
-  const inScope = (candidateId: string) => {
-    if (!scopeField) return true;
-    const candidate = recordsById.get(candidateId);
-    return candidate
-      ? getRecordFieldIds(ctx, entity, candidate, scopeField).some((itemId) =>
-          scopeIds.includes(itemId),
-        )
-      : false;
-  };
-  const available =
-    scopeMissing || recordsByIdValue.status !== "ready"
-      ? []
-      : allOptions.filter(
-          (option) =>
-            option.id !== recordId &&
-            !usedIds.has(option.id) &&
-            recordsById.has(option.id) &&
-            inScope(option.id),
-        );
+
+  // Labels of the already added predecessors — from the server by ids
+  // (invisible records keep their labels: byIds does not apply visibility).
+  const depIds = dependencies.map((item) => item.recordId);
+  const byIds = useErRecordsByIds(depIds.length > 0 ? depIds : null);
+  const labelById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [id, label] of Object.entries(byIds.data?.labels ?? {})) {
+      const text = label?.label?.trim();
+      if (text) map.set(id, text);
+    }
+    return map;
+  }, [byIds.data]);
+
+  // Candidates come from `er_record_options`: the scope field narrows them
+  // server-side (`relationFilter.matches` against the form values), the
+  // current record and the used ones are excluded.
+  const loadOptions = erOptionsLoader(entity.id, {
+    relationFilter: scopeField
+      ? {
+          matches: [
+            { targetFieldId: scopeField.id, sourceFieldId: scopeField.id },
+          ],
+          conditions: [],
+        }
+      : null,
+    getForm: () => ({
+      values: Object.fromEntries(
+        Object.entries(values).map(([key, entry]) => [key, entry ?? ""]),
+      ),
+      recordId,
+    }),
+    excludeIds: [recordId, ...usedIds],
+  });
 
   function commit(next: EntityDependency[]) {
     onChange(serializeEntityDependencies(next));
@@ -159,10 +156,8 @@ export function DependenciesFieldControl({
             <span />
           </div>
           {dependencies.map((dependency) => {
-            const label = recordsById.has(dependency.recordId)
-              ? (allOptions.find((option) => option.id === dependency.recordId)
-                  ?.label ?? "Удалённая запись")
-              : "Скрытая запись";
+            const label =
+              labelById.get(dependency.recordId) ?? "Удалённая запись";
             const kind = ENTITY_DEPENDENCY_TYPE_LABELS[dependency.type];
             return (
               <div
@@ -231,7 +226,7 @@ export function DependenciesFieldControl({
       ) : null}
       <RelationSelect
         id={id}
-        options={available}
+        loadOptions={loadOptions}
         value=""
         disabled={scopeMissing}
         placeholder={

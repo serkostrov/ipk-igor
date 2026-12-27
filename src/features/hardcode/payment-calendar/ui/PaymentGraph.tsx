@@ -403,7 +403,7 @@ export function PaymentGraph({
   // wallet balances, read from the server for every column at once.
   const ddsBound = useDdsRegisterBound(entity.id);
   const { balances: walletBalances, loading: walletBalancesLoading } =
-    useDdsWalletTimelineBalances({ entity, columns, enabled: ddsBound });
+    useDdsWalletTimelineBalances({ columns, enabled: ddsBound });
 
   const monthBands = useMemo(() => getGraphMonthBands(columns), [columns]);
   const showBand = monthBands.length > 0;

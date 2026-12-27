@@ -39,7 +39,7 @@ export function NewsFeedPostCard({ post }: { post: FeedPost }) {
         className="absolute inset-0 z-0 rounded-2xl"
       />
       <div className="relative z-10 flex items-start gap-3">
-        <div className="pointer-events-none min-w-0 flex-1 [&_a]:pointer-events-auto [&_button]:pointer-events-auto">
+        <div className="pointer-events-none min-w-0 flex-1 [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_video]:pointer-events-auto">
           <NewsFeedPostContent
             post={post}
             meta={

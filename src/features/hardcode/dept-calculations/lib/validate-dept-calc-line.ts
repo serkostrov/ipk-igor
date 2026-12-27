@@ -36,8 +36,37 @@ export function validateDeptCalcLineValues(options: {
   fields: DeptCalculationsSubtaskFields;
   values: Record<string, string | undefined>;
   entities: readonly Entity[];
+  /** When set, kits must belong to the department template sheet. */
+  departmentKits?: {
+    ready: boolean;
+    matched: boolean;
+    departmentLabel: string;
+    allowedCodes: readonly string[];
+  };
 }): string | null {
   const { fields, values, entities } = options;
+  if (fields.kits) {
+    const selected = parseEntityListValueIds(values[fields.kits.id]);
+    const scope = options.departmentKits;
+    if (scope && !scope.ready) {
+      return "Дождитесь загрузки комплектов отдела";
+    }
+    if (scope) {
+      const allowed = new Set(
+        scope.allowedCodes.map((code) => code.trim()).filter(Boolean),
+      );
+      const foreign = selected.filter((code) => !allowed.has(code.trim()));
+      if (foreign.length > 0) {
+        return "Выберите комплекты только своего отдела";
+      }
+      if (scope.matched && allowed.size > 0 && selected.length === 0) {
+        return "Выберите хотя бы один комплект";
+      }
+    } else if (selected.length === 0) {
+      return "Выберите хотя бы один комплект";
+    }
+  }
+
   const isHours = isDeptCalcLineHoursType(fields, values, entities);
   const categoryLabel = listLabel(fields.category, values, entities);
   const category = reviewExpenseCategoryFromLabel(

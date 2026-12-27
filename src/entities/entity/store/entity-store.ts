@@ -32,6 +32,11 @@ import {
   updateEntityRecordValues,
 } from "../api/entity-records-api";
 import { claimRecordIdsToFetch } from "../model/record-prime-store";
+import {
+  getEntityRecordsLoadStatus,
+  markEntityRecordsLoaded,
+  setEntityRecordsLoadStatus,
+} from "../model/record-load-status";
 import { buildClonedEntityPlan } from "../lib/clone-entity";
 import { applyTkpAnalysisCreateDefaults } from "../lib/hardcode-tkp-gip";
 import {
@@ -57,6 +62,7 @@ import { entitySchemasEqual } from "../model/schema-changes";
 import { resolveEntityForRecord } from "../model/schema-version";
 import {
   normalizeEntityNumberDecimals,
+  omitLockedComputedFieldValues,
   parseEntityListValueIds,
   serializeEntityDecimal,
   serializeEntityListValueIds,
@@ -66,6 +72,10 @@ import {
   applyEntityFilesTabDefaults,
   collectLookupSoftFillPatchesFromRelated,
 } from "../model/field-value";
+import {
+  applyTaskMeetingInsertDefaults,
+  taskMeetingSaveBlockReason,
+} from "../model/task-meeting";
 import {
   clearLinkedFieldLookupCache,
   getEntityRecordById,
@@ -91,8 +101,13 @@ import {
   SYSTEM_USERS_ENTITY_ID,
   syncUsersRoleFieldOptions,
 } from "../model/system-entities";
-import { canMutateEntityRecord } from "../model/record-mutation-policy";
+import {
+  canMutateEntityRecord,
+  isTaskFormWriteActive,
+  matchesTaskFormMutationAllowance,
+} from "../model/record-mutation-policy";
 import { ER_COLD_START } from "../model/er-cold-start";
+import { patchErRecord } from "../model/er-mutations";
 import { buildTimeTrackingJournalPlan } from "../model/time-tracking-setup";
 import { isEntityTableParentField } from "../model/table-hierarchy";
 import {
@@ -193,23 +208,12 @@ const pendingRecordInserts = new Map<string, Promise<void>>();
 /** In-flight deletes so fan-out orphan cleanup can await remote removal. */
 const pendingRecordDeletes = new Map<string, Promise<void>>();
 
-/**
- * Page-scoped record loading (path B). `unloaded` = this entity's records are
- * not in the store yet; a page referencing it calls `ensureEntityRecords`.
- * After eager init every entity is `loaded`, so behaviour is unchanged until
- * init is switched to lazy.
- */
-type RecordLoadStatus = "unloaded" | "loading" | "loaded";
-const recordLoadStatus = new Map<string, RecordLoadStatus>();
 const recordLoadInFlight = new Map<string, Promise<void>>();
 
-export function getEntityRecordsLoadStatus(entityId: string): RecordLoadStatus {
-  return recordLoadStatus.get(entityId) ?? "unloaded";
-}
-
-function markEntityRecordsLoaded(entityId: string) {
-  recordLoadStatus.set(entityId, "loaded");
-}
+export {
+  getEntityRecordsLoadStatus,
+  type RecordLoadStatus,
+} from "../model/record-load-status";
 
 /** Merge a fetched full record set into the store, keeping local recent writes. */
 function mergeLoadedEntityRecords(entityId: string, fetched: EntityRecord[]) {
@@ -231,19 +235,21 @@ function mergeLoadedEntityRecords(entityId: string, fetched: EntityRecord[]) {
  */
 export function ensureEntityRecords(entityId: string): Promise<void> {
   if (!isSupabaseConfigured) return Promise.resolve();
-  if (recordLoadStatus.get(entityId) === "loaded") return Promise.resolve();
+  if (getEntityRecordsLoadStatus(entityId) === "loaded") {
+    return Promise.resolve();
+  }
   const inFlight = recordLoadInFlight.get(entityId);
   if (inFlight) return inFlight;
 
-  recordLoadStatus.set(entityId, "loading");
+  setEntityRecordsLoadStatus(entityId, "loading");
   const promise = (async () => {
     try {
       const records = await fetchEntityRecordsForEntity(entityId);
       mergeLoadedEntityRecords(entityId, records);
-      recordLoadStatus.set(entityId, "loaded");
+      markEntityRecordsLoaded(entityId);
       notify();
     } catch (error: unknown) {
-      recordLoadStatus.set(entityId, "unloaded");
+      setEntityRecordsLoadStatus(entityId, "unloaded");
       console.error("[entity] ensureEntityRecords failed", entityId, error);
       throw error;
     } finally {
@@ -274,6 +280,24 @@ export async function ensureRecordsByIds(
   if (toFetch.length === 0) return;
 
   const grouped = await fetchRecordsByIdsGrouped(toFetch);
+  for (const [entityId, records] of grouped) {
+    mergeLoadedEntityRecords(entityId, records);
+  }
+}
+
+/**
+ * Re-read records by id after a server-side write. Unlike `ensureRecordsByIds`,
+ * rows already in the store are fetched again so amounts and stages stay current.
+ */
+export async function refreshRecordsByIds(
+  ids: readonly string[],
+): Promise<void> {
+  if (!isSupabaseConfigured) return;
+  const unique = [
+    ...new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0)),
+  ];
+  if (unique.length === 0) return;
+  const grouped = await fetchRecordsByIdsGrouped(unique);
   for (const [entityId, records] of grouped) {
     mergeLoadedEntityRecords(entityId, records);
   }
@@ -2582,6 +2606,7 @@ export function updateEntityTab(
       | "tableFlat"
       | "disableCreate"
       | "showOnRecord"
+      | "visibilityConditions"
       | "sourceRelationFieldId"
       | "sourceTabId"
     >
@@ -2595,6 +2620,7 @@ export function updateEntityTab(
   const hasTableFlatPatch = patch.tableFlat !== undefined;
   const hasDisableCreatePatch = patch.disableCreate !== undefined;
   const hasShowOnRecordPatch = patch.showOnRecord !== undefined;
+  const hasVisibilityPatch = patch.visibilityConditions !== undefined;
 
   if (
     target &&
@@ -2605,7 +2631,8 @@ export function updateEntityTab(
       patch.showInOverview !== undefined ||
       hasTableFlatPatch ||
       hasDisableCreatePatch ||
-      hasShowOnRecordPatch)
+      hasShowOnRecordPatch ||
+      hasVisibilityPatch)
   ) {
     const linked = config.entities.find(
       (item) => item.id === target.linkedEntityId,
@@ -2634,6 +2661,9 @@ export function updateEntityTab(
                       : null),
                     ...(hasShowOnRecordPatch
                       ? { showOnRecord: patch.showOnRecord }
+                      : null),
+                    ...(hasVisibilityPatch
+                      ? { visibilityConditions: patch.visibilityConditions }
                       : null),
                   })
                 : tab,
@@ -2713,6 +2743,10 @@ export function updateEntityTab(
                 patch.showOnRecord !== undefined
                   ? patch.showOnRecord
                   : tab.showOnRecord,
+              visibilityConditions:
+                patch.visibilityConditions !== undefined
+                  ? patch.visibilityConditions
+                  : tab.visibilityConditions,
               ...(isMirror ? { sourceRelationFieldId, sourceTabId } : null),
               locked: isOverview || tabTarget.locked,
             })
@@ -2891,6 +2925,13 @@ export function reorderEntityTabs(
       tabs: ensureEntityTabs(next),
     };
   });
+}
+
+export function setEntityTabs(entityId: string, tabs: EntityTab[]) {
+  mapEntity(entityId, (entity) => ({
+    ...entity,
+    tabs: ensureEntityTabs(tabs),
+  }));
 }
 
 export function moveEntityFieldToTab(
@@ -3767,9 +3808,19 @@ async function insertRecord(
   const withFilesDefaults = entity
     ? applyEntityFilesTabDefaults(entity, withFieldDefaults)
     : withFieldDefaults;
-  const withDefaults = entity
-    ? applyKanbanListDefault(entity, withFilesDefaults)
+  const withMeetingDefaults = entity
+    ? applyTaskMeetingInsertDefaults(entity, withFilesDefaults)
     : withFilesDefaults;
+  const withDefaults = entity
+    ? applyKanbanListDefault(entity, withMeetingDefaults)
+    : withMeetingDefaults;
+  if (entity) {
+    const meetingReason = taskMeetingSaveBlockReason(entity, withDefaults);
+    if (meetingReason) {
+      notifyError(meetingReason);
+      throw new Error(meetingReason);
+    }
+  }
   const requestedId = options?.id?.trim();
   const record = normalizeEntityRecord({
     id: requestedId || createId("record"),
@@ -4035,9 +4086,13 @@ async function saveRecord(
   if (!existing) {
     throw new Error("Запись не найдена");
   }
+  // Lookup values are computed from the related record. Forms still show them,
+  // but the write RPC rejects a patch that stores «Главный инженер» and the like.
+  const patch = entity ? omitLockedComputedFieldValues(entity, values) : values;
+  if (Object.keys(patch).length === 0) return;
   if (
     !(await canMutateEntityRecord(entityId, "update", existing, {
-      patch: values,
+      patch,
     }))
   ) {
     throw new Error("Недостаточно прав для изменения записи");
@@ -4046,24 +4101,40 @@ async function saveRecord(
   // Match SQL `update_entity_record_values`: callers may pass a partial patch
   // (setField, files tab, upload). Keep the merge local so other fields survive.
   const previousValues = existing.values;
-  const mergedValues = { ...previousValues, ...values };
+  const mergedValues = { ...previousValues, ...patch };
+  if (entity) {
+    const meetingReason = taskMeetingSaveBlockReason(entity, mergedValues);
+    if (meetingReason) {
+      notifyError(meetingReason);
+      throw new Error(meetingReason);
+    }
+  }
 
-  // DB-first: persist the patch, then reflect it locally. On failure we throw
-  // before touching the store, so there is nothing to roll back.
+  // DB-first: persist via kernel `er_record_patch` (updates react-query cache,
+  // invalidates impacted views, and syncs lookup mirrors in the same transaction).
   if (isSupabaseConfigured) {
     markLocalRecordWrite(recordId);
     try {
-      await updateEntityRecordValues(recordId, values);
+      const result = await patchErRecord({
+        recordId,
+        patch,
+        taskFormWrite:
+          isTaskFormWriteActive() ||
+          matchesTaskFormMutationAllowance(entityId, recordId),
+      });
+      if (!ER_COLD_START && result.record) {
+        setEntityRecordValuesLocal(entityId, recordId, result.record.values);
+      }
+      return;
     } catch (error: unknown) {
       handlePersistError(error, "Не удалось обновить запись");
       throw error;
     }
   }
+
   setEntityRecordValuesLocal(entityId, recordId, mergedValues);
 
-  // Related lookup fields (e.g. groups via «Значение из связи») soft-fill when
-  // the source is filled after dependents were already created. Computed from
-  // the now-persisted source state.
+  // Offline-only fallback: mirror lookups locally when Supabase is disabled.
   const sourceEntity = config.entities.find((item) => item.id === entityId);
   const changedLookupSourceIds =
     sourceEntity?.fields
@@ -4085,23 +4156,7 @@ async function saveRecord(
     changedLookupSourceIds,
   );
 
-  // Persist each dependent before reflecting it. A failure here leaves the
-  // already-saved rows in place (both DB and store) — honest partial state,
-  // surfaced to the caller.
   for (const patch of softFillPatches) {
-    const target = config.entities.find((item) => item.id === patch.entityId);
-    const before =
-      (await getEntityRecordById(target, patch.recordId))?.values ?? {};
-    const delta: Record<string, string> = {};
-    for (const [key, value] of Object.entries(patch.values)) {
-      if ((before[key] ?? "") === (value ?? "")) continue;
-      delta[key] = value ?? "";
-    }
-    if (Object.keys(delta).length === 0) continue;
-    if (isSupabaseConfigured) {
-      markLocalRecordWrite(patch.recordId);
-      await updateEntityRecordValues(patch.recordId, delta);
-    }
     setEntityRecordValuesLocal(patch.entityId, patch.recordId, patch.values);
   }
 }

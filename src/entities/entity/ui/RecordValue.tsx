@@ -1,7 +1,7 @@
 import { cn } from "@/shared/lib/cn";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
 import { RecordLink } from "@/shared/ui/app-location-link";
-import { resolveRecordValueOpenTargets } from "../lib/record-value-open-targets";
+import { resolveRecordValueOpenTargetsWithSource } from "./resolve-record-value-open-targets";
 import { getEntityDeadlineState } from "../model/deadline";
 import {
   formatRecordFieldValue,
@@ -14,6 +14,10 @@ import {
   isEntityNumericFieldType,
   parseEntityRelationGroups,
 } from "../model/field";
+import {
+  isTaskOverdueDeadlineField,
+  isTaskRecordOverdue,
+} from "../model/task-overdue";
 import type {
   Entity,
   EntityField,
@@ -21,6 +25,7 @@ import type {
   EntityRecord,
 } from "../model/types";
 import { DeadlineChip } from "./DeadlineChip";
+import { TaskOverdueChip } from "./TaskOverdueChip";
 import { ProgressValue } from "./ProgressValue";
 import { RecordFileValue } from "./RecordFileValue";
 import { RelationGroupsRecordValue } from "./RelationGroupsRecordValue";
@@ -111,18 +116,20 @@ export function RecordValue({
       : formatted;
   const empty = text === "—" || text.trim().length === 0;
 
+  const taskDeadlineField = isTaskOverdueDeadlineField(entity, field);
   if (
     onOpenRelation &&
     !empty &&
     !multiline &&
-    !(field.type === "datetime" && field.deadline)
+    !(field.type === "datetime" && (field.deadline || taskDeadlineField))
   ) {
-    const openTargets = resolveRecordValueOpenTargets(
+    const openTargets = resolveRecordValueOpenTargetsWithSource(
       entity,
       record,
       field,
       ctx.entities ?? [],
       text,
+      ctx,
     );
     if (openTargets.length > 0) {
       // `className` from callers often includes `text-foreground` — keep
@@ -167,14 +174,16 @@ export function RecordValue({
     }
   }
 
-  if (field.type === "datetime" && field.deadline) {
-    const state = getEntityDeadlineState(
-      entity,
-      record,
-      field,
-      ctx.entities,
-      ctx.today,
-    );
+  if (field.type === "datetime" && (field.deadline || taskDeadlineField)) {
+    const overdue =
+      taskDeadlineField &&
+      isTaskRecordOverdue(entity, record, {
+        entities: ctx.entities,
+        today: ctx.today,
+      });
+    const state = field.deadline
+      ? getEntityDeadlineState(entity, record, field, ctx.entities, ctx.today)
+      : null;
     return (
       <span
         className={cn("flex min-w-0 items-center gap-1.5", className)}
@@ -184,11 +193,16 @@ export function RecordValue({
           className={cn(
             "truncate text-sm",
             empty ? "text-muted-foreground/70" : "text-foreground",
+            overdue && "text-[#b91c1c]",
           )}
         >
           {text}
         </span>
-        <DeadlineChip state={state} />
+        {overdue ? (
+          <TaskOverdueChip kind="overdue" />
+        ) : state ? (
+          <DeadlineChip state={state} />
+        ) : null}
       </span>
     );
   }

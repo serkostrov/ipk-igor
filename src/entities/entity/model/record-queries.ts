@@ -32,12 +32,6 @@ export async function getEntityRecordById(
     ?.records.find((record) => record.id === recordId);
 }
 
-export async function getFirstEntityRecord(
-  entity: Entity | null | undefined,
-): Promise<EntityRecord | undefined> {
-  return entity?.records[0];
-}
-
 export async function getEntityRecordsByIds(
   entity: Entity,
   recordIds: readonly string[],
@@ -151,6 +145,18 @@ export async function primeEntityRecordsByIds(
   if (unique.length === 0) return;
   const { ensureRecordsByIds } = await import("../store/entity-store");
   await ensureRecordsByIds(unique);
+}
+
+/** Re-fetch records by id and replace the store copies with the server rows. */
+export async function refreshEntityRecordsByIds(
+  ids: readonly string[],
+): Promise<void> {
+  const unique = [
+    ...new Set(ids.map((id) => id.trim()).filter((id) => id.length > 0)),
+  ];
+  if (unique.length === 0) return;
+  const { refreshRecordsByIds } = await import("../store/entity-store");
+  await refreshRecordsByIds(unique);
 }
 
 /**

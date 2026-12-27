@@ -12,7 +12,9 @@ export type BeforeAutomationTaskCompleteHook = (args: {
   recordId: string;
   values: Record<string, string>;
   triggerOptionId?: string | null;
+  taskId?: string | null;
   taskName?: string | null;
+  taskDescription?: string | null;
   outcomeLabel?: string | null;
   assigneeUserId?: string | null;
 }) => void | Promise<void>;
@@ -119,7 +121,9 @@ export async function runBeforeAutomationTaskCompleteHook(args: {
   recordId: string;
   values: Record<string, string>;
   triggerOptionId?: string | null;
+  taskId?: string | null;
   taskName?: string | null;
+  taskDescription?: string | null;
   outcomeLabel?: string | null;
   assigneeUserId?: string | null;
 }): Promise<void> {

@@ -19,14 +19,21 @@ import {
   getTimeEntryHours,
   updateTimeEntry,
   type Entity,
-  type EntityTimeEntryRow,
 } from "@/entities/entity";
+
+type EditTimeEntryRow = {
+  /** Journal record id — the edit is a record patch by it. */
+  id: string;
+  startedAt: Date | null;
+  endedAt: Date | null;
+  comment: string | null;
+};
 
 type EditTimeEntryDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   entity: Entity;
-  row: EntityTimeEntryRow | null;
+  row: EditTimeEntryRow | null;
 };
 
 function EditTimeEntryForm({
@@ -35,7 +42,7 @@ function EditTimeEntryForm({
   onClose,
 }: {
   entity: Entity;
-  row: EntityTimeEntryRow;
+  row: EditTimeEntryRow;
   onClose: () => void;
 }) {
   const initialStart = row.startedAt
@@ -61,7 +68,7 @@ function EditTimeEntryForm({
 
   async function submit() {
     try {
-      await updateTimeEntry(entity.id, row.entry.id, {
+      await updateTimeEntry(entity.id, row.id, {
         start: joinDatetime(startDate, startTime),
         end: joinDatetime(endDate, endTime),
         comment,
@@ -177,7 +184,7 @@ export function EditTimeEntryDialog({
       <DialogContent className="sm:max-w-md">
         {open && row ? (
           <EditTimeEntryForm
-            key={row.entry.id}
+            key={row.id}
             entity={entity}
             row={row}
             onClose={() => onOpenChange(false)}

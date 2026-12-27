@@ -127,6 +127,11 @@ export function validatePaymentCalendarSettings(
     settings.requestEntityId ?? "",
     false,
   );
+  const payment = checkEntity(
+    "Оплата заявки",
+    settings.paymentEntityId ?? "",
+    false,
+  );
 
   const checkField = (
     owner: Entity | null,
@@ -575,6 +580,38 @@ export function validatePaymentCalendarSettings(
         }
       }
     }
+  }
+
+  if (payment && settings.payment) {
+    const pay = settings.payment;
+    checkField(
+      payment,
+      "Оплата → Связь с заявкой",
+      pay.requestLink,
+      "relation",
+      {
+        targetEntityId: request?.id,
+      },
+    );
+    checkField(payment, "Оплата → Плановая дата", pay.date, "datetime");
+    checkField(payment, "Оплата → Стадия", pay.stage, "list", {
+      required: false,
+    });
+    checkField(payment, "Оплата → Сумма без НДС", pay.net, "number", {
+      required: false,
+    });
+    checkField(payment, "Оплата → Сумма с НДС", pay.gross, "number", {
+      required: false,
+    });
+    if (!pay.net && !pay.gross) {
+      issues.push({
+        path: "Оплата → Сумма",
+        ref: "",
+        kind: "missing",
+        message: "выберите поле «Сумма с НДС» или «Сумма без НДС»",
+      });
+    }
+    checkField(payment, "Оплата → НДС", pay.vat, "number", { required: false });
   }
 
   // Compatibility with shared DDS settings

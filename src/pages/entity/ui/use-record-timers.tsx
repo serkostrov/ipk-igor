@@ -1,21 +1,22 @@
 import { useState, type ReactNode } from "react";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
+import { parseLocalDatetime } from "@/shared/lib/datetime";
 import {
   canStartEntityTimer,
   getEntityTimeTracking,
-  resolveRelationRecordLabel,
   startRecordTimer,
   stopRunningTimer,
   useEntityConfig,
-  useRunningTimer,
+  useRunningTimers,
   type Entity,
   type EntityRecord,
-  type EntityRunningTimer,
+  type RunningTimerRow,
 } from "@/entities/entity";
 
 export type RecordTimers = {
   enabled: boolean;
-  running: EntityRunningTimer | null;
+  /** The viewer's journal timer running on this entity, if any. */
+  running: { startedAt: Date } | null;
   /** Record of this entity whose timer runs now. */
   runningRecordId: string | null;
   canStart: (record: EntityRecord) => boolean;
@@ -26,11 +27,20 @@ export type RecordTimers = {
 /** Start / stop timers on records of one entity (one confirm dialog per view). */
 export function useRecordTimers(entity: Entity): RecordTimers {
   const { entities } = useEntityConfig();
-  const running = useRunningTimer();
+  const timers = useRunningTimers();
   const setup = getEntityTimeTracking(entity, entities);
   const [pendingRecordId, setPendingRecordId] = useState<string | null>(null);
-  const runningRecordId =
-    running?.entity.id === entity.id ? (running.record?.id ?? null) : null;
+  // The viewer's journal timer on this entity (at most one runs at a time).
+  const journalRunning =
+    timers.rows.find(
+      (row): row is Extract<RunningTimerRow, { kind: "journal" }> =>
+        row.kind === "journal" && row.entityId === entity.id,
+    ) ?? null;
+  const runningRecordId = journalRunning?.recordId ?? null;
+  const startedAt = journalRunning
+    ? parseLocalDatetime(journalRunning.startedAt)
+    : null;
+  const running = startedAt ? { startedAt } : null;
 
   function canStart(record: EntityRecord) {
     return (
@@ -46,16 +56,14 @@ export function useRecordTimers(entity: Entity): RecordTimers {
       return;
     }
     if (!canStart(record)) return;
-    if (running) {
+    if (journalRunning) {
       setPendingRecordId(record.id);
       return;
     }
     startRecordTimer(entity.id, record.id);
   }
 
-  const runningTitle = running?.record
-    ? resolveRelationRecordLabel(running.entity, running.record.id)
-    : null;
+  const runningTitle = journalRunning?.recordLabel ?? null;
 
   return {
     enabled: setup != null,

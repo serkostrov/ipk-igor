@@ -1,4 +1,5 @@
 import type { AutomationTaskHighlightNote } from "@/entities/automation";
+import { RichTextContent } from "@/shared/ui/rich-text-content";
 
 export function TaskReturnReasonBanner({
   note,
@@ -20,9 +21,10 @@ export function TaskReturnReasonBanner({
           {note.fieldLabel}
         </p>
       ) : null}
-      <p className="mt-1.5 whitespace-pre-wrap text-sm leading-relaxed">
-        {note.text.trim()}
-      </p>
+      <RichTextContent
+        value={note.text}
+        className="mt-1.5 text-sm leading-relaxed"
+      />
     </aside>
   );
 }

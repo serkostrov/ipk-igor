@@ -17,12 +17,11 @@ import {
   FORMULA_FUNCTIONS,
   getEntityFormulaOperands,
   getEntityPreviewValueContext,
-  useEntityValueContext,
-  useFirstEntityRecord,
   type Entity,
   type EntityFormulaResultType,
   type EntityNumberDecimals,
 } from "@/entities/entity";
+import { useEntitySampleContext } from "./use-entity-sample";
 import { SettingLabel } from "@/shared/ui/setting-controls";
 import { cn } from "@/shared/lib/cn";
 
@@ -123,13 +122,14 @@ export function FormulaSettings({
   unitSuffix,
   onTextChange,
 }: FormulaSettingsProps) {
-  const valueContext = useEntityValueContext();
+  // Образец с сервера: значения, контекст и явные состояния (BF-09).
+  const { sample, valueContext, isEmpty, isError, refetch } =
+    useEntitySampleContext(entity);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   /** Remount select after insert so the same field can be picked again. */
   const [fieldPickKey, setFieldPickKey] = useState(0);
   const operands = entity ? getEntityFormulaOperands(entity, fieldId) : [];
   const compiled = text.trim() ? compileFormulaText(text, operands) : null;
-  const sample = useFirstEntityRecord(entity) ?? null;
   const preview =
     compiled?.ok && entity && sample
       ? formatEntityFormulaPreview(
@@ -139,9 +139,11 @@ export function FormulaSettings({
           {
             expression: compiled.expression,
             decimals,
-            ...(resultType === "date" ? { resultType: "date" as const } : {}),
+            ...(resultType === "date" || resultType === "text"
+              ? { resultType }
+              : {}),
           },
-          resultType === "date" ? null : unitSuffix,
+          resultType === "number" ? unitSuffix : null,
         )
       : null;
 
@@ -167,7 +169,9 @@ export function FormulaSettings({
           description={
             resultType === "date"
               ? "Поля в [скобках]. [Дата] + N — конец из N раб. дней (N=1 → тот же день); РАБДЕНЬ — exclusive; КАЛДНИ — календарь"
-              : "Поля в [скобках], аргументы через «;»"
+              : resultType === "text"
+                ? "Поля в [скобках]. СРОК считает календарные дни и часы; строки пишутся в кавычках"
+                : "Поля в [скобках], аргументы через «;»"
           }
         />
         <FormulaFunctionsMenu onInsert={insert} />
@@ -179,7 +183,9 @@ export function FormulaSettings({
         placeholder={
           resultType === "date"
             ? "[Дата постановки] + [Длительность]"
-            : "[Факт] / [План] * 100"
+            : resultType === "text"
+              ? 'ЕСЛИ([Конец]; СРОК([Начало]; [Конец]); "Не опубликовано")'
+              : "[Факт] / [План] * 100"
         }
         spellCheck={false}
         aria-invalid={compiled?.ok === false || undefined}
@@ -190,13 +196,29 @@ export function FormulaSettings({
         <p className="text-[11px] leading-snug text-destructive">
           {compiled.error}
         </p>
+      ) : compiled && isError ? (
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          Не удалось загрузить пример для предпросмотра.{" "}
+          <button
+            type="button"
+            className="font-medium text-foreground underline underline-offset-2"
+            onClick={refetch}
+          >
+            Повторить
+          </button>
+        </p>
+      ) : compiled && isEmpty ? (
+        <p className="text-[11px] leading-snug text-muted-foreground">
+          Нет записей для примера — предпросмотр появится после создания первой
+          записи.
+        </p>
       ) : preview != null ? (
         <p className="text-[11px] leading-snug text-muted-foreground">
           На первой записи:{" "}
           <span
             className={cn(
               "font-medium text-foreground",
-              resultType !== "date" && "tabular-nums",
+              resultType === "number" && "tabular-nums",
             )}
           >
             {preview}

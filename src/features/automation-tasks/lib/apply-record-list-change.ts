@@ -36,6 +36,7 @@ import {
   openAutomationTaskFillDialog,
 } from "../model/fill-dialog-store";
 import { maybeEnsureDeptCalculationGipAfterStageChange } from "@/features/hardcode/tkp-gip/gip-filling-phase";
+import { maybeStartTkpRecalcOnStageChange } from "@/features/hardcode";
 import {
   clearPendingRecordListChange,
   queuePendingRecordListChange,
@@ -441,6 +442,17 @@ export async function applyRecordListChange(
   let toOptionId = listOptionId(value);
   let resolvedValue = value;
   const previousValues = { ...record.values };
+
+  if (
+    (await maybeStartTkpRecalcOnStageChange({
+      entityId: entity.id,
+      recordId: record.id,
+      fieldId: field.id,
+      toValue: resolvedValue,
+    })) === "handled"
+  ) {
+    return true;
+  }
 
   // Prep / blocking tasks first — otherwise a stage-gateway toast fires and
   // the fill-fields dialog never opens (beforeEnter lives on the current stage).

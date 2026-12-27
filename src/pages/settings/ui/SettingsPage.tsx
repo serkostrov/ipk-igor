@@ -1,15 +1,24 @@
-import { useEffect, useMemo, type ReactNode } from "react";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { MenuSettings } from "@/features/customize-menu";
 import { EntitySettings } from "@/features/manage-entities";
 import { PaymentCalendarSettings } from "@/features/hardcode/payment-calendar";
+import { RelatedLeadsSettings } from "@/features/hardcode/related-leads";
 import { StagePaymentSettingsButton } from "@/features/hardcode/payment-calendar/ui/StagePaymentSettingsButton";
 import { AutomationSettings } from "@/features/manage-automations";
 import { NotificationSettings } from "@/features/manage-notifications";
 import { RoleSettings } from "@/features/manage-roles";
 import { TimesheetSettings } from "@/features/hardcode/project-timesheet";
+import { ScheduleSettings } from "@/features/hardcode/project-schedule";
 import { DdsSettings } from "@/features/hardcode/finance-dashboards/ui/DdsSettings";
 import { WorkCalendarSettings } from "@/features/manage-work-calendar";
+import { PayrollSettings } from "@/features/hardcode/payroll";
 import { CodexSettings, fetchCodexStatus } from "@/features/connect-codex";
 import {
   SETTINGS_TAB_IDS,
@@ -22,6 +31,14 @@ import {
 import { useSessionUser } from "@/entities/session";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
+import { cn } from "@/shared/lib/cn";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/shared/ui/select";
 import {
   settingsLocation,
   useAppLocation,
@@ -35,6 +52,49 @@ const SETTINGS_ENTITY_TAB_ID_KEY = "settings.entities.selectedEntityTabId";
 
 type SettingsTab = SettingsTabId | "codex";
 
+const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
+  menu: "Меню",
+  entities: "Сущности",
+  automations: "Автоматизации",
+  notifications: "Уведомления",
+  roles: "Роли",
+  timesheet: "Табель",
+  schedule: "График",
+  finance: "ДДС",
+  "payment-calendar": "Платёжный календарь",
+  "related-leads": "Связанные лиды",
+  calendar: "Календарь",
+  payroll: "Зарплата",
+  codex: "Codex",
+};
+
+const SETTINGS_NAV_GROUPS: Array<{
+  title: string;
+  tabs: SettingsTab[];
+}> = [
+  {
+    title: "Система",
+    tabs: ["menu", "entities", "automations", "notifications", "roles"],
+  },
+  { title: "Проекты", tabs: ["timesheet", "schedule", "calendar"] },
+  { title: "Финансы", tabs: ["finance", "payment-calendar"] },
+  { title: "Кадры", tabs: ["payroll"] },
+  { title: "Прочее", tabs: ["related-leads", "codex"] },
+];
+
+const FILL_TABS = new Set<SettingsTab>([
+  "automations",
+  "notifications",
+  "roles",
+  "timesheet",
+  "schedule",
+  "finance",
+  "payment-calendar",
+  "related-leads",
+  "calendar",
+  "payroll",
+]);
+
 function parseStoredId(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
@@ -44,59 +104,20 @@ function parseStoredSettingsTab(value: unknown): SettingsTab | null {
   return typeof value === "string" && isSettingsTabId(value) ? value : null;
 }
 
-function SettingsTabsList({ tabs }: { tabs: SettingsTab[] }) {
+function SettingsSectionPanel({
+  fill,
+  children,
+}: {
+  fill: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="min-w-0 overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      <TabsList variant="line" className="w-max max-w-none">
-        {tabs.includes("menu") ? (
-          <TabsTrigger value="menu">Меню</TabsTrigger>
-        ) : null}
-        {tabs.includes("entities") ? (
-          <TabsTrigger value="entities">Сущности</TabsTrigger>
-        ) : null}
-        {tabs.includes("automations") ? (
-          <TabsTrigger value="automations">Автоматизации</TabsTrigger>
-        ) : null}
-        {tabs.includes("notifications") ? (
-          <TabsTrigger value="notifications">Уведомления</TabsTrigger>
-        ) : null}
-        {tabs.includes("roles") ? (
-          <TabsTrigger value="roles">Роли</TabsTrigger>
-        ) : null}
-        {tabs.includes("timesheet") ? (
-          <TabsTrigger value="timesheet">Табель</TabsTrigger>
-        ) : null}
-        {tabs.includes("finance") ? (
-          <TabsTrigger value="finance">ДДС</TabsTrigger>
-        ) : null}
-        {tabs.includes("payment-calendar") ? (
-          <TabsTrigger value="payment-calendar">
-            Платёжный календарь
-          </TabsTrigger>
-        ) : null}
-        {tabs.includes("calendar") ? (
-          <TabsTrigger value="calendar">Календарь</TabsTrigger>
-        ) : null}
-        {tabs.includes("codex") ? (
-          <TabsTrigger value="codex">Codex</TabsTrigger>
-        ) : null}
-      </TabsList>
-    </div>
-  );
-}
-
-/** Sticky tabs strip for tabs that render the list above content (e.g. Меню). */
-function SettingsTabsSticky({ tabs }: { tabs: SettingsTab[] }) {
-  return (
-    <div className="sticky top-0 z-20 -mx-1 bg-background px-1 pb-3">
-      <SettingsTabsList tabs={tabs} />
-    </div>
-  );
-}
-
-function SettingsTabPanel({ children }: { children: ReactNode }) {
-  return (
-    <div className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col outline-none">
+    <div
+      className={cn(
+        "mt-0 flex min-h-0 min-w-0 flex-1 flex-col outline-none",
+        fill ? "overflow-hidden" : "overflow-x-hidden overflow-y-auto",
+      )}
+    >
       {children}
     </div>
   );
@@ -116,9 +137,12 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canNotifications = useCanSettingsTab("notifications");
   const canRoles = useCanSettingsTab("roles");
   const canTimesheet = useCanSettingsTab("timesheet");
+  const canSchedule = useCanSettingsTab("schedule");
   const canFinance = useCanSettingsTab("finance");
   const canPaymentCalendar = useCanSettingsTab("payment-calendar");
+  const canRelatedLeads = useCanSettingsTab("related-leads");
   const canCalendar = useCanSettingsTab("calendar");
+  const canPayroll = useCanSettingsTab("payroll");
   const roleId = useCurrentRole()?.id;
   const userId = useSessionUser()?.id;
   const codexStatus = useAsyncValue(
@@ -161,9 +185,12 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "notifications") return canNotifications;
       if (tab === "roles") return canRoles;
       if (tab === "timesheet") return canTimesheet;
+      if (tab === "schedule") return canSchedule;
       if (tab === "finance") return canFinance;
       if (tab === "payment-calendar") return canPaymentCalendar;
+      if (tab === "related-leads") return canRelatedLeads;
       if (tab === "calendar") return canCalendar;
+      if (tab === "payroll") return canPayroll;
       return false;
     });
     if (canCodex) allowedTabs.push("codex");
@@ -175,9 +202,12 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canNotifications,
     canRoles,
     canTimesheet,
+    canSchedule,
     canFinance,
     canPaymentCalendar,
+    canRelatedLeads,
     canCalendar,
+    canPayroll,
     canCodex,
   ]);
 
@@ -196,8 +226,20 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     location.type === "settings" && location.tab === "entities"
       ? (location.entityTabId ?? null)
       : null;
+  /**
+   * Entity id chosen in this visit before the URL catches up.
+   * URL wins over storage, so a stale id would otherwise bounce the
+   * fallback write until history.replaceState hits the browser limit.
+   */
+  const [pickedEntityId, setPickedEntityId] = useState<string | null>(null);
+  const urlEntityIdRef = useRef(urlEntityId);
+  useEffect(() => {
+    if (urlEntityIdRef.current === urlEntityId) return;
+    urlEntityIdRef.current = urlEntityId;
+    setPickedEntityId(null);
+  }, [urlEntityId]);
   /** Keep selection across tabs / navigation — URL when present, else storage. */
-  const selectedEntityId = urlEntityId ?? storedEntityId;
+  const selectedEntityId = pickedEntityId ?? urlEntityId ?? storedEntityId;
   const selectedEntityTabId =
     urlEntityId && urlEntityId === selectedEntityId
       ? (urlEntityTabId ?? storedEntityTabId)
@@ -243,6 +285,45 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     }
   }, [location, tabs, setStoredTab, setStoredEntityId, setStoredEntityTabId]);
 
+  const handleSelectedEntityIdChange = useCallback(
+    (entityId: string) => {
+      setPickedEntityId(entityId);
+      setStoredEntityId(entityId);
+      setStoredEntityTabId(null);
+      // Only sync URL while «Сущности» is active — otherwise a
+      // still-mounted panel bounces navigation from Меню/…
+      if (location.type !== "settings" || location.tab !== "entities") {
+        return;
+      }
+      replace(
+        settingsLocation({
+          tab: "entities",
+          entityId,
+        }),
+      );
+    },
+    [location, replace, setStoredEntityId, setStoredEntityTabId],
+  );
+
+  const handleSelectedEntityTabIdChange = useCallback(
+    (entityId: string, entityTabId: string) => {
+      setPickedEntityId(entityId);
+      setStoredEntityId(entityId);
+      setStoredEntityTabId(entityTabId);
+      if (location.type !== "settings" || location.tab !== "entities") {
+        return;
+      }
+      replace(
+        settingsLocation({
+          tab: "entities",
+          entityId,
+          entityTabId,
+        }),
+      );
+    },
+    [location, replace, setStoredEntityId, setStoredEntityTabId],
+  );
+
   if ((!canAccess && !canCodex) || tabs.length === 0 || !activeTab) {
     return (
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden p-8">
@@ -268,185 +349,126 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     );
   }
 
+  const navGroups = SETTINGS_NAV_GROUPS.map((group) => ({
+    ...group,
+    tabs: group.tabs.filter((tab) => tabs.includes(tab)),
+  })).filter((group) => group.tabs.length > 0);
+
+  let panel: ReactNode = null;
+  if (activeTab === "menu") {
+    panel = <MenuSettings />;
+  } else if (activeTab === "entities") {
+    panel = (
+      <EntitySettings
+        renderEntityActions={(entity) => (
+          <StagePaymentSettingsButton entity={entity} />
+        )}
+        onOpenEntity={onOpenEntity}
+        selectedEntityId={selectedEntityId}
+        selectedEntityTabId={selectedEntityTabId}
+        onSelectedEntityIdChange={handleSelectedEntityIdChange}
+        onSelectedEntityTabIdChange={handleSelectedEntityTabIdChange}
+      />
+    );
+  } else if (activeTab === "automations") {
+    panel = <AutomationSettings />;
+  } else if (activeTab === "notifications") {
+    panel = <NotificationSettings />;
+  } else if (activeTab === "roles") {
+    panel = <RoleSettings />;
+  } else if (activeTab === "timesheet") {
+    panel = <TimesheetSettings />;
+  } else if (activeTab === "schedule") {
+    panel = <ScheduleSettings />;
+  } else if (activeTab === "finance") {
+    panel = <DdsSettings />;
+  } else if (activeTab === "payment-calendar") {
+    panel = <PaymentCalendarSettings />;
+  } else if (activeTab === "related-leads") {
+    panel = <RelatedLeadsSettings />;
+  } else if (activeTab === "calendar") {
+    panel = <WorkCalendarSettings />;
+  } else if (activeTab === "payroll") {
+    panel = <PayrollSettings />;
+  } else if (activeTab === "codex" && currentCodexStatus) {
+    panel = <CodexSettings key={userId} status={currentCodexStatus} />;
+  }
+
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden p-8">
-      <div className="flex shrink-0 flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Настройки</h1>
-      </div>
-
-      <Tabs
-        value={activeTab}
-        onValueChange={(value) => {
-          const tab = tabs.find((item) => item === value);
-          if (tab) selectTab(tab);
-        }}
-        className="flex min-h-0 min-w-0 flex-1 flex-col"
-      >
-        {canMenu ? (
-          <TabsContent
-            value="menu"
-            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden p-8">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 md:flex-row md:gap-6">
+        <aside className="hidden w-52 shrink-0 md:flex md:flex-col">
+          <h1 className="shrink-0 px-2 text-2xl font-semibold tracking-tight">
+            Настройки
+          </h1>
+          <nav
+            className="mt-5 flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto"
+            aria-label="Разделы настроек"
           >
-            <SettingsTabPanel>
-              <SettingsTabsSticky tabs={tabs} />
-              <div className="mt-2">
-                <MenuSettings />
+            {navGroups.map((group) => (
+              <div key={group.title} className="flex flex-col gap-1">
+                <p className="px-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase">
+                  {group.title}
+                </p>
+                {group.tabs.map((tab) => {
+                  const active = tab === activeTab;
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => selectTab(tab)}
+                      className={cn(
+                        "rounded-md px-2 py-1.5 text-left text-sm transition-colors",
+                        active
+                          ? "bg-muted font-medium text-foreground"
+                          : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+                      )}
+                    >
+                      {SETTINGS_TAB_LABELS[tab]}
+                    </button>
+                  );
+                })}
               </div>
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
+            ))}
+          </nav>
+        </aside>
 
-        {canEntities ? (
-          <TabsContent
-            value="entities"
-            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
-          >
-            <SettingsTabPanel>
-              <EntitySettings
-                renderEntityActions={(entity) => (
-                  <StagePaymentSettingsButton entity={entity} />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
+          <h1 className="shrink-0 text-2xl font-semibold tracking-tight md:hidden">
+            Настройки
+          </h1>
+          <div className="md:hidden">
+            <Select
+              value={activeTab}
+              onValueChange={(value) => {
+                const tab = tabs.find((item) => item === value);
+                if (tab) selectTab(tab);
+              }}
+            >
+              <SelectTrigger className="w-full" aria-label="Раздел настроек">
+                <SelectValue>{SETTINGS_TAB_LABELS[activeTab]}</SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {navGroups.map((group) =>
+                  group.tabs.map((tab) => (
+                    <SelectItem
+                      key={tab}
+                      value={tab}
+                      label={SETTINGS_TAB_LABELS[tab]}
+                    >
+                      {SETTINGS_TAB_LABELS[tab]}
+                    </SelectItem>
+                  )),
                 )}
-                leading={<SettingsTabsList tabs={tabs} />}
-                onOpenEntity={onOpenEntity}
-                selectedEntityId={selectedEntityId}
-                selectedEntityTabId={selectedEntityTabId}
-                onSelectedEntityIdChange={(entityId) => {
-                  setStoredEntityId(entityId);
-                  setStoredEntityTabId(null);
-                  // Only sync URL while «Сущности» is active — otherwise a
-                  // still-mounted panel bounces navigation from Меню/…
-                  if (
-                    location.type !== "settings" ||
-                    location.tab !== "entities"
-                  ) {
-                    return;
-                  }
-                  replace(
-                    settingsLocation({
-                      tab: "entities",
-                      entityId,
-                    }),
-                  );
-                }}
-                onSelectedEntityTabIdChange={(entityId, entityTabId) => {
-                  setStoredEntityId(entityId);
-                  setStoredEntityTabId(entityTabId);
-                  if (
-                    location.type !== "settings" ||
-                    location.tab !== "entities"
-                  ) {
-                    return;
-                  }
-                  replace(
-                    settingsLocation({
-                      tab: "entities",
-                      entityId,
-                      entityTabId,
-                    }),
-                  );
-                }}
-              />
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
+              </SelectContent>
+            </Select>
+          </div>
 
-        {canAutomations ? (
-          <TabsContent
-            value="automations"
-            className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-          >
-            <SettingsTabPanel>
-              <AutomationSettings leading={<SettingsTabsList tabs={tabs} />} />
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
-
-        {canNotifications ? (
-          <TabsContent
-            value="notifications"
-            className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-          >
-            <SettingsTabPanel>
-              <NotificationSettings
-                leading={<SettingsTabsList tabs={tabs} />}
-              />
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
-
-        {canRoles ? (
-          <TabsContent
-            value="roles"
-            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
-          >
-            <SettingsTabPanel>
-              <RoleSettings leading={<SettingsTabsList tabs={tabs} />} />
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
-
-        {canTimesheet ? (
-          <TabsContent
-            value="timesheet"
-            className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-          >
-            <SettingsTabPanel>
-              <TimesheetSettings leading={<SettingsTabsList tabs={tabs} />} />
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
-
-        {canFinance ? (
-          <TabsContent
-            value="finance"
-            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
-          >
-            <SettingsTabPanel>
-              <DdsSettings leading={<SettingsTabsList tabs={tabs} />} />
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
-
-        {canPaymentCalendar ? (
-          <TabsContent
-            value="payment-calendar"
-            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
-          >
-            <SettingsTabPanel>
-              <PaymentCalendarSettings
-                leading={<SettingsTabsList tabs={tabs} />}
-              />
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
-
-        {canCalendar ? (
-          <TabsContent
-            value="calendar"
-            className="mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
-          >
-            <SettingsTabPanel>
-              <WorkCalendarSettings
-                leading={<SettingsTabsList tabs={tabs} />}
-              />
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
-
-        {canCodex && currentCodexStatus ? (
-          <TabsContent
-            value="codex"
-            className="mt-0 min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto"
-          >
-            <SettingsTabPanel>
-              <SettingsTabsSticky tabs={tabs} />
-              {activeTab === "codex" ? (
-                <CodexSettings key={userId} status={currentCodexStatus} />
-              ) : null}
-            </SettingsTabPanel>
-          </TabsContent>
-        ) : null}
-      </Tabs>
+          <SettingsSectionPanel fill={FILL_TABS.has(activeTab)}>
+            {panel}
+          </SettingsSectionPanel>
+        </div>
+      </div>
     </div>
   );
 }

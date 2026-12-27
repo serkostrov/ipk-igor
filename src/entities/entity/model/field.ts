@@ -8,6 +8,7 @@ import {
   isRichTextHtml,
   richTextToPlainText,
 } from "@/shared/lib/rich-text";
+import { suggestFormulaResultType } from "./formula";
 import type { EntityFormulaResultType } from "./types";
 
 export type EntityFieldType =
@@ -151,6 +152,19 @@ export function isEntityComputedFieldType(type: EntityFieldType) {
   );
 }
 
+/** List field whose option is calculated by a formula and is not stored. */
+export function isEntityComputedListField(field: {
+  type: EntityFieldType;
+  listMultiple?: boolean;
+  formula?: { expression?: string } | null;
+}): boolean {
+  return (
+    field.type === "list" &&
+    !field.listMultiple &&
+    Boolean(field.formula?.expression?.trim())
+  );
+}
+
 /** Field numbered by the database: read-only, never in forms or copies. */
 export function isEntityAutoNumberField(field: { autoNumber?: boolean }) {
   return field.autoNumber === true;
@@ -170,6 +184,42 @@ export function isEntityFieldManualInputEnabled(field: {
     canEntityFieldAllowManualInput(field.type) &&
     field.allowManualInput === true
   );
+}
+
+/**
+ * Lookup and other computed fields are shown from related data.
+ * A patch must not send them unless «Возможен ручной ввод» is on.
+ */
+export function omitLockedComputedFieldValues(
+  entity: {
+    fields: readonly {
+      id: string;
+      type: EntityFieldType;
+      allowManualInput?: boolean;
+    }[];
+  },
+  values: Record<string, string>,
+): Record<string, string> {
+  const locked = new Set(
+    entity.fields
+      .filter(
+        (field) =>
+          isEntityComputedFieldType(field.type) &&
+          !isEntityFieldManualInputEnabled(field),
+      )
+      .map((field) => field.id),
+  );
+  if (locked.size === 0) return values;
+  let changed = false;
+  const next: Record<string, string> = {};
+  for (const [key, value] of Object.entries(values)) {
+    if (locked.has(key)) {
+      changed = true;
+      continue;
+    }
+    next[key] = value;
+  }
+  return changed ? next : values;
 }
 
 /**
@@ -214,13 +264,34 @@ export function getEntityFormulaResultType(
   field:
     | {
         type: EntityFieldType;
-        formula?: { resultType?: EntityFormulaResultType } | null;
+        formula?: {
+          resultType?: EntityFormulaResultType;
+          expression?: string;
+        } | null;
       }
     | null
     | undefined,
 ): EntityFormulaResultType {
   if (field?.type !== "formula") return "number";
-  return field.formula?.resultType === "date" ? "date" : "number";
+  if (field.formula?.resultType === "date") return "date";
+  if (field.formula?.resultType === "text") return "text";
+  if (field.formula?.resultType == null && field.formula?.expression) {
+    return suggestFormulaResultType(field.formula.expression);
+  }
+  return "number";
+}
+
+/** Formula field configured to return plain text. */
+export function isEntityFormulaTextField(
+  field:
+    | {
+        type: EntityFieldType;
+        formula?: { resultType?: EntityFormulaResultType } | null;
+      }
+    | null
+    | undefined,
+): boolean {
+  return getEntityFormulaResultType(field) === "text";
 }
 
 /** Formula field configured to return an ISO date. */

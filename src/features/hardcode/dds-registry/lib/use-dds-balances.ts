@@ -1,8 +1,14 @@
 import { useEffect } from "react";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { notifyError } from "@/shared/lib/notify";
 import { fromDayNumber } from "@/shared/lib/business-days";
-import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
+import {
+  erQueryHash,
+  getCurrentUserRecordId,
+  useErUid,
+} from "@/entities/entity";
+import { ddsKeys } from "../../finance-dashboards/api/dds-query";
+import { useDdsChanges } from "../../finance-dashboards/lib/use-dds-changes";
 import {
   fetchDdsWalletBalances,
   fetchDdsWalletPeriodBalances,
@@ -22,8 +28,6 @@ import type {
 } from "../../dds/wallet-summary/model";
 
 export type UseDdsWalletBalancesInput = {
-  /** The bound operations entity; re-reads when one of its records changes. */
-  entity: Entity;
   walletIds: readonly string[];
   legalIds: readonly string[];
   /** The balances period (empty start = from the starting balances). */
@@ -44,35 +48,36 @@ export function useDdsWalletBalances(input: UseDdsWalletBalancesInput): {
   balances: DdsWalletBalances;
   loading: boolean;
 } {
-  const { entity, walletIds, legalIds, dateFrom, dateTo } = input;
-  const walletKey = JSON.stringify(walletIds);
-  const legalKey = JSON.stringify(legalIds);
+  const { walletIds, legalIds, dateFrom, dateTo } = input;
+  const uid = useErUid();
+  useDdsChanges();
 
-  const query = useAsyncValue(async () => {
-    // `entity` is only the change signal (see UseDdsWalletBalancesInput.entity).
-    void entity;
-    return fetchDdsWalletBalances(
-      { userId: getCurrentUserRecordId() },
-      {
-        walletIds: JSON.parse(walletKey) as string[],
-        legalIds: JSON.parse(legalKey) as string[],
-      },
-      dateFrom,
-      dateTo,
-    );
-  }, [entity, walletKey, legalKey, dateFrom, dateTo]);
-  // A failed read keeps the previous balances (or an empty panel) instead of
-  // falling out of React; every attempt is announced once.
+  const query = useQuery({
+    queryKey: ddsKeys.balances(
+      uid,
+      erQueryHash({ walletIds, legalIds, dateFrom, dateTo }),
+    ),
+    queryFn: () =>
+      fetchDdsWalletBalances(
+        { userId: getCurrentUserRecordId() },
+        { walletIds: [...walletIds], legalIds: [...legalIds] },
+        dateFrom,
+        dateTo,
+      ),
+    enabled: uid != null,
+    placeholderData: keepPreviousData,
+  });
+  // A failed read shows an empty panel instead of falling out of React;
+  // every attempt is announced once.
+  const error = query.isError ? query.error : null;
   useEffect(() => {
-    if (query.status !== "error" || reportedBalancesError === query.error) {
-      return;
-    }
-    reportedBalancesError = query.error;
-    notifyError("Не удалось загрузить остатки кошельков", query.error);
-  }, [query]);
+    if (!error || reportedBalancesError === error) return;
+    reportedBalancesError = error;
+    notifyError("Не удалось загрузить остатки кошельков", error);
+  }, [error]);
 
-  return query.status === "ready"
-    ? { balances: query.value, loading: false }
+  return !error && query.data
+    ? { balances: query.data, loading: false }
     : { balances: EMPTY_DDS_WALLET_BALANCES, loading: true };
 }
 
@@ -86,8 +91,6 @@ function columnPeriod(column: DdsWalletTimelineColumn): DdsWalletPeriod {
 }
 
 export type UseDdsWalletTimelineBalancesInput = {
-  /** The bound operations entity; re-reads when one of its records changes. */
-  entity: Entity;
   /** The period columns of the graph (read again when their list changes). */
   columns: readonly DdsWalletTimelineColumn[];
   /** When false, nothing is read (the entity is not bound to the DDS). */
@@ -103,40 +106,40 @@ export type UseDdsWalletTimelineBalancesInput = {
 export function useDdsWalletTimelineBalances(
   input: UseDdsWalletTimelineBalancesInput,
 ): { balances: DdsWalletTimelineBalances; loading: boolean } {
-  const { entity, columns, enabled } = input;
+  const { columns, enabled } = input;
+  const uid = useErUid();
+  const active = enabled && columns.length > 0;
+  useDdsChanges(active);
 
-  // The graph rebuilds its `columns` array on every filter change; the read
-  // follows the column list, so it is keyed by content, not by array identity.
-  const columnSpec = JSON.stringify(columns);
-
-  const query = useAsyncValue(async () => {
-    // `entity` is only the change signal (see UseDdsWalletBalancesInput.entity).
-    void entity;
-    const periodColumns = JSON.parse(columnSpec) as DdsWalletTimelineColumn[];
-    if (!enabled || periodColumns.length === 0) {
-      return EMPTY_DDS_WALLET_TIMELINE;
-    }
-    const balances = await fetchDdsWalletPeriodBalances(
-      { userId: getCurrentUserRecordId() },
-      { walletIds: [], legalIds: [] },
-      periodColumns.map(columnPeriod),
-    );
-    return buildDdsBalanceTimeline(
-      balances,
-      periodColumns.map((column) => column.key),
-    );
-  }, [entity, columnSpec, enabled]);
-  // Same as the wallet balances above: a failed read keeps the previous
-  // strips on screen and is announced once.
+  // The graph rebuilds its `columns` array on every filter change; the key
+  // is the content of the column list, not the array identity.
+  const query = useQuery({
+    queryKey: ddsKeys.timeline(uid, erQueryHash(columns)),
+    queryFn: async () => {
+      const balances = await fetchDdsWalletPeriodBalances(
+        { userId: getCurrentUserRecordId() },
+        { walletIds: [], legalIds: [] },
+        columns.map(columnPeriod),
+      );
+      return buildDdsBalanceTimeline(
+        balances,
+        columns.map((column) => column.key),
+      );
+    },
+    enabled: active && uid != null,
+    placeholderData: keepPreviousData,
+  });
+  // Same as the wallet balances above: a failed read shows empty strips and
+  // is announced once.
+  const error = query.isError ? query.error : null;
   useEffect(() => {
-    if (query.status !== "error" || reportedTimelineError === query.error) {
-      return;
-    }
-    reportedTimelineError = query.error;
-    notifyError("Не удалось загрузить балансы периодов", query.error);
-  }, [query]);
+    if (!error || reportedTimelineError === error) return;
+    reportedTimelineError = error;
+    notifyError("Не удалось загрузить балансы периодов", error);
+  }, [error]);
 
-  return query.status === "ready"
-    ? { balances: query.value, loading: false }
-    : { balances: EMPTY_DDS_WALLET_TIMELINE, loading: enabled };
+  if (!active) return { balances: EMPTY_DDS_WALLET_TIMELINE, loading: false };
+  return !error && query.data
+    ? { balances: query.data, loading: false }
+    : { balances: EMPTY_DDS_WALLET_TIMELINE, loading: true };
 }

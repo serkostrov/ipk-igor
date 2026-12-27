@@ -1,18 +1,36 @@
-import { filterVisibleEntityRecords, getCurrentRole } from "@/entities/access";
 import {
-  getCurrentUserRecordId,
+  erRecordsPage,
   getEntityDisplayName,
   getEntityFieldDisplayName,
-  getEntityRecords,
   getEntityRecordTitle,
   parseEntityRelationIds,
+  toEntityRecord,
   type Entity,
   type EntityField,
   type EntityRecord,
   type EntityValueContext,
+  type ErFilter,
 } from "@/entities/entity";
-import { getSessionUser } from "@/entities/session";
 import type { AutomationViewEntityField } from "../model/types";
+
+/** Field types whose stored value the kernel parses into ids for `in`. */
+const ID_FIELD_TYPES: ReadonlySet<EntityField["type"]> = new Set([
+  "relation",
+  "belonging",
+  "list",
+]);
+
+/** Plain text types: `contains` over the stored text keeps every exact match. */
+const TEXT_FIELD_TYPES: ReadonlySet<EntityField["type"]> = new Set([
+  "text",
+  "textarea",
+]);
+
+/**
+ * Kernel page cap. Relation / list / text pairs narrow the page to a handful
+ * of rows; a view without such a pair checks the first visible rows only.
+ */
+const VIEW_ENTITY_PAGE_LIMIT = 1000;
 
 function normalizeMatchTokens(
   value: string | undefined,
@@ -69,6 +87,39 @@ export type ViewEntityEmpty = {
   reason: "no-match" | "missing-config";
 };
 
+/**
+ * Server-side narrowing for one view: a superset of the records that
+ * `recordMatchesView` keeps. `null` — some pair can never match.
+ */
+function viewServerFilters(
+  entity: Entity,
+  view: AutomationViewEntityField,
+  triggerEntity: Entity,
+  triggerValues: Record<string, string>,
+): ErFilter[] | null {
+  const filters: ErFilter[] = [];
+  for (const match of view.matches) {
+    const entityField = entity.fields.find(
+      (field) => field.id === match.entityFieldId,
+    );
+    const triggerField = triggerEntity.fields.find(
+      (field) => field.id === match.triggerFieldId,
+    );
+    if (!entityField || !triggerField) return null;
+    const tokens = normalizeMatchTokens(
+      triggerValues[match.triggerFieldId],
+      triggerField.type,
+    );
+    if (tokens.length === 0) return null;
+    if (ID_FIELD_TYPES.has(entityField.type)) {
+      filters.push({ field: entityField.id, op: "in", values: tokens });
+    } else if (TEXT_FIELD_TYPES.has(entityField.type) && tokens.length === 1) {
+      filters.push({ field: entityField.id, op: "contains", value: tokens[0] });
+    }
+  }
+  return filters;
+}
+
 function recordMatchesView(
   record: EntityRecord,
   entity: Entity,
@@ -101,7 +152,8 @@ function recordMatchesView(
 
 /**
  * Resolve read-only fields from arbitrary entities by match parameters
- * against the trigger record.
+ * against the trigger record. Candidates come from the server page (role
+ * visibility applied there); the exact match stays `recordMatchesView`.
  */
 export async function resolveViewEntityFieldsLayout(options: {
   triggerEntity: Entity;
@@ -139,20 +191,28 @@ export async function resolveViewEntityFieldsLayout(options: {
       continue;
     }
 
-    const matches = await filterVisibleEntityRecords(
-      getCurrentRole(),
-      entity,
-      (await getEntityRecords(entity)).filter((record) =>
-        recordMatchesView(record, entity, view, triggerEntity, triggerValues),
-      ),
-      {
-        entities,
-        authUserId: getSessionUser()?.id ?? null,
-        currentUserRecordId:
-          ctx.currentUserRecordId ?? getCurrentUserRecordId(),
-        valueContext: ctx,
-      },
-    );
+    const filters =
+      view.matches.length > 0
+        ? viewServerFilters(entity, view, triggerEntity, triggerValues)
+        : null;
+    const matches = filters
+      ? (
+          await erRecordsPage(entity.id, {
+            filters,
+            limit: VIEW_ENTITY_PAGE_LIMIT,
+          })
+        ).items
+          .map(toEntityRecord)
+          .filter((record) =>
+            recordMatchesView(
+              record,
+              entity,
+              view,
+              triggerEntity,
+              triggerValues,
+            ),
+          )
+      : [];
 
     if (matches.length === 0) {
       empty.push({

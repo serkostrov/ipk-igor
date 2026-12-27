@@ -32,6 +32,26 @@ export function collectDistinctBrowseFilterValueIds(
   return ids;
 }
 
+const BROWSE_FACET_FIELD_TYPES = new Set([
+  "list",
+  "relation",
+  "belonging",
+  "relationGroups",
+  "lookup",
+]);
+
+/**
+ * Filter fields whose option lists come from distinct ids on the visible set.
+ * The table page asks the server for these facets instead of scanning rows.
+ */
+export function entityBrowseFacetFieldIds(
+  fields: readonly Pick<EntityField, "id" | "type">[],
+): string[] {
+  return fields
+    .filter((field) => BROWSE_FACET_FIELD_TYPES.has(field.type))
+    .map((field) => field.id);
+}
+
 /** Keep catalog options that appear on records, plus active filter values. */
 export function retainBrowseFilterOptionIds<T extends { id: string }>(
   options: readonly T[],

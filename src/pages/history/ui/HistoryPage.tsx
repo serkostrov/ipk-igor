@@ -1,11 +1,8 @@
 import { useState } from "react";
+import { getRelationRecordOptions } from "@/entities/entity";
+import { readVisibleEntityRecords } from "@/entities/access";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import {
-  canEntity,
-  readVisibleEntityRecords,
-  useCurrentRole,
-  useRoles,
-} from "@/entities/access";
+import { canEntity, useCurrentRole, useRoles } from "@/entities/access";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import { X } from "lucide-react";
 import { Button } from "@/shared/ui/button";
@@ -20,7 +17,7 @@ import {
 import { addCalendarDays, todayIsoDate } from "@/shared/lib/business-days";
 import type { HistoryPathTab } from "@/shared/lib/navigation";
 import {
-  getRelationRecordOptions,
+  erOptionsLoader,
   getEntityDisplayName,
   getSystemUsersEntity,
   RelationSelect,
@@ -28,7 +25,6 @@ import {
   parseEntityRelationIds,
   useEntityConfig,
   useEntityValueContext,
-  usePageRecordScope,
 } from "@/entities/entity";
 import { RecordHistoryTable } from "./RecordHistoryTable";
 import { EntityHistoryTable } from "./EntityHistoryTable";
@@ -120,19 +116,7 @@ export function HistoryPage({
       ids.has(option.id),
     );
   }, [role, users]);
-  const recordOptions = useAsyncValue(async () => {
-    if (!entity || !canEntity(role, entity.id, "read")) return [];
-    const visible = await readVisibleEntityRecords(entity);
-    const ids = new Set(visible.map((record) => record.id));
-    return getRelationRecordOptions(entity).filter((option) =>
-      ids.has(option.id),
-    );
-  }, [entity, role]);
-  // Load records for the filtered entity (+ Users for actor names). Events
-  // referencing other entities fall back to id-priming via the value context.
-  usePageRecordScope([entityId, users?.id ?? ""]);
   if (userOptions.status === "error") throw userOptions.error;
-  if (recordOptions.status === "error") throw recordOptions.error;
   const query = { from, to, actorId, entityId: entityId || undefined };
   const roleQuery = { from, to, actorId, roleId: roleId || undefined };
   const hasFilters = Boolean(
@@ -217,9 +201,7 @@ export function HistoryPage({
         )}
         {entity && kind === "record" ? (
           <RelationSelect
-            options={
-              recordOptions.status === "ready" ? recordOptions.value : []
-            }
+            loadOptions={erOptionsLoader(entity.id)}
             value={recordId ? serializeEntityRelationIds([recordId]) : ""}
             placeholder="Любая запись"
             aria-label="Запись"

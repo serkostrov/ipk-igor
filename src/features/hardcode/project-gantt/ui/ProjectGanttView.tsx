@@ -4,10 +4,12 @@ import {
   ChevronDown,
   ChevronRight,
   ExternalLink,
+  FoldVertical,
   Link2,
   Pencil,
   Plus,
   Trash2,
+  UnfoldVertical,
 } from "lucide-react";
 import { toast } from "sonner";
 import { todayIsoDate } from "@/shared/lib/business-days";
@@ -46,9 +48,11 @@ import {
 import { wouldCreateDependencyCycle } from "../model/dependency-graph";
 import {
   applyProjectGanttCollapse,
+  buildProjectGanttMonthBands,
   buildProjectGanttRows,
   buildProjectGanttTicks,
   buildProjectGanttTimeline,
+  defaultCollapsedProjectGanttGroupIds,
   filterProjectGanttRows,
   mergeProjectGanttSnapshots,
   PROJECT_GANTT_ROW_HEIGHT,
@@ -62,15 +66,57 @@ import {
 import type { ProjectGanttTasksBinding } from "../model/tasks-snapshot";
 import { WorkItemFormDialog } from "./WorkItemFormDialog";
 
-const LEFT_WIDTH = 300;
+const LEFT_WIDTH = 428;
+const HEADER_HEIGHT = 52;
+
+function taskCountLabel(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${count} задача`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) {
+    return `${count} задачи`;
+  }
+  return `${count} задач`;
+}
+
+function isSummaryRow(kind: ProjectGanttRow["kind"]): boolean {
+  return kind === "stage" || kind === "department";
+}
+
+function pinGanttMonthLabels(header: HTMLElement, scrollLeft: number) {
+  for (const band of header.querySelectorAll<HTMLElement>(
+    "[data-gantt-month]",
+  )) {
+    const left = Number(band.dataset.left);
+    const width = Number(band.dataset.width);
+    const shift = Math.max(
+      0,
+      Math.min(scrollLeft - left, Math.max(0, width - 96)),
+    );
+    band.style.paddingLeft = `${8 + shift}px`;
+  }
+}
 
 export type ProjectGanttLayerMode = "baseline" | "fact" | "combined";
+
+/** How dependency arrows are drawn on the timeline. */
+export type ProjectGanttLinksMode = "off" | "selected" | "critical" | "all";
 
 const SCALE_LABELS: Record<ProjectGanttScale, string> = {
   day: "День",
   week: "Неделя",
   month: "Месяц",
 };
+
+const LINKS_MODE_LABELS: Record<ProjectGanttLinksMode, string> = {
+  off: "Связи: скрыты",
+  selected: "Связи: у задачи",
+  critical: "Связи: КП",
+  all: "Связи: все",
+};
+
+/** Above this count, drawing every arrow + label freezes the UI. */
+const LINKS_ALL_SOFT_LIMIT = 80;
 
 function resolveSnapshot(
   comparison: ProjectGanttComparison,
@@ -88,24 +134,35 @@ function resolveSnapshot(
   return comparison.fact;
 }
 
-function formatShortDate(value: string | null | undefined) {
-  if (!value) return "—";
-  const [y, m, d] = value.split("-");
-  if (!y || !m || !d) return value;
-  return `${d}.${m}`;
+function formatDateRange(
+  startDate: string | null,
+  endDate: string | null,
+  withYear: boolean,
+) {
+  const format = (value: string | null) => {
+    if (!value) return "—";
+    const [y, m, d] = value.split("-");
+    if (!y || !m || !d) return value;
+    return withYear ? `${d}.${m}.${y.slice(2)}` : `${d}.${m}`;
+  };
+  return `${format(startDate)}–${format(endDate)}`;
 }
 
 export function ProjectGanttView({
-  binding,
+  binding = null,
   comparison,
   canEdit,
   onOpenRecord,
+  onChanged,
 }: {
-  binding: ProjectGanttTasksBinding;
+  /** When null, schedule is driven by project_work_items RPC (no entity «Задачи»). */
+  binding?: ProjectGanttTasksBinding | null;
   comparison: ProjectGanttComparison;
   canEdit: boolean;
   onOpenRecord?: (taskId: string) => void;
+  onChanged?: () => void;
 }) {
+  const entityEditable = Boolean(binding) && canEdit;
   const today = todayIsoDate();
   const scrollRef = useRef<HTMLDivElement>(null);
   const headerScrollRef = useRef<HTMLDivElement>(null);
@@ -114,7 +171,7 @@ export function ProjectGanttView({
   const [search, setSearch] = useState("");
   const [assignee, setAssignee] = useState("all");
   const [state, setState] = useState<ProjectGanttFilterState>("all");
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [collapsed, setCollapsed] = useState<Set<string> | null>(null);
   const [depOpen, setDepOpen] = useState(false);
   const [depSuccessorId, setDepSuccessorId] = useState<string | null>(null);
   const [depPredecessorId, setDepPredecessorId] = useState("");
@@ -125,12 +182,20 @@ export function ProjectGanttView({
   const [editingItem, setEditingItem] = useState<ProjectGanttWorkItem | null>(
     null,
   );
+  const [linksMode, setLinksMode] = useState<ProjectGanttLinksMode>("selected");
+  const [pinnedWorkItemId, setPinnedWorkItemId] = useState<string | null>(null);
+  const [hoveredWorkItemId, setHoveredWorkItemId] = useState<string | null>(
+    null,
+  );
   const focusedRef = useRef(false);
 
   const snapshot = useMemo(
     () => resolveSnapshot(comparison, layer),
     [comparison, layer],
   );
+
+  const dependencyCount = snapshot.dependencies.length;
+  const focusWorkItemId = hoveredWorkItemId ?? pinnedWorkItemId;
 
   const allRows = useMemo(
     () => buildProjectGanttRows(snapshot, today),
@@ -166,10 +231,47 @@ export function ProjectGanttView({
     [allRows, search, assignee, state],
   );
 
-  const visibleRows = useMemo(
-    () => applyProjectGanttCollapse(filteredRows, collapsed),
-    [filteredRows, collapsed],
+  const defaultCollapsed = useMemo(
+    () => new Set(defaultCollapsedProjectGanttGroupIds(allRows)),
+    [allRows],
   );
+  const collapsedIds = collapsed ?? defaultCollapsed;
+  const filtersActive =
+    search.trim() !== "" || assignee !== "all" || state !== "all";
+
+  const visibleRows = useMemo(
+    () =>
+      applyProjectGanttCollapse(
+        filteredRows,
+        filtersActive ? new Set() : collapsedIds,
+      ),
+    [filteredRows, collapsedIds, filtersActive],
+  );
+
+  const workItemCountByRow = useMemo(() => {
+    const children = new Map<string, string[]>();
+    const byId = new Map(allRows.map((row) => [row.id, row] as const));
+    for (const row of allRows) {
+      if (!row.parentId) continue;
+      const list = children.get(row.parentId) ?? [];
+      list.push(row.id);
+      children.set(row.parentId, list);
+    }
+    const counts = new Map<string, number>();
+    const count = (id: string): number => {
+      const cached = counts.get(id);
+      if (cached != null) return cached;
+      let total = 0;
+      for (const childId of children.get(id) ?? []) {
+        if (byId.get(childId)?.kind === "work_item") total += 1;
+        total += count(childId);
+      }
+      counts.set(id, total);
+      return total;
+    };
+    for (const row of allRows) count(row.id);
+    return counts;
+  }, [allRows]);
 
   const timeline = useMemo(
     () => buildProjectGanttTimeline(visibleRows, scale, today),
@@ -179,7 +281,109 @@ export function ProjectGanttView({
     () => buildProjectGanttTicks(timeline, scale),
     [timeline, scale],
   );
+  const monthBands = useMemo(
+    () => buildProjectGanttMonthBands(timeline),
+    [timeline],
+  );
   const todayLeft = projectGanttTodayLeft(timeline, today);
+
+  const criticalWorkItemIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of snapshot.workItems) {
+      if (item.isCritical) ids.add(item.id);
+    }
+    return ids;
+  }, [snapshot.workItems]);
+
+  const dependencyPaths = useMemo(() => {
+    if (linksMode === "off" || snapshot.dependencies.length === 0) return [];
+
+    const rowBySourceId = new Map<
+      string,
+      { row: ProjectGanttRow; index: number }
+    >();
+    visibleRows.forEach((row, index) => {
+      if (row.kind === "work_item" && row.sourceId) {
+        rowBySourceId.set(row.sourceId, { row, index });
+      }
+    });
+
+    const focusId = focusWorkItemId;
+    const paths: Array<{
+      id: string;
+      x1: number;
+      y1: number;
+      x2: number;
+      y2: number;
+      mid: number;
+      label: string;
+      emphasized: boolean;
+    }> = [];
+
+    for (const dependency of snapshot.dependencies) {
+      if (linksMode === "selected") {
+        if (!focusId) continue;
+        if (
+          dependency.predecessorWorkItemId !== focusId &&
+          dependency.successorWorkItemId !== focusId
+        ) {
+          continue;
+        }
+      } else if (linksMode === "critical") {
+        if (
+          !criticalWorkItemIds.has(dependency.predecessorWorkItemId) ||
+          !criticalWorkItemIds.has(dependency.successorWorkItemId)
+        ) {
+          continue;
+        }
+      }
+
+      const pred = rowBySourceId.get(dependency.predecessorWorkItemId);
+      const succ = rowBySourceId.get(dependency.successorWorkItemId);
+      if (!pred || !succ) continue;
+      const predBar = projectGanttBarPosition(pred.row, timeline);
+      const succBar = projectGanttBarPosition(succ.row, timeline);
+      if (!predBar || !succBar) continue;
+
+      const x1 = predBar.left + predBar.width;
+      const y1 =
+        pred.index * PROJECT_GANTT_ROW_HEIGHT + PROJECT_GANTT_ROW_HEIGHT / 2;
+      const x2 = succBar.left;
+      const y2 =
+        succ.index * PROJECT_GANTT_ROW_HEIGHT + PROJECT_GANTT_ROW_HEIGHT / 2;
+      const mid = (x1 + x2) / 2;
+      const typeCode =
+        WORK_ITEM_DEPENDENCY_TYPE_CODES[dependency.dependencyType];
+      const lag =
+        dependency.lagBusinessDays && dependency.lagBusinessDays !== 0
+          ? ` ${dependency.lagBusinessDays > 0 ? "+" : ""}${dependency.lagBusinessDays}`
+          : "";
+
+      paths.push({
+        id: dependency.id,
+        x1,
+        y1,
+        x2,
+        y2,
+        mid,
+        label: `${typeCode}${lag}`,
+        emphasized: linksMode === "selected" || linksMode === "critical",
+      });
+    }
+
+    return paths;
+  }, [
+    linksMode,
+    snapshot.dependencies,
+    visibleRows,
+    timeline,
+    focusWorkItemId,
+    criticalWorkItemIds,
+  ]);
+
+  const showDependencyLabels =
+    dependencyPaths.length > 0 && dependencyPaths.length <= 40;
+  const showDependencyMarkers = dependencyPaths.length <= LINKS_ALL_SOFT_LIMIT;
 
   useEffect(() => {
     if (focusedRef.current || !scrollRef.current) return;
@@ -189,25 +393,55 @@ export function ProjectGanttView({
       timeline,
     );
     if (offset) {
-      scrollRef.current.scrollLeft = Math.max(0, offset.left - 120);
+      const nextLeft = Math.max(0, offset.left - 120);
+      scrollRef.current.scrollLeft = nextLeft;
+      if (headerScrollRef.current) {
+        headerScrollRef.current.scrollLeft = nextLeft;
+        pinGanttMonthLabels(headerScrollRef.current, nextLeft);
+      }
       focusedRef.current = true;
     }
   }, [visibleRows, timeline, today]);
 
+  useEffect(() => {
+    const body = scrollRef.current;
+    const header = headerScrollRef.current;
+    if (!body || !header) return;
+    pinGanttMonthLabels(header, body.scrollLeft);
+  }, [monthBands, timeline.width]);
+
   const canCreateDep =
+    Boolean(binding) &&
     snapshot.availableActions.includes("project_gantt.dependency.create") &&
-    binding.fields.dependenciesField != null;
+    binding!.fields.dependenciesField != null;
   const canDeleteDep =
+    Boolean(binding) &&
     snapshot.availableActions.includes("project_gantt.dependency.delete") &&
-    binding.fields.dependenciesField != null;
+    binding!.fields.dependenciesField != null;
 
   function toggleCollapse(rowId: string) {
     setCollapsed((prev) => {
-      const next = new Set(prev);
+      const next = new Set(prev ?? defaultCollapsed);
       if (next.has(rowId)) next.delete(rowId);
       else next.add(rowId);
       return next;
     });
+  }
+
+  const collapsibleIds = useMemo(
+    () =>
+      allRows
+        .filter((row) => row.kind === "stage" || row.kind === "department")
+        .map((row) => row.id),
+    [allRows],
+  );
+
+  function collapseAllGroups() {
+    setCollapsed(new Set(collapsibleIds));
+  }
+
+  function expandAllGroups() {
+    setCollapsed(new Set());
   }
 
   function openCreateWorkItem() {
@@ -229,7 +463,7 @@ export function ProjectGanttView({
   }
 
   async function handleCreateDependency() {
-    if (!depSuccessorId || !depPredecessorId) return;
+    if (!binding || !depSuccessorId || !depPredecessorId) return;
     if (
       wouldCreateDependencyCycle(snapshot.dependencies, {
         predecessorWorkItemId: depPredecessorId,
@@ -259,6 +493,7 @@ export function ProjectGanttView({
       }
       toast.success("Зависимость добавлена");
       setDepOpen(false);
+      onChanged?.();
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -269,9 +504,11 @@ export function ProjectGanttView({
   }
 
   async function handleDeleteDependency(dependencyId: string) {
+    if (!binding) return;
     try {
       await deleteProjectGanttTaskDependency({ binding, dependencyId });
       toast.success("Зависимость удалена");
+      onChanged?.();
     } catch (error) {
       toast.error(
         error instanceof Error
@@ -286,107 +523,227 @@ export function ProjectGanttView({
     const header = headerScrollRef.current;
     if (!body || !header) return;
     header.scrollLeft = body.scrollLeft;
+    pinGanttMonthLabels(header, body.scrollLeft);
   }
 
   const taskCount = workRows.length;
 
+  const departmentsCollapsedByDefault =
+    defaultCollapsed.size > 0 && collapsed == null && !filtersActive;
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="mr-auto flex min-w-0 flex-col">
-          <p className="text-sm font-semibold text-foreground">График задач</p>
-          <p className="text-xs text-muted-foreground">
-            {taskCount === 0
-              ? "Пока нет задач на проекте"
-              : `${taskCount} ${taskCount === 1 ? "задача" : taskCount < 5 ? "задачи" : "задач"} с вкладки «Задачи»`}
-            {undatedCount > 0 ? ` · ${undatedCount} без дат` : null}
-          </p>
+    <div className="flex min-h-0 flex-1 flex-col gap-2">
+      <div className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">
+              График задач
+            </p>
+            <p className="text-xs text-muted-foreground">
+              {taskCount === 0
+                ? "Пока нет задач на проекте"
+                : `${taskCountLabel(taskCount)}${binding ? " с вкладки «Задачи»" : ""}`}
+              {undatedCount > 0 ? ` · ${undatedCount} без дат` : null}
+              {dependencyCount > 0 ? ` · связей ${dependencyCount}` : null}
+              {departmentsCollapsedByDefault ? " · отделы свёрнуты" : null}
+              {linksMode === "selected" &&
+              !focusWorkItemId &&
+              dependencyCount > 0
+                ? " · выберите задачу, чтобы увидеть её связи"
+                : null}
+            </p>
+          </div>
+          {taskCount > 0 ? (
+            <div className="flex flex-wrap items-center gap-3 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-5 rounded-sm bg-[#2563eb]" />
+                Задача
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-5 rounded-sm bg-[#b45309]" />
+                Критический путь
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="size-2.5 rotate-45 rounded-[2px] bg-[#2563eb]" />
+                Веха
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-3 w-px bg-destructive/80" />
+                Сегодня
+              </span>
+            </div>
+          ) : null}
         </div>
 
-        <Tabs
-          value={scale}
-          onValueChange={(value) => setScale(value as ProjectGanttScale)}
-        >
-          <TabsList className="h-8">
-            {(Object.keys(SCALE_LABELS) as ProjectGanttScale[]).map((value) => (
-              <TabsTrigger key={value} value={value} className="text-xs">
-                {SCALE_LABELS[value]}
-              </TabsTrigger>
-            ))}
-          </TabsList>
-        </Tabs>
+        <div className="flex flex-wrap items-center gap-2">
+          {taskCount > 0 ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Развернуть"
+                title="Развернуть"
+                onClick={expandAllGroups}
+              >
+                <UnfoldVertical />
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon-sm"
+                aria-label="Свернуть"
+                title="Свернуть"
+                onClick={collapseAllGroups}
+              >
+                <FoldVertical />
+              </Button>
+            </>
+          ) : null}
 
-        {comparison.baseline ? (
-          <Select
-            value={layer}
-            onValueChange={(value) => setLayer(value as ProjectGanttLayerMode)}
+          {dependencyCount > 0 ? (
+            <Select
+              value={linksMode}
+              onValueChange={(value) =>
+                setLinksMode((value as ProjectGanttLinksMode) ?? "selected")
+              }
+            >
+              <SelectTrigger size="sm" className="w-[168px] text-xs">
+                <SelectValue placeholder={LINKS_MODE_LABELS[linksMode]}>
+                  {LINKS_MODE_LABELS[linksMode]}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {(
+                  Object.keys(LINKS_MODE_LABELS) as ProjectGanttLinksMode[]
+                ).map((value) => {
+                  const label =
+                    value === "all" && dependencyCount > LINKS_ALL_SOFT_LIMIT
+                      ? `${LINKS_MODE_LABELS[value]} (${dependencyCount})`
+                      : LINKS_MODE_LABELS[value];
+                  return (
+                    <SelectItem key={value} value={value} label={label}>
+                      {label}
+                    </SelectItem>
+                  );
+                })}
+              </SelectContent>
+            </Select>
+          ) : null}
+
+          <Tabs
+            value={scale}
+            onValueChange={(value) => setScale(value as ProjectGanttScale)}
           >
-            <SelectTrigger className="h-8 w-[140px] text-xs">
-              <SelectValue />
+            <TabsList className="h-8">
+              {(Object.keys(SCALE_LABELS) as ProjectGanttScale[]).map(
+                (value) => (
+                  <TabsTrigger key={value} value={value} className="text-xs">
+                    {SCALE_LABELS[value]}
+                  </TabsTrigger>
+                ),
+              )}
+            </TabsList>
+          </Tabs>
+
+          {comparison.baseline ? (
+            <Select
+              value={layer}
+              onValueChange={(value) =>
+                setLayer(value as ProjectGanttLayerMode)
+              }
+            >
+              <SelectTrigger size="sm" className="w-[140px] text-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="fact">Факт</SelectItem>
+                <SelectItem value="baseline">Baseline</SelectItem>
+                <SelectItem value="combined">Сравнение</SelectItem>
+              </SelectContent>
+            </Select>
+          ) : null}
+
+          <Input
+            className="h-8 w-44 text-xs"
+            placeholder="Поиск…"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+
+          {assignees.length > 1 ? (
+            <Select
+              value={assignee}
+              onValueChange={(value) => setAssignee(value ?? "all")}
+            >
+              <SelectTrigger size="sm" className="w-[150px] text-xs">
+                <SelectValue placeholder="Исполнитель" />
+              </SelectTrigger>
+              <SelectContent>
+                {assignees.map((value) => (
+                  <SelectItem key={value} value={value}>
+                    {value === "all" ? "Все исполнители" : value}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          ) : null}
+
+          <Select
+            value={state}
+            onValueChange={(value) =>
+              setState(value as ProjectGanttFilterState)
+            }
+          >
+            <SelectTrigger size="sm" className="w-[148px] text-xs">
+              <SelectValue>
+                {
+                  (
+                    {
+                      all: "Все статусы",
+                      active: "Активные",
+                      done: "Готовые",
+                      overdue: "Просроченные",
+                      undated: "Без дат",
+                    } as const
+                  )[state]
+                }
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="fact">Факт</SelectItem>
-              <SelectItem value="baseline">Baseline</SelectItem>
-              <SelectItem value="combined">Сравнение</SelectItem>
+              <SelectItem value="all" label="Все статусы">
+                Все статусы
+              </SelectItem>
+              <SelectItem value="active" label="Активные">
+                Активные
+              </SelectItem>
+              <SelectItem value="done" label="Готовые">
+                Готовые
+              </SelectItem>
+              <SelectItem value="overdue" label="Просроченные">
+                Просроченные
+              </SelectItem>
+              <SelectItem value="undated" label="Без дат">
+                Без дат
+              </SelectItem>
             </SelectContent>
           </Select>
-        ) : null}
 
-        <Input
-          className="h-8 w-40 text-xs"
-          placeholder="Поиск…"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-        />
-
-        {assignees.length > 1 ? (
-          <Select
-            value={assignee}
-            onValueChange={(value) => setAssignee(value ?? "all")}
-          >
-            <SelectTrigger className="h-8 w-[150px] text-xs">
-              <SelectValue placeholder="Исполнитель" />
-            </SelectTrigger>
-            <SelectContent>
-              {assignees.map((value) => (
-                <SelectItem key={value} value={value}>
-                  {value === "all" ? "Все" : value}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        ) : null}
-
-        <Select
-          value={state}
-          onValueChange={(value) => setState(value as ProjectGanttFilterState)}
-        >
-          <SelectTrigger className="h-8 w-[140px] text-xs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Все</SelectItem>
-            <SelectItem value="active">Активные</SelectItem>
-            <SelectItem value="done">Готовые</SelectItem>
-            <SelectItem value="overdue">Просроченные</SelectItem>
-            <SelectItem value="undated">Без дат</SelectItem>
-          </SelectContent>
-        </Select>
-
-        {canEdit ? (
-          <Button
-            type="button"
-            size="sm"
-            className="h-8"
-            onClick={openCreateWorkItem}
-          >
-            <Plus className="mr-1 h-3.5 w-3.5" />
-            Задача
-          </Button>
-        ) : null}
+          {entityEditable ? (
+            <Button
+              type="button"
+              size="sm"
+              className="h-8"
+              onClick={openCreateWorkItem}
+            >
+              <Plus className="mr-1 h-3.5 w-3.5" />
+              Задача
+            </Button>
+          ) : null}
+        </div>
       </div>
 
-      {!binding.hasScheduleDates ? (
+      {binding && !binding.hasScheduleDates ? (
         <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">
           <CalendarOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <p>
@@ -408,7 +765,7 @@ export function ProjectGanttView({
               в графике.
             </p>
           </div>
-          {canEdit ? (
+          {entityEditable ? (
             <Button type="button" size="sm" onClick={openCreateWorkItem}>
               <Plus className="mr-1 h-3.5 w-3.5" />
               Добавить задачу
@@ -416,38 +773,52 @@ export function ProjectGanttView({
           ) : null}
         </div>
       ) : (
-        <div className="min-h-[320px] overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="flex border-b border-border bg-muted/35">
             <div
-              className="shrink-0 border-r border-border px-3 py-2.5 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
-              style={{ width: LEFT_WIDTH }}
+              className="flex shrink-0 items-end border-r border-border px-3 py-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+              style={{ width: LEFT_WIDTH, height: HEADER_HEIGHT }}
             >
-              Структура
+              Работа / отдел
             </div>
             <div
               ref={headerScrollRef}
               className="relative min-w-0 flex-1 overflow-hidden"
             >
               <div
-                className="relative h-full"
-                style={{ width: timeline.width, height: 36 }}
+                className="relative"
+                style={{ width: timeline.width, height: HEADER_HEIGHT }}
               >
-                {ticks.map((tick) => (
+                {monthBands.map((band) => (
                   <div
-                    key={tick.date}
-                    className="absolute top-0 border-l border-border/50 px-1.5 text-[10px] text-muted-foreground"
-                    style={{ left: tick.left, height: "100%" }}
+                    key={band.key}
+                    data-gantt-month=""
+                    data-left={band.left}
+                    data-width={band.width}
+                    className="absolute top-0 overflow-hidden border-l border-border/50 px-2 pt-1 text-[11px] font-medium text-foreground/80"
+                    style={{ left: band.left, width: band.width, height: 24 }}
                   >
-                    <span className="inline-block pt-2.5">{tick.label}</span>
+                    {band.label}
                   </div>
                 ))}
+                {scale === "month"
+                  ? null
+                  : ticks.map((tick) => (
+                      <div
+                        key={tick.date}
+                        className="absolute bottom-0 border-l border-border/40 px-1.5 pb-1 text-[10px] text-muted-foreground"
+                        style={{ left: tick.left, height: 26 }}
+                      >
+                        {tick.label}
+                      </div>
+                    ))}
               </div>
             </div>
           </div>
 
           <div
             ref={scrollRef}
-            className="max-h-[560px] overflow-auto"
+            className="min-h-0 flex-1 overflow-auto"
             onScroll={syncHeaderScroll}
           >
             <div
@@ -464,26 +835,75 @@ export function ProjectGanttView({
                   );
                   const undated =
                     row.kind === "work_item" && !row.startDate && !row.endDate;
+                  const isLinkFocus =
+                    row.kind === "work_item" &&
+                    row.sourceId != null &&
+                    (row.sourceId === pinnedWorkItemId ||
+                      row.sourceId === hoveredWorkItemId);
+                  const groupedUnderDepartment =
+                    row.kind === "work_item" &&
+                    row.parentId?.startsWith("department:");
+                  const summaryCount = isSummaryRow(row.kind)
+                    ? (workItemCountByRow.get(row.id) ?? 0)
+                    : 0;
+                  const meta = [
+                    isSummaryRow(row.kind) && summaryCount > 0
+                      ? taskCountLabel(summaryCount)
+                      : null,
+                    row.kind === "work_item" && !groupedUnderDepartment
+                      ? row.departmentName
+                      : null,
+                    row.isCritical ? "критический путь" : null,
+                    row.isMilestone ? "веха" : null,
+                    undated
+                      ? "без дат"
+                      : row.startDate || row.endDate
+                        ? formatDateRange(
+                            row.startDate,
+                            row.endDate,
+                            isSummaryRow(row.kind),
+                          )
+                        : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
                   return (
                     <div
                       key={row.id}
                       className={cn(
                         "group/row flex items-center gap-1 border-b border-border/60 px-2",
-                        row.kind === "project" && "bg-muted/25",
-                        row.kind === "stage" && "bg-muted/10",
+                        row.kind === "stage" && "bg-muted/15",
+                        row.kind === "department" && "bg-muted/10",
+                        isLinkFocus && "bg-primary/5",
                       )}
                       style={{
                         height: PROJECT_GANTT_ROW_HEIGHT,
-                        paddingLeft: 8 + row.depth * 12,
+                        paddingLeft: 8 + row.depth * 14,
+                      }}
+                      onMouseEnter={() => {
+                        if (row.kind === "work_item" && row.sourceId) {
+                          setHoveredWorkItemId(row.sourceId);
+                        }
+                      }}
+                      onMouseLeave={() => setHoveredWorkItemId(null)}
+                      onClick={() => {
+                        if (row.kind === "work_item" && row.sourceId) {
+                          setPinnedWorkItemId((prev) =>
+                            prev === row.sourceId ? null : row.sourceId,
+                          );
+                        }
                       }}
                     >
                       {hasChildren ? (
                         <button
                           type="button"
                           className="rounded p-0.5 text-muted-foreground hover:bg-muted"
-                          onClick={() => toggleCollapse(row.id)}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            toggleCollapse(row.id);
+                          }}
                         >
-                          {collapsed.has(row.id) ? (
+                          {!filtersActive && collapsedIds.has(row.id) ? (
                             <ChevronRight className="h-3.5 w-3.5" />
                           ) : (
                             <ChevronDown className="h-3.5 w-3.5" />
@@ -496,20 +916,17 @@ export function ProjectGanttView({
                       <button
                         type="button"
                         className={cn(
-                          "min-w-0 flex-1 truncate text-left text-[12px]",
-                          row.kind === "project" && "font-semibold",
-                          row.kind === "stage" &&
-                            "font-medium text-muted-foreground",
+                          "min-w-0 flex-1 text-left disabled:cursor-default disabled:opacity-100",
                           row.kind === "work_item" &&
                             onOpenRecord &&
-                            "text-foreground hover:underline",
+                            "hover:underline",
                         )}
                         onClick={() => {
                           if (row.kind === "work_item" && onOpenRecord) {
                             openTask(row);
                             return;
                           }
-                          if (row.kind === "work_item" && canEdit) {
+                          if (row.kind === "work_item" && entityEditable) {
                             openEditWorkItem(row);
                           }
                         }}
@@ -517,24 +934,27 @@ export function ProjectGanttView({
                           row.kind !== "work_item" ||
                           (!onOpenRecord && !canEdit)
                         }
-                        title={row.name}
+                        title={[row.name, row.departmentName]
+                          .filter(Boolean)
+                          .join(" · ")}
                       >
-                        {row.name}
-                      </button>
-
-                      {undated ? (
                         <span
-                          className="shrink-0 rounded bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-800 dark:text-amber-200"
-                          title="Нет дат — полоски на шкале нет"
+                          className={cn(
+                            "block truncate text-[13px] leading-4",
+                            (row.kind === "stage" ||
+                              row.kind === "department") &&
+                              "font-medium",
+                            row.isCritical && "text-[#b45309]",
+                          )}
                         >
-                          без дат
+                          {row.name}
                         </span>
-                      ) : row.kind === "work_item" ? (
-                        <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
-                          {formatShortDate(row.startDate)}–
-                          {formatShortDate(row.endDate)}
-                        </span>
-                      ) : null}
+                        {meta ? (
+                          <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted-foreground">
+                            {meta}
+                          </span>
+                        ) : null}
+                      </button>
 
                       {row.kind === "work_item" && row.sourceId ? (
                         <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
@@ -548,7 +968,7 @@ export function ProjectGanttView({
                               <ExternalLink className="h-3 w-3" />
                             </button>
                           ) : null}
-                          {canEdit ? (
+                          {entityEditable ? (
                             <button
                               type="button"
                               className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
@@ -581,6 +1001,22 @@ export function ProjectGanttView({
               </div>
 
               <div className="relative" style={{ width: timeline.width }}>
+                {(scale === "month"
+                  ? monthBands.map((band) => ({
+                      id: band.key,
+                      left: band.left,
+                    }))
+                  : ticks.map((tick) => ({ id: tick.date, left: tick.left }))
+                ).map((line) => (
+                  <div
+                    key={`grid-${line.id}`}
+                    className="pointer-events-none absolute top-0 border-l border-border/40"
+                    style={{
+                      left: line.left,
+                      height: visibleRows.length * PROJECT_GANTT_ROW_HEIGHT,
+                    }}
+                  />
+                ))}
                 {todayLeft != null ? (
                   <div
                     className="pointer-events-none absolute top-0 z-[1] w-px bg-destructive/80"
@@ -595,38 +1031,61 @@ export function ProjectGanttView({
                   const bar = projectGanttBarPosition(row, timeline);
                   const clickable =
                     row.kind === "work_item" && Boolean(row.sourceId);
+                  const summary = isSummaryRow(row.kind);
+                  const isLinkFocus =
+                    clickable &&
+                    row.sourceId != null &&
+                    (row.sourceId === pinnedWorkItemId ||
+                      row.sourceId === hoveredWorkItemId);
                   return (
                     <div
                       key={row.id}
                       className={cn(
                         "relative border-b border-border/40",
-                        row.kind === "project" && "bg-muted/15",
-                        row.kind === "stage" && "bg-muted/5",
+                        row.kind === "stage" && "bg-muted/10",
+                        row.kind === "department" && "bg-muted/5",
+                        isLinkFocus && "bg-primary/5",
                       )}
                       style={{ height: PROJECT_GANTT_ROW_HEIGHT }}
+                      onMouseEnter={() => {
+                        if (clickable && row.sourceId) {
+                          setHoveredWorkItemId(row.sourceId);
+                        }
+                      }}
+                      onMouseLeave={() => setHoveredWorkItemId(null)}
                     >
                       {bar ? (
                         <button
                           type="button"
                           className={cn(
-                            "absolute top-1/2 -translate-y-1/2 rounded-md shadow-sm transition-opacity",
+                            "absolute top-1/2 -translate-y-1/2 rounded-md transition-opacity",
+                            summary ? "rounded-sm opacity-70" : "shadow-sm",
                             bar.milestone && "rotate-45 rounded-[2px]",
                             clickable
                               ? "cursor-pointer hover:opacity-100"
                               : "cursor-default",
-                            "opacity-90",
+                            isLinkFocus
+                              ? "opacity-100 ring-2 ring-primary/40"
+                              : summary
+                                ? "opacity-70"
+                                : "opacity-90",
                           )}
                           style={{
                             left: bar.left,
                             width: Math.max(bar.width, bar.milestone ? 10 : 8),
-                            height: bar.milestone ? 10 : 16,
-                            backgroundColor: row.statusColor ?? "#3b82f6",
+                            height: bar.milestone ? 10 : summary ? 8 : 18,
+                            backgroundColor: summary
+                              ? "#94a3b8"
+                              : (row.statusColor ?? "#3b82f6"),
                           }}
                           title={`${row.name}: ${row.startDate ?? "—"} — ${row.endDate ?? "—"}`}
                           onClick={() => {
-                            if (clickable && onOpenRecord) openTask(row);
-                            else if (clickable && canEdit)
-                              openEditWorkItem(row);
+                            if (!clickable || !row.sourceId) return;
+                            setPinnedWorkItemId((prev) =>
+                              prev === row.sourceId ? null : row.sourceId,
+                            );
+                            if (onOpenRecord) openTask(row);
+                            else if (entityEditable) openEditWorkItem(row);
                           }}
                           disabled={!clickable}
                         />
@@ -641,81 +1100,59 @@ export function ProjectGanttView({
                   );
                 })}
 
-                <svg
-                  className="pointer-events-none absolute inset-0"
-                  width={timeline.width}
-                  height={visibleRows.length * PROJECT_GANTT_ROW_HEIGHT}
-                >
-                  {snapshot.dependencies.map((dependency) => {
-                    const predRow = visibleRows.find(
-                      (row) =>
-                        row.kind === "work_item" &&
-                        row.sourceId === dependency.predecessorWorkItemId,
-                    );
-                    const succRow = visibleRows.find(
-                      (row) =>
-                        row.kind === "work_item" &&
-                        row.sourceId === dependency.successorWorkItemId,
-                    );
-                    if (!predRow || !succRow) return null;
-                    const predBar = projectGanttBarPosition(predRow, timeline);
-                    const succBar = projectGanttBarPosition(succRow, timeline);
-                    if (!predBar || !succBar) return null;
-                    const predIndex = visibleRows.indexOf(predRow);
-                    const succIndex = visibleRows.indexOf(succRow);
-                    const x1 = predBar.left + predBar.width;
-                    const y1 =
-                      predIndex * PROJECT_GANTT_ROW_HEIGHT +
-                      PROJECT_GANTT_ROW_HEIGHT / 2;
-                    const x2 = succBar.left;
-                    const y2 =
-                      succIndex * PROJECT_GANTT_ROW_HEIGHT +
-                      PROJECT_GANTT_ROW_HEIGHT / 2;
-                    const mid = (x1 + x2) / 2;
-                    return (
-                      <g key={dependency.id}>
+                {dependencyPaths.length > 0 ? (
+                  <svg
+                    className="pointer-events-none absolute inset-0"
+                    width={timeline.width}
+                    height={visibleRows.length * PROJECT_GANTT_ROW_HEIGHT}
+                  >
+                    <defs>
+                      <marker
+                        id="gantt-arrow"
+                        markerWidth="6"
+                        markerHeight="6"
+                        refX="5"
+                        refY="3"
+                        orient="auto"
+                      >
                         <path
-                          d={`M ${x1} ${y1} C ${mid} ${y1}, ${mid} ${y2}, ${x2} ${y2}`}
+                          d="M0,0 L6,3 L0,6 Z"
+                          className="fill-muted-foreground/70"
+                        />
+                      </marker>
+                    </defs>
+                    {dependencyPaths.map((path) => (
+                      <g key={path.id}>
+                        <path
+                          d={`M ${path.x1} ${path.y1} C ${path.mid} ${path.y1}, ${path.mid} ${path.y2}, ${path.x2} ${path.y2}`}
                           fill="none"
                           stroke="currentColor"
-                          strokeWidth={1.25}
-                          className="text-muted-foreground/60"
-                          markerEnd="url(#gantt-arrow)"
-                        />
-                        <text
-                          x={mid}
-                          y={(y1 + y2) / 2 - 4}
-                          className="fill-muted-foreground text-[9px]"
-                          textAnchor="middle"
-                        >
-                          {
-                            WORK_ITEM_DEPENDENCY_TYPE_CODES[
-                              dependency.dependencyType
-                            ]
+                          strokeWidth={path.emphasized ? 1.5 : 1}
+                          className={
+                            path.emphasized
+                              ? "text-primary/70"
+                              : "text-muted-foreground/45"
                           }
-                          {dependency.lagBusinessDays
-                            ? ` ${dependency.lagBusinessDays > 0 ? "+" : ""}${dependency.lagBusinessDays}`
-                            : ""}
-                        </text>
+                          markerEnd={
+                            showDependencyMarkers
+                              ? "url(#gantt-arrow)"
+                              : undefined
+                          }
+                        />
+                        {showDependencyLabels ? (
+                          <text
+                            x={path.mid}
+                            y={(path.y1 + path.y2) / 2 - 4}
+                            className="fill-muted-foreground text-[9px]"
+                            textAnchor="middle"
+                          >
+                            {path.label}
+                          </text>
+                        ) : null}
                       </g>
-                    );
-                  })}
-                  <defs>
-                    <marker
-                      id="gantt-arrow"
-                      markerWidth="6"
-                      markerHeight="6"
-                      refX="5"
-                      refY="3"
-                      orient="auto"
-                    >
-                      <path
-                        d="M0,0 L6,3 L0,6 Z"
-                        className="fill-muted-foreground/60"
-                      />
-                    </marker>
-                  </defs>
-                </svg>
+                    ))}
+                  </svg>
+                ) : null}
               </div>
             </div>
           </div>
@@ -777,11 +1214,17 @@ export function ProjectGanttView({
               }
             >
               <SelectTrigger>
-                <SelectValue />
+                <SelectValue>
+                  {WORK_ITEM_DEPENDENCY_TYPE_LABELS[depType]}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {WORK_ITEM_DEPENDENCY_TYPES.map((type) => (
-                  <SelectItem key={type} value={type}>
+                  <SelectItem
+                    key={type}
+                    value={type}
+                    label={WORK_ITEM_DEPENDENCY_TYPE_LABELS[type]}
+                  >
                     {WORK_ITEM_DEPENDENCY_TYPE_LABELS[type]}
                   </SelectItem>
                 ))}
@@ -807,7 +1250,7 @@ export function ProjectGanttView({
         </DialogContent>
       </Dialog>
 
-      {formOpen ? (
+      {formOpen && binding ? (
         <WorkItemFormDialog
           key={editingItem?.id ?? "new"}
           open={formOpen}
@@ -815,7 +1258,7 @@ export function ProjectGanttView({
           binding={binding}
           workItem={editingItem}
           onSaved={() => {
-            /* entity store updates drive re-render */
+            onChanged?.();
           }}
         />
       ) : null}

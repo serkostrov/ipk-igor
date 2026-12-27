@@ -15,12 +15,18 @@ import {
   ChevronRight,
   Pencil,
   Plus,
+  Scissors,
   Table2,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { RecordLink } from "@/shared/ui/app-location-link";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
+import {
+  ServerPageError,
+  ServerPageLimitPlate,
+  ServerPageSkeleton,
+} from "./ServerPageLimitPlate";
 import { useEnsureAutomationTimeHours } from "./use-automation-time-hours";
 import { Switch } from "@/shared/ui/switch";
 import {
@@ -50,7 +56,10 @@ import {
   resolveEntityListFieldPresentation,
   formatRecordFieldValue,
   getEntityForRecord,
+  getRecordFieldIds,
+  isEntityComputedListField,
   isEntityNameField,
+  isEntityNumericFieldType,
   isEntityTableDisplayColumnNumeric,
   isRecordValueDecorated,
   ListSelect,
@@ -67,15 +76,21 @@ import {
   countNestedChildrenByHost,
   findEntityManagerUserField,
   flattenEntityTableHierarchyRows,
+  orderEntityTableHierarchyRowsByRecordIds,
   getSystemUserName,
+  hostIdsWithOverdueSubtasks,
   isEntityTableRelationGroupsNestedSubgroup,
   isEntityTableSelfHierarchyField,
+  isTaskOverdueSubjectEntity,
+  isTaskRecordOverdue,
   parseEntityTableParentGroupIds,
   parseEntityTableRelationGroupsNestedIds,
   resolveEntityTableHierarchyGroupRecord,
   resolveEntityTableNestedTarget,
   resolveEntityTableParentField,
   resolveEntityTableSubgroupField,
+  sortTaskRecordsByOverdue,
+  TaskOverdueChip,
   updateEntityRecord,
   updateEntityTableColumnWidths,
   filterDeptCalculationRecordsForAssignee,
@@ -110,7 +125,10 @@ import { getSessionUser } from "@/entities/session";
 import {
   isDeptCalculationsEntity,
   isDeptCalculationsHardReadOnly,
+  excludePaymentRegistryPaidStatusOptions,
+  isPaymentRegistryEntity,
   isTkpDepartmentHeadRole,
+  PaymentRegistrySplitDialog,
   resolveDdsAmountToneClass,
 } from "@/features/hardcode";
 import {
@@ -148,9 +166,11 @@ import {
   roleHiddenFieldIds,
   usePersistedEntityBrowseFilters,
 } from "./EntityBrowseFilters";
+import type { EntityTablePage } from "./use-entity-table-page";
 
 /** Stable identity for the loading fallback so renders don't churn. */
 const EMPTY_NESTED_COUNT_BY_HOST = new Map<string, number>();
+const EMPTY_OVERDUE_HOST_IDS = new Set<string>();
 const EMPTY_DEPT_CALCULATION_RECORDS: EntityRecord[] = [];
 
 const dataTableHeadClass =
@@ -260,6 +280,12 @@ type EntityTableViewProps = {
   entity: Entity;
   /** Records in scope (quick filter, hidden options) before search and filters. */
   records: EntityRecord[];
+  /**
+   * Серверная страница (B-05): строки/итоги/фасеты из `er_records_page`;
+   * поиск, фильтры, сортировка и страница читаются из неё же. Без неё —
+   * прежний клиентский пайплайн по `records`.
+   */
+  serverPage?: EntityTablePage | null;
   title: string;
   /** Pencil — quick edit dialog. */
   onEditRecord?: (record: EntityRecord) => void;
@@ -386,7 +412,8 @@ export function EntityTableView(props: EntityTableViewProps) {
 
 function EntityTableViewInner({
   entity,
-  records,
+  records: propRecords,
+  serverPage: serverPageProp = null,
   title,
   onEditRecord,
   canMutateRecord,
@@ -399,8 +426,15 @@ function EntityTableViewInner({
   hiddenFilterFieldIds,
 }: EntityTableViewProps) {
   const { entities } = useEntityConfig();
-  const valueContext = useDisplayValueContext(entity);
+  const server = serverPageProp;
+  const localValueContext = useDisplayValueContext(entity);
+  const valueContext = server ? server.valueContext : localValueContext;
+  // Серверные строки перекрывают записи скоупа: все нижние потребители
+  // (иерархия, суммы групп, выделение, префетчи) читают их как `records`.
+  const records = server ? server.rows : propRecords;
   const canDelete = useCanEntity(entity.id, "delete");
+  const canUpdate = useCanEntity(entity.id, "update");
+  const showRegistrySplit = isPaymentRegistryEntity(entity) && canUpdate;
   usePrefetchEntitySchemaVersions(entity.id, records);
   const automationTimeRecordIds = useMemo(
     () => records.map((record) => record.id),
@@ -410,8 +444,16 @@ function EntityTableViewInner({
   // Relation labels for growing targets are primed centrally by
   // `useEntityValueContext`, so names resolve even for records not kept locally.
   const { requestListChange, dialog: listChangeDialog } = useRecordListChange();
-  const { search, setSearch, filters, setFilters } =
-    usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
+  const {
+    search: localSearch,
+    setSearch: localSetSearch,
+    filters: localFilters,
+    setFilters: localSetFilters,
+  } = usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
+  const search = server ? server.search : localSearch;
+  const setSearch = server ? server.setSearch : localSetSearch;
+  const filters = server ? server.filters : localFilters;
+  const setFilters = server ? server.setFilters : localSetFilters;
   /** Live widths while dragging / after materialize; null = use field config. */
   const [draftColumnPercents, setDraftColumnPercents] = useState<
     number[] | null
@@ -422,18 +464,25 @@ function EntityTableViewInner({
   const tableRef = useRef<HTMLTableElement | null>(null);
   const tableScrollRef = useRef<HTMLDivElement | null>(null);
   const [dataAreaWidthPx, setDataAreaWidthPx] = useState(0);
-  const [sort, setSort] = useLocalStorageState(
+  const [localSort, localSetSort] = useLocalStorageState(
     `entity-table-sort:${entity.id}`,
     parseEntityRecordSort,
     null,
   );
-  const [pageSize, setPageSize] = useLocalStorageState(
+  const [localPageSize, localSetPageSize] = useLocalStorageState(
     ENTITY_TABLE_PAGE_SIZE_STORAGE_KEY,
     parseEntityTablePageSize,
     DEFAULT_ENTITY_TABLE_PAGE_SIZE,
   );
-  const [page, setPage] = useState(1);
+  const [localPage, localSetPage] = useState(1);
+  const sort = server ? server.sort : localSort;
+  const setSort = server ? server.setSort : localSetSort;
+  const pageSize = server ? server.pageSize : localPageSize;
+  const setPageSize = server ? server.setPageSize : localSetPageSize;
+  const page = server ? server.page : localPage;
+  const setPage = server ? server.setPage : localSetPage;
   const [pendingDelete, setPendingDelete] = useState<EntityRecord | null>(null);
+  const [splitRecord, setSplitRecord] = useState<EntityRecord | null>(null);
   const [pendingBulkDelete, setPendingBulkDelete] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   /** Hierarchy groups start collapsed; ids here are expanded by the user. */
@@ -477,15 +526,30 @@ function EntityTableViewInner({
     }
     return map;
   }, [pendingTasksResult]);
-  const nestedChildCountByHostValue = useAsyncValue(async () => {
-    if (!nestedTarget) return countNestedChildrenByHost(null);
+  const nestedChildMetaValue = useAsyncValue(async () => {
+    if (!nestedTarget) {
+      return {
+        counts: EMPTY_NESTED_COUNT_BY_HOST,
+        overdueHosts: EMPTY_OVERDUE_HOST_IDS,
+      };
+    }
     const visible = await readVisibleEntityRecords(nestedTarget.entity);
-    return countNestedChildrenByHost(nestedTarget, visible);
-  }, [nestedTarget]);
+    return {
+      counts: await countNestedChildrenByHost(nestedTarget, visible),
+      overdueHosts: hostIdsWithOverdueSubtasks(nestedTarget, visible, {
+        entities,
+      }),
+    };
+  }, [entities, nestedTarget]);
   const nestedChildCountByHost =
-    nestedChildCountByHostValue.status === "ready"
-      ? nestedChildCountByHostValue.value
+    nestedChildMetaValue.status === "ready"
+      ? nestedChildMetaValue.value.counts
       : EMPTY_NESTED_COUNT_BY_HOST;
+  const hostsWithOverdueSubtasks =
+    nestedChildMetaValue.status === "ready"
+      ? nestedChildMetaValue.value.overdueHosts
+      : EMPTY_OVERDUE_HOST_IDS;
+  const trackerOverdueList = isTaskOverdueSubjectEntity(entity);
   const subgroupRelationGroupsDepth: 0 | 1 =
     isEntityTableRelationGroupsNestedSubgroup(parentField, subgroupField)
       ? 1
@@ -575,41 +639,56 @@ function EntityTableViewInner({
     effectivePage = 1;
   }
 
-  const matchedRecords = useMemo(
-    () =>
-      sortEntityRecords(
-        valueContext,
-        entity,
-        records.filter(
-          (record) =>
-            recordMatchesSearch(
-              valueContext,
-              entity,
-              record,
-              search,
-              hiddenFieldIds,
-            ) &&
-            recordMatchesFilters(
-              valueContext,
-              entity,
-              record,
-              filterFields,
-              filters,
-            ),
+  const matchedRecords = useMemo(() => {
+    if (server) {
+      // Default tracker order: overdue first, then earliest due.
+      // Server page uses the same rule; this keeps the page stable if
+      // the current slice still needs a local pass.
+      if (!sort && trackerOverdueList) {
+        return sortTaskRecordsByOverdue(entity, server.rows, {
+          entities: valueContext.entities,
+          today: valueContext.today,
+        });
+      }
+      return server.rows;
+    }
+    const filtered = records.filter(
+      (record) =>
+        recordMatchesSearch(
+          valueContext,
+          entity,
+          record,
+          search,
+          hiddenFieldIds,
+        ) &&
+        recordMatchesFilters(
+          valueContext,
+          entity,
+          record,
+          filterFields,
+          filters,
         ),
-        sort,
-      ),
-    [
-      entity,
-      filterFields,
-      filters,
-      hiddenFieldIds,
-      records,
-      search,
-      sort,
-      valueContext,
-    ],
-  );
+    );
+    const sorted = sortEntityRecords(valueContext, entity, filtered, sort);
+    if (!sort && trackerOverdueList) {
+      return sortTaskRecordsByOverdue(entity, sorted, {
+        entities: valueContext.entities,
+        today: valueContext.today,
+      });
+    }
+    return sorted;
+  }, [
+    entity,
+    filterFields,
+    filters,
+    hiddenFieldIds,
+    records,
+    search,
+    server,
+    sort,
+    trackerOverdueList,
+    valueContext,
+  ]);
 
   const filteredRecords = matchedRecords;
 
@@ -674,7 +753,7 @@ function EntityTableViewInner({
 
   const hierarchyRows = useMemo(() => {
     if (!parentField) return null;
-    return flattenEntityTableHierarchyRows(
+    const rows = flattenEntityTableHierarchyRows(
       filteredRecords,
       parentField,
       effectiveExpandedIds,
@@ -682,13 +761,25 @@ function EntityTableViewInner({
       subgroupField,
       entity.id,
     );
+    // Default tracker order: groups with the earliest overdue child come first.
+    if (!sort && trackerOverdueList && !isSelfHierarchy) {
+      return orderEntityTableHierarchyRowsByRecordIds(
+        rows,
+        filteredRecords,
+        parentField,
+      );
+    }
+    return rows;
   }, [
     effectiveExpandedIds,
     entities,
     entity.id,
     filteredRecords,
+    isSelfHierarchy,
     parentField,
+    sort,
     subgroupField,
+    trackerOverdueList,
   ]);
 
   const hierarchyRootRows = useMemo(() => {
@@ -703,10 +794,17 @@ function EntityTableViewInner({
     );
   }, [hierarchyRows, isSelfHierarchy]);
 
-  const total = hierarchyRootRows
-    ? hierarchyRootRows.length
-    : filteredRecords.length;
-  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  const total = server
+    ? hierarchyRootRows
+      ? hierarchyRootRows.length
+      : server.filteredCount
+    : hierarchyRootRows
+      ? hierarchyRootRows.length
+      : filteredRecords.length;
+  const totalPages =
+    server && !hierarchyRows
+      ? Math.max(1, Math.ceil(server.filteredCount / pageSize))
+      : Math.max(1, Math.ceil(total / pageSize));
   const currentPage = Math.min(effectivePage, totalPages);
 
   const pagedHierarchyRows = useMemo(() => {
@@ -730,10 +828,12 @@ function EntityTableViewInner({
     ? pagedHierarchyRows.flatMap((row) =>
         row.kind === "record" ? [row.record] : [],
       )
-    : filteredRecords.slice(
-        (currentPage - 1) * pageSize,
-        currentPage * pageSize,
-      );
+    : server
+      ? filteredRecords
+      : filteredRecords.slice(
+          (currentPage - 1) * pageSize,
+          currentPage * pageSize,
+        );
 
   const hierarchyMetaById = useMemo(() => {
     if (!pagedHierarchyRows) return null;
@@ -865,14 +965,27 @@ function EntityTableViewInner({
     return <FieldEmptyState title={title} />;
   }
 
-  const totalRecords =
-    totalRecordCount.status === "ready"
+  // Состояния серверной страницы (BF-03): загрузка и ошибка — вместо
+  // пустого состояния «Пока нет записей».
+  if (server?.isPending) {
+    return <ServerPageSkeleton />;
+  }
+  if (server?.isError) {
+    return <ServerPageError onRetry={() => server.refetch()} />;
+  }
+
+  const totalRecords = server
+    ? server.totals.visible
+    : totalRecordCount.status === "ready"
       ? totalRecordCount.value
       : records.length;
-  const isFiltered =
-    records.length !== totalRecords ||
-    search.trim().length > 0 ||
-    filterFields.some((field) => isEntityFilterActive(filters[field.id]));
+  const isFiltered = server
+    ? server.totals.filtered !== server.totals.visible ||
+      search.trim().length > 0 ||
+      filterFields.some((field) => isEntityFilterActive(filters[field.id]))
+    : records.length !== totalRecords ||
+      search.trim().length > 0 ||
+      filterFields.some((field) => isEntityFilterActive(filters[field.id]));
   const emptyMessage = isFiltered
     ? "Нет записей по выбранным фильтрам"
     : "Пока нет записей";
@@ -886,9 +999,8 @@ function EntityTableViewInner({
   const showTotalsRow = totalColumns.length > 0 && filteredRecords.length > 0;
   const columnTotals = showTotalsRow
     ? Object.fromEntries(
-        totalColumns.map((column) => [
-          column.id,
-          filteredRecords.reduce(
+        totalColumns.map((column) => {
+          const clientSum = filteredRecords.reduce(
             (sum, record) =>
               sum +
               (getEntityTableDisplayColumnNumber(
@@ -898,8 +1010,19 @@ function EntityTableViewInner({
                 column,
               ) ?? 0),
             0,
-          ),
-        ]),
+          );
+          if (!server) return [column.id, clientSum];
+          // Серверная сумма по всему отфильтрованному множеству; если ядро
+          // не смогло посчитать (null) — клиентская по загруженным строкам.
+          const fieldId = column.fields.find(
+            (item) =>
+              isEntityNumericFieldType(item.type) && item.includeInTotal,
+          )?.id;
+          const aggregate = fieldId
+            ? server.aggregates[`total:${fieldId}`]
+            : null;
+          return [column.id, aggregate ?? clientSum];
+        }),
       )
     : {};
 
@@ -907,9 +1030,11 @@ function EntityTableViewInner({
     const primary = column.fields[0];
     const listLabels =
       column.fields.length === 1 && primary?.type === "list"
-        ? resolveEntityListFieldOptions(primary, entities).map(
-            (option) => option.name,
-          )
+        ? excludePaymentRegistryPaidStatusOptions(
+            entity,
+            primary,
+            resolveEntityListFieldOptions(primary, entities),
+          ).map((option) => option.name)
         : undefined;
     let width = getEntityTableHeaderMinWidth(column.label, {
       first: index === 0,
@@ -1161,7 +1286,7 @@ function EntityTableViewInner({
                 }
                 className={cn(
                   dataTableHeadClass,
-                  "group/col relative overflow-visible",
+                  "group/col overflow-visible",
                   index === 0 && !massSelection && "pl-3.5",
                   isEmpty && "border-b-0",
                   columnResizeMode && "select-none pr-3.5",
@@ -1230,7 +1355,9 @@ function EntityTableViewInner({
             entity={entity}
             fields={filterFields}
             entities={entities}
-            scopeRecords={records}
+            scopeRecords={server ? [] : records}
+            facetValueIds={server?.facets}
+            pageLabels={server ? server.labels : undefined}
             search={search}
             onSearchChange={setSearch}
             filters={filters}
@@ -1238,6 +1365,10 @@ function EntityTableViewInner({
           />
         </div>
       )}
+
+      {server && hierarchyRows && server.filteredCount > records.length ? (
+        <ServerPageLimitPlate shown={records.length} />
+      ) : null}
 
       {columnResizeMode ? (
         <p className="shrink-0 text-xs text-muted-foreground">
@@ -1636,6 +1767,16 @@ function EntityTableViewInner({
                       !(isSelfHierarchy && hierarchyExpanded);
                     const hierarchyPadPx =
                       hierarchyContentPadPx(hierarchyDepth);
+                    const recordOverdue =
+                      trackerOverdueList &&
+                      isTaskRecordOverdue(entity, record, {
+                        entities: valueContext.entities,
+                        today: valueContext.today,
+                      });
+                    const hasOverdueSubtask =
+                      trackerOverdueList &&
+                      !recordOverdue &&
+                      hostsWithOverdueSubtasks.has(record.id);
                     const toggleRecordExpand = () => {
                       setExpandedHierarchyIds((prev) => {
                         const next = new Set(prev);
@@ -1650,6 +1791,7 @@ function EntityTableViewInner({
                         className={cn(
                           "border-border/70",
                           hierarchyInOpenGroup && "overflow-visible",
+                          recordOverdue && "bg-destructive/[0.04]",
                           rowSelected && "bg-primary/5",
                           onOpenRecord && "cursor-pointer hover:bg-muted/35",
                           rowSelected && onOpenRecord && "hover:bg-primary/8",
@@ -1700,7 +1842,14 @@ function EntityTableViewInner({
                             schemaEntity.fields.find(
                               (item) => item.id === field.id,
                             ) ?? field;
-                          const raw = record.values[field.id];
+                          const raw = isEntityComputedListField(schemaField)
+                            ? (getRecordFieldIds(
+                                valueContext,
+                                schemaEntity,
+                                record,
+                                schemaField,
+                              )[0] ?? "")
+                            : record.values[field.id];
                           const cellTitle = formatRecordFieldValue(
                             valueContext,
                             schemaEntity,
@@ -1797,7 +1946,9 @@ function EntityTableViewInner({
                                         hierarchyHasChildren)) &&
                                     "overflow-hidden",
                                   index === 0 &&
-                                    isSelfHierarchy &&
+                                    (isSelfHierarchy ||
+                                      recordOverdue ||
+                                      hasOverdueSubtask) &&
                                     "flex items-center gap-1.5",
                                 )}
                                 style={
@@ -1895,6 +2046,7 @@ function EntityTableViewInner({
                                   ) : field.type === "list" &&
                                     listPresentation &&
                                     !listPresentation.listFixed &&
+                                    !isEntityComputedListField(schemaField) &&
                                     canField(
                                       role,
                                       entity.id,
@@ -1920,11 +2072,15 @@ function EntityTableViewInner({
                                           ? record.values[parentField.id]
                                           : undefined;
                                         const visibleOptions =
-                                          getVisibleListOptions(
+                                          excludePaymentRegistryPaidStatusOptions(
+                                            entity,
                                             field,
-                                            parentValue,
-                                            parentField,
-                                            entities,
+                                            getVisibleListOptions(
+                                              field,
+                                              parentValue,
+                                              parentField,
+                                              entities,
+                                            ),
                                           );
                                         const selectableOptions =
                                           filterSelectableListOptions(
@@ -2009,6 +2165,8 @@ function EntityTableViewInner({
                                         resolveRelationRecordLabel(
                                           relationTarget,
                                           primaryId,
+                                          entities,
+                                          valueContext,
                                         ) ?? "Без названия";
                                       const extraCount = relationIds.length - 1;
                                       const fullTitle =
@@ -2073,7 +2231,7 @@ function EntityTableViewInner({
                                     >
                                       {cellTitle}
                                     </a>
-                                  ) : isRecordValueDecorated(field) ? (
+                                  ) : isRecordValueDecorated(field, entity) ? (
                                     index === 0 && onOpenRecord ? (
                                       <RecordLink
                                         entityId={entity.id}
@@ -2157,6 +2315,9 @@ function EntityTableViewInner({
                                     </span>
                                   )}
                                 </div>
+                                {index === 0 && hasOverdueSubtask ? (
+                                  <TaskOverdueChip kind="hasOverdueSubtask" />
+                                ) : null}
                               </div>
                             </TableCell>
                           );
@@ -2201,6 +2362,20 @@ function EntityTableViewInner({
                               >
                                 {hierarchyMeta?.childCount ?? 0}
                               </span>
+                            ) : null}
+                            {showRegistrySplit &&
+                            (canMutateRecord?.(record) ?? true) ? (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                className="size-7 text-foreground"
+                                aria-label="Дробление"
+                                title="Дробление"
+                                onClick={() => setSplitRecord(record)}
+                              >
+                                <Scissors className="size-3.5" />
+                              </Button>
                             ) : null}
                             {onEditRecord &&
                             (canMutateRecord?.(record) ?? true) ? (
@@ -2347,6 +2522,16 @@ function EntityTableViewInner({
           </>
         )}
       </div>
+
+      <PaymentRegistrySplitDialog
+        open={splitRecord != null}
+        onOpenChange={(open) => {
+          if (!open) setSplitRecord(null);
+        }}
+        entity={entity}
+        record={splitRecord}
+        readOnly={!canUpdate}
+      />
 
       <RecordDeleteConfirmDialog
         open={pendingDelete != null}

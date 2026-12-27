@@ -117,7 +117,8 @@ function asStatus(value: unknown): MailAccountStatus {
 }
 
 function asFolder(value: unknown): MailFolder {
-  return value === "sent" ? "sent" : "inbox";
+  if (value === "sent" || value === "spam") return value;
+  return "inbox";
 }
 
 export async function fetchMailAccounts(): Promise<MailAccount[]> {

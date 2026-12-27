@@ -294,6 +294,7 @@ export {
   getEntityValueContext,
   collectRelationLabelRefs,
   getFormulaResult,
+  getEntityComputedListOptionId,
   getRecordFieldFormulaValue,
   getRecordFieldIds,
   getRecordFieldIsoDate,
@@ -310,6 +311,7 @@ export {
   isRecordValueDecorated,
   matchesEntityConditions,
   isEntityFieldVisibleByConditions,
+  isEntityTabVisibleByConditions,
   resolveEntityFieldDefaultValue,
   resolveEntityFieldSource,
   resolveEntityLookupTarget,
@@ -318,6 +320,7 @@ export {
   clearSiblingAllowManualFormulaValues,
   computeAllowManualFormulaSoftFill,
   resolveEntityComputedManualEditField,
+  resolveEntityLookupStoredEditField,
   resolveEntityRelationBridgeTarget,
   resolveRelationGroupsBridgeEntityId,
   isEntityLookupBridgeField,
@@ -345,9 +348,11 @@ export {
   formatEntityDependencyLag,
   getEntityFieldOptions,
   isEntityComputedFieldType,
+  isEntityComputedListField,
   isEntityAutoNumberField,
   canEntityFieldAllowManualInput,
   isEntityFieldManualInputEnabled,
+  omitLockedComputedFieldValues,
   isEntityRelationLikeFieldType,
   isEntityStructuredFieldType,
   canEntityFieldToggleShowOnCreate,
@@ -355,6 +360,7 @@ export {
   isEntityUnitFieldType,
   getEntityFormulaResultType,
   isEntityFormulaDateField,
+  isEntityFormulaTextField,
   parseEntityDependencies,
   serializeEntityDependencies,
   parseEntityRelationGroups,
@@ -404,6 +410,9 @@ export {
   getEntityConditionOperators,
   resolveEntityConditionOperator,
   normalizeEntityConditions,
+  CURRENT_USER_CONDITION_FIELD_ID,
+  CURRENT_USER_ROLE_CONDITION_FIELD_ID,
+  isViewerConditionFieldId,
   type EntityCondition,
   type EntityConditionOperator,
   type EntityValueKind,
@@ -417,6 +426,7 @@ export {
   areFormulaActiveSourcesIncomplete,
   parseFormula,
   suggestFormulaResultType,
+  formulaExpressionUsesDuration,
   type FormulaValue,
 } from "./model/formula";
 export {
@@ -432,9 +442,31 @@ export {
   getEntityDeadlineLabel,
   getEntityDeadlineState,
   isEntityDeadlineDone,
+  isEntityDeadlineExemptFromOverdue,
   type EntityDeadlineState,
   type EntityDeadlineStatus,
 } from "./model/deadline";
+export {
+  findTaskDeadlineField,
+  findTaskStatusField,
+  getTaskDeadlineSortKey,
+  hostIdsWithOverdueSubtasks,
+  isTaskDeadlinePassed,
+  isTaskOverdueDeadlineField,
+  isTaskOverdueSubjectEntity,
+  isTaskRecordOverdue,
+  isTaskStatusExemptFromOverdue,
+  isTaskStatusSubmittedForReview,
+  isTaskTrackerSubtasksEntity,
+  sortTaskRecordsByOverdue,
+  TASK_ASSIGNEE_FIELD_NAME,
+  TASK_DEADLINE_FIELD_NAME,
+  TASK_HAS_OVERDUE_SUBTASK_LABEL,
+  TASK_OVERDUE_LABEL,
+  TASK_SETTER_FIELD_NAME,
+  TASK_STATUS_FIELD_NAME,
+  TASK_TITLE_FIELD_NAME,
+} from "./model/task-overdue";
 export {
   createEmptyDatetimeRestrictions,
   getDatetimeRestrictionMinDate,
@@ -478,6 +510,14 @@ export {
   recordMatchesLegalEntityScope,
 } from "./model/legal-entities";
 export {
+  brandLogo,
+  legalEntityBrandFromName,
+  resolveUserLegalEntityBrand,
+  type BrandLogo,
+  type LegalEntityBrand,
+} from "./model/legal-entity-brand";
+export { useCurrentUserBrandLogo } from "./hooks/use-current-user-brand-logo";
+export {
   collectAuthUserIdsForBranches,
   collectUserBranchIds,
   findBranchesEntity,
@@ -514,7 +554,27 @@ export {
   isViewerProjectTaskSetter,
   viewerMayEditProjectTaskRecord,
 } from "./model/project-task-edit-policy";
-export { isOwnTabRecordsOnlyPatch } from "./model/tab-records-mutation";
+export {
+  applyTaskMeetingInsertDefaults,
+  canCreateFromTaskMeetingTab,
+  finalizeTaskMeetingLinkedCreate,
+  isMeetingEntity,
+  isMeetingRecord,
+  isTaskMeetingCreateOnlyTab,
+  isTaskMeetingTabVisibleOnRecord,
+  isTaskMeetingTracker,
+  MEETINGS_TAB_NAME,
+  recordBelongsToTaskMeetingTab,
+  resolveTaskMeetingHeaderField,
+  taskMeetingSaveBlockReason,
+  taskMeetingTabPresets,
+} from "./model/task-meeting";
+export {
+  entityTabRecordsPatch,
+  isOwnTabRecordsOnlyPatch,
+} from "./model/tab-records-mutation";
+export { tabContentEditTabIds } from "./model/tab-content-mutation";
+export { persistEntityTabRecordEntries } from "./lib/persist-tab-records";
 export {
   findParentVisibilityLinks,
   listChildLinkFieldsToParent,
@@ -563,6 +623,11 @@ export {
 } from "./api/invite-user-api";
 export { ensureCurrentUserProfile } from "./api/ensure-user-profile-api";
 export {
+  relatedLeadForeignCalculationsReady,
+  relatedLeadForeignDepartmentIds,
+} from "./api/related-lead-foreign-departments";
+export { relatedLeadAllowedStageIds } from "./api/related-lead-allowed-stages";
+export {
   fetchEntityRecordCascadeDependents,
   fetchEntityRecordsByFieldContains,
   fetchEntityRecordsForEntity,
@@ -573,12 +638,12 @@ export {
   useEntityConfig,
   useEntityError,
   useEntityForRecord,
-  useFirstEntityRecord,
   useEntityStatus,
   useEntityValueContext,
   usePrefetchEntitySchemaVersions,
   useRunningTimer,
 } from "./hooks/use-entity";
+export { useFirstEntityRecord } from "./hooks/use-er-records-page";
 export { usePageRecordScope } from "./hooks/use-page-record-scope";
 export { useEnsureRecordsByIds } from "./hooks/use-ensure-records";
 export {
@@ -589,12 +654,19 @@ export {
   getLoggedHoursByDay,
   getTimeEntryHours,
   listRecordTimeEntries,
+  parseDatetimeByKind,
   planManualTimeEntries,
   sumRecordTimeHours,
+  timerKeys,
+  useRunningTimers,
+  useTimerLoggedHoursByDay,
+  useTimerSessionsPage,
   type EntityRunningTimer,
   type EntityTimeEntryRow,
   type EntityTimeTrackingSetup,
   type ManualTimePlan,
+  type RunningTimerRow,
+  type TimerSessionRow,
 } from "./model/time-tracking";
 export {
   buildTimeTrackingJournalPlan,
@@ -620,6 +692,7 @@ export {
   findEntityManagerUserField,
   flattenEntityTableBelongingTreeRows,
   flattenEntityTableHierarchyRows,
+  orderEntityTableHierarchyRowsByRecordIds,
   flattenEntityTableNestedRows,
   getEntityTableNestedEntityOptions,
   getEntityTableNestedTargets,
@@ -674,10 +747,12 @@ export {
 export {
   collectBrowseFilterPrerequisiteRecordIds,
   collectDistinctBrowseFilterValueIds,
+  entityBrowseFacetFieldIds,
   resolveBrowseFilterRelationTargetEntity,
   retainBrowseFilterOptionIds,
 } from "./model/browse-filter-options";
 export { DeadlineChip } from "./ui/DeadlineChip";
+export { TaskOverdueChip } from "./ui/TaskOverdueChip";
 export { ProgressValue } from "./ui/ProgressValue";
 export { RecordValue } from "./ui/RecordValue";
 export { RecordFileValue } from "./ui/RecordFileValue";
@@ -798,10 +873,13 @@ export {
   ensureTkpGipDepartmentInGroupsValue,
   serializeTkpStageDepartmentPairs,
   unionTkpStageDepartmentGroupsValues,
+  findTkpAnalysisStageField,
+  findDeptCalculationParentLinkFields,
   findDeptCalculationUserFields,
   findDeptCalculationsGroupsField,
   findGipDepartmentRecordId,
   filterDeptCalculationRecordsForAssignee,
+  filterDeptCalculationRowsToSelectedGipStages,
   findTkpGipUserField,
   findTkpLeadRelationField,
   formatTkpGipDepartmentExtras,
@@ -833,6 +911,10 @@ export {
   type TkpGipDepartmentUsersResult,
   type TkpStageDepartmentPair,
 } from "./lib/hardcode-tkp-gip";
+export {
+  mapAssigneeValuesToUserIds,
+  resolveUserIdsFromPeopleField,
+} from "./lib/people-field-user-ids";
 export {
   getEntityRecordDependencies,
   getEntityTimelineDates,
@@ -902,6 +984,7 @@ export {
   reorderEntityFields,
   reorderEntityFieldsInGroup,
   reorderEntityTabs,
+  setEntityTabs,
   placeEntityFieldInTable,
   setCurrentAuthUserId,
   setEntityConfig,
@@ -979,7 +1062,6 @@ export {
 } from "./model/schema-version";
 export {
   clearLinkedFieldLookupCache,
-  getFirstEntityRecord,
   getEntityRecords,
   getEntityOwningRecord,
   getEntityRecordById,
@@ -989,6 +1071,7 @@ export {
   getEntityRecordsLinkedByField,
   getEntityRecordsByFieldText,
   primeEntityRecordsByIds,
+  refreshEntityRecordsByIds,
 } from "./model/record-queries";
 export { resolveEntityRecordClosure } from "./model/record-closure";
 export { getRecordPrimeVersion } from "./model/record-prime-store";
@@ -1065,3 +1148,51 @@ export {
 } from "./api/record-changes-manager";
 export { useRecordChanges } from "./hooks/use-record-changes";
 export { ER_COLD_START } from "./model/er-cold-start";
+export {
+  ErError,
+  callEr,
+  erViewerContext,
+  erRecordsPage,
+  erRecordGet,
+  erRecordsByIds,
+  erRecordsLinked,
+  erRecordOptions,
+  erRecordsExport,
+  erRecordCreate,
+  erRecordPatch,
+  erRecordDelete,
+  erRecordsDelete,
+  erRecordPatchRelation,
+  erRecordArrayItemApply,
+  type ErArrayItemOp,
+  type ErBulkDeleteResult,
+  type ErDeleteItem,
+  type ErDeleteResult,
+  type ErWriteOptions,
+} from "./api/er-api";
+export {
+  patchErRecord,
+  createErRecord,
+  deleteErRecord,
+  deleteErRecords,
+  patchErRelation,
+  applyErArrayItem,
+} from "./model/er-mutations";
+export { ER_OFFLINE_UID } from "./hooks/use-er-uid";
+export { useErViewer } from "./hooks/use-er-viewer";
+export { useErRecordsPage } from "./hooks/use-er-records-page";
+export { useErRecord } from "./hooks/use-er-record";
+export { useErRecordsByIds } from "./hooks/use-er-records-by-ids";
+export { useErRecordsLinked } from "./hooks/use-er-records-linked";
+export { useErOptions } from "./hooks/use-er-options";
+export { useErDisplayValueContext } from "./hooks/use-er-display-value-context";
+export { ER_DISABLED_KEY, useErUid } from "./hooks/use-er-uid";
+export {
+  erOptionsLoader,
+  type ErOptionsLoader,
+} from "./model/er-options-loader";
+export {
+  createServerValueContext,
+  toEntityRecord,
+  type ErRecordSource,
+} from "./model/server-value-context";

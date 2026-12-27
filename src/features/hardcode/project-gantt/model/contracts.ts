@@ -117,6 +117,21 @@ export type ProjectGanttWorkItem = {
   statusColor: string | null;
   isDone: boolean;
   completionPercent: number;
+  /** Schedule-module fields (optional for entity-task snapshots). */
+  taskType?: string | null;
+  documentType?: string | null;
+  kitCode?: string | null;
+  sectionCodes?: string[];
+  isMilestone?: boolean;
+  durationBusinessDays?: number | null;
+  earlyStart?: string | null;
+  earlyFinish?: string | null;
+  lateStart?: string | null;
+  lateFinish?: string | null;
+  totalFloat?: number | null;
+  isCritical?: boolean;
+  lockReason?: string | null;
+  version?: number;
 };
 
 export type ProjectGanttSubtask = {
@@ -137,6 +152,8 @@ export type ProjectWorkItemDependency = {
   successorWorkItemId: string;
   dependencyType: WorkItemDependencyType;
   lagBusinessDays?: number;
+  source?: "auto_rule" | "manual";
+  ruleCode?: string | null;
 };
 
 export type ProjectGanttSnapshot = {

@@ -136,6 +136,12 @@ const ITEMS: ItemSpec[] = [
     icon: "file-text",
     group: "finance",
   },
+  {
+    key: "Оплаты",
+    label: "Оплаты заявок",
+    icon: "banknote",
+    group: "finance",
+  },
   { key: "Акты", label: "Акты", icon: "file-text", group: "finance" },
   {
     key: "Заявки ПБК",
@@ -192,6 +198,7 @@ export function restoreDepartmentMenu(entities: Entity[]): string[] {
   const roots = entities.filter(
     (entity) => !entity.parentEntityId && !isEntityInternal(entity),
   );
+  // Nested leftovers only: «Оплаты» is an ordinary root entity now.
   const nestedDictKeys = ["Кошельки", "Банковские счета"];
   const nested = nestedDictKeys
     .map((key) => entByName(entities, key))

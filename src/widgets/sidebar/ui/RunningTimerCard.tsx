@@ -7,16 +7,13 @@ import { cn } from "@/shared/lib/cn";
 import { formatElapsed } from "@/shared/lib/datetime";
 import { taskLocation } from "@/shared/lib/navigation";
 import { notifyError } from "@/shared/lib/notify";
+import { stopAutomationTaskTimeSession } from "@/entities/automation";
+import { parseLocalDatetime } from "@/shared/lib/datetime";
 import {
-  stopAutomationTaskTimeSession,
-  useRunningAutomationTimers,
-  type RunningAutomationTaskTimer,
-} from "@/entities/automation";
-import {
-  resolveRelationRecordLabel,
   stopRunningTimer,
-  useRunningTimer,
-  type EntityRunningTimer,
+  useEntityConfig,
+  useRunningTimers,
+  type RunningTimerRow,
 } from "@/entities/entity";
 
 type TimerCardItem = {
@@ -29,27 +26,22 @@ type TimerCardItem = {
 };
 
 function toEntityItem(
-  running: EntityRunningTimer,
+  row: Extract<RunningTimerRow, { kind: "journal" }>,
+  entityLabel: string,
   onOpenRecord?: (entityId: string, recordId: string) => void,
 ): TimerCardItem {
-  const title = running.record
-    ? (resolveRelationRecordLabel(running.entity, running.record.id) ??
-      "Без названия")
-    : "Запись удалена";
-  const entityLabel =
-    running.entity.name.trim() || running.entity.namePlural.trim();
-  const record = running.record;
+  const title = row.recordLabel ?? "Без названия";
   return {
-    key: `entity:${running.entry.id}`,
+    key: `entity:${row.journalEntryId}`,
     kindLabel: `Таймер · ${entityLabel}`,
     title,
-    startedAt: running.startedAt,
+    startedAt: parseLocalDatetime(row.startedAt) ?? new Date(),
     openLink:
-      record && onOpenRecord ? (
+      onOpenRecord && row.recordId ? (
         <RecordLink
-          entityId={running.entity.id}
-          recordId={record.id}
-          onNavigate={() => onOpenRecord(running.entity.id, record.id)}
+          entityId={row.entityId}
+          recordId={row.recordId}
+          onNavigate={() => onOpenRecord(row.entityId, row.recordId)}
           className="flex w-full min-w-0 flex-col gap-0.5 text-left"
         >
           <TimerCardLabel kindLabel={`Таймер · ${entityLabel}`} title={title} />
@@ -66,19 +58,19 @@ function toEntityItem(
 }
 
 function toAutomationItem(
-  timer: RunningAutomationTaskTimer,
+  row: Extract<RunningTimerRow, { kind: "task" }>,
   onOpenTask?: (taskId: string) => void,
 ): TimerCardItem {
-  const title = timer.taskName.trim() || "Задание";
+  const title = row.taskName.trim() || "Задание";
   return {
-    key: `task:${timer.sessionId}`,
+    key: `task:${row.sessionId}`,
     kindLabel: "Таймер · Задание",
     title,
-    startedAt: timer.startedAt,
+    startedAt: new Date(row.startedAt),
     openLink: onOpenTask ? (
       <AppLocationLink
-        location={taskLocation(timer.taskId)}
-        onNavigate={() => onOpenTask(timer.taskId)}
+        location={taskLocation(row.taskId)}
+        onNavigate={() => onOpenTask(row.taskId)}
         className="flex w-full min-w-0 flex-col gap-0.5 text-left"
       >
         <TimerCardLabel kindLabel="Таймер · Задание" title={title} />
@@ -86,7 +78,7 @@ function toAutomationItem(
     ) : undefined,
     onStop: async () => {
       try {
-        await stopAutomationTaskTimeSession(timer.sessionId);
+        await stopAutomationTaskTimeSession(row.sessionId);
       } catch (error) {
         notifyError("Не удалось остановить таймер", error);
       }
@@ -169,13 +161,20 @@ export function RunningTimerCard({
   onOpenRecord?: (entityId: string, recordId: string) => void;
   onOpenTask?: (taskId: string) => void;
 }) {
-  const entityRunning = useRunningTimer();
-  const automationTimers = useRunningAutomationTimers();
-  const items: TimerCardItem[] = [];
-  if (entityRunning) items.push(toEntityItem(entityRunning, onOpenRecord));
-  for (const timer of automationTimers) {
-    items.push(toAutomationItem(timer, onOpenTask));
-  }
+  const timers = useRunningTimers();
+  const { entities } = useEntityConfig();
+  const items: TimerCardItem[] = timers.rows.map((row) =>
+    row.kind === "journal"
+      ? toEntityItem(
+          row,
+          (() => {
+            const entity = entities.find((item) => item.id === row.entityId);
+            return entity?.name.trim() || entity?.namePlural.trim() || "";
+          })(),
+          onOpenRecord,
+        )
+      : toAutomationItem(row, onOpenTask),
+  );
 
   const active = items.length > 0;
   const now = useNow(1000, active);

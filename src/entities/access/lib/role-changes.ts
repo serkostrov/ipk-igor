@@ -33,9 +33,12 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   notifications: "Уведомления",
   roles: "Роли",
   timesheet: "Табель",
+  schedule: "График",
   finance: "ДДС",
   "payment-calendar": "Платёжный календарь",
+  "related-leads": "Связанные лиды",
   calendar: "Календарь",
+  payroll: "Зарплата",
 };
 
 const SYSTEM_MENU_LABELS: Record<string, string> = {
@@ -47,6 +50,7 @@ const SYSTEM_MENU_LABELS: Record<string, string> = {
   chats: "Чаты",
   "payment-calendar": "Платёжный календарь",
   "project-timesheet": "Табель",
+  payroll: "Табель учёта рабочего времени",
   "project-gantt": "График проектов",
   opiu: "ОПиУ",
 };
@@ -314,6 +318,7 @@ export function describeRoleChanges(
     label: string;
   }> = [
     { key: "canInviteUsers", label: "Приглашение пользователей" },
+    { key: "canExportUsers", label: "Выгрузка пользователей в Excel" },
     { key: "canAccessHistory", label: "История изменений" },
     { key: "canAccessAutomationTasks", label: "Задания автоматизации" },
     {

@@ -443,41 +443,9 @@ export async function insertEntityRecord(
   return rowToRecord(data as unknown as EntityRecordRow);
 }
 
-function isAutomationPersistError(error: unknown) {
-  const message =
-    error && typeof error === "object" && "message" in error
-      ? String((error as { message?: unknown }).message ?? "")
-      : error instanceof Error
-        ? error.message
-        : String(error ?? "");
-  return (
-    message.includes("AUTOMATION_BLOCKED") ||
-    message.includes("AUTOMATION_ORDER")
-  );
-}
-
-function isMissingRpcError(error: unknown) {
-  const message =
-    error && typeof error === "object" && "message" in error
-      ? String((error as { message?: unknown }).message ?? "")
-      : error instanceof Error
-        ? error.message
-        : String(error ?? "");
-  const code =
-    error && typeof error === "object" && "code" in error
-      ? String((error as { code?: unknown }).code ?? "")
-      : "";
-  return (
-    code === "PGRST202" ||
-    code === "42883" ||
-    /could not find the function|function .* does not exist/i.test(message)
-  );
-}
-
 /**
- * Updates record field values via merge RPC when available.
- * Falls back to a direct update only when the RPC is missing (pre-migration).
- * Automation guard errors are never masked by a second write attempt.
+ * Updates record field values via merge RPC (`update_entity_record_values`).
+ * Deployed on both TEST and PROD — no direct `.update()` fallback (A-19 / N2).
  */
 export async function updateEntityRecordValues(
   recordId: string,
@@ -504,60 +472,14 @@ export async function updateEntityRecordValues(
     },
   );
 
-  if (!rpcError && rpcData) {
-    const row = (
-      Array.isArray(rpcData) ? rpcData[0] : rpcData
-    ) as EntityRecordRow;
-    return rowToRecord(row);
+  if (rpcError) throw rpcError;
+  if (!rpcData) {
+    throw new Error(`Record not found: ${recordId}`);
   }
-
-  if (rpcError) {
-    if (isAutomationPersistError(rpcError)) throw rpcError;
-    if (!isMissingRpcError(rpcError)) throw rpcError;
-  }
-
-  let select = entityRecordsSelect();
-
-  let { data, error } = await supabase
-    .from("entity_records")
-    .update({
-      field_values: normalized.values,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", recordId)
-    .select(select)
-    .single();
-
-  if (isMissingSchemaVersionColumn(error)) {
-    markEntityRecordsSchemaVersionUnsupported();
-    select = entityRecordsSelect();
-    ({ data, error } = await supabase
-      .from("entity_records")
-      .update({
-        field_values: normalized.values,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", recordId)
-      .select(select)
-      .single());
-  }
-
-  if (isMissingCreatedByColumn(error)) {
-    markEntityRecordsCreatedByUnsupported();
-    select = entityRecordsSelect();
-    ({ data, error } = await supabase
-      .from("entity_records")
-      .update({
-        field_values: normalized.values,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", recordId)
-      .select(select)
-      .single());
-  }
-
-  if (error) throw error;
-  return rowToRecord(data as unknown as EntityRecordRow);
+  const row = (
+    Array.isArray(rpcData) ? rpcData[0] : rpcData
+  ) as EntityRecordRow;
+  return rowToRecord(row);
 }
 
 export async function deleteEntityRecord(recordId: string): Promise<void> {
@@ -591,7 +513,7 @@ function isMissingCascadeDeleteRpc(error: unknown): boolean {
 /**
  * Deletes a record and any dependents linked via `relationCascadeDelete`
  * fields (server-side, recursive). Returns every deleted id + entity.
- * Falls back to a single-row delete when the RPC is not deployed yet.
+ * Deployed on both TEST and PROD — no single-row delete fallback (A-19 / N2).
  */
 export async function deleteEntityRecordCascade(
   recordId: string,
@@ -604,16 +526,8 @@ export async function deleteEntityRecordCascade(
   const { data, error } = await supabase.rpc("delete_entity_record_cascade", {
     p_record_id: recordId,
   });
-  if (error) {
-    if (isMissingCascadeDeleteRpc(error)) {
-      await deleteEntityRecord(recordId);
-      return [{ id: recordId, entityId }];
-    }
-    throw error;
-  }
-
+  if (error) throw error;
   if (!Array.isArray(data)) {
-    await deleteEntityRecord(recordId);
     return [{ id: recordId, entityId }];
   }
 

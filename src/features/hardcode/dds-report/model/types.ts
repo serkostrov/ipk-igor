@@ -118,10 +118,10 @@ export type DdsReportData = {
   /** Where the separated VAT is posted: an article id, or the built-in row. */
   vat: { receiptArticleId: string; outflowArticleId: string };
   /**
-   * For every operation behind a figure: whether the report counts it as
-   * money in (+1) or out (-1).
+   * Operations behind a figure that the report flipped into expense
+   * corrections — the details dialog shows them with a minus sign.
    */
-  signs: Record<string, 1 | -1>;
+  refundIds: string[];
 };
 
 export const EMPTY_DDS_REPORT_CATALOGS: DdsReportCatalogs = {
@@ -138,5 +138,5 @@ export const EMPTY_DDS_REPORT: DdsReportData = {
   transfers: [],
   metrics: { income: [], expense: [], incomeIds: [], expenseIds: [] },
   vat: { receiptArticleId: "", outflowArticleId: "" },
-  signs: {},
+  refundIds: [],
 };

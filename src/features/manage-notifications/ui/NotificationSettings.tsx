@@ -186,7 +186,7 @@ function findTask(
   return null;
 }
 
-export function NotificationSettings({ leading }: { leading?: ReactNode }) {
+export function NotificationSettings() {
   const { rules } = useNotificationConfig();
   const status = useNotificationStatus();
   const automationStatus = useAutomationStatus();
@@ -381,10 +381,7 @@ export function NotificationSettings({ leading }: { leading?: ReactNode }) {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden">
-      <div className="sticky top-0 z-20 -mx-1 min-w-0 overflow-x-auto overscroll-x-contain bg-background px-1 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {leading}
-      </div>
-      <div className="mt-3 flex min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:flex-row">
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden lg:flex-row">
         <div className="flex w-full shrink-0 flex-col overflow-hidden rounded-xl border border-border bg-card lg:w-[22rem]">
           <div className="flex items-center justify-between border-b border-border px-3 py-2">
             <div>

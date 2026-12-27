@@ -12,8 +12,14 @@ import {
   SYSTEM_USERS_FIELD_ROLE_ID,
   collectRelationGroupsIdsAtDepth,
   collectRelationGroupsLeafIds,
-  getEntityRecordsByRelation,
+  collectTkpStageDepartmentPairs,
+  findDeptCalculationsGroupsField,
+  relatedLeadForeignDepartmentIds,
+  collectDeptCalculationRecordsForParent,
+  getEntityRecordsLinkedByField,
   getEntityRecordById,
+  isDeptCalculationsEntity,
+  isTkpAnalysisEntity,
   getEntityRecordsByFirstListOption,
   getEntityRelationTargetId,
   getRelationGroupsLeafEntityId,
@@ -23,8 +29,10 @@ import {
   childValuesSelectGipDepartment,
   isEntityRelationLikeFieldType,
   parseEntityRelationGroups,
+  mapAssigneeValuesToUserIds,
   parseEntityRelationIds,
   resolveTkpGipAssigneeUserIds,
+  resolveUserIdsFromPeopleField,
   type Entity,
   type EntityField,
 } from "@/entities/entity";
@@ -127,11 +135,38 @@ async function collectLinkedChildCursors(
 > {
   const childEntity = entities.find((item) => item.id === linkedChild.entityId);
   if (!childEntity) return [];
-  const children = await getEntityRecordsByRelation(
-    childEntity,
-    linkedChild.parentFieldId,
-    triggerRecordId,
+  const foreignDepartments = fanOut
+    ? await relatedLeadForeignDepartmentIds(triggerRecordId)
+    : new Set<string>();
+  const departmentField = childEntity.fields.find(
+    (field) =>
+      field.name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е") === "отдел",
   );
+  const parentField =
+    childEntity.fields.find((field) => field.id === linkedChild.parentFieldId) ??
+    null;
+  const parentEntityId = parentField
+    ? getEntityRelationTargetId(parentField)
+    : null;
+  const parentEntity = parentEntityId
+    ? (entities.find((item) => item.id === parentEntityId) ?? null)
+    : null;
+  // Page scope often has not loaded «Расчёты отделов». Linked lookup reads the
+  // database; fan-out from «Разбор ТКП» also follows the parent forward link.
+  const children =
+    fanOut &&
+    parentEntity &&
+    isDeptCalculationsEntity(childEntity) &&
+    isTkpAnalysisEntity(parentEntity)
+      ? await collectDeptCalculationRecordsForParent(childEntity, {
+          entity: parentEntity,
+          recordId: triggerRecordId,
+        })
+      : await getEntityRecordsLinkedByField(
+          childEntity,
+          linkedChild.parentFieldId,
+          triggerRecordId,
+        );
   const pick = fanOut ? children : children.slice(0, 1);
   const cursors: Array<{
     entity: Entity;
@@ -151,6 +186,20 @@ async function collectLinkedChildCursors(
       }))
     ) {
       continue;
+    }
+    if (fanOut && foreignDepartments.size > 0) {
+      const groupsField = findDeptCalculationsGroupsField(childEntity);
+      const departmentId =
+        (departmentField
+          ? parseEntityRelationIds(record.values[departmentField.id])[0]
+          : "") ||
+        collectTkpStageDepartmentPairs(
+          groupsField ? record.values[groupsField.id] : undefined,
+        )[0]?.departmentId ||
+        "";
+      if (departmentId && foreignDepartments.has(departmentId)) {
+        continue;
+      }
     }
     cursors.push({
       entity: childEntity,
@@ -273,13 +322,30 @@ async function resolveRelatedFieldUserIds(
   for (const cursor of cursors) {
     // Prefer configured field; if missing/empty on this entity (e.g. wrongly
     // saved Users.«Руководитель»), fall back to catalog «Руководитель(и)».
-    let fallbackIds = parseEntityRelationIds(cursor.values[resolver.fieldId]);
+    const configuredField =
+      cursor.entity.fields.find((field) => field.id === resolver.fieldId) ??
+      null;
+    let fallbackIds = configuredField
+      ? await resolveUserIdsFromPeopleField({
+          entity: cursor.entity,
+          field: configuredField,
+          values: cursor.values,
+          entities,
+        })
+      : await mapAssigneeValuesToUserIds(
+          parseEntityRelationIds(cursor.values[resolver.fieldId]),
+          entities,
+        );
     if (fallbackIds.length === 0) {
       const managerField =
-        cursor.entity.fields.find((field) => field.id === resolver.fieldId) ??
-        findEntityManagerUserField(cursor.entity);
+        configuredField ?? findEntityManagerUserField(cursor.entity);
       if (managerField && managerField.id !== resolver.fieldId) {
-        fallbackIds = parseEntityRelationIds(cursor.values[managerField.id]);
+        fallbackIds = await resolveUserIdsFromPeopleField({
+          entity: cursor.entity,
+          field: managerField,
+          values: cursor.values,
+          entities,
+        });
       }
     }
     // «Стадия/отделы» depth may already be Users (selected heads). Configured
@@ -335,7 +401,21 @@ async function resolveLeaf(
     case "fixedUsers":
       return resolver.userIds;
     case "field": {
-      const ids = parseEntityRelationIds(ctx.values[resolver.fieldId]);
+      const entities = ctx.entities ?? [];
+      const host = entities.find((item) => item.id === ctx.triggerEntityId);
+      const field = host?.fields.find((item) => item.id === resolver.fieldId);
+      const ids =
+        host && field
+          ? await resolveUserIdsFromPeopleField({
+              entity: host,
+              field,
+              values: ctx.values,
+              entities,
+            })
+          : await mapAssigneeValuesToUserIds(
+              parseEntityRelationIds(ctx.values[resolver.fieldId]),
+              entities,
+            );
       return ids[0] ? [ids[0]] : [];
     }
     case "relationFieldFanOut":

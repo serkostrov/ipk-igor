@@ -3,6 +3,7 @@
  * stage×department pair (view / costs are per department row).
  */
 
+import { withNewDeptCalcStatus } from "../dept-calculations/model/status";
 import {
   getEntityRecordById,
   getEntityRecords,
@@ -16,14 +17,14 @@ import {
   deptCalculationSoleStagePair,
   deptCalculationValuesMatchStagePair,
   encodeTkpStageDepartmentPair,
-  ensureTkpGipDepartmentInGroupsValue,
+  findDeptCalculationParentLinkFields,
   findDeptCalculationUserFields,
   findDeptCalculationsGroupsField,
   findEntityManagerUserField,
   findGipDepartmentRecordId,
+  relatedLeadForeignDepartmentIds,
   getEntityConfig,
   getEntityFieldDisplayName,
-  getEntityParentLinkField,
   getEntityRelationTargetId,
   isDeptCalculationsEntity,
   isGipDepartmentRecord,
@@ -34,40 +35,10 @@ import {
   serializeEntityRelationIds,
   SYSTEM_USERS_ENTITY_ID,
   updateEntityRecord,
-  withGipDepartmentPairs,
   type Entity,
   type EntityField,
   type EntityRecord,
 } from "@/entities/entity";
-
-/**
- * Child→parent link fields for «Расчёты отделов».
- * `parentEntityId` is often unset in live schemas — still treat a relation to
- * the known parent host (linked tab / heal parent) as the belonging link.
- */
-function parentLinkFields(
-  entity: Entity,
-  parentEntity?: Entity | null,
-): EntityField[] {
-  const owned = getEntityParentLinkField(entity);
-  const parentId =
-    parentEntity?.id?.trim() || entity.parentEntityId?.trim() || "";
-  const result: EntityField[] = [];
-  const seen = new Set<string>();
-  for (const field of entity.fields) {
-    if (field.type !== "relation" && field.type !== "belonging") continue;
-    const targetId = getEntityRelationTargetId(field);
-    if (!targetId) continue;
-    const isParent =
-      field.id === owned?.id ||
-      field.type === "belonging" ||
-      (parentId !== "" && targetId === parentId);
-    if (!isParent || seen.has(field.id)) continue;
-    seen.add(field.id);
-    result.push(field);
-  }
-  return result;
-}
 
 function sharesParentLink(
   left: Record<string, string | undefined>,
@@ -293,6 +264,19 @@ async function pruneDeptCalculationRowsToParentSelection(options: {
 }): Promise<void> {
   const { entity, parentEntity, parentRecord, groupsFieldId, keepPairs } =
     options;
+
+  const frozenField = parentEntity.fields.find(
+    (field) =>
+      field.type === "boolean" &&
+      field.name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е") ===
+        "заморожено",
+  );
+  const frozenValue = frozenField
+    ? (parentRecord.values[frozenField.id] ?? "").trim().toLowerCase()
+    : "";
+  if (frozenValue === "true" || frozenValue === "1" || frozenValue === "да") {
+    return;
+  }
 
   const siblings = await resolveDeptCalculationHealSiblings({
     entity,
@@ -651,7 +635,7 @@ export async function dedupeDeptCalculationSiblingPairs(options: {
     return siblings.filter((record) => keepIds.has(record.id));
   }
 
-  const linkFields = parentLinkFields(entity, parentEntity);
+  const linkFields = findDeptCalculationParentLinkFields(entity, parentEntity);
   const parentLinks =
     parentEntity && parentRecord
       ? [{ parentEntityId: parentEntity.id, parentRecordId: parentRecord.id }]
@@ -739,21 +723,36 @@ export async function missingDeptCalculationGipStageIds(options: {
         Boolean(field.relationGroups?.levels.length),
     ) ??
     null;
+  const parentValue = parentGroups
+    ? parentRecord.values[parentGroups.id]
+    : undefined;
   if (parentGroups) {
-    for (const stageId of collectTkpStageRootIds(
-      parentRecord.values[parentGroups.id],
-    )) {
+    for (const stageId of collectTkpStageRootIds(parentValue)) {
       stages.add(stageId);
     }
   }
 
-  return [...stages].filter((stageId) => !gipStages.has(stageId)).sort();
+  const selectedGipStages = new Set<string>();
+  for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
+    if (pair.departmentId.trim() === gipId) {
+      selectedGipStages.add(pair.stageId.trim());
+    }
+  }
+
+  // «ГИП» is an explicit choice on the stage. Filling stage does not add it
+  // to stages that did not select «ГИП».
+  return [...stages]
+    .filter((stageId) => {
+      if (gipStages.has(stageId)) return false;
+      return selectedGipStages.has(stageId);
+    })
+    .sort();
 }
 
 /**
  * Heal missing fan-out rows for this «Разбор ТКП» parent:
- * 1) stage×department pairs already selected on the parent tree (unless gipOnly)
- * 2) stage×ГИП for every selected stage
+ * 1) stage×department pairs already selected on the parent tree, including «ГИП»
+ * 2) «ГИП» is not appended to a stage that did not select it
  *
  * Existence is checked among siblings of this parent only — another ТКП
  * already having ПД×ГИП must not block creating it here.
@@ -768,6 +767,8 @@ export async function ensureDeptCalculationGipRows(options: {
   parentRecord?: EntityRecord | null;
   /** View heal: only create missing «ГИП» rows, not other departments. */
   gipOnly?: boolean;
+  /** Task stage before the host record moves to «На заполнении ГИПа». */
+  triggerOptionId?: string | null;
 }): Promise<void> {
   const { entity, records, parentEntity, parentRecord } = options;
   if (!isDeptCalculationsEntity(entity)) return;
@@ -796,6 +797,7 @@ async function runEnsureDeptCalculationGipRows(options: {
   parentEntity?: Entity | null;
   parentRecord?: EntityRecord | null;
   gipOnly?: boolean;
+  triggerOptionId?: string | null;
 }): Promise<void> {
   const {
     entity,
@@ -816,7 +818,7 @@ async function runEnsureDeptCalculationGipRows(options: {
     );
   }
 
-  // Fresh view/task heal: allow another attempt at ГИП for every stage.
+  // Fresh view heal: allow another attempt at selected «ГИП» rows.
   if (gipOnly && gipId) {
     clearFailedGipEnsureKeys(entity.id, parentRecord?.id, gipId);
   }
@@ -830,7 +832,6 @@ async function runEnsureDeptCalculationGipRows(options: {
   });
 
   const existingKeys = new Set<string>();
-  const stages = new Set<string>();
   for (const record of siblings) {
     for (const pair of collectTkpStageDepartmentPairs(
       record.values[groupsField.id],
@@ -838,7 +839,6 @@ async function runEnsureDeptCalculationGipRows(options: {
       const stageId = pair.stageId.trim();
       const departmentId = pair.departmentId.trim();
       if (!stageId || !departmentId) continue;
-      stages.add(stageId);
       existingKeys.add(`${stageId}\0${departmentId}`);
     }
   }
@@ -861,6 +861,11 @@ async function runEnsureDeptCalculationGipRows(options: {
     missingPairs.push({ stageId, departmentId });
   };
 
+  const foreignDepartments =
+    parentRecord && parentEntity && isTkpAnalysisEntity(parentEntity)
+      ? await relatedLeadForeignDepartmentIds(parentRecord.id)
+      : new Set<string>();
+
   if (parentEntity && parentRecord && isTkpAnalysisEntity(parentEntity)) {
     const parentGroups =
       findDeptCalculationsGroupsField(parentEntity) ??
@@ -872,29 +877,24 @@ async function runEnsureDeptCalculationGipRows(options: {
       null;
     if (parentGroups) {
       const parentValue = parentRecord.values[parentGroups.id];
-      for (const stageId of collectTkpStageRootIds(parentValue)) {
-        stages.add(stageId);
+      for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
+        const stageId = pair.stageId.trim();
+        const departmentId = pair.departmentId.trim();
+        if (!stageId || !departmentId) continue;
+        // Отдел другого юрлица считается в связанном лиде, не на основном.
+        if (foreignDepartments.has(departmentId)) continue;
+        // View heal restores only missing «ГИП» rows that were selected.
+        if (gipOnly && departmentId !== gipId) continue;
+        pushMissing(stageId, departmentId);
       }
-      if (!gipOnly) {
-        for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
-          const stageId = pair.stageId.trim();
-          const departmentId = pair.departmentId.trim();
-          if (!stageId || !departmentId || departmentId === gipId) continue;
-          stages.add(stageId);
-          pushMissing(stageId, departmentId);
-        }
-      }
-    }
-  }
-
-  if (gipId) {
-    for (const stageId of stages) {
-      pushMissing(stageId, gipId);
     }
   }
 
   if (missingPairs.length > 0) {
-    const linkFields = parentLinkFields(entity, parentEntity);
+    const linkFields = findDeptCalculationParentLinkFields(
+      entity,
+      parentEntity,
+    );
     const template = siblings[0] ?? records[0] ?? null;
     const { manager, performer } = findDeptCalculationUserFields(entity);
     const templateLinks = template
@@ -1000,10 +1000,11 @@ async function runEnsureDeptCalculationGipRows(options: {
         const nameField = entity.fields.find(
           (field) => field.name.trim().toLocaleLowerCase("ru") === "название",
         );
-        const createValues =
+        const namedValues =
           nameField && !(withUsers[nameField.id] ?? "").trim()
             ? { ...withUsers, [nameField.id]: "Расчёт отдела" }
             : withUsers;
+        const createValues = withNewDeptCalcStatus(entity, namedValues);
         const created = await addEntityRecord(entity.id, createValues);
         if (ensuredParentLinks.length > 0) {
           await writeBackChildToParents(
@@ -1064,11 +1065,6 @@ async function runEnsureDeptCalculationGipRows(options: {
         for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
           pushKeep(pair.stageId.trim(), pair.departmentId.trim());
         }
-        if (gipId) {
-          for (const stageId of stageRoots) {
-            pushKeep(stageId, gipId);
-          }
-        }
         await pruneDeptCalculationRowsToParentSelection({
           entity,
           parentEntity,
@@ -1087,6 +1083,62 @@ async function runEnsureDeptCalculationGipRows(options: {
     parentEntity,
     parentRecord,
   });
+
+  // Existing rows (including related-lead placeholders) may have been created
+  // before the catalog head was known. Fill empty managers before spawn.
+  if (parentEntity && parentRecord) {
+    await backfillDeptCalculationManagers({
+      entity,
+      entities,
+      parentEntity,
+      parentRecord,
+    });
+  }
+}
+
+/**
+ * Write catalog / lead-GIP heads onto calc rows whose «Руководитель» is empty.
+ * Does not overwrite a manager that is already set.
+ */
+async function backfillDeptCalculationManagers(options: {
+  entity: Entity;
+  entities: readonly Entity[];
+  parentEntity: Entity;
+  parentRecord: EntityRecord;
+}): Promise<void> {
+  const { entity, entities, parentEntity, parentRecord } = options;
+  const groupsField = findDeptCalculationsGroupsField(entity);
+  const { manager } = findDeptCalculationUserFields(entity);
+  if (!groupsField || !manager) return;
+
+  const siblings = await resolveDeptCalculationHealSiblings({
+    entity,
+    records: [],
+    parentEntity,
+    parentRecord,
+  });
+  for (const record of siblings) {
+    if (parseEntityRelationIds(record.values[manager.id]).length > 0) continue;
+    const withUsers = await withGipUsers({
+      entity,
+      values: record.values,
+      entities,
+      groupsFieldId: groupsField.id,
+      parentEntity,
+      parentRecord,
+    });
+    const filled = await withCatalogManagerIfEmpty({
+      entity,
+      values: withUsers,
+      entities,
+      groupsFieldId: groupsField.id,
+    });
+    const nextManager = (filled[manager.id] ?? "").trim();
+    if (!nextManager) continue;
+    await updateEntityRecord(entity.id, record.id, {
+      [manager.id]: nextManager,
+    });
+  }
 }
 
 /**
@@ -1184,34 +1236,21 @@ export async function persistDeptCalculationRelatedUpdate(options: {
     return;
   }
 
-  const ensuredGroups = await ensureTkpGipDepartmentInGroupsValue({
-    value: await coerceTkpNestedIdsToDepartments({
-      groupsValue: patch[groupsField.id] ?? "",
-      hostEntity: entity,
-      entities,
-      parentEntity,
-      parentRecord,
-    }),
+  const ensuredGroups = await coerceTkpNestedIdsToDepartments({
+    groupsValue: patch[groupsField.id] ?? "",
     hostEntity: entity,
     entities,
+    parentEntity,
+    parentRecord,
   });
-  let pairs = collectTkpStageDepartmentPairs(ensuredGroups);
-  const leafEntityId =
-    groupsField.relationGroups?.levels[1]?.source.kind === "entity"
-      ? groupsField.relationGroups.levels[1].source.entityId
-      : null;
-  const departmentEntity = leafEntityId
-    ? (entities.find((item) => item.id === leafEntityId) ?? null)
-    : null;
-  const gipId = departmentEntity
-    ? await findGipDepartmentRecordId(departmentEntity, entities)
-    : null;
-  if (gipId) pairs = withGipDepartmentPairs(pairs, gipId);
+  const pairs = collectTkpStageDepartmentPairs(ensuredGroups).filter((pair) =>
+    Boolean(pair.departmentId.trim()),
+  );
 
   const liveEntity =
     getEntityConfig().entities.find((item) => item.id === entity.id) ?? entity;
   const sourceRecord = await getEntityRecordById(liveEntity, recordId);
-  const linkFields = parentLinkFields(entity, parentEntity);
+  const linkFields = findDeptCalculationParentLinkFields(entity, parentEntity);
   const baseValues: Record<string, string> = {
     ...(sourceRecord?.values ?? {}),
     ...patch,
@@ -1407,7 +1446,10 @@ export async function persistDeptCalculationRelatedUpdate(options: {
       groupsFieldId: groupsField.id,
     });
     // DB-first insert — the record is persisted before we link it to parents.
-    const created = await addEntityRecord(entity.id, createValues);
+    const created = await addEntityRecord(
+      entity.id,
+      withNewDeptCalcStatus(entity, createValues),
+    );
     if (ensuredParentLinks.length > 0) {
       await writeBackChildToParents(entity.id, created.id, ensuredParentLinks);
     }

@@ -20,6 +20,7 @@ import {
 } from "@/shared/lib/format-overdue";
 import { taskLocation, useAppNavigate } from "@/shared/lib/navigation";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
+import { deptCalcApprovalDisplayDescription } from "@/features/hardcode";
 import { AppLocationLink } from "@/shared/ui/app-location-link";
 import {
   Table,
@@ -29,6 +30,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/shared/ui/table";
+import { automationTaskStatusLabel } from "../lib/task-status-label";
 import { compareAutomationTasksForOpen } from "../lib/task-open-order";
 import { resolveTaskAssigneeName } from "../lib/task-people";
 
@@ -36,19 +38,13 @@ const EMPTY_TASKS: AutomationTask[] = [];
 const ACTIVE_STATUSES: AutomationTaskStatus[] = ["pending", "returned"];
 const ARCHIVE_STATUSES: AutomationTaskStatus[] = ["completed", "cancelled"];
 
-const STATUS_LABELS: Record<AutomationTaskStatus, string> = {
-  pending: "Ожидает",
-  returned: "На доработке",
-  completed: "Завершена",
-  cancelled: "Отменена",
-};
-
 type Scope = "active" | "archive";
 
 const headClass =
   "h-9 border-b border-border bg-foreground/[0.045] px-3 text-[11px] font-semibold tracking-wide text-foreground/65 uppercase";
 
-function StatusBadge({ status }: { status: AutomationTaskStatus }) {
+function StatusBadge({ task }: { task: AutomationTask }) {
+  const status = task.status;
   return (
     <span
       className={cn(
@@ -60,14 +56,15 @@ function StatusBadge({ status }: { status: AutomationTaskStatus }) {
         status === "cancelled" && "bg-muted text-muted-foreground",
       )}
     >
-      {STATUS_LABELS[status]}
+      {automationTaskStatusLabel(task)}
     </span>
   );
 }
 
 function taskDescriptionPreview(task: AutomationTask): string | null {
-  if (isEmptyRichText(task.description)) return null;
-  const plain = richTextToPlainText(task.description).trim();
+  const description = deptCalcApprovalDisplayDescription(task.description);
+  if (isEmptyRichText(description)) return null;
+  const plain = richTextToPlainText(description).trim();
   if (!plain) return null;
   return plain.length > 120 ? `${plain.slice(0, 117)}…` : plain;
 }
@@ -383,7 +380,7 @@ export function RecordAutomationTasksPanel({
                       )}
                     </TableCell>
                     <TableCell className="px-3 py-2.5">
-                      <StatusBadge status={task.status} />
+                      <StatusBadge task={task} />
                     </TableCell>
                     {scope === "archive" ? (
                       <TableCell className="px-3 py-2.5 text-sm tabular-nums text-muted-foreground">

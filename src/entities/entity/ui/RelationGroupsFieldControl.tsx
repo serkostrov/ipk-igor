@@ -21,6 +21,7 @@ import {
   recordMatchesRelationGroupsFilter,
   type EntityValueContext,
 } from "../model/field-value";
+import { getEntityRecordsLoadStatus } from "../model/record-load-status";
 import {
   getEntityDisplayName,
   getEntityFieldDisplayName,
@@ -102,7 +103,11 @@ function isSelectableRecord(
   ctx: EntityValueContext,
 ) {
   if (!entity || !id.trim()) return false;
-  if (!ctx.getRecord(entity.id, id)) return false;
+  if (!ctx.getRecord(entity.id, id)) {
+    // Keep stored ids until the catalog is loaded. A missing row is not
+    // proof the stage was deleted, and pruning here autosaves the loss.
+    return getEntityRecordsLoadStatus(entity.id) !== "loaded";
+  }
   return !isEntityRelationRecordGhost(entity, id, ctx.entities, ctx);
 }
 

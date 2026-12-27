@@ -102,20 +102,28 @@ import { applyRelatedAskFieldChange } from "../lib/apply-related-ask-field-chang
 import { useCurrentRole, useDisplayValueContext } from "@/entities/access";
 import {
   findTkpCalcDeadlineField,
+  isPaymentDistributionSplitTask,
   isTkpCommercialPriceFormAutomationTask,
   isTkpDepartmentHeadRole,
   isTkpFinalCostReviewAutomationTask,
   isTkpGipFillAutomationTask,
+  isDeptCalcApprovalTask,
+  deptCalcApprovalRecordId,
+  deptCalcApprovalDisplayDescription,
   isTkpSendToCustomerAutomationTask,
   maybeEnsureDeptCalculationGipForTask,
+  PaymentDistributionSplitPanel,
   readTkpGipExecutionDurationDays,
   resolveTkpCalcDeadlineMaxIso,
   TkpGipExecutionDurationAsk,
   TkpReviewHardcodeSlot,
   TkpSendToCustomerPanel,
+  TkpRecalcTaskContext,
   tkpStageDepartmentRootsMissing,
+  excludePaymentRegistryPaidStatusOptions,
 } from "@/features/hardcode";
 import { maybeHealTkpStageDepartmentRoots } from "@/features/hardcode/tkp-gip/heal-tkp-stage-roots";
+import { automationTaskStatusLabel } from "../lib/task-status-label";
 import { TaskCreateRecordAsk } from "./TaskCreateRecordAsk";
 import { TaskDeptCalculationsReviewPanel } from "./TaskDeptCalculationsReviewPanel";
 import { TaskRelatedAskFields } from "./TaskRelatedAskFields";
@@ -300,6 +308,12 @@ function TaskWorkspaceBody({
       }),
     [entity, task.entityId, task.name, task.triggerOptionId],
   );
+  const isDeptCalcApproval = isDeptCalcApprovalTask(task.name);
+  const approvalCalcId = deptCalcApprovalRecordId(task.description);
+  const approvalOnlyRecordIds = useMemo(
+    () => (approvalCalcId ? new Set([approvalCalcId]) : new Set<string>()),
+    [approvalCalcId],
+  );
   const isSendToCustomerTask = useMemo(
     () =>
       Boolean(entity) &&
@@ -309,6 +323,16 @@ function TaskWorkspaceBody({
         taskName: task.name,
       }),
     [entity, task.entityId, task.name, task.triggerOptionId],
+  );
+  const isPaymentSplitTask = useMemo(
+    () =>
+      isPaymentDistributionSplitTask({
+        entityId: task.entityId,
+        templateId: task.templateId,
+        triggerOptionId: task.triggerOptionId,
+        taskName: task.name,
+      }),
+    [task.entityId, task.name, task.templateId, task.triggerOptionId],
   );
   // Editable «Общий срок выполнения работ» only on GIP fill.
   // Chief approve shows the same value read-only inside «Расчёт ГИПа».
@@ -431,8 +455,8 @@ function TaskWorkspaceBody({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Heal empty «Стадия/отделы» roots from protocol, then sync ГИП + selected
-  // department rows (add on select, prune on uncheck).
+  // Restore protocol stages missing from «Стадия/отделы», then sync selected
+  // department rows, including «ГИП» only when it was chosen.
   useEffect(() => {
     if (!entity || !record) return;
     const triggerOptionId = (task.triggerOptionId ?? "").trim();
@@ -765,19 +789,14 @@ function TaskWorkspaceBody({
     }
     return ids;
   })();
+  // Ask fields are requested by the automation itself — show them even when
+  // the record card hides the field via visibilityConditions (e.g. «Проект»
+  // only when «Тип заявки» is already «Для работы по проекту»).
   const fields = !entity
     ? []
     : formVisibleFieldIds
         .map((fieldId) => entity.fields.find((field) => field.id === fieldId))
-        .filter((field): field is EntityField => field != null)
-        .filter((field) =>
-          isEntityFieldVisibleByConditions(
-            previewContext,
-            entity,
-            formDraft,
-            field,
-          ),
-        );
+        .filter((field): field is EntityField => field != null);
 
   const formViewFieldIds = (() => {
     const ids = [...templateAsk.viewFieldIds];
@@ -843,16 +862,6 @@ function TaskWorkspaceBody({
     const field = entity?.fields.find((item) => item.id === fieldId);
     if (!field) return false;
     if (!entity || !record) return true;
-    if (
-      !isEntityFieldVisibleByConditions(
-        previewContext,
-        entity,
-        formDraft,
-        field,
-      )
-    ) {
-      return false;
-    }
     return !isTaskAskFieldFilled(field, values[fieldId] ?? "", {
       ctx: previewContext,
       entity,
@@ -1032,16 +1041,6 @@ function TaskWorkspaceBody({
       // Deleted fields are ignored (purged from config on entity field remove).
       if (!field) return false;
       if (!record) return true;
-      if (
-        !isEntityFieldVisibleByConditions(
-          previewContext,
-          entity,
-          formDraft,
-          field,
-        )
-      ) {
-        return false;
-      }
       return !isTaskAskFieldFilled(field, values[fieldId] ?? "", {
         ctx: previewContext,
         entity,
@@ -1219,15 +1218,26 @@ function TaskWorkspaceBody({
           <h2 className="min-w-0 text-lg font-semibold tracking-tight text-balance">
             {task.name}
           </h2>
+          <span className="shrink-0 rounded-md bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+            {automationTaskStatusLabel(task)}
+          </span>
           {task.isBlocking ? (
             <span className="shrink-0 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
               Блокирует переход
             </span>
           ) : null}
         </div>
-        {!isEmptyRichText(task.description) ? (
+        {!isEmptyRichText(
+          isDeptCalcApproval
+            ? deptCalcApprovalDisplayDescription(task.description)
+            : task.description,
+        ) ? (
           <RichTextContent
-            value={task.description}
+            value={
+              isDeptCalcApproval
+                ? deptCalcApprovalDisplayDescription(task.description)
+                : task.description
+            }
             className="text-muted-foreground"
           />
         ) : null}
@@ -1302,6 +1312,12 @@ function TaskWorkspaceBody({
         <TaskReturnReasonBanner note={task.highlightNote} />
       ) : null}
 
+      <TkpRecalcTaskContext
+        entity={entity ?? null}
+        recordId={task.recordId}
+        onOpenRelation={onOpenRecord}
+      />
+
       {requireTime ? (
         <TaskTimeSessionsPanel
           taskId={task.id}
@@ -1321,6 +1337,17 @@ function TaskWorkspaceBody({
           target={uploadTarget}
           disabled={busy}
           onError={(message) => setError(message)}
+        />
+      ) : null}
+
+      {isDeptCalcApproval && entity && record ? (
+        <TaskDeptCalculationsReviewPanel
+          parentEntity={entity}
+          parentRecord={buildTkpGipSoftFillParentRecord(record, values)}
+          assigneeUserId={task.assigneeUserId}
+          readOnly
+          forceShowAll
+          onlyRecordIds={approvalOnlyRecordIds}
         />
       ) : null}
 
@@ -1366,6 +1393,14 @@ function TaskWorkspaceBody({
         />
       ) : null}
 
+      {isPaymentSplitTask && entity && record ? (
+        <PaymentDistributionSplitPanel
+          entity={entity}
+          record={record}
+          readOnly={busy}
+        />
+      ) : null}
+
       {!entity || !record ? (
         <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
           Запись ещё не загружена. Обновите страницу.
@@ -1377,6 +1412,9 @@ function TaskWorkspaceBody({
           tabIds={earlyViewTabIds}
           filesTabEntryIds={taskAsk.viewFilesTabEntryIds}
           filesTabAllowMove={taskAsk.viewFilesTabAllowMove}
+          filesTabAllowUpload={
+            !busy && (task.status === "pending" || task.status === "returned")
+          }
           omitPriceHardcodeTab={
             isFinalCostReviewTask || isCommercialPriceFormTask
           }
@@ -1460,11 +1498,15 @@ function TaskWorkspaceBody({
                       const listOptions =
                         field.type === "list"
                           ? filterSelectableListOptions(
-                              getVisibleListOptions(
+                              excludePaymentRegistryPaidStatusOptions(
+                                entity,
                                 field,
-                                parentValue,
-                                parentField,
-                                entities,
+                                getVisibleListOptions(
+                                  field,
+                                  parentValue,
+                                  parentField,
+                                  entities,
+                                ),
                               ),
                               getSelectableStageOptionIds({
                                 entityId: entity.id,

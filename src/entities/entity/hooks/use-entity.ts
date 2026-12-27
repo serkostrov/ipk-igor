@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useSyncExternalStore } from "react";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   getEntityValueContext,
   primeMissingContextRecords,
@@ -12,8 +11,7 @@ import {
   findRunningTimer,
   getEntityTimeTracking,
 } from "../model/time-tracking";
-import { getFirstEntityRecord } from "../model/record-queries";
-import type { Entity, EntityRecord } from "../model/types";
+import type { EntityRecord } from "../model/types";
 import {
   ensureEntityRecords,
   ensureEntitySchemaVersion,
@@ -30,13 +28,6 @@ export function useEntityConfig() {
     getEntityConfig,
     getEntityConfig,
   );
-}
-
-/** Sample record for settings previews. Discard reads for a superseded snapshot. */
-export function useFirstEntityRecord(entity: Entity | null | undefined) {
-  const sample = useAsyncValue(() => getFirstEntityRecord(entity), [entity]);
-  if (sample.status === "error") throw sample.error;
-  return sample.status === "ready" ? sample.value : undefined;
 }
 
 export function useEntityStatus() {

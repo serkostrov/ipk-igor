@@ -67,11 +67,11 @@ function loadEnvFile(envName) {
       .replace(/^["']|["']$/g, "");
     env[key] = val;
   }
-  const url = env.SUPABASE_URL?.replace(/\/$/, "");
+  const url = (env.SUPABASE_URL || env.VITE_SUPABASE_URL)?.replace(/\/$/, "");
   const serviceKey = env.SERVICE_ROLE_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) {
     throw new Error(
-      `Missing SUPABASE_URL or SERVICE_ROLE_KEY in ${path.relative(ROOT, filePath)}`,
+      `Missing SUPABASE_URL/VITE_SUPABASE_URL or SERVICE_ROLE_KEY in ${path.relative(ROOT, filePath)}`,
     );
   }
   return { url, serviceKey };

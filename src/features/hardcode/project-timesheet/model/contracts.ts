@@ -129,6 +129,23 @@ export type ProjectTimesheetRow = ProjectTimesheetRowSeed & {
   days: ProjectTimesheetDayTotal[];
 };
 
+/**
+ * Automation-task time of one employee rolled up per source entity: the group
+ * row itself shows the day sums, `rows` are the per-host-record details behind
+ * it. Built only from sessions mirrored from automation tasks (`record-atj-`).
+ */
+export type ProjectTimesheetAutomationGroup = {
+  key: string;
+  /** The source entity id (`row.source`) the group rolls up. */
+  entityId: string;
+  /** Display name of the entity from the catalog ("Лид", «Разбор ТКП»…). */
+  entityName: string;
+  durationSeconds: number;
+  sessionCount: number;
+  days: ProjectTimesheetDayTotal[];
+  rows: ProjectTimesheetRow[];
+};
+
 export type ProjectTimesheetEmployee = {
   id: string;
   name: string;
@@ -140,6 +157,8 @@ export type ProjectTimesheetEmployee = {
   sessionCount: number;
   days: ProjectTimesheetDayTotal[];
   rows: ProjectTimesheetRow[];
+  /** Automation time groups; employees without automation time get none. */
+  automationGroups: ProjectTimesheetAutomationGroup[];
 };
 
 export type ProjectTimesheetTotal = {
