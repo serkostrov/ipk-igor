@@ -9,16 +9,13 @@ import {
 import { MenuSettings } from "@/features/customize-menu";
 import { EntitySettings } from "@/features/manage-entities";
 import { PaymentCalendarSettings } from "@/features/hardcode/payment-calendar";
-import { RelatedLeadsSettings } from "@/features/hardcode/related-leads";
 import { StagePaymentSettingsButton } from "@/features/hardcode/payment-calendar/ui/StagePaymentSettingsButton";
 import { AutomationSettings } from "@/features/manage-automations";
 import { NotificationSettings } from "@/features/manage-notifications";
 import { RoleSettings } from "@/features/manage-roles";
 import { TimesheetSettings } from "@/features/hardcode/project-timesheet";
-import { ScheduleSettings } from "@/features/hardcode/project-schedule";
 import { DdsSettings } from "@/features/hardcode/finance-dashboards/ui/DdsSettings";
 import { WorkCalendarSettings } from "@/features/manage-work-calendar";
-import { PayrollSettings } from "@/features/hardcode/payroll";
 import { CodexSettings, fetchCodexStatus } from "@/features/connect-codex";
 import {
   SETTINGS_TAB_IDS,
@@ -59,12 +56,9 @@ const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
   notifications: "Уведомления",
   roles: "Роли",
   timesheet: "Табель",
-  schedule: "График",
   finance: "ДДС",
   "payment-calendar": "Платёжный календарь",
-  "related-leads": "Связанные лиды",
   calendar: "Календарь",
-  payroll: "Зарплата",
   codex: "Codex",
 };
 
@@ -76,10 +70,9 @@ const SETTINGS_NAV_GROUPS: Array<{
     title: "Система",
     tabs: ["menu", "entities", "automations", "notifications", "roles"],
   },
-  { title: "Проекты", tabs: ["timesheet", "schedule", "calendar"] },
+  { title: "Проекты", tabs: ["timesheet", "calendar"] },
   { title: "Финансы", tabs: ["finance", "payment-calendar"] },
-  { title: "Кадры", tabs: ["payroll"] },
-  { title: "Прочее", tabs: ["related-leads", "codex"] },
+  { title: "Прочее", tabs: ["codex"] },
 ];
 
 const FILL_TABS = new Set<SettingsTab>([
@@ -87,12 +80,9 @@ const FILL_TABS = new Set<SettingsTab>([
   "notifications",
   "roles",
   "timesheet",
-  "schedule",
   "finance",
   "payment-calendar",
-  "related-leads",
   "calendar",
-  "payroll",
 ]);
 
 function parseStoredId(value: unknown): string | null {
@@ -137,12 +127,9 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canNotifications = useCanSettingsTab("notifications");
   const canRoles = useCanSettingsTab("roles");
   const canTimesheet = useCanSettingsTab("timesheet");
-  const canSchedule = useCanSettingsTab("schedule");
   const canFinance = useCanSettingsTab("finance");
   const canPaymentCalendar = useCanSettingsTab("payment-calendar");
-  const canRelatedLeads = useCanSettingsTab("related-leads");
   const canCalendar = useCanSettingsTab("calendar");
-  const canPayroll = useCanSettingsTab("payroll");
   const roleId = useCurrentRole()?.id;
   const userId = useSessionUser()?.id;
   const codexStatus = useAsyncValue(
@@ -185,12 +172,9 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "notifications") return canNotifications;
       if (tab === "roles") return canRoles;
       if (tab === "timesheet") return canTimesheet;
-      if (tab === "schedule") return canSchedule;
       if (tab === "finance") return canFinance;
       if (tab === "payment-calendar") return canPaymentCalendar;
-      if (tab === "related-leads") return canRelatedLeads;
       if (tab === "calendar") return canCalendar;
-      if (tab === "payroll") return canPayroll;
       return false;
     });
     if (canCodex) allowedTabs.push("codex");
@@ -202,12 +186,9 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canNotifications,
     canRoles,
     canTimesheet,
-    canSchedule,
     canFinance,
     canPaymentCalendar,
-    canRelatedLeads,
     canCalendar,
-    canPayroll,
     canCodex,
   ]);
 
@@ -378,18 +359,12 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     panel = <RoleSettings />;
   } else if (activeTab === "timesheet") {
     panel = <TimesheetSettings />;
-  } else if (activeTab === "schedule") {
-    panel = <ScheduleSettings />;
   } else if (activeTab === "finance") {
     panel = <DdsSettings />;
   } else if (activeTab === "payment-calendar") {
     panel = <PaymentCalendarSettings />;
-  } else if (activeTab === "related-leads") {
-    panel = <RelatedLeadsSettings />;
   } else if (activeTab === "calendar") {
     panel = <WorkCalendarSettings />;
-  } else if (activeTab === "payroll") {
-    panel = <PayrollSettings />;
   } else if (activeTab === "codex" && currentCodexStatus) {
     panel = <CodexSettings key={userId} status={currentCodexStatus} />;
   }

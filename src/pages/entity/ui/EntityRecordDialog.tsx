@@ -1132,14 +1132,6 @@ export function EntityRecordDialog({
                     });
                     return;
                   }
-                  if (!record) return;
-                  const { syncRelatedLeadsAfterRecordSave } =
-                    await import("@/features/hardcode");
-                  await syncRelatedLeadsAfterRecordSave({
-                    entityId: entity.id,
-                    recordId: record.id,
-                    patch: values,
-                  });
                 }}
               />
             </div>

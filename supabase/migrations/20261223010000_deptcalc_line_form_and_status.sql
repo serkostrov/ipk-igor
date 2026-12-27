@@ -1,5 +1,5 @@
--- Подзадача отдела: «Шаблон» перед «Названием», живая «Стоимость»,
--- обязательные «Комплекты». Статусы «Расчет отдела» — подписи согласования.
+-- Подзадача отдела: «Шаблон» перед «Названием», живая «Стоимость».
+-- Статусы «Расчет отдела» — подписи согласования. Комплекты графика не добавляются.
 -- Сущности и поля ищутся по именам / deptcalc_resolve_bindings(), без литералов id.
 
 create or replace function public.deptcalc_norm(p_text text)
@@ -73,7 +73,6 @@ declare
   v_name jsonb;
   v_template jsonb;
   v_cost jsonb;
-  v_kits jsonb;
   v_rest jsonb := '[]'::jsonb;
   v_next int;
   v_changed boolean := false;
@@ -93,58 +92,6 @@ begin
   v_name := public.deptcalc_field_by_name(v_line_id, 'Название');
   v_template := public.deptcalc_field_by_name(v_line_id, 'Шаблон', 'relation');
   v_cost := public.deptcalc_field_by_name(v_line_id, 'Стоимость', 'formula');
-  v_kits := public.deptcalc_field_by_name(v_line_id, 'Комплекты', 'list');
-
-  if v_kits is null then
-    v_kits := jsonb_build_object(
-      'id', 'field-deptline-kits',
-      'name', 'Комплекты',
-      'type', 'list',
-      'hint', 'Коды комплектов из справочника графика проекта',
-      'group', '',
-      'tabId', 'overview',
-      'locked', false,
-      'colSpan', 4,
-      'rowSpan', 1,
-      'decimals', 2,
-      'required', true,
-      'listFixed', true,
-      'systemKey', null,
-      'tableOrder', 20,
-      'unitSuffix', null,
-      'listOptions', '[]'::jsonb,
-      'showInTable', true,
-      'sumFieldIds', '[]'::jsonb,
-      'listMultiple', true,
-      'showOnCreate', true,
-      'showOnRecord', true,
-      'booleanInline', false,
-      'listUseColors', false,
-      'showInFilters', true,
-      'includeInTotal', false,
-      'listAllowOther', false,
-      'datetimeWithTime', false,
-      'relationEntityId', null,
-      'relationMultiple', false,
-      'listSourceFieldId', null,
-      'tableWidthPercent', null,
-      'listShowEmptyValue', true,
-      'listDependsOnFieldId', null,
-      'relationSpawnPerUser', false,
-      'visibilityConditions', '[]'::jsonb,
-      'relationCascadeDelete', false
-    );
-    v_changed := true;
-  else
-    v_kits := v_kits || jsonb_build_object(
-      'required', true,
-      'listFixed', true,
-      'listMultiple', true,
-      'showOnCreate', true,
-      'showOnRecord', true
-    );
-    v_changed := true;
-  end if;
 
   if v_cost is not null then
     v_cost := jsonb_set(
@@ -168,9 +115,6 @@ begin
     if v_name is not null and v_field ->> 'id' = v_name ->> 'id' then
       continue;
     end if;
-    if v_kits is not null and v_field ->> 'id' = v_kits ->> 'id' then
-      continue;
-    end if;
     if v_cost is not null and v_field ->> 'id' = v_cost ->> 'id' then
       v_rest := v_rest || jsonb_build_array(v_cost);
       continue;
@@ -185,9 +129,6 @@ begin
     v_fields := v_fields || jsonb_build_array(v_name);
   end if;
   v_fields := v_fields || v_rest;
-  if v_kits is not null then
-    v_fields := v_fields || jsonb_build_array(v_kits);
-  end if;
 
   if v_fields is distinct from coalesce(v_def -> 'fields', '[]'::jsonb) then
     v_changed := true;
@@ -207,7 +148,7 @@ begin
   where id = v_line_id;
 
   insert into public.entity_schema_versions (entity_id, version, definition, message)
-  values (v_line_id, v_next, v_def, 'Подзадача отдела: шаблон, стоимость, комплекты')
+  values (v_line_id, v_next, v_def, 'Подзадача отдела: шаблон, стоимость')
   on conflict (entity_id, version) do nothing;
 end $$;
 

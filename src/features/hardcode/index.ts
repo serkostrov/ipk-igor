@@ -1,13 +1,5 @@
 export { getPaymentRequestDraftSummary } from "./payment-requests/model/draft-summary";
 export {
-  AttendanceClockCard,
-  EmployeePayrollPanel,
-  PaymentRequestFillButton,
-  PayrollPage,
-  PayrollSettings,
-} from "./payroll";
-export { isEmployeePaymentRequest, isUsersPayrollTab } from "./payroll/model/tabs";
-export {
   isPaymentDistributionSplitTask,
   isPaymentRegistryEntity,
   isPaymentRequestEntity,
@@ -311,20 +303,6 @@ export {
   type ProjectGanttVisibility,
 } from "./project-gantt";
 export {
-  ProjectSchedulePanel,
-  ScheduleBuildWizard,
-  ScheduleSettings,
-  DependencyMatrix,
-  commitProjectScheduleImport,
-  generateProjectSchedule,
-  generateProjectScheduleLinks,
-  fetchProjectScheduleSlice,
-  parseDepartmentTasksXlsx,
-  classifyScheduleTaskName,
-  generateScheduleLinks,
-  calculateScheduleCpm,
-} from "./project-schedule";
-export {
   CONTRACT_STAGE_ENTITY_KEYS,
   DealCardHardcodeSlot,
   DealFinanceSummary,
@@ -413,15 +391,6 @@ export { TkpMissingSourceAsk } from "./tkp-volumes/ui/TkpMissingSourceAsk";
 export { registerTkpNoVolumeAfterCompleteHook } from "./tkp-volumes/lib/register-no-volume-hook";
 export { registerTkpApprovalAfterCompleteHook } from "./tkp-review/lib/register-tkp-approval-hook";
 export { registerLeadTkpDepartmentsAfterCompleteHook } from "./tkp-gip/register-lead-tkp-departments-hook";
-export {
-  findLeadParentField,
-  isRelatedLeadsHardcodeTab,
-  RelatedLeadParentBanner,
-  RelatedLeadsSettings,
-  RelatedLeadsTab,
-  syncRelatedLeadsAfterRecordSave,
-  withRelatedLeadsHardcodeTab,
-} from "./related-leads";
 export { useEnsureLeadTkpDepartments } from "./tkp-gip/use-ensure-lead-tkp-departments";
 export {
   LEAD_TKP_DEPARTMENTS_FIELD_ID,
@@ -449,18 +418,15 @@ import "./dept-calculations/lib/assert-dept-calc-lines";
 import "./dept-calculations/lib/assert-gip-calc-lines";
 import "./tkp-review/lib/assert-tkp-calc-deadline";
 import "./tkp-review/lib/assert-tkp-revision-files";
-import "./tkp-gip/assert-related-lead-amount";
 import { registerTkpNoVolumeAfterCompleteHook as __registerTkpNoVolume } from "./tkp-volumes/lib/register-no-volume-hook";
 import { registerTkpApprovalAfterCompleteHook as __registerTkpApproval } from "./tkp-review/lib/register-tkp-approval-hook";
 import { registerLeadTkpDepartmentsAfterCompleteHook as __registerLeadTkpDepartments } from "./tkp-gip/register-lead-tkp-departments-hook";
 import { registerDeptCalcApprovalHooks as __registerDeptCalcApproval } from "./dept-calculations/lib/dept-calc-approval";
 import { registerGipCalcStatusHooks as __registerGipCalcStatus } from "./dept-calculations/lib/gip-calc-status";
-import { registerRelatedLeadsAfterCompleteHook as __registerRelatedLeads } from "./related-leads/lib/register-related-leads-hook";
 import { registerTkpRecalcHooks as __registerTkpRecalc } from "./tkp-recalc/lib/register-tkp-recalc-hooks";
 __registerTkpNoVolume();
 __registerTkpApproval();
 __registerLeadTkpDepartments();
 __registerDeptCalcApproval();
 __registerGipCalcStatus();
-__registerRelatedLeads();
 __registerTkpRecalc();

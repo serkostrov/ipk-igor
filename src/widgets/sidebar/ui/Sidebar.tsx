@@ -20,7 +20,6 @@ import { TreeBranchRow } from "@/shared/ui/tree-branch-guides";
 import { cn } from "@/shared/lib/cn";
 import { getPersonInitials } from "@/shared/lib/person";
 import { RunningTimerCard } from "./RunningTimerCard";
-import { AttendanceClockCard } from "@/features/hardcode/payroll";
 import {
   SYSTEM_USERS_ENTITY_ID,
   SYSTEM_USERS_FIELD_EMAIL_ID,
@@ -838,8 +837,6 @@ export function Sidebar({
           </div>
         )}
       </nav>
-
-      <AttendanceClockCard collapsed={collapsed} />
 
       <RunningTimerCard
         collapsed={collapsed}

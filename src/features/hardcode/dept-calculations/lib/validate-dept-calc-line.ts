@@ -45,24 +45,20 @@ export function validateDeptCalcLineValues(options: {
   };
 }): string | null {
   const { fields, values, entities } = options;
-  if (fields.kits) {
+  if (fields.kits && options.departmentKits) {
     const selected = parseEntityListValueIds(values[fields.kits.id]);
     const scope = options.departmentKits;
-    if (scope && !scope.ready) {
+    if (!scope.ready) {
       return "Дождитесь загрузки комплектов отдела";
     }
-    if (scope) {
-      const allowed = new Set(
-        scope.allowedCodes.map((code) => code.trim()).filter(Boolean),
-      );
-      const foreign = selected.filter((code) => !allowed.has(code.trim()));
-      if (foreign.length > 0) {
-        return "Выберите комплекты только своего отдела";
-      }
-      if (scope.matched && allowed.size > 0 && selected.length === 0) {
-        return "Выберите хотя бы один комплект";
-      }
-    } else if (selected.length === 0) {
+    const allowed = new Set(
+      scope.allowedCodes.map((code) => code.trim()).filter(Boolean),
+    );
+    const foreign = selected.filter((code) => !allowed.has(code.trim()));
+    if (foreign.length > 0) {
+      return "Выберите комплекты только своего отдела";
+    }
+    if (scope.matched && allowed.size > 0 && selected.length === 0) {
       return "Выберите хотя бы один комплект";
     }
   }

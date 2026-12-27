@@ -31,12 +31,9 @@ const BLOCKED: SettingsTabId[] = ["menu", "entities", "roles", "automations"];
 const ALLOWED: SettingsTabId[] = [
   "notifications",
   "timesheet",
-  "schedule",
   "finance",
   "payment-calendar",
-  "related-leads",
   "calendar",
-  "payroll",
 ];
 
 assert(isFounderRole(roleNamed("Учредитель")), "name «Учредитель»");

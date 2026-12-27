@@ -135,9 +135,7 @@ import {
   isDeptCalculationsEntity,
   isProjectGanttHardcodeTab,
   isProjectsEntity,
-  findLeadParentField,
   isPaymentRegistryActionsHardcodeTab,
-  isRelatedLeadsHardcodeTab,
   isStagePaymentsHardcodeTab,
   isTkpPriceHardcodeTab,
   ProjectGanttHardcodeSlot,
@@ -145,8 +143,6 @@ import {
   resolveProjectGanttVisibility,
   resolveTkpReviewCostVisibility,
   PaymentRegistryActionsSlot,
-  RelatedLeadParentBanner,
-  RelatedLeadsTab,
   TkpRecalcFrozenBanner,
   TkpRecalcHistoryTab,
   TkpRecalcProtocolChanges,
@@ -158,17 +154,12 @@ import {
   withProjectGanttHardcodeTab,
   excludePaymentRegistryPaidStatusOptions,
   withPaymentRegistryActionsHardcodeTab,
-  withRelatedLeadsHardcodeTab,
   withTkpRecalcHistoryHardcodeTab,
   isTkpRecalcHistoryHardcodeTab,
   isRecordFrozen,
   withStagePaymentsHardcodeTab,
   withTkpPriceHardcodeTab,
   type ReceiptDraft,
-  EmployeePayrollPanel,
-  isEmployeePaymentRequest,
-  isUsersPayrollTab,
-  PaymentRequestFillButton,
 } from "@/features/hardcode";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { RecordEntityTabPanel } from "./RecordEntityTabPanel";
@@ -1623,14 +1614,8 @@ function EntityRecordContent({
       withStagePayments,
       entity,
     );
-    const withRelatedLeads = withRelatedLeadsHardcodeTab(
-      withRegistryActions,
-      entity,
-      record.values,
-      findLeadParentField(entity)?.id ?? null,
-    );
     const withRecalcHistory = withTkpRecalcHistoryHardcodeTab(
-      withRelatedLeads,
+      withRegistryActions,
       entity,
     );
     // «Только график» — только на сущности «Проекты». На «Разбор ТКП» иначе
@@ -1659,7 +1644,6 @@ function EntityRecordContent({
       if (isProjectGanttHardcodeTab(tab)) return true;
       // The tab is not in the saved role matrix yet.
       if (isPaymentRegistryActionsHardcodeTab(tab)) return true;
-      if (isRelatedLeadsHardcodeTab(tab)) return true;
       if (!isRoleConfigurableTab(tab)) return true;
       return canTab(role, entity.id, tab.id, "view");
     });
@@ -1812,22 +1796,6 @@ function EntityRecordContent({
         deleteLabel="Удалить запись"
       />
 
-      {entity.name === "Заявка на оплату" ? (
-        <div className="mt-4">
-          <PaymentRequestFillButton
-            requestId={record.id}
-            entityId={entity.id}
-            paymentRequestEntityId={entity.id}
-            visible={isEmployeePaymentRequest(entity, record)}
-          />
-        </div>
-      ) : null}
-
-      <RelatedLeadParentBanner
-        entity={entity}
-        record={record}
-        onOpenRelation={onOpenRelation}
-      />
       <TkpRecalcFrozenBanner entity={entity} record={record} />
       <TkpRecalcProtocolChanges
         entity={entity}
@@ -1953,19 +1921,6 @@ function EntityRecordContent({
                 );
               }
 
-              if (isRelatedLeadsHardcodeTab(tab)) {
-                return (
-                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
-                    <RelatedLeadsTab
-                      entity={entity}
-                      record={record}
-                      entities={entities}
-                      onOpenRelation={onOpenRelation}
-                    />
-                  </TabsContent>
-                );
-              }
-
               if (isTkpRecalcHistoryHardcodeTab(tab)) {
                 return (
                   <TabsContent key={tab.id} value={tab.id} className="mt-0">
@@ -2045,14 +2000,6 @@ function EntityRecordContent({
                       tab={tab}
                       onOpenRelation={onOpenRelation}
                     />
-                  </TabsContent>
-                );
-              }
-
-              if (isUsersPayrollTab(entity, tab)) {
-                return (
-                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
-                    <EmployeePayrollPanel employeeId={record.id} />
                   </TabsContent>
                 );
               }

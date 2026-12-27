@@ -1,6 +1,5 @@
 /**
- * Create/edit form of «Подзадача отдела»: template before name, live cost,
- * kit options limited to the department template sheet.
+ * Create/edit form of «Подзадача отдела»: template before name, live cost.
  */
 
 import {
@@ -11,8 +10,12 @@ import {
   type EntityField,
   type EntityListOption,
 } from "@/entities/entity";
-import type { ScheduleKitRef } from "../../project-schedule/model/catalog";
 import { resolveDeptCalculationsSubtaskFields } from "./fields";
+
+export type DeptCalcKitRef = {
+  code: string;
+  name: string;
+};
 
 function normalizeName(value: string): string {
   return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
@@ -43,7 +46,7 @@ export function orderDeptCalcLineFormFields(
 }
 
 export function kitListOptions(
-  kits: readonly ScheduleKitRef[],
+  kits: readonly DeptCalcKitRef[],
   selectedCodes: readonly string[] = [],
 ): EntityListOption[] {
   const options: EntityListOption[] = [];
@@ -86,7 +89,7 @@ export function selectedKitCodes(
 export function prepareDeptCalcLineDialogEntity(
   entity: Entity,
   options: {
-    kits: readonly ScheduleKitRef[];
+    kits: readonly DeptCalcKitRef[];
     selectedCodes?: readonly string[];
     kitsRequired?: boolean;
     kitsHint?: string;
@@ -142,7 +145,7 @@ export function deptCalcLinePreviewFieldIds(entity: Entity): Set<string> {
 export function formatDeptCalcLineKits(
   entity: Entity,
   values: Record<string, string | undefined>,
-  kits: readonly ScheduleKitRef[],
+  kits: readonly DeptCalcKitRef[],
 ): string {
   const codes = selectedKitCodes(entity, values);
   if (codes.length === 0) return "";

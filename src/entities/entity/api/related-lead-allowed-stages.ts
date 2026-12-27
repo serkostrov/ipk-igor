@@ -1,21 +1,10 @@
-import { supabase } from "@/shared/api/supabase";
-
 /**
- * Стадии связанного лида короткой воронки.
- * `null` — ограничение не применяется, список стадий берётся как обычно.
+ * Related-lead stage limits are not deployed on this stand.
+ * `null` — no restriction, the usual stage list is used.
  */
 export async function relatedLeadAllowedStageIds(
   tkpRecordId: string,
 ): Promise<string[] | null> {
-  const id = tkpRecordId.trim();
-  if (!supabase || !id) return null;
-  const { data, error } = await supabase.rpc(
-    "related_leads_allowed_stage_ids",
-    { p_tkp_record_id: id },
-  );
-  if (error || data == null) return null;
-  if (!Array.isArray(data)) return null;
-  return data.filter(
-    (item): item is string => typeof item === "string" && item.trim() !== "",
-  );
+  void tkpRecordId;
+  return null;
 }

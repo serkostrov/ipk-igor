@@ -109,21 +109,11 @@ import {
   parseTkpNoVolumeIssues,
   type TkpNoVolumeIssue,
 } from "@/features/hardcode/tkp-volumes/model/no-volume";
-import { fetchScheduleSettings } from "@/features/hardcode/project-schedule";
-import type {
-  ScheduleDepartmentRef,
-  ScheduleKitRef,
-} from "@/features/hardcode/project-schedule/model/catalog";
-import type { ScheduleTemplateSheet } from "@/features/hardcode/project-schedule/model/template-catalog";
-import {
-  departmentKitsHint,
-  scheduleKitsForDepartment,
-} from "@/features/hardcode/dept-calculations/model/department-kits";
 import {
   deptCalcLinePreviewFieldIds,
-  formatDeptCalcLineKits,
   prepareDeptCalcLineDialogEntity,
   selectedKitCodes,
+  type DeptCalcKitRef,
 } from "@/features/hardcode/dept-calculations/model/line-form";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
@@ -135,10 +125,8 @@ const cellClass = "px-3 py-2.5 align-middle";
 
 /** Stable loading fallback for the async manager-name map. */
 const EMPTY_MANAGER_NAMES: ReadonlyMap<string, string | null> = new Map();
-const EMPTY_KITS: readonly ScheduleKitRef[] = [];
+const EMPTY_KITS: readonly DeptCalcKitRef[] = [];
 const EMPTY_NO_VOLUME_ISSUES: readonly TkpNoVolumeIssue[] = [];
-const EMPTY_SHEETS: readonly ScheduleTemplateSheet[] = [];
-const EMPTY_DEPARTMENTS: readonly ScheduleDepartmentRef[] = [];
 
 function normalizeStatusName(value: string): string {
   return value.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
@@ -313,15 +301,7 @@ export function DeptCalculationsView({
   const role = useCurrentRole();
   const admin = isAdminRole(role);
   const canDeleteHost = useCanEntity(entity.id, "delete");
-  const kitsState = useAsyncValue(() => fetchScheduleSettings(), []);
-  const scheduleReady = kitsState.status === "ready";
-  const scheduleKits = scheduleReady ? kitsState.value.kits : EMPTY_KITS;
-  const scheduleSheets = scheduleReady
-    ? kitsState.value.templateSheets
-    : EMPTY_SHEETS;
-  const scheduleDepartments = scheduleReady
-    ? kitsState.value.departments
-    : EMPTY_DEPARTMENTS;
+  const scheduleKits = EMPTY_KITS;
   // Match TaskWorkspace: hold task-write scope so line create/update and
   // «Шаблоны работ» (bypassCatalogAcl) behave like in the assignment.
   useEffect(() => {
@@ -867,7 +847,6 @@ export function DeptCalculationsView({
                         lines={lines}
                         nested={nested}
                         lineFields={lineFields}
-                        scheduleKits={scheduleKits}
                         valueContext={valueContext}
                         entities={entities}
                         onEditLine={(line) =>
@@ -896,42 +875,14 @@ export function DeptCalculationsView({
           onOpenChange={(open) => {
             if (!open) setLineDialog(null);
           }}
-          entity={prepareDeptCalcLineDialogEntity(nested.entity, (() => {
-            const hostRecord = records.find(
-              (item) => item.id === lineDialog.hostId,
-            );
-            const departmentLabel = hostRecord
-              ? resolveDeptCalculationDepartmentLabel(
-                  valueContext,
-                  entity,
-                  hostRecord,
-                  entities,
-                )
-              : "";
-            const scope = scheduleKitsForDepartment({
-              departmentLabel,
-              sheets: scheduleSheets,
-              departments: scheduleDepartments,
-              kits: scheduleKits,
-            });
-            const allowed = new Set(scope.kits.map((kit) => kit.code));
-            return {
-              kits: scope.kits,
-              selectedCodes:
-                lineDialog.mode === "edit"
-                  ? selectedKitCodes(
-                      nested.entity,
-                      lineDialog.record.values,
-                    ).filter((code) => allowed.has(code))
-                  : [],
-              kitsRequired: !scheduleReady || scope.kits.length > 0,
-              kitsHint: departmentKitsHint({
-                departmentLabel,
-                scope,
-                ready: scheduleReady,
-              }),
-            };
-          })())}
+          entity={prepareDeptCalcLineDialogEntity(nested.entity, {
+            kits: scheduleKits,
+            selectedCodes:
+              lineDialog.mode === "edit"
+                ? selectedKitCodes(nested.entity, lineDialog.record.values)
+                : [],
+            kitsRequired: false,
+          })}
           previewComputedFieldIds={deptCalcLinePreviewFieldIds(nested.entity)}
           record={lineDialog.mode === "edit" ? lineDialog.record : null}
           entities={entities}
@@ -985,33 +936,10 @@ export function DeptCalculationsView({
             const lineFieldsForSave = resolveDeptCalculationsSubtaskFields(
               nested.entity,
             );
-            const hostRecord = records.find(
-              (item) => item.id === lineDialog.hostId,
-            );
-            const departmentLabel = hostRecord
-              ? resolveDeptCalculationDepartmentLabel(
-                  valueContext,
-                  entity,
-                  hostRecord,
-                  entities,
-                )
-              : "";
-            const scope = scheduleKitsForDepartment({
-              departmentLabel,
-              sheets: scheduleSheets,
-              departments: scheduleDepartments,
-              kits: scheduleKits,
-            });
             const lineError = validateDeptCalcLineValues({
               fields: lineFieldsForSave,
               values: nextValues,
               entities,
-              departmentKits: {
-                ready: scheduleReady,
-                matched: scope.matched,
-                departmentLabel,
-                allowedCodes: scope.kits.map((kit) => kit.code),
-              },
             });
             if (lineError) throw new Error(lineError);
             if (lineDialog.mode === "create") {
@@ -1145,7 +1073,6 @@ function DepartmentBlock({
   lines,
   nested,
   lineFields,
-  scheduleKits,
   valueContext,
   entities,
   onEditLine,
@@ -1186,7 +1113,6 @@ function DepartmentBlock({
   lines: EntityRecord[];
   nested: EntityTableNestedTarget | null;
   lineFields: DeptCalculationsSubtaskFields | null;
-  scheduleKits: readonly ScheduleKitRef[];
   valueContext: EntityValueContext;
   entities: Entity[];
   onEditLine: (line: EntityRecord) => void;
@@ -1577,10 +1503,9 @@ function DepartmentBlock({
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
-                      <table className="w-full min-w-[1180px] table-fixed text-sm">
+                      <table className="w-full min-w-[1080px] table-fixed text-sm">
                         <colgroup>
                           <col className="w-[22%]" />
-                          <col className="w-[14%]" />
                           <col className="w-[10%]" />
                           <col className="w-[10%]" />
                           <col className="w-[16%]" />
@@ -1590,7 +1515,6 @@ function DepartmentBlock({
                         <thead className="border-b border-border bg-muted/30 text-left text-[11px] tracking-wide text-muted-foreground uppercase">
                           <tr>
                             <th className="px-3 py-2">Подзадача / шаблон</th>
-                            <th className="px-3 py-2">Комплекты</th>
                             <th className="px-3 py-2 text-right">
                               Часы / сумма
                             </th>
@@ -1654,17 +1578,6 @@ function DepartmentBlock({
                                     title={title}
                                   >
                                     {title}
-                                  </span>
-                                </td>
-                                <td className="max-w-0 px-3 py-2.5 align-top text-muted-foreground">
-                                  <span className="block whitespace-normal break-words [overflow-wrap:anywhere]">
-                                    {nested
-                                      ? formatDeptCalcLineKits(
-                                          nested.entity,
-                                          line.values,
-                                          scheduleKits,
-                                        ) || "—"
-                                      : "—"}
                                   </span>
                                 </td>
                                 <td className="px-3 py-2.5 align-top text-right tabular-nums">

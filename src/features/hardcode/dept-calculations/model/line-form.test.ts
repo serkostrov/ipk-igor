@@ -114,8 +114,8 @@ assert(
     fields,
     values: { calc: "h", hours: "2" },
     entities: [entity],
-  }) === "Выберите хотя бы один комплект",
-  "line without kits is rejected",
+  }) == null,
+  "line without schedule kits stays valid",
 );
 assert(
   validateDeptCalcLineValues({
@@ -124,6 +124,20 @@ assert(
     entities: [entity],
   }) == null,
   "hours line with a kit is accepted",
+);
+assert(
+  validateDeptCalcLineValues({
+    fields,
+    values: { calc: "h", hours: "2" },
+    entities: [entity],
+    departmentKits: {
+      ready: true,
+      matched: true,
+      departmentLabel: "АСО",
+      allowedCodes: ["АР", "КЖ"],
+    },
+  }) === "Выберите хотя бы один комплект",
+  "matched department still requires a kit",
 );
 assert(
   validateDeptCalcLineValues({

@@ -121,7 +121,6 @@ import {
   isProjectGanttHardcodeTab,
   withProjectGanttHardcodeTab,
 } from "@/features/hardcode";
-import { ScheduleSettings } from "@/features/hardcode/project-schedule";
 import {
   EntityFieldsOverviewButton,
   EntityFieldsOverviewDialog,
@@ -5037,7 +5036,12 @@ export function EntityFieldsEditor({
                 </p>
               </div>
             ) : activeTab && isProjectGanttHardcodeTab(activeTab) ? (
-              <ScheduleSettings />
+              <div className="flex flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-border bg-muted/15 px-6 py-12 text-center">
+                <p className="text-sm font-medium text-foreground">График</p>
+                <p className="max-w-sm text-sm text-muted-foreground">
+                  Вкладка графика проекта настраивается на карточке проекта.
+                </p>
+              </div>
             ) : activeTab && isEntityFilesTab(activeTab) ? (
               <EntityFilesTabFoldersEditor
                 entity={entity}

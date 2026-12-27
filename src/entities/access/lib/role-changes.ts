@@ -33,12 +33,9 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   notifications: "Уведомления",
   roles: "Роли",
   timesheet: "Табель",
-  schedule: "График",
   finance: "ДДС",
   "payment-calendar": "Платёжный календарь",
-  "related-leads": "Связанные лиды",
   calendar: "Календарь",
-  payroll: "Зарплата",
 };
 
 const SYSTEM_MENU_LABELS: Record<string, string> = {
@@ -50,7 +47,6 @@ const SYSTEM_MENU_LABELS: Record<string, string> = {
   chats: "Чаты",
   "payment-calendar": "Платёжный календарь",
   "project-timesheet": "Табель",
-  payroll: "Табель учёта рабочего времени",
   "project-gantt": "График проектов",
   opiu: "ОПиУ",
 };

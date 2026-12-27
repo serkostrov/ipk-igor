@@ -209,10 +209,6 @@ export const PROJECT_TIMESHEET_ITEM_ID = "project-timesheet";
 export const PAYMENT_CALENDAR_ITEM_ID = "payment-calendar";
 export const PAYMENT_CALENDAR_LABEL = "Платежный календарь";
 
-/** Hardcoded page «Табель учёта рабочего времени». */
-export const PAYROLL_ITEM_ID = "payroll";
-export const PAYROLL_LABEL = "Табель учёта рабочего времени";
-
 /** Default icon for a menu item (пункт). */
 export const DEFAULT_MENU_ITEM_ICON: MenuIconName = "circle-help";
 
@@ -367,7 +363,6 @@ export function isSystemMenuItem(id: string) {
     id === FINANCE_DASHBOARDS_ITEM_ID ||
     id === PROJECT_TIMESHEET_ITEM_ID ||
     id === PAYMENT_CALENDAR_ITEM_ID ||
-    id === PAYROLL_ITEM_ID ||
     id === SYSTEM_USERS_MENU_ITEM_ID
   );
 }

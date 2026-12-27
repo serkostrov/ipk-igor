@@ -13,7 +13,6 @@ const OPIU_ID = "opiu";
 const FINANCE_DASHBOARDS_ID = "finance-dashboards";
 const PROJECT_TIMESHEET_ID = "project-timesheet";
 const PAYMENT_CALENDAR_ID = "payment-calendar";
-const PAYROLL_ID = "payroll";
 const ENTITY_PREFIX = "entity-";
 
 /** Settings page tabs (kept here so shared routing does not import access). */
@@ -24,12 +23,9 @@ export const SETTINGS_PATH_TABS = [
   "notifications",
   "roles",
   "timesheet",
-  "schedule",
   "finance",
   "payment-calendar",
-  "related-leads",
   "calendar",
-  "payroll",
   "codex",
 ] as const;
 
@@ -72,7 +68,6 @@ export type AppLocation =
   | { type: "finance-dashboards" }
   | { type: "project-timesheet" }
   | { type: "payment-calendar" }
-  | { type: "payroll" }
   | { type: "entity"; entityId: string; view?: EntityBrowsePathView }
   | { type: "record"; entityId: string; recordId: string; tabId?: string };
 
@@ -124,8 +119,6 @@ export function toPath(location: AppLocation): string {
       return "/project-timesheet";
     case "payment-calendar":
       return "/payment-calendar";
-    case "payroll":
-      return "/payroll";
     case "entity": {
       const base = `/e/${encodeURIComponent(location.entityId)}`;
       return location.view
@@ -170,7 +163,6 @@ export function parsePath(pathname: string): AppLocation | null {
   if (path === "/finance-dashboards") return { type: "finance-dashboards" };
   if (path === "/project-timesheet") return { type: "project-timesheet" };
   if (path === "/payment-calendar") return { type: "payment-calendar" };
-  if (path === "/payroll") return { type: "payroll" };
 
   const taskPath = /^\/tasks\/([^/]+)$/.exec(path);
   if (taskPath) {
@@ -271,8 +263,6 @@ export function locationToMenuId(location: AppLocation): string {
       return PROJECT_TIMESHEET_ID;
     case "payment-calendar":
       return PAYMENT_CALENDAR_ID;
-    case "payroll":
-      return PAYROLL_ID;
     case "entity":
     case "record":
       return location.entityId;
@@ -292,7 +282,6 @@ export function menuIdToLocation(menuId: string): AppLocation {
   if (menuId === FINANCE_DASHBOARDS_ID) return { type: "finance-dashboards" };
   if (menuId === PROJECT_TIMESHEET_ID) return { type: "project-timesheet" };
   if (menuId === PAYMENT_CALENDAR_ID) return { type: "payment-calendar" };
-  if (menuId === PAYROLL_ID) return { type: "payroll" };
   if (menuId.startsWith(ENTITY_PREFIX)) {
     return { type: "entity", entityId: menuId };
   }
@@ -373,7 +362,6 @@ export function locationsEqual(a: AppLocation, b: AppLocation): boolean {
     case "finance-dashboards":
     case "project-timesheet":
     case "payment-calendar":
-    case "payroll":
       return true;
     case "task": {
       const other = b as typeof a;
