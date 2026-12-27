@@ -165,6 +165,10 @@ import {
   withStagePaymentsHardcodeTab,
   withTkpPriceHardcodeTab,
   type ReceiptDraft,
+  EmployeePayrollPanel,
+  isEmployeePaymentRequest,
+  isUsersPayrollTab,
+  PaymentRequestFillButton,
 } from "@/features/hardcode";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { RecordEntityTabPanel } from "./RecordEntityTabPanel";
@@ -1808,6 +1812,17 @@ function EntityRecordContent({
         deleteLabel="Удалить запись"
       />
 
+      {entity.name === "Заявка на оплату" ? (
+        <div className="mt-4">
+          <PaymentRequestFillButton
+            requestId={record.id}
+            entityId={entity.id}
+            paymentRequestEntityId={entity.id}
+            visible={isEmployeePaymentRequest(entity, record)}
+          />
+        </div>
+      ) : null}
+
       <RelatedLeadParentBanner
         entity={entity}
         record={record}
@@ -2030,6 +2045,14 @@ function EntityRecordContent({
                       tab={tab}
                       onOpenRelation={onOpenRelation}
                     />
+                  </TabsContent>
+                );
+              }
+
+              if (isUsersPayrollTab(entity, tab)) {
+                return (
+                  <TabsContent key={tab.id} value={tab.id} className="mt-0">
+                    <EmployeePayrollPanel employeeId={record.id} />
                   </TabsContent>
                 );
               }

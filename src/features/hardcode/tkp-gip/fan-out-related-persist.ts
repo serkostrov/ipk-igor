@@ -29,8 +29,6 @@ import {
   isDeptCalculationsEntity,
   isGipDepartmentRecord,
   isTkpAnalysisEntity,
-  isTkpGipFillingOptionId,
-  isTkpHostOnGipFillingStage,
   parseEntityRelationIds,
   removeEntityRecord,
   resolveDepartmentEntity,
@@ -734,11 +732,6 @@ export async function missingDeptCalculationGipStageIds(options: {
     }
   }
 
-  const gipFilling = isTkpHostOnGipFillingStage(
-    parentEntity,
-    parentRecord.values,
-    entities,
-  );
   const selectedGipStages = new Set<string>();
   for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
     if (pair.departmentId.trim() === gipId) {
@@ -746,10 +739,12 @@ export async function missingDeptCalculationGipStageIds(options: {
     }
   }
 
+  // «ГИП» is an explicit choice on the stage. Filling stage does not add it
+  // to stages that did not select «ГИП».
   return [...stages]
     .filter((stageId) => {
       if (gipStages.has(stageId)) return false;
-      return gipFilling || selectedGipStages.has(stageId);
+      return selectedGipStages.has(stageId);
     })
     .sort();
 }
@@ -757,7 +752,7 @@ export async function missingDeptCalculationGipStageIds(options: {
 /**
  * Heal missing fan-out rows for this «Разбор ТКП» parent:
  * 1) stage×department pairs already selected on the parent tree, including «ГИП»
- * 2) on «На заполнении ГИПа» — stage×ГИП for every selected stage
+ * 2) «ГИП» is not appended to a stage that did not select it
  *
  * Existence is checked among siblings of this parent only — another ТКП
  * already having ПД×ГИП must not block creating it here.
@@ -811,7 +806,6 @@ async function runEnsureDeptCalculationGipRows(options: {
     parentEntity,
     parentRecord,
     gipOnly = false,
-    triggerOptionId = null,
   } = options;
 
   const groupsField = findDeptCalculationsGroupsField(entity);
@@ -824,7 +818,7 @@ async function runEnsureDeptCalculationGipRows(options: {
     );
   }
 
-  // Fresh view/task heal: allow another attempt at ГИП for every stage.
+  // Fresh view heal: allow another attempt at selected «ГИП» rows.
   if (gipOnly && gipId) {
     clearFailedGipEnsureKeys(entity.id, parentRecord?.id, gipId);
   }
@@ -838,7 +832,6 @@ async function runEnsureDeptCalculationGipRows(options: {
   });
 
   const existingKeys = new Set<string>();
-  const stages = new Set<string>();
   for (const record of siblings) {
     for (const pair of collectTkpStageDepartmentPairs(
       record.values[groupsField.id],
@@ -846,7 +839,6 @@ async function runEnsureDeptCalculationGipRows(options: {
       const stageId = pair.stageId.trim();
       const departmentId = pair.departmentId.trim();
       if (!stageId || !departmentId) continue;
-      stages.add(stageId);
       existingKeys.add(`${stageId}\0${departmentId}`);
     }
   }
@@ -885,9 +877,6 @@ async function runEnsureDeptCalculationGipRows(options: {
       null;
     if (parentGroups) {
       const parentValue = parentRecord.values[parentGroups.id];
-      for (const stageId of collectTkpStageRootIds(parentValue)) {
-        stages.add(stageId);
-      }
       for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
         const stageId = pair.stageId.trim();
         const departmentId = pair.departmentId.trim();
@@ -896,23 +885,8 @@ async function runEnsureDeptCalculationGipRows(options: {
         if (foreignDepartments.has(departmentId)) continue;
         // View heal restores only missing «ГИП» rows that were selected.
         if (gipOnly && departmentId !== gipId) continue;
-        stages.add(stageId);
         pushMissing(stageId, departmentId);
       }
-    }
-  }
-
-  const gipFilling =
-    Boolean(parentEntity && parentRecord) &&
-    (isTkpHostOnGipFillingStage(
-      parentEntity!,
-      parentRecord!.values,
-      entities,
-    ) ||
-      isTkpGipFillingOptionId(parentEntity!, triggerOptionId ?? "", entities));
-  if (gipId && gipFilling) {
-    for (const stageId of stages) {
-      pushMissing(stageId, gipId);
     }
   }
 
@@ -1091,11 +1065,6 @@ async function runEnsureDeptCalculationGipRows(options: {
         for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
           pushKeep(pair.stageId.trim(), pair.departmentId.trim());
         }
-        if (gipId && gipFilling) {
-          for (const stageId of stageRoots) {
-            pushKeep(stageId, gipId);
-          }
-        }
         await pruneDeptCalculationRowsToParentSelection({
           entity,
           parentEntity,
@@ -1114,6 +1083,62 @@ async function runEnsureDeptCalculationGipRows(options: {
     parentEntity,
     parentRecord,
   });
+
+  // Existing rows (including related-lead placeholders) may have been created
+  // before the catalog head was known. Fill empty managers before spawn.
+  if (parentEntity && parentRecord) {
+    await backfillDeptCalculationManagers({
+      entity,
+      entities,
+      parentEntity,
+      parentRecord,
+    });
+  }
+}
+
+/**
+ * Write catalog / lead-GIP heads onto calc rows whose «Руководитель» is empty.
+ * Does not overwrite a manager that is already set.
+ */
+async function backfillDeptCalculationManagers(options: {
+  entity: Entity;
+  entities: readonly Entity[];
+  parentEntity: Entity;
+  parentRecord: EntityRecord;
+}): Promise<void> {
+  const { entity, entities, parentEntity, parentRecord } = options;
+  const groupsField = findDeptCalculationsGroupsField(entity);
+  const { manager } = findDeptCalculationUserFields(entity);
+  if (!groupsField || !manager) return;
+
+  const siblings = await resolveDeptCalculationHealSiblings({
+    entity,
+    records: [],
+    parentEntity,
+    parentRecord,
+  });
+  for (const record of siblings) {
+    if (parseEntityRelationIds(record.values[manager.id]).length > 0) continue;
+    const withUsers = await withGipUsers({
+      entity,
+      values: record.values,
+      entities,
+      groupsFieldId: groupsField.id,
+      parentEntity,
+      parentRecord,
+    });
+    const filled = await withCatalogManagerIfEmpty({
+      entity,
+      values: withUsers,
+      entities,
+      groupsFieldId: groupsField.id,
+    });
+    const nextManager = (filled[manager.id] ?? "").trim();
+    if (!nextManager) continue;
+    await updateEntityRecord(entity.id, record.id, {
+      [manager.id]: nextManager,
+    });
+  }
 }
 
 /**

@@ -23,6 +23,7 @@ import {
   NOTIFICATIONS_ITEM_ID,
   OPIU_ITEM_ID,
   PAYMENT_CALENDAR_ITEM_ID,
+  PAYROLL_ITEM_ID,
   PROJECT_TIMESHEET_ITEM_ID,
   SETTINGS_ITEM_ID,
   type MenuEntry,
@@ -69,6 +70,9 @@ export function isLocationAllowed(
   }
   if (location.type === "payment-calendar") {
     return canMenuItem(role, PAYMENT_CALENDAR_ITEM_ID);
+  }
+  if (location.type === "payroll") {
+    return canMenuItem(role, PAYROLL_ITEM_ID);
   }
   // Entity list pages stay behind the role menu checklist (sidebar sections).
   // Internal entities are not sidebar pages: a hyperlink opens their record

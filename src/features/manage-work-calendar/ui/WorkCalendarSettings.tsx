@@ -4,12 +4,15 @@ import {
   addSpecialDay,
   getSpecialDayEndDate,
   removeSpecialDay,
+  setRegionSpecialDays,
   toggleWeekendDay,
   updateSpecialDay,
   useWorkCalendarConfig,
   useWorkCalendarError,
   useWorkCalendarStatus,
+  WORK_CALENDAR_REGIONS,
   WORK_CALENDAR_WEEKDAYS,
+  type WorkCalendarRegionId,
   type WorkCalendarSpecialDay,
 } from "@/entities/work-calendar";
 import { cn } from "@/shared/lib/cn";
@@ -420,12 +423,111 @@ export function WorkCalendarSettings() {
         {view === "calendar" ? (
           <WorkCalendarYearView config={config} />
         ) : (
-          <EditView
-            weekendDays={config.weekendDays}
-            specialDays={specialDays}
-          />
+          <>
+            <EditView
+              weekendDays={config.weekendDays}
+              specialDays={specialDays}
+            />
+            <RegionHolidaysEditor regions={config.regions} />
+          </>
         )}
       </div>
     </div>
+  );
+}
+
+function RegionHolidaysEditor({
+  regions,
+}: {
+  regions: Partial<Record<WorkCalendarRegionId, WorkCalendarSpecialDay[]>>;
+}) {
+  return (
+    <section className="mt-5 rounded-xl border border-border p-4">
+      <h3 className="text-sm font-semibold">Региональные праздники</h3>
+      <p className="mt-0.5 text-xs text-muted-foreground">
+        Добавляются к федеральному календарю для сотрудников соответствующего города.
+      </p>
+      <div className="mt-3 grid gap-4">
+        {WORK_CALENDAR_REGIONS.map((region) => {
+          const days = regions[region.id] ?? [];
+          return (
+            <div key={region.id} className="grid gap-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="text-sm font-medium">{region.label}</div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() =>
+                    setRegionSpecialDays(region.id, [
+                      ...days,
+                      {
+                        id: `cal-day-${crypto.randomUUID()}`,
+                        date: "",
+                        endDate: "",
+                        title: "",
+                        description: "",
+                        kind: "holiday",
+                      },
+                    ])
+                  }
+                >
+                  Добавить день
+                </Button>
+              </div>
+              {days.map((day) => (
+                <div key={day.id} className="grid gap-2 md:grid-cols-[1fr_1fr_auto]">
+                  <Input
+                    type="date"
+                    value={day.date}
+                    onChange={(event) =>
+                      setRegionSpecialDays(
+                        region.id,
+                        days.map((item) =>
+                          item.id === day.id
+                            ? {
+                                ...item,
+                                date: event.target.value,
+                                endDate: event.target.value,
+                              }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                  <Input
+                    placeholder="Название"
+                    value={day.title}
+                    onChange={(event) =>
+                      setRegionSpecialDays(
+                        region.id,
+                        days.map((item) =>
+                          item.id === day.id
+                            ? { ...item, title: event.target.value }
+                            : item,
+                        ),
+                      )
+                    }
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      setRegionSpecialDays(
+                        region.id,
+                        days.filter((item) => item.id !== day.id),
+                      )
+                    }
+                  >
+                    Удалить
+                  </Button>
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

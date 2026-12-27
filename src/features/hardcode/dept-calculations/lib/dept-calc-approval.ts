@@ -16,7 +16,9 @@ import {
 import {
   childValuesSelectGipDepartment,
   collectDeptCalculationRecordsForParent,
+  collectTkpStageDepartmentPairs,
   findDeptCalculationUserFields,
+  findDeptCalculationsGroupsField,
   getEntityConfig,
   getEntityFieldDisplayName,
   getEntityRecordById,
@@ -24,6 +26,7 @@ import {
   isEntityNameField,
   isTkpAnalysisEntity,
   parseEntityRelationIds,
+  relatedLeadForeignDepartmentIds,
   resolveTkpGipUserIdsFromHost,
   updateEntityRecord,
   type Entity,
@@ -160,6 +163,9 @@ async function departmentRowsForAssignee(options: {
     assigneeUserId: options.assigneeUserId,
     leadParent: options.parent,
   });
+  const foreignDepartments = await relatedLeadForeignDepartmentIds(
+    options.parent.record.id,
+  );
   const rows: EntityRecord[] = [];
   for (const row of visible) {
     const isGip = await childValuesSelectGipDepartment({
@@ -167,7 +173,17 @@ async function departmentRowsForAssignee(options: {
       childValues: row.values,
       entities,
     });
-    if (!isGip) rows.push(row);
+    if (isGip) continue;
+    const groupsField = findDeptCalculationsGroupsField(dept);
+    const departmentId =
+      resolveDeptCalcDepartmentRecord(dept, row, entities)?.record.id ||
+      collectTkpStageDepartmentPairs(
+        groupsField ? row.values[groupsField.id] : undefined,
+      )[0]?.departmentId ||
+      "";
+    // Related-lead placeholders are already approved on the parent review.
+    if (departmentId && foreignDepartments.has(departmentId)) continue;
+    rows.push(row);
   }
   return { dept, rows };
 }

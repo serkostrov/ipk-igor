@@ -36,6 +36,7 @@ const ALLOWED: SettingsTabId[] = [
   "payment-calendar",
   "related-leads",
   "calendar",
+  "payroll",
 ];
 
 assert(isFounderRole(roleNamed("Учредитель")), "name «Учредитель»");

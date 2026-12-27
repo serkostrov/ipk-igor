@@ -11,7 +11,7 @@ import {
   filterDeptCalculationRecordsForAssignee,
   getEntityConfig,
   getEntityRecordById,
-  getEntityRecords,
+  getEntityRecordsLinkedByField,
   isDeptCalculationsEntity,
   isEntityNameField,
   parseEntityRelationIds,
@@ -138,7 +138,22 @@ export async function assertDeptCalculationLinesForComplete(options: {
   }
 
   const nested = resolveDeptCalculationsNestedTarget(dept, entities);
-  const nestedRecords = nested ? await getEntityRecords(nested.entity) : [];
+  // Page scope often has not loaded «Подзадачи отдела». Linked lookup reads
+  // the database so «Готово» does not demand a line that is already on screen.
+  const nestedRecords =
+    nested == null
+      ? []
+      : (
+          await Promise.all(
+            scoped.map((record) =>
+              getEntityRecordsLinkedByField(
+                nested.entity,
+                nested.parentLinkFieldId,
+                record.id,
+              ),
+            ),
+          )
+        ).flat();
   // «Хотя бы одна» среди строк, которые исполнитель может править
   // (у ГИПа несколько стадий — пустая соседняя не блокирует).
   const scopedLines =

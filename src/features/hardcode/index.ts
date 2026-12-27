@@ -1,5 +1,13 @@
 export { getPaymentRequestDraftSummary } from "./payment-requests/model/draft-summary";
 export {
+  AttendanceClockCard,
+  EmployeePayrollPanel,
+  PaymentRequestFillButton,
+  PayrollPage,
+  PayrollSettings,
+} from "./payroll";
+export { isEmployeePaymentRequest, isUsersPayrollTab } from "./payroll/model/tabs";
+export {
   isPaymentDistributionSplitTask,
   isPaymentRegistryEntity,
   isPaymentRequestEntity,
@@ -441,6 +449,7 @@ import "./dept-calculations/lib/assert-dept-calc-lines";
 import "./dept-calculations/lib/assert-gip-calc-lines";
 import "./tkp-review/lib/assert-tkp-calc-deadline";
 import "./tkp-review/lib/assert-tkp-revision-files";
+import "./tkp-gip/assert-related-lead-amount";
 import { registerTkpNoVolumeAfterCompleteHook as __registerTkpNoVolume } from "./tkp-volumes/lib/register-no-volume-hook";
 import { registerTkpApprovalAfterCompleteHook as __registerTkpApproval } from "./tkp-review/lib/register-tkp-approval-hook";
 import { registerLeadTkpDepartmentsAfterCompleteHook as __registerLeadTkpDepartments } from "./tkp-gip/register-lead-tkp-departments-hook";

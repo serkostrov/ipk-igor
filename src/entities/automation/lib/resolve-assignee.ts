@@ -12,9 +12,14 @@ import {
   SYSTEM_USERS_FIELD_ROLE_ID,
   collectRelationGroupsIdsAtDepth,
   collectRelationGroupsLeafIds,
+  collectTkpStageDepartmentPairs,
+  findDeptCalculationsGroupsField,
   relatedLeadForeignDepartmentIds,
-  getEntityRecordsByRelation,
+  collectDeptCalculationRecordsForParent,
+  getEntityRecordsLinkedByField,
   getEntityRecordById,
+  isDeptCalculationsEntity,
+  isTkpAnalysisEntity,
   getEntityRecordsByFirstListOption,
   getEntityRelationTargetId,
   getRelationGroupsLeafEntityId,
@@ -137,11 +142,31 @@ async function collectLinkedChildCursors(
     (field) =>
       field.name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е") === "отдел",
   );
-  const children = await getEntityRecordsByRelation(
-    childEntity,
-    linkedChild.parentFieldId,
-    triggerRecordId,
-  );
+  const parentField =
+    childEntity.fields.find((field) => field.id === linkedChild.parentFieldId) ??
+    null;
+  const parentEntityId = parentField
+    ? getEntityRelationTargetId(parentField)
+    : null;
+  const parentEntity = parentEntityId
+    ? (entities.find((item) => item.id === parentEntityId) ?? null)
+    : null;
+  // Page scope often has not loaded «Расчёты отделов». Linked lookup reads the
+  // database; fan-out from «Разбор ТКП» also follows the parent forward link.
+  const children =
+    fanOut &&
+    parentEntity &&
+    isDeptCalculationsEntity(childEntity) &&
+    isTkpAnalysisEntity(parentEntity)
+      ? await collectDeptCalculationRecordsForParent(childEntity, {
+          entity: parentEntity,
+          recordId: triggerRecordId,
+        })
+      : await getEntityRecordsLinkedByField(
+          childEntity,
+          linkedChild.parentFieldId,
+          triggerRecordId,
+        );
   const pick = fanOut ? children : children.slice(0, 1);
   const cursors: Array<{
     entity: Entity;
@@ -162,10 +187,16 @@ async function collectLinkedChildCursors(
     ) {
       continue;
     }
-    if (fanOut && foreignDepartments.size > 0 && departmentField) {
-      const departmentId = parseEntityRelationIds(
-        record.values[departmentField.id],
-      )[0];
+    if (fanOut && foreignDepartments.size > 0) {
+      const groupsField = findDeptCalculationsGroupsField(childEntity);
+      const departmentId =
+        (departmentField
+          ? parseEntityRelationIds(record.values[departmentField.id])[0]
+          : "") ||
+        collectTkpStageDepartmentPairs(
+          groupsField ? record.values[groupsField.id] : undefined,
+        )[0]?.departmentId ||
+        "";
       if (departmentId && foreignDepartments.has(departmentId)) {
         continue;
       }

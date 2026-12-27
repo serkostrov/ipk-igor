@@ -96,6 +96,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   "payment-calendar": "Платёжный календарь",
   "related-leads": "Связанные лиды",
   calendar: "Календарь",
+  payroll: "Зарплата",
 };
 
 /** Select value of a role without a DDS level (an empty value is not allowed). */

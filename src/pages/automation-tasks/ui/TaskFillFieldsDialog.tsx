@@ -217,7 +217,7 @@ function TaskFillFieldsDialogBody({
         const entitiesNow = getEntityConfig().entities;
         const entity = entitiesNow.find((item) => item.id === next.entityId);
         const record = await getEntityRecordById(entity, next.recordId);
-        // Deferred ГИП rows for «На заполнении ГИПа» assignment.
+        // Restore missing «ГИП» rows only for stages that selected «ГИП».
         if (entity && record && next.triggerOptionId.trim()) {
           try {
             await maybeEnsureDeptCalculationGipForTask({

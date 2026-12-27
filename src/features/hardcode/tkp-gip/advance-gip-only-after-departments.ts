@@ -8,12 +8,17 @@ import { registerAfterAutomationTaskCompleteHook } from "@/entities/automation/l
 import {
   childValuesSelectGipDepartment,
   collectDeptCalculationRecordsForParent,
+  collectTkpStageDepartmentPairs,
+  findDeptCalculationsGroupsField,
   findTkpAnalysisStageField,
   getEntityConfig,
+  getEntityFieldDisplayName,
   getEntityRecordById,
   isDeptCalculationsEntity,
   isTkpAnalysisEntity,
   isTkpGipFillingStageName,
+  parseEntityRelationIds,
+  relatedLeadForeignDepartmentIds,
   updateEntityRecord,
   type Entity,
   type EntityRecord,
@@ -83,19 +88,44 @@ export async function advanceTkpWhenOnlyGipDepartment(options: {
     entity: parentEntity,
     recordId: parentRecord.id,
   });
+  const foreignDepartments = await relatedLeadForeignDepartmentIds(
+    parentRecord.id,
+  );
+  const groupsField = findDeptCalculationsGroupsField(deptEntity);
+  const deptField = deptEntity.fields.find((field) => {
+    if (field.type !== "relation" && field.type !== "belonging") return false;
+    const name = getEntityFieldDisplayName(field)
+      .trim()
+      .toLocaleLowerCase("ru")
+      .replaceAll("ё", "е");
+    return name === "отдел" || name.startsWith("отдел ");
+  });
   let hasDepartmentRow = false;
+  let hasGipRow = false;
   for (const row of rows) {
     const isGip = await childValuesSelectGipDepartment({
       childEntity: deptEntity,
       childValues: row.values,
       entities,
     });
-    if (!isGip) {
-      hasDepartmentRow = true;
-      break;
+    if (isGip) {
+      hasGipRow = true;
+      continue;
     }
+    const departmentId =
+      (deptField
+        ? parseEntityRelationIds(row.values[deptField.id])[0]
+        : undefined) ||
+      collectTkpStageDepartmentPairs(
+        groupsField ? row.values[groupsField.id] : undefined,
+      )[0]?.departmentId ||
+      "";
+    // Related-lead placeholders are already approved and never get a local fill task.
+    if (departmentId && foreignDepartments.has(departmentId)) continue;
+    hasDepartmentRow = true;
+    break;
   }
-  if (hasDepartmentRow || rows.length === 0) return;
+  if (hasDepartmentRow || !hasGipRow) return;
 
   const stageField = findTkpAnalysisStageField(parentEntity);
   const gipStageId = findStageOptionId(parentEntity, isTkpGipFillingStageName);

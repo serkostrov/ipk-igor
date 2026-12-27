@@ -100,7 +100,8 @@ export type SettingsTabId =
   | "finance"
   | "payment-calendar"
   | "related-leads"
-  | "calendar";
+  | "calendar"
+  | "payroll";
 
 export type RolePermissions = {
   menuItemIds: string[] | "*";
@@ -222,6 +223,7 @@ export const SETTINGS_TAB_IDS: SettingsTabId[] = [
   "payment-calendar",
   "related-leads",
   "calendar",
+  "payroll",
 ];
 
 export function isSettingsTabId(value: string): value is SettingsTabId {

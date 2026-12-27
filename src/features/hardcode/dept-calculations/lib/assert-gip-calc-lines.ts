@@ -7,6 +7,7 @@ import { registerBeforeAutomationTaskCompleteHook } from "@/entities/automation/
 import {
   childValuesSelectGipDepartment,
   collectDeptCalculationRecordsForParent,
+  filterDeptCalculationRowsToSelectedGipStages,
   getEntityConfig,
   getEntityRecordById,
   getEntityRecordsLinkedByField,
@@ -61,9 +62,15 @@ async function gipRowsForTkp(
   hostRecord: EntityRecord,
   entities: readonly Entity[],
 ): Promise<EntityRecord[]> {
-  const linked = await collectDeptCalculationRecordsForParent(dept, {
-    entity: host,
-    recordId: hostRecord.id,
+  const linked = await filterDeptCalculationRowsToSelectedGipStages({
+    entity: dept,
+    records: await collectDeptCalculationRecordsForParent(dept, {
+      entity: host,
+      recordId: hostRecord.id,
+    }),
+    entities,
+    parentEntity: host,
+    parentRecord: hostRecord,
   });
   const rows: EntityRecord[] = [];
   for (const row of linked) {

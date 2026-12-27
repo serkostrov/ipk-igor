@@ -875,6 +875,7 @@ export {
   findDeptCalculationsGroupsField,
   findGipDepartmentRecordId,
   filterDeptCalculationRecordsForAssignee,
+  filterDeptCalculationRowsToSelectedGipStages,
   findTkpGipUserField,
   findTkpLeadRelationField,
   formatTkpGipDepartmentExtras,

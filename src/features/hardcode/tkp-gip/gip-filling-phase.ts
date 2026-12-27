@@ -1,6 +1,6 @@
 /**
  * Sync selected departments under «Разбор ТКП». «ГИП» is created only when
- * it was chosen, or later on «На заполнении ГИПа».
+ * that stage selected it.
  */
 
 import {
@@ -11,11 +11,15 @@ import "../tkp-review/lib/assert-gip-execution-duration";
 import {
   getEntityRecordById,
   collectDeptCalculationRecordsForParent,
+  collectTkpStageDepartmentPairs,
   findDeptCalculationUserFields,
+  findDeptCalculationsGroupsField,
   getEntityConfig,
+  getEntityFieldDisplayName,
   isDeptCalculationsEntity,
   isTkpAnalysisEntity,
   parseEntityRelationIds,
+  relatedLeadForeignDepartmentIds,
   updateEntityRecord,
   type Entity,
   type EntityField,
@@ -32,8 +36,8 @@ function findDeptCalculationsEntity(
 
 /**
  * Create missing stage×department calculation rows for this «Разбор ТКП»
- * parent, including «ГИП» only when it was selected or the host is on
- * «На заполнении ГИПа». `gipOnly` is for view heal only.
+ * parent, including «ГИП» only when that stage selected it.
+ * `gipOnly` is for view heal only.
  */
 export async function maybeEnsureDeptCalculationGipForParent(options: {
   parentEntity: Entity;
@@ -142,6 +146,27 @@ export async function maybeEnsureDeptCalculationGipForTask(options: {
 
 export { tkpStageDepartmentRootsMissing } from "./heal-tkp-stage-roots";
 
+function calcRowDepartmentId(entity: Entity, row: EntityRecord): string {
+  const deptField = entity.fields.find((field) => {
+    if (field.type !== "relation" && field.type !== "belonging") return false;
+    const name = getEntityFieldDisplayName(field)
+      .trim()
+      .toLocaleLowerCase("ru")
+      .replaceAll("ё", "е");
+    return name === "отдел" || name.startsWith("отдел ");
+  });
+  const fromField = deptField
+    ? (parseEntityRelationIds(row.values[deptField.id])[0] ?? "")
+    : "";
+  if (fromField) return fromField;
+  const groupsField = findDeptCalculationsGroupsField(entity);
+  return (
+    collectTkpStageDepartmentPairs(
+      groupsField ? row.values[groupsField.id] : undefined,
+    )[0]?.departmentId ?? ""
+  );
+}
+
 /** Stage after choose-dept «Готово» — live names vary («Расчёт отделами», …). */
 function isDeptCalcStageName(name: string): boolean {
   const normalized = name.trim().toLocaleLowerCase("ru").replaceAll("ё", "е");
@@ -227,16 +252,27 @@ registerBeforeAutomationStageSpawnHook(async (args) => {
     entity: parentEntity,
     recordId: args.recordId,
   });
-  if (rows.length === 0) {
+  const foreignDepartments = await relatedLeadForeignDepartmentIds(
+    args.recordId,
+  );
+  const selectedPairs = collectTkpStageDepartmentPairs(groupsValue);
+  const localPairs = selectedPairs.filter(
+    (pair) => !foreignDepartments.has(pair.departmentId.trim()),
+  );
+  // Foreign departments are calculated on the related lead. Their placeholder
+  // rows on the parent review are already approved and must not block «Готово».
+  if (localPairs.length > 0 && rows.length === 0) {
     throw new Error(
       "Не удалось создать строки «Расчёты отделов». Проверьте «Стадия/отделы».",
     );
   }
   const { manager } = findDeptCalculationUserFields(deptEntity);
   if (!manager) return;
-  const withoutHead = rows.filter(
-    (row) => parseEntityRelationIds(row.values[manager.id]).length === 0,
-  );
+  const withoutHead = rows.filter((row) => {
+    const departmentId = calcRowDepartmentId(deptEntity, row);
+    if (departmentId && foreignDepartments.has(departmentId)) return false;
+    return parseEntityRelationIds(row.values[manager.id]).length === 0;
+  });
   if (withoutHead.length > 0) {
     throw new Error(
       "Не у всех отделов есть руководитель. Заполните справочник отделов и ГИП лида — иначе задания расчёта некому выдать.",

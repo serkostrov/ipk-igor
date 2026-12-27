@@ -42,6 +42,7 @@ import {
   addEntityRecord,
   applyTkpGipDepartmentUsers,
   collectDeptCalculationRecordsForParent,
+  filterDeptCalculationRowsToSelectedGipStages,
   formatEntityDecimalTotal,
   formatRecordFieldValue,
   getEntityConfig,
@@ -340,9 +341,23 @@ export function DeptCalculationsView({
     () => (nested ? resolveDeptCalculationsSubtaskFields(nested.entity) : null),
     [nested],
   );
+  const selectedGipRecords = useAsyncValue(async () => {
+    if (!leadParent) return records;
+    return filterDeptCalculationRowsToSelectedGipStages({
+      entity,
+      records,
+      entities,
+      parentEntity: leadParent.entity,
+      parentRecord: leadParent.record,
+    });
+  }, [entity, entities, leadParent, records]);
+  const visibleRecords =
+    !leadParent || selectedGipRecords.status !== "ready"
+      ? records
+      : selectedGipRecords.value;
   const stageGroups = useMemo(
-    () => buildDeptCalculationStageGroups(entity, records, entities),
-    [entity, records, entities],
+    () => buildDeptCalculationStageGroups(entity, visibleRecords, entities),
+    [entity, visibleRecords, entities],
   );
 
   const recordIdsKey = useMemo(
@@ -451,8 +466,8 @@ export function DeptCalculationsView({
     };
   }, [entity, entities, leadParentEntityId, leadParentRecordId, recordIdsKey]);
 
-  // Restore missing «ГИП» rows only when they were selected or the host is
-  // on «На заполнении ГИПа». Retries only when the missing-set changes.
+  // Restore missing «ГИП» rows only for stages that selected «ГИП».
+  // Retries only when the missing-set changes.
   // Selected departments sync from the host tree via task/host ensure (!gipOnly).
   useEffect(() => {
     if (!leadParentEntityId || !leadParentRecordId) return;

@@ -18,6 +18,7 @@ import { TimesheetSettings } from "@/features/hardcode/project-timesheet";
 import { ScheduleSettings } from "@/features/hardcode/project-schedule";
 import { DdsSettings } from "@/features/hardcode/finance-dashboards/ui/DdsSettings";
 import { WorkCalendarSettings } from "@/features/manage-work-calendar";
+import { PayrollSettings } from "@/features/hardcode/payroll";
 import { CodexSettings, fetchCodexStatus } from "@/features/connect-codex";
 import {
   SETTINGS_TAB_IDS,
@@ -63,6 +64,7 @@ const SETTINGS_TAB_LABELS: Record<SettingsTab, string> = {
   "payment-calendar": "Платёжный календарь",
   "related-leads": "Связанные лиды",
   calendar: "Календарь",
+  payroll: "Зарплата",
   codex: "Codex",
 };
 
@@ -76,6 +78,7 @@ const SETTINGS_NAV_GROUPS: Array<{
   },
   { title: "Проекты", tabs: ["timesheet", "schedule", "calendar"] },
   { title: "Финансы", tabs: ["finance", "payment-calendar"] },
+  { title: "Кадры", tabs: ["payroll"] },
   { title: "Прочее", tabs: ["related-leads", "codex"] },
 ];
 
@@ -89,6 +92,7 @@ const FILL_TABS = new Set<SettingsTab>([
   "payment-calendar",
   "related-leads",
   "calendar",
+  "payroll",
 ]);
 
 function parseStoredId(value: unknown): string | null {
@@ -138,6 +142,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
   const canPaymentCalendar = useCanSettingsTab("payment-calendar");
   const canRelatedLeads = useCanSettingsTab("related-leads");
   const canCalendar = useCanSettingsTab("calendar");
+  const canPayroll = useCanSettingsTab("payroll");
   const roleId = useCurrentRole()?.id;
   const userId = useSessionUser()?.id;
   const codexStatus = useAsyncValue(
@@ -185,6 +190,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
       if (tab === "payment-calendar") return canPaymentCalendar;
       if (tab === "related-leads") return canRelatedLeads;
       if (tab === "calendar") return canCalendar;
+      if (tab === "payroll") return canPayroll;
       return false;
     });
     if (canCodex) allowedTabs.push("codex");
@@ -201,6 +207,7 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     canPaymentCalendar,
     canRelatedLeads,
     canCalendar,
+    canPayroll,
     canCodex,
   ]);
 
@@ -381,6 +388,8 @@ export function SettingsPage({ onOpenEntity }: SettingsPageProps) {
     panel = <RelatedLeadsSettings />;
   } else if (activeTab === "calendar") {
     panel = <WorkCalendarSettings />;
+  } else if (activeTab === "payroll") {
+    panel = <PayrollSettings />;
   } else if (activeTab === "codex" && currentCodexStatus) {
     panel = <CodexSettings key={userId} status={currentCodexStatus} />;
   }

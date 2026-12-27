@@ -8,7 +8,9 @@ import { registerBeforeAutomationTaskCompleteHook } from "@/entities/automation/
 import {
   childValuesSelectGipDepartment,
   collectDeptCalculationRecordsForParent,
+  filterDeptCalculationRowsToSelectedGipStages,
   getEntityConfig,
+  getEntityRecordById,
   isDeptCalculationsEntity,
   isTkpAnalysisEntity,
   updateEntityRecord,
@@ -74,7 +76,16 @@ async function gipRowsForTkp(tkp: {
   const entities = getEntityConfig().entities;
   const dept = entities.find((item) => isDeptCalculationsEntity(item));
   if (!dept) return { dept: tkp.entity, rows: [] };
-  const linked = await collectDeptCalculationRecordsForParent(dept, tkp);
+  const hostRecord = await getEntityRecordById(tkp.entity, tkp.recordId);
+  const linked = hostRecord
+    ? await filterDeptCalculationRowsToSelectedGipStages({
+        entity: dept,
+        records: await collectDeptCalculationRecordsForParent(dept, tkp),
+        entities,
+        parentEntity: tkp.entity,
+        parentRecord: hostRecord,
+      })
+    : await collectDeptCalculationRecordsForParent(dept, tkp);
   const rows: EntityRecord[] = [];
   for (const row of linked) {
     const isGip = await childValuesSelectGipDepartment({
