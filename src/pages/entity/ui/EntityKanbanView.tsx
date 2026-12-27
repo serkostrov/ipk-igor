@@ -853,11 +853,13 @@ export function EntityKanbanView({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       {showHiddenBar ? (
-        <HiddenRecordsBar
-          count={hiddenCount}
-          showHidden={showHidden}
-          onToggle={setShowHidden}
-        />
+        <div className="flex justify-end">
+          <HiddenRecordsBar
+            count={hiddenCount}
+            showHidden={showHidden}
+            onToggle={setShowHidden}
+          />
+        </div>
       ) : null}
       {!boardRecords &&
       page.data &&

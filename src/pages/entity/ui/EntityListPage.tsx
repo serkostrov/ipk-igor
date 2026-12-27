@@ -615,7 +615,8 @@ export function EntityListPage({
         onToggle={tablePage.setShowHidden}
       />
     ) : undefined
-  ) : scope.hiddenCount > 0 ? (
+  ) : activeView === "kanban" ? undefined : scope.hiddenCount > 0 ||
+    scope.showHidden ? (
     <HiddenRecordsBar scope={scope} />
   ) : undefined;
   const timelineScaleAction =
