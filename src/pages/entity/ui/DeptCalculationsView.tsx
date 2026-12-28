@@ -127,6 +127,7 @@ import {
 } from "@/features/hardcode/dept-calculations/model/line-form";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { RecordDeleteConfirmDialog } from "./RecordDeleteConfirmDialog";
+import { AddDeptCalcDepartmentDialog } from "@/features/hardcode/dept-calculations/ui/AddDeptCalcDepartmentDialog";
 
 const headClass =
   "h-9 border-b border-border/80 bg-muted/40 px-3 text-[11px] font-semibold tracking-wide whitespace-nowrap text-muted-foreground uppercase";
@@ -199,6 +200,9 @@ type DeptCalculationsViewProps = {
    * assignment form (ACL bypass + templates in the line dialog).
    */
   taskWriteParity?: boolean;
+  /** TKP record tab: add a department to every selected stage. */
+  canAddDepartment?: boolean;
+  onDepartmentAdded?: () => void;
 };
 
 function StatusPill({
@@ -307,6 +311,8 @@ export function DeptCalculationsView({
   leadParent = null,
   editableRecordIds = null,
   taskWriteParity = false,
+  canAddDepartment = false,
+  onDepartmentAdded,
 }: DeptCalculationsViewProps) {
   const { entities } = useEntityConfig();
   const valueContext = useDisplayValueContext(entity);
@@ -585,6 +591,7 @@ export function DeptCalculationsView({
     | { kind: "line"; record: EntityRecord }
     | null
   >(null);
+  const [addDepartmentOpen, setAddDepartmentOpen] = useState(false);
 
   const showFixed =
     Boolean(hostFields.fixedExpenses) || Boolean(lineFields?.sum);
@@ -631,6 +638,22 @@ export function DeptCalculationsView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
+      {canAddDepartment && leadParent ? (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-sm text-muted-foreground">
+            Отдел добавится к каждой выбранной стадии.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            className="gap-1.5"
+            onClick={() => setAddDepartmentOpen(true)}
+          >
+            <Plus className="size-3.5" />
+            Добавить отдел
+          </Button>
+        </div>
+      ) : null}
       <div className="min-w-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs">
         <Table
           className="table-fixed text-[13px]"
@@ -1027,6 +1050,18 @@ export function DeptCalculationsView({
             }
             setLineDialog(null);
           }}
+        />
+      ) : null}
+
+      {canAddDepartment && leadParent ? (
+        <AddDeptCalcDepartmentDialog
+          open={addDepartmentOpen}
+          onOpenChange={setAddDepartmentOpen}
+          deptEntity={entity}
+          parentEntity={leadParent.entity}
+          parentRecord={leadParent.record}
+          entities={entities}
+          onAdded={onDepartmentAdded}
         />
       ) : null}
 

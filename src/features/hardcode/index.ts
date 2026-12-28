@@ -136,6 +136,8 @@ export {
   roleCanEditDeptCalculations,
   type DeptCalcTabEditGrant,
 } from "./dept-calculations/lib/dept-calc-tab-edit-grant";
+export { addDepartmentToTkpStages } from "./dept-calculations/lib/add-department-to-stages";
+export { AddDeptCalcDepartmentDialog } from "./dept-calculations/ui/AddDeptCalcDepartmentDialog";
 
 export { DdsRegisterView } from "./dds-registry/ui/DdsRegisterView";
 export { useDdsRegisterBinding } from "./dds-registry/lib/use-dds-register";

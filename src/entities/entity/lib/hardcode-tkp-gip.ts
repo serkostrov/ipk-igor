@@ -1230,6 +1230,44 @@ export function collectTkpStageRootIds(
 }
 
 /**
+ * Put `departmentId` under every selected stage. Existing choices stay.
+ * Returns the next tree and the stages that did not have this department yet.
+ */
+export function addDepartmentToEveryTkpStage(
+  groupsValue: string | undefined,
+  departmentId: string,
+): { value: string; addedStageIds: string[] } {
+  const department = departmentId.trim();
+  const roots = parseEntityRelationGroups(groupsValue);
+  if (!department || roots.length === 0) {
+    return {
+      value: serializeEntityRelationGroups(roots),
+      addedStageIds: [],
+    };
+  }
+  const addedStageIds: string[] = [];
+  const next = roots.map((root) => {
+    const stageId = root.id.trim();
+    const children = root.children.map((child) => ({
+      id: child.id,
+      children: [] as typeof child.children,
+    }));
+    if (
+      stageId &&
+      !children.some((child) => child.id.trim() === department)
+    ) {
+      children.push({ id: department, children: [] });
+      addedStageIds.push(stageId);
+    }
+    return { id: root.id, children };
+  });
+  return {
+    value: serializeEntityRelationGroups(next),
+    addedStageIds,
+  };
+}
+
+/**
  * When creating «Расчёты отделов» from «Разбор ТКП», fan out to one child
  * per selected nested department under each stage — not one row with the
  * whole tree (UI would only show the first nested chip, often «ГИП»).
