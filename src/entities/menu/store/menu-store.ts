@@ -38,6 +38,9 @@ export type MenuStatus = "idle" | "loading" | "ready" | "error";
 
 type Listener = () => void;
 
+/** Authoritative menu document. Only user edits and explicit remote merges write here. */
+let storedConfig: MenuConfig = { entries: [] };
+/** Sidebar tree: stored document plus in-memory system/entity overlays. Never persisted as-is. */
 let config: MenuConfig = { entries: [] };
 let status: MenuStatus = "loading";
 let errorMessage: string | null = null;
@@ -79,18 +82,47 @@ let persistTimer: ReturnType<typeof setTimeout> | null = null;
 let saveQueue: Promise<void> = Promise.resolve();
 let menuSaveRunning = false;
 
-function applyLocalConfig(
-  next: MenuConfig,
-  options?: { bumpPersistGeneration?: boolean },
-) {
-  const stripped = stripLegacyReportMenuEntries(next);
-  config = ensureSystemMenuItems(stripped.config);
-  // Entity sync must not cancel an in-flight user save by bumping generation.
+function overlayDisplay(base: MenuConfig): MenuConfig {
+  const stripped = stripLegacyReportMenuEntries(base);
+  let next = ensureSystemMenuItems(stripped.config);
+  if (lastEntitySync && lastEntitySync.length > 0) {
+    const synced = syncManagedMenuEntries(
+      next.entries,
+      lastEntitySync,
+      isEntityLinkedMenuItem,
+      false,
+    );
+    next = { entries: synced.entries };
+  }
+  return next;
+}
+
+function publishDisplay(options?: { bumpPersistGeneration?: boolean }) {
+  config = overlayDisplay(storedConfig);
+  // Overlay refresh must not cancel an in-flight user save.
   if (options?.bumpPersistGeneration !== false) {
     persistGeneration += 1;
   }
   notify();
-  return { config, generation: persistGeneration, changed: stripped.changed };
+  return { config, generation: persistGeneration };
+}
+
+function applyStoredConfig(
+  next: MenuConfig,
+  options?: { bumpPersistGeneration?: boolean },
+) {
+  const stripped = stripLegacyReportMenuEntries(next);
+  storedConfig = stripped.config;
+  const published = publishDisplay(options);
+  return { ...published, changed: stripped.changed };
+}
+
+/** Local-only tree for failed loads. Never becomes the persisted document. */
+function applyLocalConfig(
+  next: MenuConfig,
+  options?: { bumpPersistGeneration?: boolean },
+) {
+  return applyStoredConfig(next, options);
 }
 
 function scheduleRemoteSave(_snapshot: MenuConfig, generation: number) {
@@ -106,7 +138,8 @@ function scheduleRemoteSave(_snapshot: MenuConfig, generation: number) {
         if (generation !== persistGeneration) return;
         // Read expected stamp and payload only after prior saves finished.
         const expectedUpdatedAt = confirmedUpdatedAt;
-        const payload = config;
+        // Persist the stored document, never the in-memory entity/system overlay.
+        const payload = storedConfig;
         menuSaveRunning = true;
         try {
           const updatedAt = await saveMenuConfig(payload, {
@@ -135,12 +168,19 @@ function scheduleRemoteSave(_snapshot: MenuConfig, generation: number) {
 
 /** Apply config; write to DB only when remote persist is allowed. */
 function persist(next: MenuConfig) {
-  const applied = applyLocalConfig(next);
-  scheduleRemoteSave(applied.config, applied.generation);
+  const applied = applyStoredConfig(next);
+  scheduleRemoteSave(storedConfig, applied.generation);
 }
 
-/** User-driven edit — always allowed to write once the user changed the menu. */
+/**
+ * User-driven edit. Writes only after a successful load of the existing
+ * document and a known `updated_at`. A failed load must not unlock upserts.
+ */
 function persistUserEdit(next: MenuConfig) {
+  if (!confirmedUpdatedAt) {
+    applyStoredConfig(next);
+    return;
+  }
   allowRemotePersist = true;
   persist(next);
 }
@@ -166,7 +206,7 @@ async function reloadMenuFromRemote() {
     if (document.updatedAt === confirmedUpdatedAt) return;
     confirmedUpdatedAt = document.updatedAt;
     allowRemotePersist = true;
-    applyLocalConfig(document.config);
+    applyStoredConfig(document.config);
     if (lastEntitySync) syncEntityMenuItems(lastEntitySync);
     if (status === "error") setStatus("ready");
   } catch (error: unknown) {
@@ -211,9 +251,9 @@ function pruneEntityMenuOnRemote(entityId: string) {
         // persist that. Avoid writing an older remote snapshot over the edit.
         if (generationAtStart !== persistGeneration) return;
 
-        const next = ensureSystemMenuItems({ entries: pruned.entries });
-        const applied = applyLocalConfig(next);
-        const updatedAt = await saveMenuConfig(applied.config, {
+        const next = { entries: pruned.entries };
+        const applied = applyStoredConfig(next);
+        const updatedAt = await saveMenuConfig(storedConfig, {
           expectedUpdatedAt: document.updatedAt,
         });
         if (applied.generation === persistGeneration) {
@@ -367,13 +407,11 @@ export async function initMenuConfig() {
         // Existing document — safe to write back (legacy strip / user edits).
         allowRemotePersist = true;
         confirmedUpdatedAt = document.updatedAt;
-        const stripped = stripLegacyReportMenuEntries(
-          ensureSystemMenuItems(document.config),
-        );
+        const stripped = stripLegacyReportMenuEntries(document.config);
         if (stripped.changed) {
           persist(stripped.config);
         } else {
-          applyLocalConfig(stripped.config);
+          applyStoredConfig(stripped.config);
         }
       } else {
         // Missing / unparsable document: show defaults in UI only. Never seed
@@ -435,18 +473,7 @@ export function syncEntityMenuItems(
     pendingEntitySync = entities;
     return;
   }
-  const synced = syncManagedMenuEntries(
-    config.entries,
-    entities,
-    isEntityLinkedMenuItem,
-    false,
-  );
-  if (synced.changed) {
-    applyLocalConfig(
-      { entries: synced.entries },
-      { bumpPersistGeneration: false },
-    );
-  }
+  publishDisplay({ bumpPersistGeneration: false });
 }
 
 /**
@@ -459,11 +486,11 @@ export function removeEntityLinkedMenuItem(entityId: string) {
   if (!id || !isEntityLinkedMenuItem(id)) return;
 
   const synced = pruneManagedMenuEntries(
-    config.entries,
+    storedConfig.entries,
     (itemId) => itemId === id,
   );
   if (synced.changed) {
-    applyLocalConfig(
+    applyStoredConfig(
       { entries: synced.entries },
       { bumpPersistGeneration: false },
     );
