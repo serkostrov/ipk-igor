@@ -1,4 +1,5 @@
 import { useMemo, useSyncExternalStore } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { readVisibleEntityRecords, scopeValueContext } from "@/entities/access";
 import { useNow } from "@/shared/hooks/use-now";
@@ -17,8 +18,10 @@ import {
   getRecordPrimeVersion,
   useEntityConfig,
   useEntityValueContext,
+  useErUid,
   usePageRecordScope,
 } from "@/entities/entity";
+import { paymentCalendarKeys } from "../api/calendar-query";
 import {
   fetchPaymentCalendarSlice,
   type PaymentCalendarScope,
@@ -40,16 +43,11 @@ import {
 import { buildPaymentCalendar } from "../model/schedule";
 import type { PaymentCalendar } from "../model/types";
 import {
-  getPaymentAllocationsVersion,
-  subscribePaymentAllocations,
   useManualReceiptIds,
   usePaymentAllocations,
 } from "./use-payment-allocations";
-import {
-  getPaymentCalendarDdsVersion,
-  subscribePaymentCalendarDdsChanged,
-  usePaymentCalendarFact,
-} from "./use-payment-calendar-fact";
+import { usePaymentCalendarChanges } from "./use-payment-calendar-changes";
+import { usePaymentCalendarFact } from "./use-payment-calendar-fact";
 
 export type PaymentCalendarState = {
   sources: PaymentCalendarSources | null;
@@ -67,7 +65,8 @@ export type PaymentCalendarState = {
 /**
  * Loads a scoped payment calendar slice from Supabase (`payment_calendar_slice`),
  * falling back to the client computation only when the server RPC is not yet
- * available on the stand.
+ * available on the stand. While mounted, a change of a bound record, a link,
+ * the manual mode or the config re-reads it.
  */
 export function usePaymentCalendar(
   scope?: PaymentCalendarScope,
@@ -78,16 +77,6 @@ export function usePaymentCalendar(
     subscribeContractPaymentSettings,
     getContractPaymentSettingsVersion,
     getContractPaymentSettingsVersion,
-  );
-  const ddsVersion = useSyncExternalStore(
-    subscribePaymentCalendarDdsChanged,
-    getPaymentCalendarDdsVersion,
-    getPaymentCalendarDdsVersion,
-  );
-  const allocVersion = useSyncExternalStore(
-    subscribePaymentAllocations,
-    getPaymentAllocationsVersion,
-    getPaymentAllocationsVersion,
   );
   // Plan dates depend on the admin work calendar.
   const workCalendar = useSyncExternalStore(
@@ -127,47 +116,21 @@ export function usePaymentCalendar(
     sources.stage != null &&
     sources.details != null &&
     sources.dds != null;
-  const serverSlice = useAsyncValue(async () => {
-    void settingsVersion;
-    void ddsVersion;
-    void allocVersion;
-    void workCalendar;
-    // Re-read when any of the bound entities gets a local mutation in this tab.
-    void sources?.stage;
-    void sources?.details;
-    void sources?.contract;
-    void sources?.deal;
-    void sources?.dds;
-    void sources?.request;
-    void sources?.payment;
-    if (!canQueryServer) return null;
-    return fetchPaymentCalendarSlice(
-      { userId: getCurrentUserRecordId() },
-      { dealId, stageId, openForDdsId, includeEffectiveIds },
-    );
-  }, [
-    canQueryServer,
-    settingsVersion,
-    ddsVersion,
-    allocVersion,
-    workCalendar,
-    sources?.stage,
-    sources?.details,
-    sources?.contract,
-    sources?.deal,
-    sources?.dds,
-    sources?.request,
-    sources?.payment,
-    dealId,
-    stageId,
-    openForDdsId,
-    includeEffectiveIds,
-  ]);
+  const uid = useErUid();
+  usePaymentCalendarChanges(sources);
+  const sliceScope = { dealId, stageId, openForDdsId, includeEffectiveIds };
+  const serverSlice = useQuery({
+    queryKey: paymentCalendarKeys.slice(uid, sliceScope),
+    queryFn: () =>
+      fetchPaymentCalendarSlice(
+        { userId: getCurrentUserRecordId() },
+        sliceScope,
+      ),
+    enabled: uid != null && canQueryServer,
+  });
+  const serverValue = canQueryServer ? serverSlice.data : undefined;
 
-  const useFallback =
-    canQueryServer &&
-    serverSlice.status === "ready" &&
-    serverSlice.value === null;
+  const useFallback = serverValue === null;
 
   // Fallback path (only when `payment_calendar_slice` RPC is not installed yet).
   const fallbackSourceIds = useMemo(
@@ -195,16 +158,11 @@ export function usePaymentCalendar(
     enabled: useFallback,
   });
   const manual = useManualReceiptIds(useFallback);
-  const serverFact = usePaymentCalendarFact(
-    sources?.dds ?? null,
-    useFallback && Boolean(sources?.dds),
-  );
-  const manualReceiptIds = manual.status === "ready" ? manual.value : null;
-  const allocationList =
-    allocations.status === "ready" ? allocations.value : null;
-  const factReady = !useFallback || serverFact.status === "ready";
-  const resolvedServerFact =
-    useFallback && serverFact.status === "ready" ? serverFact.value : null;
+  const serverFact = usePaymentCalendarFact(useFallback);
+  const manualReceiptIds = manual.data ?? null;
+  const allocationList = allocations.data ?? null;
+  const factReady = !useFallback || serverFact.data !== undefined;
+  const resolvedServerFact = useFallback ? (serverFact.data ?? null) : null;
 
   const clientToday = toProjectIsoDate(new Date(useNow(60_000)));
   const primeVersion = getRecordPrimeVersion();
@@ -259,22 +217,22 @@ export function usePaymentCalendar(
   ]);
 
   if (settings.status === "error") throw settings.error;
-  if (serverSlice.status === "error") throw serverSlice.error;
+  if (serverSlice.isError) throw serverSlice.error;
   if (useFallback && visibleIds.status === "error") throw visibleIds.error;
-  if (useFallback && allocations.status === "error") throw allocations.error;
-  if (useFallback && manual.status === "error") throw manual.error;
-  if (useFallback && serverFact.status === "error") throw serverFact.error;
+  if (useFallback && allocations.isError) throw allocations.error;
+  if (useFallback && manual.isError) throw manual.error;
+  if (useFallback && serverFact.isError) throw serverFact.error;
 
-  if (serverSlice.status === "ready" && serverSlice.value != null) {
+  if (serverValue) {
     return {
       sources,
       ready: true,
-      calendar: serverSlice.value.calendar,
-      today: serverSlice.value.today || clientToday,
+      calendar: serverValue.calendar,
+      today: serverValue.today || clientToday,
       loadingSettings: settings.status === "loading",
       configIssues,
-      effectiveDdsIds: serverSlice.value.effectiveDdsIds,
-      hasStatusField: serverSlice.value.hasStatusField,
+      effectiveDdsIds: serverValue.effectiveDdsIds,
+      hasStatusField: serverValue.hasStatusField,
     };
   }
 

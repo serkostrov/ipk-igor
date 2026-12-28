@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Plus, X } from "lucide-react";
-import { useEntityValueContext, type Entity } from "@/entities/entity";
+import type { Entity } from "@/entities/entity";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import {
@@ -12,6 +12,7 @@ import {
 } from "@/shared/ui/select";
 import { roundMoney } from "../../deal-card/model/calculations";
 import { dateOrDash, moneyOrDash } from "../../deal-card/model/format";
+import { useDdsOperationDraft } from "../lib/use-dds-operation-draft";
 import { usePaymentAllocations } from "../lib/use-payment-allocations";
 import { usePaymentCalendar } from "../lib/use-payment-calendar";
 import {
@@ -19,7 +20,6 @@ import {
   reconcileReceiptPreset,
 } from "../model/plan-records";
 import { KIND_LABELS } from "../model/labels";
-import { readDdsOperationFromValues } from "../model/operation-draft";
 import {
   parsePlanLinkAmount,
   planLinkKey,
@@ -69,7 +69,6 @@ export function PaymentPlanLinkSection({
   onFill?: (values: Record<string, string>) => void;
   onChange: (items: PlanLinkItem[]) => void;
 }) {
-  const ctx = useEntityValueContext();
   const { ready, calendar, sources, today } = usePaymentCalendar({
     openForDdsId: recordId,
   });
@@ -77,10 +76,7 @@ export function PaymentPlanLinkSection({
   const automaticValues = useRef<Record<string, string>>(initialPreset ?? {});
   const [search, setSearch] = useState("");
 
-  const saved = useMemo(
-    () => (allocations.status === "ready" ? allocations.value : []),
-    [allocations],
-  );
+  const saved = useMemo(() => allocations.data ?? [], [allocations.data]);
   const current = useMemo<PlanLinkItem[]>(
     () =>
       items ??
@@ -92,10 +88,7 @@ export function PaymentPlanLinkSection({
     [items, saved],
   );
 
-  const operation = useMemo(
-    () => readDdsOperationFromValues(ctx, sources, entity, recordId, values),
-    [ctx, sources, entity, recordId, values],
-  );
+  const operation = useDdsOperationDraft(sources, entity, recordId, values);
 
   const rowByKey = useMemo(
     () => new Map((calendar?.rows ?? []).map((row) => [rowKey(row), row])),

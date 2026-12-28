@@ -1,8 +1,13 @@
 import { useMemo, useSyncExternalStore } from "react";
 import {
+  getEntityPreviewValueContext,
   isEntityDaysCountStoredValue,
-  useEntityValueContext,
+  toEntityRecord,
+  useEntityConfig,
+  useErDisplayValueContext,
+  useErRecord,
   type Entity,
+  type ErRecordSource,
   type EntityField,
   type EntityRecord,
   type EntityValueContext,
@@ -85,7 +90,7 @@ export function useDetailsPostpayDate(input: {
   parentRecord?: EntityRecord | null;
 }): DetailsPostpayDateDisplay | null {
   const { entity, record, parentEntity, parentRecord } = input;
-  const ctx = useEntityValueContext();
+  const { entities } = useEntityConfig();
   const settingsVersion = useSyncExternalStore(
     subscribeContractPaymentSettings,
     getContractPaymentSettingsVersion,
@@ -100,27 +105,42 @@ export function useDetailsPostpayDate(input: {
     settingsVersion,
   ]);
 
+  const settings =
+    settingsState.status === "ready" &&
+    settingsState.value?.detailsEntityId === entity.id
+      ? settingsState.value
+      : null;
+  const stageEntity = settings
+    ? parentEntity?.id === settings.stageEntityId
+      ? parentEntity
+      : (entities.find((item) => item.id === settings.stageEntityId) ?? null)
+    : null;
+  // The card passes the stage as the parent; otherwise read it by the link.
+  const parentStage =
+    stageEntity && parentEntity?.id === stageEntity.id ? parentRecord : null;
+  const linkedStageId =
+    settings && stageEntity && !parentStage
+      ? firstRelationId(record, configuredField(entity, settings.details.stage))
+      : null;
+  const linkedStage = useErRecord(
+    linkedStageId,
+    linkedStageId ? (stageEntity?.id ?? null) : null,
+  ).data;
+  const recordSources = useMemo<ErRecordSource[]>(
+    () => (linkedStage ? [{ kind: "record", data: linkedStage }] : []),
+    [linkedStage],
+  );
+  const serverCtx = useErDisplayValueContext(recordSources);
+
   return useMemo(() => {
     void workCalendar;
-    const settings =
-      settingsState.status === "ready" ? settingsState.value : null;
-    if (!settings || settings.detailsEntityId !== entity.id) return null;
-
-    const stageEntity =
-      parentEntity?.id === settings.stageEntityId
-        ? parentEntity
-        : (ctx.entityById.get(settings.stageEntityId) ?? null);
-    if (!stageEntity) return null;
-
-    const stageLinkField = configuredField(entity, settings.details.stage);
-    const linkedStageId = firstRelationId(record, stageLinkField);
+    if (!settings || !stageEntity) return null;
     const stageRecord =
-      parentEntity?.id === settings.stageEntityId && parentRecord
-        ? parentRecord
-        : linkedStageId
-          ? ctx.getRecord(stageEntity.id, linkedStageId)
-          : undefined;
+      parentStage ??
+      (linkedStage?.record ? toEntityRecord(linkedStage.record) : undefined);
     if (!stageRecord) return null;
+    // The record may be a form draft: its formulas are computed locally.
+    const ctx = getEntityPreviewValueContext(serverCtx);
 
     const orderField = configuredField(stageEntity, settings.stage.order);
     const order = readConfiguredIds(
@@ -197,12 +217,13 @@ export function useDetailsPostpayDate(input: {
       isoDate: due,
     };
   }, [
-    ctx,
     entity,
-    parentEntity,
-    parentRecord,
+    linkedStage,
+    parentStage,
     record,
-    settingsState,
+    serverCtx,
+    settings,
+    stageEntity,
     workCalendar,
   ]);
 }
