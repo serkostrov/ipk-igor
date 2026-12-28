@@ -29,6 +29,7 @@ import {
 } from "@/entities/entity";
 import { toast } from "sonner";
 import {
+  applyAutomationRichActionsRpc,
   completeAutomationTaskRpc,
   fetchAutomationTask,
   fetchAutomationTasks,
@@ -80,6 +81,45 @@ import {
   type AutomationTask,
   type AutomationTaskHighlightNote,
 } from "../model/types";
+import type { AutomationAction } from "../model/actions";
+
+/** Rich action kinds the server executes (`automation_apply_rich_actions`). */
+const SERVER_RICH_ACTION_KINDS: ReadonlySet<AutomationAction["kind"]> = new Set(
+  [
+    "setFieldPrevious",
+    "createRecord",
+    "updateRecords",
+    "copyFields",
+    "setRelation",
+    "addRelation",
+    "notify",
+    "startProcess",
+    "spawnTasks",
+    "attachToFolder",
+  ],
+);
+
+/**
+ * An outcome goes to the server only when the server runs all its rich
+ * actions. «Расчёты отделов» fan-out and tab copies (storage files) still run
+ * in the browser.
+ */
+function isServerRichAction(
+  action: AutomationAction,
+  entities: readonly Entity[],
+): boolean {
+  if (!SERVER_RICH_ACTION_KINDS.has(action.kind)) return false;
+  if (action.kind !== "createRecord") return true;
+  if (action.copyRecordsTabs || action.copyFilesTabs) return false;
+  const targetIds = [
+    action.entityId,
+    ...(action.nestedCreates ?? []).map((nested) => nested.entityId),
+  ];
+  return !targetIds.some((entityId) => {
+    const target = entities.find((item) => item.id === entityId);
+    return target != null && isDeptCalculationsEntity(target);
+  });
+}
 
 /** Append selected form-field values as notes on the first «Записи» tab. */
 async function appendOutcomeFieldComments(
@@ -808,7 +848,20 @@ export async function completeAutomationTask(
   );
 
   const valuesForRich: Record<string, string> = { ...valuesForForm };
-  if (richActions.length > 0) {
+  if (
+    richActions.length > 0 &&
+    richActions.every((action) => isServerRichAction(action, entities))
+  ) {
+    // One transaction on the server.
+    const result = await applyAutomationRichActionsRpc({
+      taskId: task.id,
+      outcomeId: outcome.id,
+      formValues: formValues ?? {},
+      actorUserId: actorUserId ?? null,
+      requestId: crypto.randomUUID(),
+    });
+    Object.assign(valuesForRich, result.values);
+  } else if (richActions.length > 0) {
     const result = await executeAutomationActions(richActions, {
       entities,
       triggerEntityId: task.entityId,
