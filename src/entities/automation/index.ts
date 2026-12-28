@@ -353,6 +353,11 @@ export {
   notifyAutomationTasksChanged,
   automationTaskKeys,
   type AutomationTasksQuery,
+  type AutomationTasksPage,
+  type AutomationTasksPageOption,
+  type AutomationTasksPageQuery,
+  type AutomationTasksPageRow,
+  type AutomationTasksPageStatus,
   setAutomationTasksHighlightNote,
   completeAutomationTaskRpc,
   type AutomationTaskTimeSession,
@@ -392,6 +397,7 @@ export {
 export {
   useAutomationTasks,
   useAutomationTasksChanges,
+  useAutomationTasksPage,
 } from "./hooks/use-automation-tasks";
 export { AssigneeEditor } from "./ui/AssigneeEditor";
 export { UserFieldPathPicker } from "./ui/UserFieldPathPicker";
