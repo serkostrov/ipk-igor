@@ -1,11 +1,9 @@
 import { useMemo } from "react";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { getCurrentUserRecordId } from "@/entities/entity";
 import {
   EMPTY_OPIU_SLICES,
-  fetchOpiuSlices,
   type OpiuLegalOption,
 } from "../../opiu/api/opiu-slices-api";
+import { useOpiuSlices } from "../../opiu/lib/use-opiu-slices";
 import {
   buildProfitLossReport,
   getProfitLossRow,
@@ -52,15 +50,13 @@ export function useOpiuDashboard(input: {
   hasDdsEntity: boolean;
   hasArticlesEntity: boolean;
 } {
-  const query = useAsyncValue(async () => {
-    if (!input.enabled) return EMPTY_OPIU_SLICES;
-    return fetchOpiuSlices({ userId: getCurrentUserRecordId() });
-  }, [input.enabled]);
-  if (query.status === "error") throw query.error;
-  const slices = query.status === "ready" ? query.value : EMPTY_OPIU_SLICES;
+  const query = useOpiuSlices(input.enabled);
+  if (query.isError) throw query.error;
+  const ready = input.enabled ? query.data : undefined;
+  const slices = ready ?? EMPTY_OPIU_SLICES;
 
   const computed = useMemo(() => {
-    if (query.status !== "ready" || !input.enabled) {
+    if (!ready) {
       return {
         report: buildProfitLossReport({
           months: [],
@@ -143,14 +139,7 @@ export function useOpiuDashboard(input: {
       profitComparison: buildOpiuProfitComparisonData(report, months),
       expenseBlocks,
     };
-  }, [
-    query.status,
-    slices,
-    input.enabled,
-    input.dateFrom,
-    input.dateTo,
-    input.selectedLegalIds,
-  ]);
+  }, [ready, slices, input.dateFrom, input.dateTo, input.selectedLegalIds]);
 
   return {
     ...computed,
