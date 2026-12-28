@@ -38,13 +38,20 @@ export function DealCalculationPanel({
   record,
   data,
   view,
+  dealUpdatedAt,
 }: {
   sources: DealCardSources;
   record: EntityRecord;
   data: DealCardData;
   view: DealCardView;
+  dealUpdatedAt: string | null;
 }) {
-  const edit = useDealManualEdit(sources, record, data.deal.overrides);
+  const edit = useDealManualEdit(
+    sources,
+    record,
+    data.deal.overrides,
+    dealUpdatedAt,
+  );
   const context: DealCalculationContext = {
     revenueSource: view.plannedRevenue.source,
     manual: data.deal.manual,
