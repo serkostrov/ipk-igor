@@ -1,5 +1,5 @@
 /**
- * Add one department to every selected stage of a TKP calculation.
+ * Add one department to the chosen stages of a TKP calculation.
  * The TKP tree is the source of truth: calc rows are then ensured from it.
  */
 
@@ -36,12 +36,14 @@ export async function addDepartmentToTkpStages(options: {
   parentEntity: Entity;
   parentRecord: EntityRecord;
   departmentId: string;
+  stageIds: readonly string[];
   entities?: readonly Entity[];
 }): Promise<AddDepartmentToTkpStagesResult> {
   const {
     parentEntity,
     parentRecord,
     departmentId,
+    stageIds,
     entities = getEntityConfig().entities,
   } = options;
   if (!isTkpAnalysisEntity(parentEntity)) {
@@ -61,8 +63,14 @@ export async function addDepartmentToTkpStages(options: {
   if (!groupsField) {
     throw new Error("На разборе ТКП нет поля «Стадия/отделы»");
   }
+  const selectedStages = [
+    ...new Set(stageIds.map((id) => id.trim()).filter(Boolean)),
+  ];
   if (collectTkpStageRootIds(parentRecord.values[groupsField.id]).length === 0) {
     throw new Error("Сначала выберите стадии расчёта");
+  }
+  if (selectedStages.length === 0) {
+    throw new Error("Выберите стадии");
   }
 
   const { data, error } = await supabase.rpc(
@@ -70,6 +78,7 @@ export async function addDepartmentToTkpStages(options: {
     {
       p_tkp_record_id: parentRecord.id,
       p_department_id: department,
+      p_stage_ids: selectedStages,
     },
   );
   if (error) {

@@ -1230,12 +1230,14 @@ export function collectTkpStageRootIds(
 }
 
 /**
- * Put `departmentId` under every selected stage. Existing choices stay.
- * Returns the next tree and the stages that did not have this department yet.
+ * Put `departmentId` under the chosen stages. Existing choices stay.
+ * `stageIds` omitted — every selected stage. Returns the next tree and
+ * the stages that did not have this department yet.
  */
-export function addDepartmentToEveryTkpStage(
+export function addDepartmentToTkpStages(
   groupsValue: string | undefined,
   departmentId: string,
+  stageIds?: readonly string[] | null,
 ): { value: string; addedStageIds: string[] } {
   const department = departmentId.trim();
   const roots = parseEntityRelationGroups(groupsValue);
@@ -1245,6 +1247,10 @@ export function addDepartmentToEveryTkpStage(
       addedStageIds: [],
     };
   }
+  const allowed =
+    stageIds == null
+      ? null
+      : new Set(stageIds.map((id) => id.trim()).filter(Boolean));
   const addedStageIds: string[] = [];
   const next = roots.map((root) => {
     const stageId = root.id.trim();
@@ -1254,6 +1260,7 @@ export function addDepartmentToEveryTkpStage(
     }));
     if (
       stageId &&
+      (allowed == null || allowed.has(stageId)) &&
       !children.some((child) => child.id.trim() === department)
     ) {
       children.push({ id: department, children: [] });
@@ -1265,6 +1272,17 @@ export function addDepartmentToEveryTkpStage(
     value: serializeEntityRelationGroups(next),
     addedStageIds,
   };
+}
+
+/**
+ * Put `departmentId` under every selected stage. Existing choices stay.
+ * Returns the next tree and the stages that did not have this department yet.
+ */
+export function addDepartmentToEveryTkpStage(
+  groupsValue: string | undefined,
+  departmentId: string,
+): { value: string; addedStageIds: string[] } {
+  return addDepartmentToTkpStages(groupsValue, departmentId);
 }
 
 /**

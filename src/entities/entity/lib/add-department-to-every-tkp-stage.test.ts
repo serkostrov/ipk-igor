@@ -1,7 +1,10 @@
 /**
  * Run: npx --yes vite-node src/entities/entity/lib/add-department-to-every-tkp-stage.test.ts
  */
-import { addDepartmentToEveryTkpStage } from "./hardcode-tkp-gip";
+import {
+  addDepartmentToEveryTkpStage,
+  addDepartmentToTkpStages,
+} from "./hardcode-tkp-gip";
 import {
   parseEntityRelationGroups,
   serializeEntityRelationGroups,
@@ -38,5 +41,17 @@ assert(again.value === added.value, "second add keeps the same tree");
 
 const empty = addDepartmentToEveryTkpStage("", "dept-mro");
 assert(empty.addedStageIds.length === 0, "no stages means nothing to add");
+
+const partial = addDepartmentToTkpStages(tree, "dept-mro", ["stage-tr"]);
+assert(partial.addedStageIds.join(",") === "stage-tr", "adds only to chosen stages");
+const partialRoots = parseEntityRelationGroups(partial.value);
+assert(
+  partialRoots[0]?.children.map((child) => child.id).join(",") === "dept-aso",
+  "leaves unselected stages unchanged",
+);
+assert(
+  partialRoots[1]?.children.map((child) => child.id).join(",") === "dept-mro",
+  "adds the department to the chosen empty stage",
+);
 
 console.log("add-department-to-every-tkp-stage: ok");

@@ -866,6 +866,7 @@ export {
   collectTkpStageDepartmentPairs,
   collectTkpStageRootIds,
   addDepartmentToEveryTkpStage,
+  addDepartmentToTkpStages,
   coerceTkpNestedIdsToDepartments,
   deptCalculationSoleStagePair,
   deptCalculationValuesMatchStagePair,

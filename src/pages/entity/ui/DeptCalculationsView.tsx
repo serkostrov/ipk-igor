@@ -641,7 +641,7 @@ export function DeptCalculationsView({
       {canAddDepartment && leadParent ? (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-sm text-muted-foreground">
-            Отдел добавится к каждой выбранной стадии.
+            Выберите отдел и стадии, куда его добавить.
           </p>
           <Button
             type="button"
