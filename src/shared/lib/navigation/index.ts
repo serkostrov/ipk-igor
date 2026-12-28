@@ -7,7 +7,9 @@ export {
   locationsEqual,
   menuIdToLocation,
   parsePath,
+  parseRecordNoteHash,
   recordLocation,
+  recordNoteHash,
   taskLocation,
   settingsLocation,
   SETTINGS_PATH_TABS,
@@ -19,6 +21,7 @@ export {
   type SettingsPathTab,
 } from "./paths";
 export {
+  useAppHash,
   useAppLocation,
   useAppLocationState,
   useAppNavigate,

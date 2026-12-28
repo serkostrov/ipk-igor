@@ -9,7 +9,9 @@ import {
   useErNotificationUnreadCount,
   useNotificationInboxPage,
 } from "@/entities/notification";
-import { useEntityConfig } from "@/entities/entity";
+import { isEntityInternal, useEntityConfig } from "@/entities/entity";
+import { canEntity, useCurrentRole } from "@/entities/access";
+import { useAppNavigate } from "@/shared/lib/navigation";
 import { NOTIFICATIONS_ITEM_ID } from "@/entities/menu";
 import { AppLocationLink, MenuLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
@@ -30,6 +32,8 @@ export function NotificationBell({
   const unread = useErNotificationUnreadCount() ?? 0;
   const inboxPage = useNotificationInboxPage(8);
   const { entities } = useEntityConfig();
+  const role = useCurrentRole();
+  const { go } = useAppNavigate();
   const [open, setOpen] = useState(false);
   const recent = inboxPage.rows.slice(0, 8);
 
@@ -38,8 +42,14 @@ export function NotificationBell({
       void markNotificationRead(item.id);
     }
     setOpen(false);
-    if (item.entityId && item.recordId && onOpenRecord) {
-      onOpenRecord(item.entityId, item.recordId);
+    if (item.entityId && item.recordId) {
+      if (role && !canEntity(role, item.entityId, "read")) return;
+      const entity = entities.find((row) => row.id === item.entityId);
+      if (entity && isEntityInternal(entity) && onOpenRecord) {
+        onOpenRecord(item.entityId, item.recordId);
+        return;
+      }
+      go(notificationAppLocation(item));
       return;
     }
     if (item.taskId && onOpenTasks) {

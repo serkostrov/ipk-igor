@@ -8,6 +8,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
+import { parseRecordNoteHash, useAppHash } from "@/shared/lib/navigation";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
@@ -547,7 +548,7 @@ function NoteItem({
       className={cn(
         "group/note scroll-mt-4 rounded-xl border px-3.5 py-3 transition-[background-color,box-shadow,border-color] duration-500",
         highlighted
-          ? "border-primary/40 bg-primary/8 shadow-[0_0_0_1px_color-mix(in_oklab,var(--primary)_22%,transparent)]"
+          ? "border-primary bg-primary/15 shadow-[0_0_0_2px_color-mix(in_oklab,var(--primary)_35%,transparent)]"
           : "border-border/70 bg-muted/20",
       )}
     >
@@ -778,6 +779,7 @@ export function RecordNotesEditor({
 }: RecordNotesEditorProps) {
   const { entities } = useEntityConfig();
   const currentUserRecordId = useCurrentUserRecordId();
+  const focusedCommentId = parseRecordNoteHash(useAppHash());
   const valueKey = getEntityTabRecordsValueKey(tab.id);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const composerRef = useRef<HTMLDivElement>(null);
@@ -790,7 +792,13 @@ export function RecordNotesEditor({
     () => new Map(entries.map((entry) => [entry.id, entry])),
     [entries],
   );
-  const shown = limit != null ? entries.slice(0, limit) : entries;
+  const shownBase = limit != null ? entries.slice(0, limit) : entries;
+  const shown =
+    focusedCommentId &&
+    !shownBase.some((entry) => entry.id === focusedCommentId) &&
+    entriesById.has(focusedCommentId)
+      ? entries
+      : shownBase;
   const rest = limit != null ? Math.max(0, entries.length - shown.length) : 0;
   const [draft, setDraft] = useState("");
   const [composerKey, setComposerKey] = useState(0);
@@ -854,8 +862,23 @@ export function RecordNotesEditor({
     highlightTimeoutRef.current = window.setTimeout(() => {
       setHighlightedId(null);
       highlightTimeoutRef.current = null;
-    }, 1600);
+    }, 3200);
   }
+
+  useEffect(() => {
+    if (!focusedCommentId || !entriesById.has(focusedCommentId)) return;
+    const frame = window.requestAnimationFrame(() => {
+      const node = document.getElementById(noteDomId(tab.id, focusedCommentId));
+      if (!node) return;
+      node.scrollIntoView({ behavior: "smooth", block: "center" });
+      setHighlightedId(focusedCommentId);
+      if (highlightTimeoutRef.current != null) {
+        window.clearTimeout(highlightTimeoutRef.current);
+        highlightTimeoutRef.current = null;
+      }
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [entriesById, focusedCommentId, tab.id]);
 
   async function persist(
     mutate: (current: EntityTabRecordEntry[]) => EntityTabRecordEntry[],
@@ -864,6 +887,7 @@ export function RecordNotesEditor({
       previousText?: string;
       mentions?: EntityTabRecordMention[];
       previousMentions?: EntityTabRecordMention[];
+      commentId: string;
     },
   ) {
     setBusy(true);
@@ -887,6 +911,8 @@ export function RecordNotesEditor({
           previousMentions: mention.previousMentions,
           authorId: currentUserRecordId,
           entityName: entity.name,
+          tabId: tab.id,
+          commentId: mention.commentId,
         });
       }
     } catch (err: unknown) {
@@ -951,6 +977,8 @@ export function RecordNotesEditor({
           text,
           authorId: currentUserRecordId,
           entityName: entity.name,
+          tabId: tab.id,
+          commentId: noteId,
         });
       }
     } catch (err: unknown) {
@@ -986,6 +1014,7 @@ export function RecordNotesEditor({
         previousText: previous?.text ?? "",
         mentions: payload.mentions,
         previousMentions: previous?.mentions,
+        commentId: entryId,
       },
     );
   }
@@ -1019,7 +1048,9 @@ export function RecordNotesEditor({
                 tabId={tab.id}
                 authorName={getSystemUserName(entities, entry.authorId)}
                 canManage={canManageEntry(entry)}
-                highlighted={highlightedId === entry.id}
+                highlighted={
+                  highlightedId === entry.id || focusedCommentId === entry.id
+                }
                 replyQuote={
                   entry.replyToId
                     ? {

@@ -156,6 +156,17 @@ assert(
   "unloaded catalog keeps stored stages",
 );
 
+setEntityRecordsLoadStatus(stages.id, "loaded");
+const keptEmptyLoaded = sanitizeEntityRelationGroupsFieldValue(
+  groupsField,
+  value,
+  [review, stages],
+);
+assert(
+  keptEmptyLoaded.includes("list-otr") && keptEmptyLoaded.includes("list-osk"),
+  "loaded empty catalog keeps stored stages",
+);
+
 stages.records = [record("list-otr", { [stageName.id]: "ОТР" })];
 markEntityRecordsLoaded(stages.id);
 const pruned = sanitizeEntityRelationGroupsFieldValue(groupsField, value, [

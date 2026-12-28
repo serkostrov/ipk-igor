@@ -640,6 +640,39 @@ export function collectRelationGroupsLeafIds(
   return result;
 }
 
+/** Collect every node id in the tree, including filled stage roots. */
+export function collectRelationGroupsAllIds(
+  nodes: readonly EntityRelationGroupNode[],
+): string[] {
+  const result: string[] = [];
+  const seen = new Set<string>();
+  function walk(list: readonly EntityRelationGroupNode[]) {
+    for (const node of list) {
+      const id = node.id.trim();
+      if (id && !seen.has(id)) {
+        seen.add(id);
+        result.push(id);
+      }
+      walk(node.children);
+    }
+  }
+  walk(nodes);
+  return result;
+}
+
+/**
+ * Stored relationGroups ids stay unless the catalog row is present and a ghost.
+ * A missing row is not proof of deletion: the picker context is often a page
+ * plus labels, and a filled stage root is no longer a label leaf.
+ */
+export function keepStoredRelationGroupsCatalogId(
+  hasRecord: boolean,
+  isGhost: boolean,
+): boolean {
+  if (!hasRecord) return true;
+  return !isGhost;
+}
+
 /** Collect ids at a specific depth (0 = roots). */
 export function collectRelationGroupsIdsAtDepth(
   nodes: readonly EntityRelationGroupNode[],

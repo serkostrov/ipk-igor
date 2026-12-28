@@ -28,6 +28,10 @@ export function useAppLocationState(): AppLocationState | null {
   return state as AppLocationState;
 }
 
+export function useAppHash(): string {
+  return useLocation().hash;
+}
+
 export function useAppNavigate() {
   const navigate = useNavigate();
   const routerLocation = useLocation();

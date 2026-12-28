@@ -65,6 +65,8 @@ export type Notification = {
   entityId: string | null;
   recordId: string | null;
   taskId: string | null;
+  tabId: string | null;
+  commentId: string | null;
   showToast: boolean;
   readAt: string | null;
   createdAt: string;
@@ -171,6 +173,8 @@ export function normalizeNotification(raw: unknown): Notification | null {
     entityId: typeof item.entityId === "string" ? item.entityId : null,
     recordId: typeof item.recordId === "string" ? item.recordId : null,
     taskId: typeof item.taskId === "string" ? item.taskId : null,
+    tabId: typeof item.tabId === "string" ? item.tabId : null,
+    commentId: typeof item.commentId === "string" ? item.commentId : null,
     showToast: item.showToast !== false,
     readAt: typeof item.readAt === "string" ? item.readAt : null,
     createdAt:

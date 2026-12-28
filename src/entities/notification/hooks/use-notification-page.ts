@@ -36,6 +36,8 @@ type InboxRowData = {
   entityId: string | null;
   recordId: string | null;
   taskId: string | null;
+  tabId: string | null;
+  commentId: string | null;
   showToast: boolean;
   readAt: string | null;
   createdAt: string;
@@ -90,6 +92,8 @@ export function useNotificationInboxPage(limit = 50): {
         entityId: row.entityId,
         recordId: row.recordId,
         taskId: row.taskId,
+        tabId: row.tabId,
+        commentId: row.commentId,
         showToast: row.showToast,
         readAt: row.readAt,
         createdAt: row.createdAt,

@@ -140,6 +140,8 @@ async function appendOutcomeFieldComments(
     text: entry.text,
     authorId: entry.authorId,
     entityName: entity.name,
+    tabId: notesTab.id,
+    commentId: entry.id,
   });
 }
 
@@ -252,6 +254,8 @@ async function appendRelatedOutcomeFieldComments(
       text: entry.text,
       authorId: entry.authorId,
       entityName: bucket.entity.name,
+      tabId: notesTab.id,
+      commentId: entry.id,
     });
   }
 }

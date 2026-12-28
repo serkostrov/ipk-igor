@@ -9,7 +9,7 @@ import { TimePicker } from "@/shared/ui/time-picker";
 import { Loader2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { useQueries } from "@tanstack/react-query";
+import { keepPreviousData, useQueries } from "@tanstack/react-query";
 import {
   applyEntityFieldValue,
   applyRelationAutofill,
@@ -22,8 +22,10 @@ import {
   getRelationAutofillButtonLabel,
   getRelationAutofillSourceRecordId,
   shouldRenderDaysCountControl,
+  collectRelationGroupsAllIds,
   getRelationGroupsLevelEntityId,
   ListSelect,
+  parseEntityRelationGroups,
   RelationGroupsFieldControl,
   RelationSelect,
   entityFieldInputType,
@@ -71,6 +73,7 @@ import {
   toEntityRecord,
   useErDisplayValueContext,
   useErRecord,
+  useErRecordsByIds,
 } from "@/entities/entity";
 import { useErUid } from "@/entities/entity/hooks/use-er-uid";
 import type { ErLabels } from "@/entities/entity/model/er-types";
@@ -332,11 +335,19 @@ function TkpRelationGroupsControl({
   // каталога, черновик пересчёта формул не требует.
   const uid = useErUid();
   const levelQueryHash = erQueryHash(LEVEL_GROUPS_QUERY);
+  const storedGroupIds = useMemo(
+    () => collectRelationGroupsAllIds(parseEntityRelationGroups(value)),
+    [value],
+  );
+  const storedRecordsQuery = useErRecordsByIds(
+    storedGroupIds.length > 0 ? storedGroupIds : null,
+  );
   const levelPages = useQueries({
     queries: levelEntityIds.map((entityId) => ({
       queryKey: [...erKeys.page(uid ?? "none", entityId), levelQueryHash],
       queryFn: () => erRecordsPage(entityId, LEVEL_GROUPS_QUERY),
       enabled: uid != null,
+      placeholderData: keepPreviousData,
     })),
   });
   const serverSources = useMemo<ErRecordSource[]>(() => {
@@ -350,8 +361,11 @@ function TkpRelationGroupsControl({
     if (hostQuery.data && hostQuery.data.record) {
       sources.push({ kind: "record", data: hostQuery.data });
     }
+    if (storedRecordsQuery.data) {
+      sources.push({ kind: "byIds", data: storedRecordsQuery.data });
+    }
     return sources;
-  }, [levelPages, levelEntityIds, hostQuery.data]);
+  }, [levelPages, levelEntityIds, hostQuery.data, storedRecordsQuery.data]);
   const serverCtx = useErDisplayValueContext(
     serverSources,
     useMemo(() => {

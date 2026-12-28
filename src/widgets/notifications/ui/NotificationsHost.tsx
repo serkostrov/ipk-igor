@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { toast } from "sonner";
 import {
   formatNotificationCopy,
@@ -8,7 +8,7 @@ import {
   type Notification,
 } from "@/entities/notification";
 import { useNotificationInvalidations } from "@/entities/notification/hooks/use-notification-page";
-import { useEntityConfig } from "@/entities/entity";
+import { getCurrentUserRecordId, useEntityConfig } from "@/entities/entity";
 import { useSessionUser } from "@/entities/session";
 import { Toaster } from "@/shared/ui/sonner";
 
@@ -23,6 +23,7 @@ export function NotificationsHost() {
   const sessionUser = useSessionUser();
   const { entities } = useEntityConfig();
   const sessionUserId = sessionUser?.id;
+  const profileId = getCurrentUserRecordId();
 
   // Тост-обработчик: перерегистрация при смене схем (переименование
   // сущности) — без перезагрузки входящих.
@@ -43,19 +44,20 @@ export function NotificationsHost() {
     return () => setNotificationToastHandler(null);
   }, [entities]);
 
-  // Реалтайм — один раз на сессию (не на entities).
-  const startedFor = useRef<string | null>(null);
+  // Реалтайм — на сессию и id профиля: чужие вставки не должны попадать
+  // ни в тост, ни в локальный стор.
   useEffect(() => {
     if (!sessionUserId) {
       stopNotificationRealtime();
-      startedFor.current = null;
       return;
     }
-    if (startedFor.current === sessionUserId) return;
-    startedFor.current = sessionUserId;
-    startNotificationRealtime();
+    startNotificationRealtime(
+      profileId && profileId !== sessionUserId
+        ? [sessionUserId, profileId]
+        : [sessionUserId],
+    );
     return () => stopNotificationRealtime();
-  }, [sessionUserId]);
+  }, [sessionUserId, profileId]);
 
   // Инвалидация react-query ключей уведомлений (B-11).
   useNotificationInvalidations();

@@ -7,6 +7,7 @@ import {
   parseEntityListValueIds,
   parseEntityRelationGroups,
   parseEntityRelationIds,
+  keepStoredRelationGroupsCatalogId,
   pruneEntityRelationGroupsNodes,
   resolveRelationGroupsModeDepth,
   serializeEntityListValueIds,
@@ -21,7 +22,6 @@ import {
   recordMatchesRelationGroupsFilter,
   type EntityValueContext,
 } from "../model/field-value";
-import { getEntityRecordsLoadStatus } from "../model/record-load-status";
 import {
   getEntityDisplayName,
   getEntityFieldDisplayName,
@@ -103,12 +103,24 @@ function isSelectableRecord(
   ctx: EntityValueContext,
 ) {
   if (!entity || !id.trim()) return false;
-  if (!ctx.getRecord(entity.id, id)) {
-    // Keep stored ids until the catalog is loaded. A missing row is not
-    // proof the stage was deleted, and pruning here autosaves the loss.
-    return getEntityRecordsLoadStatus(entity.id) !== "loaded";
-  }
+  if (!ctx.getRecord(entity.id, id)) return false;
   return !isEntityRelationRecordGhost(entity, id, ctx.entities, ctx);
+}
+
+/** Keep a stored tree id unless this context already resolved it as a ghost. */
+function isKeptStoredGroupRecord(
+  entity: Entity | null | undefined,
+  id: string,
+  ctx: EntityValueContext,
+) {
+  if (!entity || !id.trim()) return false;
+  const record = ctx.getRecord(entity.id, id);
+  return keepStoredRelationGroupsCatalogId(
+    Boolean(record),
+    record
+      ? isEntityRelationRecordGhost(entity, id, ctx.entities, ctx)
+      : false,
+  );
 }
 
 function isSelectableListOption(
@@ -395,7 +407,7 @@ export function RelationGroupsFieldControl({
         return isSelectableListOption(sourceField, itemId);
       }
     }
-    return isSelectableRecord(levelEntityAt(depth), itemId, ctx);
+    return isKeptStoredGroupRecord(levelEntityAt(depth), itemId, ctx);
   }
 
   const parsedGroups = parseEntityRelationGroups(value);

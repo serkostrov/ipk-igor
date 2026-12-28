@@ -210,8 +210,14 @@ export async function loadNotificationInbox(userIds: string[]) {
   }
 }
 
-export function startNotificationRealtime() {
-  if (unsubscribeRealtime) return;
+export function startNotificationRealtime(userIds: string[]) {
+  const nextIds = userIds.filter(Boolean);
+  inboxUserIds = nextIds;
+  if (unsubscribeRealtime) {
+    unsubscribeRealtime();
+    unsubscribeRealtime = null;
+  }
+  if (nextIds.length === 0) return;
   unsubscribeRealtime = subscribeNotifications((payload) => {
     if (payload?.eventType === "INSERT" && payload.new) {
       const mapped = normalizeNotification({
@@ -224,14 +230,13 @@ export function startNotificationRealtime() {
         entityId: payload.new.entity_id,
         recordId: payload.new.record_id,
         taskId: payload.new.task_id,
+        tabId: payload.new.tab_id,
+        commentId: payload.new.comment_id,
         showToast: payload.new.show_toast,
         readAt: payload.new.read_at,
         createdAt: payload.new.created_at,
       });
-      if (
-        mapped &&
-        (inboxUserIds.length === 0 || inboxUserIds.includes(mapped.userId))
-      ) {
+      if (mapped && inboxUserIds.includes(mapped.userId)) {
         prependInbox(mapped);
         if (mapped.showToast) {
           onIncomingToast?.(mapped);
@@ -258,7 +263,7 @@ export function startNotificationRealtime() {
     if (inboxUserIds.length > 0) {
       void loadNotificationInbox(inboxUserIds);
     }
-  });
+  }, nextIds);
 }
 
 export function stopNotificationRealtime() {

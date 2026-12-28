@@ -24,6 +24,8 @@ function mapNotificationRow(row: Record<string, unknown>): Notification | null {
     entityId: row.entity_id,
     recordId: row.record_id,
     taskId: row.task_id,
+    tabId: row.tab_id,
+    commentId: row.comment_id,
     showToast: row.show_toast,
     readAt: row.read_at,
     createdAt: row.created_at,
@@ -124,6 +126,8 @@ export type CreateNotificationInput = {
   entityId?: string | null;
   recordId?: string | null;
   taskId?: string | null;
+  tabId?: string | null;
+  commentId?: string | null;
   showToast?: boolean;
 };
 
@@ -143,6 +147,8 @@ export async function createNotification(
     p_record_id: input.recordId ?? null,
     p_task_id: input.taskId ?? null,
     p_show_toast: input.showToast ?? true,
+    p_tab_id: input.tabId ?? null,
+    p_comment_id: input.commentId ?? null,
   });
 
   if (error) {
@@ -158,6 +164,8 @@ export async function createNotification(
       entity_id: input.entityId ?? null,
       record_id: input.recordId ?? null,
       task_id: input.taskId ?? null,
+      tab_id: input.tabId ?? null,
+      comment_id: input.commentId ?? null,
       show_toast: input.showToast ?? true,
     });
     if (insertError) throw insertError;
@@ -171,6 +179,8 @@ export async function createNotification(
       entityId: input.entityId ?? null,
       recordId: input.recordId ?? null,
       taskId: input.taskId ?? null,
+      tabId: input.tabId ?? null,
+      commentId: input.commentId ?? null,
       showToast: input.showToast ?? true,
       readAt: null,
       createdAt: new Date().toISOString(),
@@ -189,10 +199,19 @@ export async function createNotification(
     entityId: input.entityId ?? null,
     recordId: input.recordId ?? null,
     taskId: input.taskId ?? null,
+    tabId: input.tabId ?? null,
+    commentId: input.commentId ?? null,
     showToast: input.showToast ?? true,
     readAt: null,
     createdAt: new Date().toISOString(),
   };
+}
+
+function notificationsRealtimeFilter(userIds: string[]): string | undefined {
+  const ids = userIds.filter(Boolean);
+  if (ids.length === 0) return undefined;
+  if (ids.length === 1) return `user_id=eq.${ids[0]}`;
+  return `user_id=in.(${ids.join(",")})`;
 }
 
 export function subscribeNotifications(
@@ -201,13 +220,20 @@ export function subscribeNotifications(
     new?: Record<string, unknown>;
     old?: Record<string, unknown>;
   }) => void,
+  userIds: string[] = [],
 ): () => void {
   if (!isSupabaseConfigured || !supabase) return () => {};
+  const filter = notificationsRealtimeFilter(userIds);
   const channel = supabase
     .channel("notifications-inbox")
     .on(
       "postgres_changes",
-      { event: "*", schema: "public", table: "notifications" },
+      {
+        event: "*",
+        schema: "public",
+        table: "notifications",
+        ...(filter ? { filter } : {}),
+      },
       (payload) => {
         onChange({
           eventType: payload.eventType,
