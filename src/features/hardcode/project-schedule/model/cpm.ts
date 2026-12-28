@@ -3,6 +3,9 @@ import {
   businessDaysBetween,
 } from "@/shared/lib/business-days";
 
+export type CpmDependencyType =
+  "finish_to_start" | "start_to_start" | "finish_to_finish" | "start_to_finish";
+
 export type CpmTask = {
   id: string;
   durationBusinessDays: number;
@@ -11,6 +14,7 @@ export type CpmTask = {
 export type CpmEdge = {
   predecessorId: string;
   successorId: string;
+  dependencyType?: CpmDependencyType;
   lagBusinessDays?: number;
 };
 
@@ -24,8 +28,63 @@ export type CpmResult = {
   projectEnd: string;
 };
 
+function dependencyTypeOf(edge: CpmEdge): CpmDependencyType {
+  return edge.dependencyType ?? "finish_to_start";
+}
+
+/** Earliest successor start allowed by one predecessor link. */
+export function successorStartBound(
+  dependencyType: CpmDependencyType,
+  predecessorStart: string,
+  predecessorFinish: string,
+  successorDurationBusinessDays: number,
+  lagBusinessDays = 0,
+): string {
+  const duration = Math.max(1, successorDurationBusinessDays);
+  const lag = lagBusinessDays;
+  if (dependencyType === "start_to_start") {
+    return addBusinessDays(predecessorStart, lag);
+  }
+  if (dependencyType === "start_to_finish") {
+    return addBusinessDays(predecessorStart, lag - (duration - 1));
+  }
+  if (dependencyType === "finish_to_finish") {
+    return addBusinessDays(predecessorFinish, lag - (duration - 1));
+  }
+  return addBusinessDays(predecessorFinish, 1 + lag);
+}
+
+/** Latest predecessor finish allowed by one successor link. */
+export function predecessorLateFinishBound(
+  dependencyType: CpmDependencyType,
+  successorLateStart: string,
+  successorLateFinish: string,
+  predecessorDurationBusinessDays: number,
+  lagBusinessDays = 0,
+): string {
+  const duration = Math.max(1, predecessorDurationBusinessDays);
+  const lag = lagBusinessDays;
+  if (dependencyType === "start_to_start") {
+    return addBusinessDays(
+      addBusinessDays(successorLateStart, -lag),
+      duration - 1,
+    );
+  }
+  if (dependencyType === "start_to_finish") {
+    return addBusinessDays(
+      addBusinessDays(successorLateFinish, -lag),
+      duration - 1,
+    );
+  }
+  if (dependencyType === "finish_to_finish") {
+    return addBusinessDays(successorLateFinish, -lag);
+  }
+  return addBusinessDays(successorLateStart, -(1 + lag));
+}
+
 /**
- * Finish-to-start CPM on business days (mirror of project_schedule_recalc_cpm).
+ * CPM on business days for FS, SS, FF and SF links
+ * (mirror of project_schedule_recalc_cpm).
  */
 export function calculateScheduleCpm(input: {
   tasks: readonly CpmTask[];
@@ -56,13 +115,22 @@ export function calculateScheduleCpm(input: {
   for (const id of order) {
     const task = byId.get(id)!;
     const dur = Math.max(1, task.durationBusinessDays);
-    let es = projectStart;
+    const bounds: string[] = [];
     for (const edge of incoming.get(id) ?? []) {
+      const predEs = earlyStart[edge.predecessorId];
       const predEf = earlyFinish[edge.predecessorId];
-      if (!predEf) continue;
-      const bound = addBusinessDays(predEf, 1 + (edge.lagBusinessDays ?? 0));
-      if (bound > es) es = bound;
+      if (!predEs || !predEf) continue;
+      bounds.push(
+        successorStartBound(
+          dependencyTypeOf(edge),
+          predEs,
+          predEf,
+          dur,
+          edge.lagBusinessDays ?? 0,
+        ),
+      );
     }
+    const es = bounds.length > 0 ? bounds.sort().at(-1)! : projectStart;
     earlyStart[id] = es;
     earlyFinish[id] = addBusinessDays(es, dur - 1);
   }
@@ -77,8 +145,15 @@ export function calculateScheduleCpm(input: {
     let lf = projectEnd;
     for (const edge of outgoing.get(id) ?? []) {
       const succLs = lateStart[edge.successorId];
-      if (!succLs) continue;
-      const bound = addBusinessDays(succLs, -(1 + (edge.lagBusinessDays ?? 0)));
+      const succLf = lateFinish[edge.successorId];
+      if (!succLs || !succLf) continue;
+      const bound = predecessorLateFinishBound(
+        dependencyTypeOf(edge),
+        succLs,
+        succLf,
+        dur,
+        edge.lagBusinessDays ?? 0,
+      );
       if (bound < lf) lf = bound;
     }
     lateFinish[id] = lf;

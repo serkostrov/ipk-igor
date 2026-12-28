@@ -46,6 +46,71 @@ assert(
   "longer A shifts project end",
 );
 
+const startToStart = calculateScheduleCpm({
+  projectStart: "2026-01-05",
+  tasks: [
+    { id: "A", durationBusinessDays: 3 },
+    { id: "B", durationBusinessDays: 2 },
+  ],
+  edges: [
+    {
+      predecessorId: "A",
+      successorId: "B",
+      dependencyType: "start_to_start",
+    },
+  ],
+});
+assert(
+  startToStart.earlyStart.B === "2026-01-05",
+  "SS starts with predecessor",
+);
+assert(
+  startToStart.earlyFinish.B === "2026-01-06",
+  "SS keeps successor duration",
+);
+
+const finishToFinish = calculateScheduleCpm({
+  projectStart: "2026-01-05",
+  tasks: [
+    { id: "A", durationBusinessDays: 3 },
+    { id: "B", durationBusinessDays: 2 },
+  ],
+  edges: [
+    {
+      predecessorId: "A",
+      successorId: "B",
+      dependencyType: "finish_to_finish",
+    },
+  ],
+});
+assert(
+  finishToFinish.earlyFinish.B === finishToFinish.earlyFinish.A,
+  "FF finishes with predecessor",
+);
+assert(
+  finishToFinish.earlyStart.B === "2026-01-06",
+  "FF shifts successor start",
+);
+
+const startToFinish = calculateScheduleCpm({
+  projectStart: "2026-01-05",
+  tasks: [
+    { id: "A", durationBusinessDays: 3 },
+    { id: "B", durationBusinessDays: 1 },
+  ],
+  edges: [
+    {
+      predecessorId: "A",
+      successorId: "B",
+      dependencyType: "start_to_finish",
+    },
+  ],
+});
+assert(
+  startToFinish.earlyFinish.B === startToFinish.earlyStart.A,
+  "SF finishes when predecessor starts",
+);
+
 console.log(
   `cpm.hop.test.ts OK (end=${result.projectEnd}, critical=${result.criticalIds.join(",")})`,
 );

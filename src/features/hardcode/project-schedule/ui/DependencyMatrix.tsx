@@ -42,6 +42,8 @@ export function DependencyMatrix({
   const [departmentFilter, setDepartmentFilter] = useState<string>("all");
   const [predId, setPredId] = useState("");
   const [succId, setSuccId] = useState("");
+  const [depType, setDepType] =
+    useState<WorkItemDependencyType>("finish_to_start");
   const [busy, setBusy] = useState(false);
 
   const departments = useMemo(() => {
@@ -123,11 +125,12 @@ export function DependencyMatrix({
         projectRecordId,
         predecessorWorkItemId: predId,
         successorWorkItemId: succId,
-        dependencyType: "finish_to_start" satisfies WorkItemDependencyType,
+        dependencyType: depType,
         enabled: true,
       });
       setPredId("");
       setSuccId("");
+      setDepType("finish_to_start");
       onChanged();
       toast.success("Связь добавлена");
     } catch (error) {
@@ -188,6 +191,38 @@ export function DependencyMatrix({
                 {snapshot.workItems.map((item) => (
                   <SelectItem key={item.id} value={item.id}>
                     {taskLabel(item)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Тип связи</span>
+            <Select
+              value={depType}
+              onValueChange={(value) =>
+                setDepType(
+                  (value as WorkItemDependencyType) ?? "finish_to_start",
+                )
+              }
+            >
+              <SelectTrigger className="h-8 w-56">
+                <SelectValue>
+                  {WORK_ITEM_DEPENDENCY_TYPE_LABELS[depType]}
+                </SelectValue>
+              </SelectTrigger>
+              <SelectContent>
+                {(
+                  Object.keys(
+                    WORK_ITEM_DEPENDENCY_TYPE_LABELS,
+                  ) as WorkItemDependencyType[]
+                ).map((type) => (
+                  <SelectItem
+                    key={type}
+                    value={type}
+                    label={WORK_ITEM_DEPENDENCY_TYPE_LABELS[type]}
+                  >
+                    {WORK_ITEM_DEPENDENCY_TYPE_LABELS[type]}
                   </SelectItem>
                 ))}
               </SelectContent>

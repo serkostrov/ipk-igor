@@ -29,6 +29,10 @@ import { catalogRowsFromSettings } from "../model/parse-department-tasks";
 import { blankScheduleSettings } from "../model/settings";
 import { templateTaskKey } from "../model/template-catalog";
 import type { ScheduleImportRow } from "../model/types";
+import {
+  FINISH_TO_START_DEPENDENCY_TYPE,
+  type WorkItemDependencyType,
+} from "../../project-gantt/model/contracts";
 import { generateProjectSchedule } from "../api/schedule-api";
 import { fetchScheduleSettings } from "../api/schedule-settings-api";
 import { ScheduleWizardDurationsStep } from "./ScheduleWizardDurationsStep";
@@ -152,6 +156,9 @@ export function ScheduleBuildWizard({
   const [links, setLinks] = useState<WizardLink[]>([]);
   const [predId, setPredId] = useState("");
   const [succId, setSuccId] = useState("");
+  const [linkType, setLinkType] = useState<WorkItemDependencyType>(
+    FINISH_TO_START_DEPENDENCY_TYPE,
+  );
   const [startDate, setStartDate] = useState(todayIsoDate());
   const [startDialogOpen, setStartDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -342,6 +349,7 @@ export function ScheduleBuildWizard({
       keepAcyclicScheduleLinks(generated).map((link) => ({
         predecessorTempId: link.predecessorId,
         successorTempId: link.successorId,
+        dependencyType: FINISH_TO_START_DEPENDENCY_TYPE,
         lagBusinessDays: link.lagBusinessDays,
         source: "auto_rule",
         ruleCode: link.ruleCode,
@@ -424,6 +432,7 @@ export function ScheduleBuildWizard({
         {
           predecessorTempId: predId,
           successorTempId: succId,
+          dependencyType: linkType,
           lagBusinessDays: 0,
           source: "manual",
           ruleCode: null,
@@ -469,7 +478,7 @@ export function ScheduleBuildWizard({
         links: links.map((link) => ({
           predecessorTempId: link.predecessorTempId,
           successorTempId: link.successorTempId,
-          dependencyType: "finish_to_start",
+          dependencyType: link.dependencyType,
           lagBusinessDays: link.lagBusinessDays,
           source: link.source,
           ruleCode: link.ruleCode,
@@ -738,10 +747,22 @@ export function ScheduleBuildWizard({
             links={links}
             predId={predId}
             succId={succId}
+            linkType={linkType}
             onPredIdChange={setPredId}
             onSuccIdChange={setSuccId}
+            onLinkTypeChange={setLinkType}
             onAddLink={addManualLink}
             onRebuildLinks={rebuildLinks}
+            onTypeChange={(predecessorTempId, successorTempId, value) =>
+              setLinks((prev) =>
+                prev.map((item) =>
+                  item.predecessorTempId === predecessorTempId &&
+                  item.successorTempId === successorTempId
+                    ? { ...item, dependencyType: value }
+                    : item,
+                ),
+              )
+            }
             onLagChange={(predecessorTempId, successorTempId, value) =>
               setLinks((prev) =>
                 prev.map((item) =>

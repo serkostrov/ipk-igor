@@ -10,6 +10,12 @@ import {
   SelectValue,
 } from "@/shared/ui/select";
 import { pluralRu } from "@/shared/lib/plural";
+import {
+  FINISH_TO_START_DEPENDENCY_TYPE,
+  WORK_ITEM_DEPENDENCY_TYPE_LABELS,
+  WORK_ITEM_DEPENDENCY_TYPES,
+  type WorkItemDependencyType,
+} from "../../project-gantt/model/contracts";
 import { scheduleLinkRuleLabel } from "../model/catalog";
 import type { ProjectStage } from "../model/project-stages";
 import type { ScheduleWizardCatalogTask } from "./ScheduleWizardTasksStep";
@@ -17,6 +23,7 @@ import type { ScheduleWizardCatalogTask } from "./ScheduleWizardTasksStep";
 export type ScheduleWizardLink = {
   predecessorTempId: string;
   successorTempId: string;
+  dependencyType: WorkItemDependencyType;
   lagBusinessDays: number;
   source: "auto_rule" | "manual";
   ruleCode: string | null;
@@ -28,6 +35,47 @@ function taskLabel(task: ScheduleWizardCatalogTask): string {
 
 function linkKey(link: ScheduleWizardLink): string {
   return `${link.predecessorTempId}→${link.successorTempId}`;
+}
+
+function DependencyTypeSelect({
+  value,
+  onValueChange,
+  className,
+  ariaLabel,
+}: {
+  value: WorkItemDependencyType;
+  onValueChange: (value: WorkItemDependencyType) => void;
+  className?: string;
+  ariaLabel: string;
+}) {
+  return (
+    <Select
+      value={value}
+      onValueChange={(next) => {
+        if (
+          next &&
+          WORK_ITEM_DEPENDENCY_TYPES.includes(next as WorkItemDependencyType)
+        ) {
+          onValueChange(next as WorkItemDependencyType);
+        }
+      }}
+    >
+      <SelectTrigger className={className} aria-label={ariaLabel}>
+        <SelectValue>{WORK_ITEM_DEPENDENCY_TYPE_LABELS[value]}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {WORK_ITEM_DEPENDENCY_TYPES.map((type) => (
+          <SelectItem
+            key={type}
+            value={type}
+            label={WORK_ITEM_DEPENDENCY_TYPE_LABELS[type]}
+          >
+            {WORK_ITEM_DEPENDENCY_TYPE_LABELS[type]}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
 }
 
 function TaskSelect({
@@ -73,6 +121,7 @@ function LinkRow({
   pred,
   succ,
   successorStageName,
+  onTypeChange,
   onLagChange,
   onRemove,
 }: {
@@ -80,17 +129,18 @@ function LinkRow({
   pred: ScheduleWizardCatalogTask | undefined;
   succ: ScheduleWizardCatalogTask | undefined;
   successorStageName: string | null;
+  onTypeChange: (value: WorkItemDependencyType) => void;
   onLagChange: (value: number) => void;
   onRemove: () => void;
 }) {
+  const predLabel = pred ? taskLabel(pred) : link.predecessorTempId;
+  const succLabel = succ ? taskLabel(succ) : link.successorTempId;
   return (
     <div className="flex flex-wrap items-center gap-2 px-3 py-2.5 text-sm">
       <span className="min-w-0 flex-1">
-        <span className="block">
-          {pred ? taskLabel(pred) : link.predecessorTempId}
-        </span>
+        <span className="block">{predLabel}</span>
         <span className="text-muted-foreground">
-          → {succ ? taskLabel(succ) : link.successorTempId}
+          → {succLabel}
           {successorStageName ? ` · этап «${successorStageName}»` : ""}
         </span>
         <span className="mt-0.5 block text-xs text-muted-foreground">
@@ -99,13 +149,19 @@ function LinkRow({
             : scheduleLinkRuleLabel(link.ruleCode)}
         </span>
       </span>
+      <DependencyTypeSelect
+        value={link.dependencyType ?? FINISH_TO_START_DEPENDENCY_TYPE}
+        onValueChange={onTypeChange}
+        className="h-8 w-52"
+        ariaLabel={`Тип связи: ${predLabel} → ${succLabel}`}
+      />
       <label className="flex items-center gap-1 text-xs text-muted-foreground">
         Лаг
         <Input
           type="number"
           className="h-8 w-20"
           value={link.lagBusinessDays}
-          aria-label={`Лаг: ${pred ? taskLabel(pred) : link.predecessorTempId}`}
+          aria-label={`Лаг: ${predLabel}`}
           onChange={(event) =>
             onLagChange(Math.trunc(Number(event.target.value) || 0))
           }
@@ -122,12 +178,18 @@ function LinkList({
   links,
   catalogById,
   stageNameOf,
+  onTypeChange,
   onLagChange,
   onRemove,
 }: {
   links: ScheduleWizardLink[];
   catalogById: Map<string, ScheduleWizardCatalogTask>;
   stageNameOf: (tempId: string) => string | null;
+  onTypeChange: (
+    predecessorTempId: string,
+    successorTempId: string,
+    value: WorkItemDependencyType,
+  ) => void;
   onLagChange: (
     predecessorTempId: string,
     successorTempId: string,
@@ -151,6 +213,9 @@ function LinkList({
             pred={pred}
             succ={succ}
             successorStageName={successorStageName}
+            onTypeChange={(value) =>
+              onTypeChange(link.predecessorTempId, link.successorTempId, value)
+            }
             onLagChange={(value) =>
               onLagChange(link.predecessorTempId, link.successorTempId, value)
             }
@@ -172,10 +237,13 @@ export function ScheduleWizardLinksStep({
   links,
   predId,
   succId,
+  linkType,
   onPredIdChange,
   onSuccIdChange,
+  onLinkTypeChange,
   onAddLink,
   onRebuildLinks,
+  onTypeChange,
   onLagChange,
   onRemoveLink,
 }: {
@@ -186,10 +254,17 @@ export function ScheduleWizardLinksStep({
   links: ScheduleWizardLink[];
   predId: string;
   succId: string;
+  linkType: WorkItemDependencyType;
   onPredIdChange: (value: string) => void;
   onSuccIdChange: (value: string) => void;
+  onLinkTypeChange: (value: WorkItemDependencyType) => void;
   onAddLink: () => void;
   onRebuildLinks: () => void;
+  onTypeChange: (
+    predecessorTempId: string,
+    successorTempId: string,
+    value: WorkItemDependencyType,
+  ) => void;
   onLagChange: (
     predecessorTempId: string,
     successorTempId: string,
@@ -235,6 +310,10 @@ export function ScheduleWizardLinksStep({
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="rounded-xl border border-border bg-muted/20 p-3">
         <div className="mb-2 text-sm font-medium">Добавить связь</div>
+        <p className="mb-3 text-xs text-muted-foreground">
+          Тип связи задаёт, от какой точки предшественника считается старт
+          последователя.
+        </p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="flex flex-col gap-1">
             <span className="text-xs text-muted-foreground">
@@ -245,6 +324,15 @@ export function ScheduleWizardLinksStep({
               onValueChange={onPredIdChange}
               selectedStages={selectedStages}
               tasksByStageId={tasksByStageId}
+            />
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="text-xs text-muted-foreground">Тип связи</span>
+            <DependencyTypeSelect
+              value={linkType}
+              onValueChange={onLinkTypeChange}
+              className="h-8 w-56"
+              ariaLabel="Тип связи"
             />
           </div>
           <div className="flex flex-col gap-1">
@@ -279,8 +367,9 @@ export function ScheduleWizardLinksStep({
         <div className="border-b border-border px-4 py-3">
           <div className="text-sm font-medium">Связи шаблона</div>
           <p className="text-xs text-muted-foreground">
-            Связи собраны по этапам. Если последователь стоит в другом этапе,
-            это видно в строке связи.
+            Связи собраны по этапам. Тип и лаг можно поправить до создания
+            графика. Если последователь стоит в другом этапе, это видно в строке
+            связи.
           </p>
         </div>
         <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
@@ -334,6 +423,7 @@ export function ScheduleWizardLinksStep({
                               links={internal}
                               catalogById={catalogById}
                               stageNameOf={stageNameOf}
+                              onTypeChange={onTypeChange}
                               onLagChange={onLagChange}
                               onRemove={onRemoveLink}
                             />
@@ -350,6 +440,7 @@ export function ScheduleWizardLinksStep({
                               links={outgoing}
                               catalogById={catalogById}
                               stageNameOf={stageNameOf}
+                              onTypeChange={onTypeChange}
                               onLagChange={onLagChange}
                               onRemove={onRemoveLink}
                             />
@@ -369,6 +460,7 @@ export function ScheduleWizardLinksStep({
                     links={leftover}
                     catalogById={catalogById}
                     stageNameOf={stageNameOf}
+                    onTypeChange={onTypeChange}
                     onLagChange={onLagChange}
                     onRemove={onRemoveLink}
                   />
