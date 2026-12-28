@@ -1,5 +1,10 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import {
+  createAbortError,
+  isAbortError,
+  throwIfAborted,
+} from "@/shared/lib/abort";
+import {
   assertFeedFileAllowed,
   getFeedFileExtension,
   resolveFeedUploadContentType,
@@ -147,32 +152,54 @@ export async function softDeleteFeedPost(postId: string): Promise<void> {
   if (error) throw error;
 }
 
+async function removeFeedStorageObject(storagePath: string): Promise<void> {
+  const client = requireClient();
+  await client.storage.from("feed-files").remove([storagePath]);
+}
+
 export async function uploadFeedAttachment(
   postId: string,
   file: File,
   sortOrder = 0,
   onProgress?: (progress: { loadedBytes: number; totalBytes: number }) => void,
+  signal?: AbortSignal,
 ): Promise<FeedAttachment> {
   assertFeedFileAllowed(file);
   const client = requireClient();
   const extension = getFeedFileExtension(file.name);
   const contentType = resolveFeedUploadContentType(file);
   const objectName = `${postId}/${crypto.randomUUID()}${extension ? `.${extension}` : ""}`;
-  await uploadFeedObject(objectName, file, contentType, onProgress);
 
-  const { data, error } = await client.rpc("feed_add_attachment", {
-    p_post_id: postId,
-    p_file_name: file.name,
-    p_extension: extension,
-    p_size_bytes: file.size,
-    p_mime_type: contentType,
-    p_storage_path: objectName,
-    p_sort_order: sortOrder,
-  });
-  if (error) throw error;
-  const attachment = normalizeFeedAttachment(data);
-  if (!attachment) throw new Error("Не удалось сохранить вложение");
-  return attachment;
+  try {
+    throwIfAborted(signal);
+    await uploadFeedObject(objectName, file, contentType, onProgress, signal);
+    throwIfAborted(signal);
+
+    const { data, error } = await client.rpc("feed_add_attachment", {
+      p_post_id: postId,
+      p_file_name: file.name,
+      p_extension: extension,
+      p_size_bytes: file.size,
+      p_mime_type: contentType,
+      p_storage_path: objectName,
+      p_sort_order: sortOrder,
+    });
+    if (error) throw error;
+    const attachment = normalizeFeedAttachment(data);
+    if (!attachment) throw new Error("Не удалось сохранить вложение");
+
+    if (signal?.aborted) {
+      await removeFeedAttachment(attachment.id).catch(() => undefined);
+      throw createAbortError();
+    }
+    return attachment;
+  } catch (error) {
+    if (isAbortError(error) || signal?.aborted) {
+      await removeFeedStorageObject(objectName).catch(() => undefined);
+      throw isAbortError(error) ? error : createAbortError();
+    }
+    throw error;
+  }
 }
 
 export async function removeFeedAttachment(

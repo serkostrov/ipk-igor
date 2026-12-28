@@ -11,6 +11,7 @@ export async function uploadFeedObject(
   file: File,
   contentType: string,
   onProgress?: (progress: FeedObjectUploadProgress) => void,
+  signal?: AbortSignal,
 ): Promise<void> {
   await uploadStorageObjectResumable({
     bucket: "feed-files",
@@ -19,5 +20,6 @@ export async function uploadFeedObject(
     contentType,
     upsert: false,
     onProgress,
+    signal,
   });
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -25,6 +25,7 @@ import {
   type FeedPollAudienceTarget,
   type FeedPost,
   type FeedPostInput,
+  loadNewsFeedPost,
   publishNewsFeedPost,
   saveNewsFeedPollEndsAt,
   saveNewsFeedPost,
@@ -45,6 +46,7 @@ import { Switch } from "@/shared/ui/switch";
 import { RichTextEditor } from "@/shared/ui/rich-text-editor";
 import { TimePicker } from "@/shared/ui/time-picker";
 import { Progress } from "@/shared/ui/progress";
+import { createAbortError, isAbortError } from "@/shared/lib/abort";
 import { cn } from "@/shared/lib/cn";
 import { joinDatetime, splitDatetime } from "@/shared/lib/format-date";
 import { serializeRichTextValue } from "@/shared/lib/rich-text";
@@ -168,6 +170,16 @@ function uploadPercent(loaded: number, total: number): number {
     return 0;
   }
   return Math.min(100, Math.max(0, (loaded / total) * 100));
+}
+
+function completedUploadCount(
+  progress: FeedAttachmentUploadProgress | null,
+): number {
+  if (!progress) return 0;
+  if (progress.totalBytes > 0 && progress.loadedBytes >= progress.totalBytes) {
+    return progress.fileIndex + 1;
+  }
+  return progress.fileIndex;
 }
 
 function validateUrl(value: string): boolean {
@@ -376,6 +388,18 @@ function NewsFeedComposeForm({
   const [removeAttachmentIds, setRemoveAttachmentIds] = useState<string[]>([]);
   const [uploadProgress, setUploadProgress] =
     useState<FeedAttachmentUploadProgress | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [savedAttachments, setSavedAttachments] = useState(
+    post?.attachments ?? [],
+  );
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadProgressRef = useRef<FeedAttachmentUploadProgress | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   const legalEntitiesEntity = useMemo(
     () => findLegalEntitiesEntity(entities),
@@ -398,10 +422,10 @@ function NewsFeedComposeForm({
 
   const visibleAttachments = useMemo(() => {
     if (!post) return [];
-    return post.attachments.filter(
+    return savedAttachments.filter(
       (item) => !removeAttachmentIds.includes(item.id),
     );
-  }, [post, removeAttachmentIds]);
+  }, [post, removeAttachmentIds, savedAttachments]);
 
   function addLink(kind: DraftLink["kind"]) {
     setLinks((current) => [...current, { kind, url: "", title: "" }]);
@@ -434,9 +458,19 @@ function NewsFeedComposeForm({
     }
   }
 
+  function cancelUpload() {
+    if (!busy || cancelling) return;
+    setCancelling(true);
+    uploadAbortRef.current?.abort();
+  }
+
   async function handleSubmit() {
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
     onBusyChange(true);
+    setCancelling(false);
     setUploadProgress(null);
+    uploadProgressRef.current = null;
     try {
       const keepPoll = pollLocked && poll.enabled;
       const input = await buildInput({
@@ -451,6 +485,7 @@ function NewsFeedComposeForm({
         keepPoll,
         entities,
       });
+      if (controller.signal.aborted) throw createAbortError();
       if (!input.title) throw new Error("Укажите заголовок");
       if (!input.body) throw new Error("Укажите текст публикации");
 
@@ -460,6 +495,7 @@ function NewsFeedComposeForm({
         const done =
           progress.totalUploadBytes > 0 &&
           progress.uploadedBytes >= progress.totalUploadBytes;
+        uploadProgressRef.current = progress;
         if (!done && now - lastProgressAt < 80) return;
         lastProgressAt = now;
         setUploadProgress(progress);
@@ -470,6 +506,7 @@ function NewsFeedComposeForm({
           filesToAdd: files,
           attachmentIdsToRemove: removeAttachmentIds,
           onProgress,
+          signal: controller.signal,
         });
         // keep_poll skips replace — patch ends_at separately for managers.
         if (keepPoll && poll.enabled && post.poll) {
@@ -481,17 +518,37 @@ function NewsFeedComposeForm({
         }
         toast.success("Публикация сохранена");
       } else {
-        await publishNewsFeedPost(input, files, onProgress);
+        await publishNewsFeedPost(input, files, onProgress, controller.signal);
         toast.success("Публикация создана");
       }
       onOpenChange(false);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Не удалось сохранить",
-      );
+      if (isAbortError(error) || controller.signal.aborted) {
+        const completed = completedUploadCount(uploadProgressRef.current);
+        if (editing && post) {
+          setFiles((current) => current.slice(completed));
+          try {
+            const next = await loadNewsFeedPost(post.id);
+            setSavedAttachments(next.attachments);
+            setRemoveAttachmentIds([]);
+          } catch {
+            // Keep the draft if the post cannot be refreshed.
+          }
+        }
+        toast.info("Загрузка отменена");
+      } else {
+        toast.error(
+          error instanceof Error ? error.message : "Не удалось сохранить",
+        );
+      }
     } finally {
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
       onBusyChange(false);
+      setCancelling(false);
       setUploadProgress(null);
+      uploadProgressRef.current = null;
     }
   }
 
@@ -689,15 +746,32 @@ function NewsFeedComposeForm({
                         </span>
                       </span>
                       {busy ? (
-                        <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
-                          {Math.round(percent)}%
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <span className="text-xs tabular-nums text-muted-foreground">
+                            {Math.round(percent)}%
+                          </span>
+                          {!done ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 shrink-0"
+                              disabled={cancelling}
+                              aria-label={`Отменить загрузку ${file.name}`}
+                              title="Отменить загрузку"
+                              onClick={cancelUpload}
+                            >
+                              <X className="size-3.5" />
+                            </Button>
+                          ) : null}
+                        </div>
                       ) : (
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           className="size-7 shrink-0"
+                          aria-label={`Убрать ${file.name}`}
                           onClick={() =>
                             setFiles((currentFiles) =>
                               currentFiles.filter((_, i) => i !== index),
@@ -709,7 +783,10 @@ function NewsFeedComposeForm({
                       )}
                     </div>
                     {busy ? (
-                      <Progress value={percent} className="mt-2 h-1.5" />
+                      <Progress
+                        value={percent}
+                        className={cn("mt-2 h-1.5", cancelling && "opacity-60")}
+                      />
                     ) : null}
                   </li>
                 );
@@ -977,10 +1054,20 @@ function NewsFeedComposeForm({
         <Button
           type="button"
           variant="outline"
-          disabled={busy}
-          onClick={() => onOpenChange(false)}
+          disabled={cancelling || (busy && files.length === 0)}
+          onClick={() => {
+            if (busy) {
+              cancelUpload();
+              return;
+            }
+            onOpenChange(false);
+          }}
         >
-          Отмена
+          {busy && files.length > 0
+            ? cancelling
+              ? "Отмена…"
+              : "Отменить загрузку"
+            : "Отмена"}
         </Button>
         <Button
           type="button"
@@ -989,7 +1076,9 @@ function NewsFeedComposeForm({
         >
           {busy
             ? files.length > 0
-              ? "Загрузка…"
+              ? cancelling
+                ? "Отмена…"
+                : "Загрузка…"
               : editing
                 ? "Сохранение…"
                 : "Публикация…"

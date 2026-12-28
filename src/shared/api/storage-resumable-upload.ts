@@ -5,6 +5,7 @@ import {
   supabaseAnonKey,
   supabaseUrl,
 } from "@/shared/api/supabase";
+import { createAbortError, throwIfAborted } from "@/shared/lib/abort";
 
 /** Supabase Storage requires 6 MB TUS chunks. */
 const TUS_CHUNK_SIZE = 6 * 1024 * 1024;
@@ -79,15 +80,26 @@ export async function uploadStorageObjectResumable(params: {
   contentType: string;
   upsert?: boolean;
   onProgress?: (progress: StorageUploadProgress) => void;
+  signal?: AbortSignal;
 }): Promise<void> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase is not configured");
   }
 
+  throwIfAborted(params.signal);
+
   const totalBytes = params.file.size;
   params.onProgress?.({ loadedBytes: 0, totalBytes });
 
   await new Promise<void>((resolve, reject) => {
+    let settled = false;
+    const settle = (callback: () => void) => {
+      if (settled) return;
+      settled = true;
+      params.signal?.removeEventListener("abort", onAbort);
+      callback();
+    };
+
     const upload = new Upload(params.file, {
       endpoint: `${supabaseUrl}/storage/v1/upload/resumable`,
       retryDelays: [0, 3000, 5000, 10000, 20000],
@@ -117,21 +129,38 @@ export async function uploadStorageObjectResumable(params: {
           totalBytes: bytesTotal || totalBytes,
         });
       },
-      onError: (error) => reject(toUploadError(error)),
+      onError: (error) => settle(() => reject(toUploadError(error))),
       onSuccess: () => {
         params.onProgress?.({ loadedBytes: totalBytes, totalBytes });
-        resolve();
+        settle(() => resolve());
       },
     });
+
+    const onAbort = () => {
+      // tus.abort() does not invoke onError. Unlock the caller immediately and
+      // terminate the incomplete upload in the background.
+      void upload.abort(true).catch(() => undefined);
+      settle(() => reject(createAbortError()));
+    };
+
+    if (params.signal?.aborted) {
+      onAbort();
+      return;
+    }
+    params.signal?.addEventListener("abort", onAbort, { once: true });
 
     void upload
       .findPreviousUploads()
       .then((previousUploads) => {
+        if (settled || params.signal?.aborted) {
+          onAbort();
+          return;
+        }
         if (previousUploads[0]) {
           upload.resumeFromPreviousUpload(previousUploads[0]);
         }
         upload.start();
       })
-      .catch((error: unknown) => reject(toUploadError(error)));
+      .catch((error: unknown) => settle(() => reject(toUploadError(error))));
   });
 }
