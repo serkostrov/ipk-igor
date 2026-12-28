@@ -419,6 +419,7 @@ export {
   RelatedLeadParentBanner,
   RelatedLeadsSettings,
   RelatedLeadsTab,
+  relatedLeadLaborNeedsDuration,
   syncRelatedLeadsAfterRecordSave,
   withRelatedLeadsHardcodeTab,
 } from "./related-leads";
@@ -456,6 +457,7 @@ import { registerLeadTkpDepartmentsAfterCompleteHook as __registerLeadTkpDepartm
 import { registerDeptCalcApprovalHooks as __registerDeptCalcApproval } from "./dept-calculations/lib/dept-calc-approval";
 import { registerGipCalcStatusHooks as __registerGipCalcStatus } from "./dept-calculations/lib/gip-calc-status";
 import { registerRelatedLeadsAfterCompleteHook as __registerRelatedLeads } from "./related-leads/lib/register-related-leads-hook";
+import "./related-leads/lib/assert-related-labor-duration";
 import { registerTkpRecalcHooks as __registerTkpRecalc } from "./tkp-recalc/lib/register-tkp-recalc-hooks";
 __registerTkpNoVolume();
 __registerTkpApproval();

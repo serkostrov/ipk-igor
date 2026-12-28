@@ -1,6 +1,8 @@
 /**
  * After a department finishes «Заполнить разбор ТКП», GIP gets a task to
  * accept that calculation or send it back. Status lives on the calc row.
+ * On a related lead the same person fills and would approve, so the
+ * calculation is accepted immediately.
  */
 
 import {
@@ -45,6 +47,7 @@ import {
   findDeptCalcStatusOptionId,
 } from "../model/status";
 import { isDeptCalculationFillTask } from "./assert-dept-calc-lines";
+import { tkpBelongsToRelatedLead } from "../../related-leads/lib/related-tkp";
 import {
   noVolumeIssueWithoutDepartment,
   parseTkpNoVolumeIssues,
@@ -261,10 +264,22 @@ export async function submitDeptCalculationsForGipApproval(args: {
   });
   if (rows.length === 0) return;
 
+  const entities = getEntityConfig().entities;
+  // Смежный лид: ГИ сам вносит расчёт, повторно утверждать его себе не нужно.
+  if (
+    await tkpBelongsToRelatedLead(entities, parent.entity.id, parent.record.id)
+  ) {
+    for (const row of rows) {
+      await writeStatus(dept, row, DEPT_CALC_STATUS_APPROVED);
+    }
+    await tryAdvanceAfterApprovals(parent.record.id);
+    return;
+  }
+
   const gipIds = await resolveTkpGipUserIdsFromHost({
     hostEntity: parent.entity,
     hostValues: parent.record.values,
-    entities: getEntityConfig().entities,
+    entities,
   });
   const gipUserId = gipIds[0]?.trim() ?? "";
   if (!gipUserId) {
@@ -273,7 +288,6 @@ export async function submitDeptCalculationsForGipApproval(args: {
     );
   }
 
-  const entities = getEntityConfig().entities;
   for (const row of rows) {
     await writeStatus(dept, row, DEPT_CALC_STATUS_AWAITING);
     await spawnApprovalTask({
@@ -462,6 +476,37 @@ export async function advanceTkpAfterDeptCalcApproval(args: {
   await tryAdvanceAfterApprovals(args.recordId);
 }
 
+async function finishRelatedLeadAfterLabor(args: {
+  entityId: string;
+  recordId: string;
+  triggerOptionId?: string | null;
+  taskName?: string | null;
+  outcomeLabel?: string | null;
+}): Promise<void> {
+  if (
+    !isDeptCalculationFillTask({
+      entityId: args.entityId,
+      triggerOptionId: args.triggerOptionId,
+      taskName: args.taskName,
+    })
+  ) {
+    return;
+  }
+  if (!isFillSubmitOutcome(args.outcomeLabel)) return;
+  const entities = getEntityConfig().entities;
+  if (!(await tkpBelongsToRelatedLead(entities, args.entityId, args.recordId))) {
+    return;
+  }
+  if (!supabase) return;
+  const { error } = await supabase.rpc("related_leads_finish_after_labor", {
+    p_tkp_id: args.recordId,
+  });
+  if (error) {
+    throw new Error(error.message || "Не удалось завершить разбор смежного лида");
+  }
+  notifyAutomationTasksChanged();
+}
+
 export function deptCalcRowAwaitingOrApproved(
   dept: Entity,
   row: EntityRecord,
@@ -489,5 +534,9 @@ export function registerDeptCalcApprovalHooks(): void {
   registerAfterAutomationTaskCompleteHook(
     (args) => advanceTkpAfterDeptCalcApproval(args),
     "dept-calc-approval-advance",
+  );
+  registerAfterAutomationTaskCompleteHook(
+    (args) => finishRelatedLeadAfterLabor(args),
+    "related-lead-labor-finish",
   );
 }

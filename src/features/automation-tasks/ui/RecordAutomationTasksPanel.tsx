@@ -21,6 +21,7 @@ import {
 import { taskLocation, useAppNavigate } from "@/shared/lib/navigation";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
 import { deptCalcApprovalDisplayDescription } from "@/features/hardcode";
+import { linkedTkpRecordIds } from "../lib/linked-tkp-record-ids";
 import { AppLocationLink } from "@/shared/ui/app-location-link";
 import {
   Table,
@@ -143,11 +144,14 @@ export function RecordAutomationTasksPanel({
     void reloadToken;
     // Entity card tab is already gated by record + tab ACL. Show every
     // non-silent task on this record — do not apply inbox «Только свои».
-    const rows = await fetchAutomationTasks({ recordId });
+    const linkedIds = await linkedTkpRecordIds(entities, entityId, recordId);
+    const recordIds = [recordId, ...linkedIds];
+    const rows = await fetchAutomationTasks({ recordIds });
+    const allowedRecords = new Set(recordIds);
     return rows
-      .filter((task) => task.entityId === entityId)
+      .filter((task) => allowedRecords.has(task.recordId))
       .filter((task) => !isAutomationSilentTaskKind(task.config.kind));
-  }, [entityId, recordId, reloadToken]);
+  }, [entities, entityId, recordId, reloadToken]);
 
   const tasks =
     tasksResult.status === "ready" ? tasksResult.value : EMPTY_TASKS;
@@ -178,6 +182,13 @@ export function RecordAutomationTasksPanel({
   );
 
   const shown = scope === "active" ? activeTasks : archiveTasks;
+  const leadEntity = entities.find((entity) => entity.id === entityId);
+  const showLinkedTkp =
+    leadEntity != null &&
+    [leadEntity.name, leadEntity.namePlural].some((name) => {
+      const label = name.trim().toLocaleLowerCase("ru-RU");
+      return label === "лид" || label === "лиды";
+    });
   const overdueActiveCount = activeTasks.filter((task) =>
     Boolean(taskOverdueMeta(task, now)?.active),
   ).length;
@@ -191,7 +202,9 @@ export function RecordAutomationTasksPanel({
             Задания автоматизации
           </p>
           <p className="text-xs text-muted-foreground">
-            Текущие шаги по этой карточке и архив выполненных
+            {showLinkedTkp
+              ? "Текущие шаги лида и связанного разбора ТКП, архив выполненных"
+              : "Текущие шаги по этой карточке и архив выполненных"}
           </p>
         </div>
         <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5">

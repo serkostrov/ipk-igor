@@ -631,6 +631,7 @@ export {
   fetchEntityRecordCascadeDependents,
   fetchEntityRecordsByFieldContains,
   fetchEntityRecordsForEntity,
+  fetchRecordsByIds,
   parseEntityRecordRow,
 } from "./api/entity-records-api";
 export {

@@ -210,6 +210,7 @@ export function TaskRelatedAskFields({
   assigneeUserId = null,
   onSeedChange,
   pinGipExecutionDuration = false,
+  pinExecutionDuration = false,
 }: {
   groups: RelatedAskGroup[];
   emptyRelations: RelatedAskEmptyRelation[];
@@ -228,6 +229,8 @@ export function TaskRelatedAskFields({
   assigneeUserId?: string | null;
   /** Pin «Общий срок выполнения работ» at the top of the fill form (GIP tasks). */
   pinGipExecutionDuration?: boolean;
+  /** Same duration field on related-lead labor fill, without GIP form parity. */
+  pinExecutionDuration?: boolean;
 }) {
   const role = useCurrentRole();
   const currentUserRecordId = useCurrentUserRecordId();
@@ -248,7 +251,7 @@ export function TaskRelatedAskFields({
     );
   }, [assigneeUserId, currentUserRecordId]);
   const showGipDurationAsk =
-    pinGipExecutionDuration &&
+    (pinGipExecutionDuration || pinExecutionDuration) &&
     softFillParent != null &&
     isTkpAnalysisEntity(softFillParent.entity);
   const displayGroupsValue = useAsyncValue(

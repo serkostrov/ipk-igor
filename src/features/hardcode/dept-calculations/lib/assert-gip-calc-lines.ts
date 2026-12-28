@@ -18,6 +18,7 @@ import {
 } from "@/entities/entity";
 import { isGipFillSubmitOutcome } from "./gip-calc-status";
 import { isTkpGipFillAutomationTask } from "@/features/hardcode/tkp-review/lib/assert-gip-execution-duration";
+import { tkpBelongsToRelatedLead } from "@/features/hardcode/related-leads/lib/related-tkp";
 import {
   resolveDeptCalculationsHostFields,
   resolveDeptCalculationsSubtaskFields,
@@ -111,6 +112,8 @@ export async function assertGipCalculationLinesForComplete(options: {
   if (!host || !dept || !isTkpAnalysisEntity(host)) return;
   const hostRecord = await getEntityRecordById(host, options.recordId);
   if (!hostRecord) return;
+  // Смежный лид не ведёт отдельный расчёт ГИПа: ГИ сам заполняет трудозатраты.
+  if (await tkpBelongsToRelatedLead(entities, host.id, hostRecord.id)) return;
 
   const rows = await gipRowsForTkp(dept, host, hostRecord, entities);
   if (rows.length === 0) {
