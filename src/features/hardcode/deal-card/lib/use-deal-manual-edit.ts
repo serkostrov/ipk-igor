@@ -3,9 +3,10 @@ import { useCanEntity } from "@/entities/access";
 import {
   normalizeEntityDecimalInput,
   parseEntityDecimal,
-  updateEntityRecord,
+  patchErRecord,
   type EntityRecord,
 } from "@/entities/entity";
+import { notifyError } from "@/shared/lib/notify";
 import type { DealCardSources } from "../match";
 import type {
   DealColumnOverrides,
@@ -43,13 +44,15 @@ function fromDraft(draft: Draft): DealOverrides {
 
 /**
  * «Расчёт» edit mode: any cell can be typed by hand. Values are stored as one
- * JSON text in the deal record (service key), DB first, then the store. An
- * empty cell returns the automatic value.
+ * JSON text in the deal record (service key), saved on the server against the
+ * version the card was read at; the card re-reads after the save. An empty
+ * cell returns the automatic value.
  */
 export function useDealManualEdit(
   sources: DealCardSources,
   record: EntityRecord,
   overrides: DealOverrides,
+  dealUpdatedAt: string | null,
 ) {
   const canEdit = useCanEntity(sources.liveDeal.id, "update");
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -73,12 +76,16 @@ export function useDealManualEdit(
     if (!draft) return;
     setSaving(true);
     try {
-      await updateEntityRecord(sources.deal.id, record.id, {
-        [DEAL_OVERRIDES_KEY]: serializeDealOverrides(fromDraft(draft)),
+      await patchErRecord({
+        recordId: record.id,
+        patch: {
+          [DEAL_OVERRIDES_KEY]: serializeDealOverrides(fromDraft(draft)),
+        },
+        expectedUpdatedAt: dealUpdatedAt,
       });
       setDraft(null);
-    } catch {
-      // Persist error already surfaced via entity store.
+    } catch (error) {
+      notifyError("Не удалось сохранить расчёт", error);
     } finally {
       setSaving(false);
     }

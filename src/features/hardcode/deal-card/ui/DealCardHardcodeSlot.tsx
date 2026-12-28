@@ -68,6 +68,7 @@ export function DealCardHardcodeSlot({
           record={record}
           data={state.data}
           view={state.view}
+          dealUpdatedAt={state.dealUpdatedAt}
         />
       );
   }

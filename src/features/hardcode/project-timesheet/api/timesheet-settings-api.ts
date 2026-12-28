@@ -1,5 +1,9 @@
+import { invalidateErTable } from "@/entities/entity";
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import type { TimesheetSettings } from "../model/config";
+
+/** The timesheet config table: a change re-reads every timesheet read. */
+export const TIMESHEET_SETTINGS_TABLE = "timesheet_settings";
 
 /** Singleton row id for the timesheet config. */
 const SETTINGS_ID = "default";
@@ -17,7 +21,7 @@ export type TimesheetSettingsIssue = {
 export async function fetchTimesheetSettings(): Promise<TimesheetSettings | null> {
   if (!isSupabaseConfigured || !supabase) return null;
   const { data, error } = await supabase
-    .from("timesheet_settings")
+    .from(TIMESHEET_SETTINGS_TABLE)
     .select("config")
     .eq("id", SETTINGS_ID)
     .maybeSingle();
@@ -38,7 +42,7 @@ export async function saveTimesheetSettings(
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase is not configured");
   }
-  const { error } = await supabase.from("timesheet_settings").upsert(
+  const { error } = await supabase.from(TIMESHEET_SETTINGS_TABLE).upsert(
     {
       id: SETTINGS_ID,
       config: config as unknown as Record<string, unknown>,
@@ -47,6 +51,7 @@ export async function saveTimesheetSettings(
     { onConflict: "id" },
   );
   if (error) throw error;
+  invalidateErTable(TIMESHEET_SETTINGS_TABLE);
 }
 
 /** Config references (entities) that no longer exist. Empty — clean. */
