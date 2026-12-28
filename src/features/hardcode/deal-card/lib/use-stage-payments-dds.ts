@@ -91,7 +91,7 @@ export function useStagePaymentsDds(
   });
   const allocations = usePaymentAllocations(undefined, {
     stageId: stageRecordId,
-  });
+  }).data;
 
   const dds = useMemo(() => {
     if (settings.status !== "ready" || !settings.value) return null;
@@ -116,8 +116,8 @@ export function useStagePaymentsDds(
         ids.add(id);
       }
     }
-    if (allocations.status === "ready") {
-      for (const item of allocations.value) {
+    if (allocations) {
+      for (const item of allocations) {
         if (item.stageId !== stageRecordId) continue;
         if (effectiveDdsIds && !effectiveDdsIds.has(item.ddsRecordId)) continue;
         ids.add(item.ddsRecordId);

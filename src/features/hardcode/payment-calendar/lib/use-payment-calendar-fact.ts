@@ -1,33 +1,10 @@
-import { useSyncExternalStore } from "react";
-import { getCurrentUserRecordId, type Entity } from "@/entities/entity";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { useQuery } from "@tanstack/react-query";
+import { getCurrentUserRecordId, useErUid } from "@/entities/entity";
+import { fetchPaymentCalendarDdsFact } from "../api/calendar-fact-api";
 import {
-  fetchPaymentCalendarDdsFact,
-  type PaymentCalendarDdsFact,
-} from "../api/calendar-fact-api";
-import { bumpPaymentAllocations } from "./use-payment-allocations";
-
-const listeners = new Set<() => void>();
-let factVersion = 0;
-
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-  };
-}
-
-function getVersion() {
-  return factVersion;
-}
-
-export function subscribePaymentCalendarDdsChanged(listener: () => void) {
-  return subscribe(listener);
-}
-
-export function getPaymentCalendarDdsVersion() {
-  return getVersion();
-}
+  invalidatePaymentCalendar,
+  paymentCalendarKeys,
+} from "../api/calendar-query";
 
 /**
  * Refreshes both server-side DDS fact rows and manual allocations across all
@@ -35,27 +12,20 @@ export function getPaymentCalendarDdsVersion() {
  * correction, transfer or archive in the DDS register).
  */
 export function notifyPaymentCalendarDdsChanged() {
-  factVersion += 1;
-  for (const listener of listeners) listener();
-  bumpPaymentAllocations();
+  invalidatePaymentCalendar();
 }
 
 /**
  * Loads effective DDS fact operations from `payment_calendar_dds_fact` for the
- * current user. Re-reads automatically whenever the DDS entity changes or
- * `notifyPaymentCalendarDdsChanged()` is called.
+ * current user. Re-read when a DDS operation changes (the screen listens
+ * through `usePaymentCalendarChanges`).
  */
-export function usePaymentCalendarFact(
-  ddsEntity: Entity | null,
-  enabled: boolean,
-) {
-  const version = useSyncExternalStore(subscribe, getVersion, getVersion);
-  return useAsyncValue<PaymentCalendarDdsFact | null>(async () => {
-    void ddsEntity;
-    void version;
-    if (!enabled || !ddsEntity) return null;
-    return fetchPaymentCalendarDdsFact({
-      userId: getCurrentUserRecordId(),
-    });
-  }, [ddsEntity, enabled, version]);
+export function usePaymentCalendarFact(enabled: boolean) {
+  const uid = useErUid();
+  return useQuery({
+    queryKey: paymentCalendarKeys.fact(uid),
+    queryFn: () =>
+      fetchPaymentCalendarDdsFact({ userId: getCurrentUserRecordId() }),
+    enabled: uid != null && enabled,
+  });
 }
