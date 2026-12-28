@@ -1,5 +1,10 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import {
+  erQueryHash,
+  invalidateErTable,
+  registerErInvalidationRule,
+} from "@/entities/entity";
+import {
   normalizeAutomationTaskHighlightNote,
   normalizeAutomationTaskTemplate,
   type AutomationTask,
@@ -81,14 +86,18 @@ function mapTaskRow(row: Record<string, unknown>): AutomationTask | null {
   };
 }
 
-export async function fetchAutomationTasks(options?: {
+export type AutomationTasksQuery = {
   assigneeUserId?: string | null;
   /** Auth id and/or Users record id — tasks assigned to any of these. */
   assigneeUserIds?: readonly string[] | null;
   status?: AutomationTaskStatus | AutomationTaskStatus[];
   recordId?: string;
   recordIds?: readonly string[];
-}): Promise<AutomationTask[]> {
+};
+
+export async function fetchAutomationTasks(
+  options?: AutomationTasksQuery,
+): Promise<AutomationTask[]> {
   if (!isSupabaseConfigured || !supabase) return [];
   const recordIds = [
     ...new Set(
@@ -374,29 +383,50 @@ export async function markAutomationNotificationRead(
   if (error) throw error;
 }
 
+/** Tasks table: a change re-reads every task list. */
+export const AUTOMATION_TASKS_TABLE = "automation_tasks";
+/** Time sessions of tasks (task timers). */
+export const AUTOMATION_TASK_TIME_SESSIONS_TABLE =
+  "automation_task_time_sessions";
+
+/**
+ * react-query keys of the task reads (refactoring plan, stream C, module
+ * keys). Only what goes to the server is in a key.
+ */
+export const automationTaskKeys = {
+  all: (uid: string | null) => ["automation-tasks", uid] as const,
+  list: (uid: string | null, query: AutomationTasksQuery) =>
+    ["automation-tasks", uid, "list", erQueryHash(query)] as const,
+};
+
+for (const table of [
+  AUTOMATION_TASKS_TABLE,
+  AUTOMATION_TASK_TIME_SESSIONS_TABLE,
+]) {
+  registerErInvalidationRule({
+    table,
+    keys: ({ authUserId }) => [[...automationTaskKeys.all(authUserId)]],
+  });
+}
+
 type AutomationTasksListener = () => void;
 
-/** One realtime channel, many listeners — avoids re-`.on()` after `subscribe()`. */
-let automationTasksShared: {
-  channel: ReturnType<NonNullable<typeof supabase>["channel"]>;
-  listeners: Set<AutomationTasksListener>;
-} | null = null;
+/** Same-tab listeners: realtime comes through `useRecordChanges`. */
+const automationTasksListeners = new Set<AutomationTasksListener>();
 
-function notifyAutomationTasksListeners() {
-  const shared = automationTasksShared;
-  if (!shared) return;
-  for (const listener of shared.listeners) {
+/**
+ * Immediate refresh after a task RPC in this tab (realtime may lag after
+ * complete / return): re-reads the task lists and wakes the task host.
+ */
+export function notifyAutomationTasksChanged() {
+  invalidateErTable(AUTOMATION_TASKS_TABLE);
+  for (const listener of automationTasksListeners) {
     try {
       listener();
     } catch (error) {
       console.error("[automation] tasks listener failed", error);
     }
   }
-}
-
-/** Immediate local refresh (realtime may lag after RPC complete/return). */
-export function notifyAutomationTasksChanged() {
-  notifyAutomationTasksListeners();
 }
 
 /** Attach a highlight note to the given pending/returned tasks by id. */
@@ -419,43 +449,11 @@ export async function setAutomationTasksHighlightNote(options: {
   return data?.length ?? 0;
 }
 
+/** Listen to task changes made in this tab (`notifyAutomationTasksChanged`). */
 export function subscribeAutomationTasks(onChange: () => void): () => void {
-  if (!isSupabaseConfigured || !supabase) return () => {};
-
-  if (!automationTasksShared) {
-    const listeners = new Set<AutomationTasksListener>();
-    const client = supabase;
-    // Unique topic so a late removeChannel cannot collide with a new subscribe.
-    const channel = client
-      .channel(`automation-tasks:${crypto.randomUUID()}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "automation_tasks" },
-        () => {
-          notifyAutomationTasksListeners();
-        },
-      )
-      .subscribe((status, err) => {
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.warn(
-            "[automation] tasks realtime",
-            status,
-            err?.message ?? err,
-          );
-        }
-      });
-    automationTasksShared = { channel, listeners };
-  }
-
-  automationTasksShared.listeners.add(onChange);
-
+  automationTasksListeners.add(onChange);
   return () => {
-    const shared = automationTasksShared;
-    if (!shared) return;
-    shared.listeners.delete(onChange);
-    if (shared.listeners.size > 0) return;
-    automationTasksShared = null;
-    void supabase?.removeChannel(shared.channel);
+    automationTasksListeners.delete(onChange);
   };
 }
 

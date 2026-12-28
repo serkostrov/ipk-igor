@@ -49,11 +49,12 @@ import {
 } from "@/entities/access";
 import {
   deleteAutomationTask,
-  fetchAutomationTasks,
   isAutomationSilentTaskKind,
+  notifyAutomationTasksChanged,
   registerOverdueAutomationTasksRpc,
-  subscribeAutomationTasks,
+  useAutomationTasks,
   type AutomationTask,
+  type AutomationTasksQuery,
   type AutomationTaskStatus,
 } from "@/entities/automation";
 import { getAutomationErrorMessage } from "@/shared/lib/error-message";
@@ -345,14 +346,10 @@ export function TaskTableView({
   const sessionUser = useSessionUser();
   const userRecordId = useCurrentUserRecordId();
   const canDelete = useCanDeleteAutomationTasks();
-  const [tasks, setTasks] = useState<AutomationTask[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
   const [pendingDelete, setPendingDelete] = useState<AutomationTask | null>(
     null,
   );
   const [deleting, setDeleting] = useState(false);
-  const [reloadToken, setReloadToken] = useState(0);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
   const [entityFilter, setEntityFilter] = useState(ALL_OPTION);
@@ -365,10 +362,6 @@ export function TaskTableView({
     DEFAULT_ENTITY_TABLE_PAGE_SIZE,
   );
 
-  const reload = useCallback(() => {
-    setReloadToken((token) => token + 1);
-  }, []);
-
   // null = role not ready; string[] = «Только свои»; undefined = full queue.
   const ownAssigneeIds = useMemo(() => {
     if (!role) return null;
@@ -379,66 +372,47 @@ export function TaskTableView({
     });
   }, [role, sessionUser?.id, userRecordId]);
 
-  useEffect(() => {
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      void (async () => {
-        setLoading(true);
-        setError(null);
-        try {
-          // Role not resolved yet — do not fetch the global queue.
-          if (ownAssigneeIds === null) {
-            if (!cancelled) setTasks([]);
-            return;
-          }
-          // «Только свои»: ask the API for this assignee only
-          // (auth id + Users record), do not pull every open task.
-          if (Array.isArray(ownAssigneeIds) && ownAssigneeIds.length === 0) {
-            if (!cancelled) setTasks([]);
-            return;
-          }
-          const status =
-            statusFilter === "active"
-              ? (["pending", "returned"] as AutomationTaskStatus[])
-              : statusFilter === "all"
-                ? undefined
-                : statusFilter;
-          const next = await fetchAutomationTasks({
-            ...(status ? { status } : {}),
-            ...(Array.isArray(ownAssigneeIds)
-              ? { assigneeUserIds: ownAssigneeIds }
-              : {}),
-          });
-          if (!cancelled) setTasks(next);
-        } catch (err: unknown) {
-          if (!cancelled) {
-            setError(
-              err instanceof Error
-                ? err.message
-                : "Не удалось загрузить задачи",
-            );
-          }
-        } finally {
-          if (!cancelled) setLoading(false);
-        }
-      })();
-    }, 0);
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
+  // Role not resolved yet — do not read the global queue. «Только свои»:
+  // ask the API for this assignee only (auth id + Users record).
+  const query = useMemo((): AutomationTasksQuery | null => {
+    if (ownAssigneeIds === null) return null;
+    if (Array.isArray(ownAssigneeIds) && ownAssigneeIds.length === 0) {
+      return null;
+    }
+    const status =
+      statusFilter === "active"
+        ? (["pending", "returned"] as AutomationTaskStatus[])
+        : statusFilter === "all"
+          ? undefined
+          : statusFilter;
+    return {
+      ...(status ? { status } : {}),
+      ...(Array.isArray(ownAssigneeIds)
+        ? { assigneeUserIds: ownAssigneeIds }
+        : {}),
     };
-  }, [reloadToken, statusFilter, ownAssigneeIds]);
+  }, [ownAssigneeIds, statusFilter]);
+  const tasksQuery = useAutomationTasks(query);
+  const tasks = useMemo(
+    () => (query ? (tasksQuery.data ?? EMPTY_TASKS) : EMPTY_TASKS),
+    [query, tasksQuery.data],
+  );
+  // Without a role the list stays empty; an own-only viewer with no ids too.
+  const loading = query != null && tasksQuery.isPending;
+  const error = tasksQuery.isError
+    ? tasksQuery.error instanceof Error
+      ? tasksQuery.error.message
+      : "Не удалось загрузить задачи"
+    : null;
+  const { refetch } = tasksQuery;
+  const reload = useCallback(() => {
+    void refetch();
+  }, [refetch]);
 
   // Mark overdue tasks once on mount — not inside the reload path, where the
   // write would echo back via realtime and retrigger an endless reload loop.
   useEffect(() => {
     void registerOverdueAutomationTasksRpc().catch(() => null);
-  }, []);
-
-  useEffect(() => {
-    return subscribeAutomationTasks(() => {
-      setReloadToken((token) => token + 1);
-    });
   }, []);
 
   const visible = useAsyncValue(
@@ -1057,9 +1031,7 @@ export function TaskTableView({
           setDeleting(true);
           try {
             await deleteAutomationTask(pendingDelete.id);
-            setTasks((current) =>
-              current.filter((item) => item.id !== pendingDelete.id),
-            );
+            notifyAutomationTasksChanged();
             setPendingDelete(null);
             toast.success("Задача удалена");
           } catch (err: unknown) {
