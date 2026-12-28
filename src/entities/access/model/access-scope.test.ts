@@ -33,6 +33,7 @@ import {
 } from "./permissions";
 import { inspectAutomationTaskAccess } from "./explain-automation-task-access";
 import {
+  createAdminRole,
   createEmployeeRole,
   isGeneralDirectorRole,
   type EntityAccess,
@@ -194,6 +195,17 @@ function menuItemVisibility() {
   assert(
     !canMenuItem(allMenus, FEED_ITEM_ID),
     "the feed switch hides the item even when every menu item is allowed",
+  );
+
+  const staleAdmin = createAdminRole();
+  staleAdmin.permissions.menuItemIds = ["notifications"];
+  assert(
+    canMenuItem(staleAdmin, "entity-new-plan", "entity-new-plan"),
+    "admin sees a newly added menu item even when the stored checklist is stale",
+  );
+  assert(
+    canMenuItem(staleAdmin, FEED_ITEM_ID),
+    "admin still sees built-in pages omitted from a stale checklist",
   );
 }
 

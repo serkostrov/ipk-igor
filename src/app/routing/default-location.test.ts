@@ -253,6 +253,11 @@ assertSame(
   true,
   "admin opens a feed post even when the feed menu item is unchecked",
 );
+assertSame(
+  isLocationAllowed({ type: "feed" }, adminWithoutFeedMenu),
+  true,
+  "admin still opens the feed list when the stored menu checklist is stale",
+);
 
 const taskHidden = role(["notifications"], []);
 taskHidden.permissions.canAccessAutomationTasks = true;

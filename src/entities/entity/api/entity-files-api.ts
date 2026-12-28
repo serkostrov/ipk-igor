@@ -1,3 +1,4 @@
+import { uploadStorageObjectResumable } from "@/shared/api/storage-resumable-upload";
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 
 export const ENTITY_FILES_BUCKET = "entity-files";
@@ -86,14 +87,13 @@ async function uploadToEntityFilesBucket(
   file: File,
 ): Promise<{ storagePath?: string; dataUrl?: string }> {
   if (isSupabaseConfigured && supabase) {
-    const { error } = await supabase.storage
-      .from(ENTITY_FILES_BUCKET)
-      .upload(storagePath, file, {
-        upsert: true,
-        contentType: file.type || undefined,
-      });
-
-    if (error) throw error;
+    await uploadStorageObjectResumable({
+      bucket: ENTITY_FILES_BUCKET,
+      objectName: storagePath,
+      file,
+      contentType: file.type || "application/octet-stream",
+      upsert: true,
+    });
     return { storagePath };
   }
 

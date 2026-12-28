@@ -33,6 +33,7 @@ import {
   isDataScope,
   isMenuPromotedEntity,
   normalizeEntityAccess,
+  isAdminRole,
   isDdsLevel,
   systemMenuItemAllowed,
   type DataScope,
@@ -272,6 +273,7 @@ function MenuAccessList({
   menuAll,
   menuFlat,
   selectedIds,
+  locked = false,
   onToggleAll,
   onMenuFlatChange,
   onToggleItem,
@@ -281,6 +283,7 @@ function MenuAccessList({
   menuAll: boolean;
   menuFlat: boolean;
   selectedIds: string[];
+  locked?: boolean;
   onToggleAll: (checked: boolean) => void;
   onMenuFlatChange: (flat: boolean) => void;
   onToggleItem: (itemId: string, checked: boolean) => void;
@@ -338,12 +341,17 @@ function MenuAccessList({
       <div className="divide-y divide-border px-3.5">
         <ToggleRow
           label="Все пункты меню"
-          description="Иначе отметьте пункты ниже"
+          description={
+            locked
+              ? "Администратор всегда видит полное настроенное меню"
+              : "Иначе отметьте пункты ниже"
+          }
           checked={menuAll}
+          disabled={locked}
           onCheckedChange={onToggleAll}
         />
 
-        {!menuAll
+        {!menuAll && !locked
           ? rows.map((row) => {
               if (row.type === "group") {
                 const enabledCount = row.itemIds.filter((id) =>
@@ -452,6 +460,7 @@ function patchPermissions(
 }
 
 function menuListsItem(role: Role, itemId: string): boolean {
+  if (isAdminRole(role)) return true;
   const ids = role.permissions.menuItemIds;
   return ids === "*" || ids.includes(itemId);
 }
@@ -831,9 +840,10 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
   };
 
   const entitiesAll = role.permissions.entities === "*";
-  const menuAll = role.permissions.menuItemIds === "*";
+  const adminMenuLocked = isAdminRole(role);
+  const menuAll = adminMenuLocked || role.permissions.menuItemIds === "*";
   const listedMenuIds =
-    role.permissions.menuItemIds === "*"
+    role.permissions.menuItemIds === "*" || adminMenuLocked
       ? menuItems.map((item) => item.id)
       : role.permissions.menuItemIds;
   const selectedMenuIds = listedMenuIds.filter(
@@ -1173,8 +1183,9 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
           <div>
             <h3 className="text-sm font-semibold text-foreground">Разделы</h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              Только боковое меню и системные разделы. Снятие пункта скрывает
-              раздел в меню и не отзывает доступ к сущности.
+              {adminMenuLocked
+                ? "Администратор видит все пункты из настроек меню. Видимость для остальных ролей задаётся в их карточках."
+                : "Только боковое меню и системные разделы. Снятие пункта скрывает раздел в меню и не отзывает доступ к сущности."}
             </p>
           </div>
 
@@ -1183,6 +1194,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
             menuAll={menuAll}
             menuFlat={role.permissions.menuFlat === true}
             selectedIds={selectedMenuIds}
+            locked={adminMenuLocked}
             onToggleAll={(checked) =>
               onChange(
                 patchPermissions(roleRef.current, {
@@ -1220,6 +1232,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
             <ToggleRow
               label="История изменений"
               checked={systemSectionOn(role, HISTORY_ITEM_ID)}
+              disabled={adminMenuLocked}
               onCheckedChange={(checked) =>
                 onChange(
                   patchPermissions(
@@ -1236,6 +1249,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
             <ToggleRow
               label="Уведомления"
               checked={systemSectionOn(role, NOTIFICATIONS_ITEM_ID)}
+              disabled={adminMenuLocked}
               onCheckedChange={(checked) =>
                 onChange(
                   patchPermissions(
@@ -1252,6 +1266,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
             <ToggleRow
               label="Чаты"
               checked={systemSectionOn(role, CHATS_ITEM_ID)}
+              disabled={adminMenuLocked}
               onCheckedChange={(checked) =>
                 onChange(
                   patchPermissions(
@@ -1269,6 +1284,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
               label="Почта"
               description="Раздел «Почта» в меню — личные ящики IMAP/SMTP"
               checked={systemSectionOn(role, MAIL_ITEM_ID)}
+              disabled={adminMenuLocked}
               onCheckedChange={(checked) =>
                 onChange(
                   patchPermissions(
@@ -1285,6 +1301,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
             <ToggleRow
               label="Лента"
               checked={systemSectionOn(role, FEED_ITEM_ID)}
+              disabled={adminMenuLocked}
               onCheckedChange={(checked) =>
                 onChange(
                   patchPermissions(
@@ -1764,6 +1781,7 @@ export function RoleEditor({ role, onChange: onChangeProp }: RoleEditorProps) {
                     <PermissionCell>
                       <Switch
                         checked={automationOpen}
+                        disabled={adminMenuLocked}
                         onCheckedChange={(checked) =>
                           onChange(
                             patchPermissions(

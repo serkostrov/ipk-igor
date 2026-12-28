@@ -1138,6 +1138,16 @@ export function canMenuItem(
 ): boolean {
   if (!role) return false;
 
+  // Administrator always sees the configured menu. A stored checklist is a
+  // snapshot: new entities appear in Settings → Menu, but never join that
+  // list, so the sidebar would hide items the admin just placed.
+  if (isAdminRole(role)) {
+    if (entityIdForItem) {
+      return canEntity(role, entityIdForItem, "read");
+    }
+    return true;
+  }
+
   // The menu checklist is the visibility switch for every item, including
   // built-in pages. Their extra switches (лента, история, …) stay an
   // additional off-gate and no longer keep a removed item on screen.
