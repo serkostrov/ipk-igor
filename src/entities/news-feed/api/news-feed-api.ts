@@ -15,6 +15,17 @@ import {
   type FeedPost,
   type FeedPostInput,
 } from "../model/types";
+import { uploadFeedObject } from "./upload-feed-object";
+
+export type FeedAttachmentUploadProgress = {
+  fileIndex: number;
+  fileCount: number;
+  fileName: string;
+  loadedBytes: number;
+  totalBytes: number;
+  uploadedBytes: number;
+  totalUploadBytes: number;
+};
 
 function requireClient() {
   if (!isSupabaseConfigured || !supabase) {
@@ -140,19 +151,14 @@ export async function uploadFeedAttachment(
   postId: string,
   file: File,
   sortOrder = 0,
+  onProgress?: (progress: { loadedBytes: number; totalBytes: number }) => void,
 ): Promise<FeedAttachment> {
   assertFeedFileAllowed(file);
   const client = requireClient();
   const extension = getFeedFileExtension(file.name);
   const contentType = resolveFeedUploadContentType(file);
   const objectName = `${postId}/${crypto.randomUUID()}${extension ? `.${extension}` : ""}`;
-  const { error: uploadError } = await client.storage
-    .from("feed-files")
-    .upload(objectName, file, {
-      contentType,
-      upsert: false,
-    });
-  if (uploadError) throw uploadError;
+  await uploadFeedObject(objectName, file, contentType, onProgress);
 
   const { data, error } = await client.rpc("feed_add_attachment", {
     p_post_id: postId,

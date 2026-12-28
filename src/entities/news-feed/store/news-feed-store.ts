@@ -13,8 +13,36 @@ import {
   updateFeedPost,
   uploadFeedAttachment,
   voteFeedPoll,
+  type FeedAttachmentUploadProgress,
 } from "../api/news-feed-api";
 import type { FeedPost, FeedPostInput } from "../model/types";
+
+export type { FeedAttachmentUploadProgress };
+
+async function uploadFeedAttachments(
+  postId: string,
+  files: File[],
+  startOrder: number,
+  onProgress?: (progress: FeedAttachmentUploadProgress) => void,
+): Promise<void> {
+  const totalUploadBytes = files.reduce((sum, file) => sum + file.size, 0);
+  let uploadedBytes = 0;
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i]!;
+    await uploadFeedAttachment(postId, file, startOrder + i, (part) => {
+      onProgress?.({
+        fileIndex: i,
+        fileCount: files.length,
+        fileName: file.name,
+        loadedBytes: part.loadedBytes,
+        totalBytes: part.totalBytes,
+        uploadedBytes: uploadedBytes + part.loadedBytes,
+        totalUploadBytes,
+      });
+    });
+    uploadedBytes += file.size;
+  }
+}
 
 function feedErrorMessage(error: unknown, fallback: string): string {
   const raw = getErrorMessage(error, fallback);
@@ -172,11 +200,10 @@ export async function loadMoreNewsFeed() {
 export async function publishNewsFeedPost(
   input: FeedPostInput,
   files: File[] = [],
+  onProgress?: (progress: FeedAttachmentUploadProgress) => void,
 ): Promise<FeedPost> {
   const post = await createFeedPost(input);
-  for (let i = 0; i < files.length; i += 1) {
-    await uploadFeedAttachment(post.id, files[i]!, i);
-  }
+  await uploadFeedAttachments(post.id, files, 0, onProgress);
   const next = files.length > 0 ? await fetchFeedPost(post.id) : post;
   upsertPost(next);
   canCreate = true;
@@ -190,6 +217,7 @@ export async function saveNewsFeedPost(
   options?: {
     filesToAdd?: File[];
     attachmentIdsToRemove?: string[];
+    onProgress?: (progress: FeedAttachmentUploadProgress) => void;
   },
 ): Promise<FeedPost> {
   for (const attachmentId of options?.attachmentIdsToRemove ?? []) {
@@ -198,9 +226,12 @@ export async function saveNewsFeedPost(
   let post = await updateFeedPost(postId, input);
   const existingCount = post.attachments.length;
   const files = options?.filesToAdd ?? [];
-  for (let i = 0; i < files.length; i += 1) {
-    await uploadFeedAttachment(postId, files[i]!, existingCount + i);
-  }
+  await uploadFeedAttachments(
+    postId,
+    files,
+    existingCount,
+    options?.onProgress,
+  );
   if (files.length > 0 || (options?.attachmentIdsToRemove?.length ?? 0) > 0) {
     post = await fetchFeedPost(postId);
   }

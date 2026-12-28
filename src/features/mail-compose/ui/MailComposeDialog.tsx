@@ -24,8 +24,6 @@ import { Label } from "@/shared/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/shared/ui/popover";
 import { Textarea } from "@/shared/ui/textarea";
 
-const MAX_BYTES = 10 * 1024 * 1024;
-
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -179,10 +177,6 @@ function ComposeForm({
   );
 
   async function submit(form: FormData) {
-    if (filesTotal > MAX_BYTES) {
-      toast.error("Вложения больше 10 МБ");
-      return;
-    }
     setBusy(true);
     try {
       const attachments = await Promise.all(
@@ -331,9 +325,8 @@ function ComposeForm({
           <div className="flex items-center justify-between gap-2">
             <Label>Вложения</Label>
             <span className="text-xs text-muted-foreground">
-              до 10 МБ
               {files.length > 0
-                ? ` · ${files.length} · ${formatSize(filesTotal)}`
+                ? `${files.length} · ${formatSize(filesTotal)}`
                 : ""}
             </span>
           </div>
@@ -355,18 +348,7 @@ function ComposeForm({
               onChange={(event) => {
                 const next = [...(event.target.files ?? [])];
                 if (next.length === 0) return;
-                setFiles((current) => {
-                  const merged = [...current, ...next];
-                  const total = merged.reduce(
-                    (sum, file) => sum + file.size,
-                    0,
-                  );
-                  if (total > MAX_BYTES) {
-                    toast.error("Вложения больше 10 МБ");
-                    return current;
-                  }
-                  return merged;
-                });
+                setFiles((current) => [...current, ...next]);
                 event.currentTarget.value = "";
               }}
             />

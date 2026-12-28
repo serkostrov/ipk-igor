@@ -1,5 +1,3 @@
-const MAX_FILE_BYTES = 25 * 1024 * 1024;
-const MAX_VIDEO_BYTES = 100 * 1024 * 1024;
 const MAX_FILES_PER_POST = 10;
 
 const ALLOWED_EXTENSIONS = new Set([
@@ -79,15 +77,14 @@ export function formatFeedFileSize(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 Б";
   if (bytes < 1024) return `${bytes} Б`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} КБ`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+  if (bytes < 1024 * 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} МБ`;
+  }
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} ГБ`;
 }
 
 export function isFeedVideoExtension(extension: string): boolean {
   return VIDEO_EXTENSIONS.has(extension.trim().toLowerCase());
-}
-
-export function feedFileMaxBytes(extension: string): number {
-  return isFeedVideoExtension(extension) ? MAX_VIDEO_BYTES : MAX_FILE_BYTES;
 }
 
 export function assertFeedFileAllowed(file: File): void {
@@ -101,14 +98,6 @@ export function assertFeedFileAllowed(file: File): void {
     !VIDEO_EXTENSIONS.has(extension)
   ) {
     throw new Error("Данный тип файла запрещен для загрузки");
-  }
-  const maxBytes = feedFileMaxBytes(extension);
-  if (file.size > maxBytes) {
-    throw new Error(
-      isFeedVideoExtension(extension)
-        ? "Видео превышает допустимый размер (100 МБ)"
-        : "Файл превышает допустимый размер (25 МБ)",
-    );
   }
 }
 
@@ -153,6 +142,4 @@ export function resolveFeedUploadContentType(file: File): string {
   return VIDEO_MIME_BY_EXTENSION[extension] ?? "application/octet-stream";
 }
 
-export const FEED_MAX_FILE_BYTES = MAX_FILE_BYTES;
-export const FEED_MAX_VIDEO_BYTES = MAX_VIDEO_BYTES;
 export const FEED_MAX_FILES_PER_POST = MAX_FILES_PER_POST;

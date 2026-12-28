@@ -167,7 +167,6 @@ const PRIVATE_HOST = /^(localhost|.*\.local|.*\.internal)$/i;
 const PRIVATE_IP =
   /^(127\.|10\.|192\.168\.|0\.|169\.254\.|::1$|fc|fd|fe80:|172\.(1[6-9]|2\d|3[0-1])\.)/i;
 const MAX_ATTACHMENT = 8 * 1024 * 1024;
-const MAX_SEND = 10 * 1024 * 1024;
 /** Edge worker не переживает скачивание многомегабайтных писем целиком. */
 const MAX_SYNC_SOURCE = 700_000;
 
@@ -1504,15 +1503,11 @@ type OutboundFile = {
 function parseFiles(value: unknown): OutboundFile[] {
   if (!Array.isArray(value)) return [];
   const files: OutboundFile[] = [];
-  let total = 0;
   for (const item of value) {
     if (!item || typeof item !== "object") continue;
     const row = item as Record<string, unknown>;
     const contentBase64 = text(row.contentBase64).replace(/\s/g, "");
     if (!contentBase64) continue;
-    const size = Math.ceil((contentBase64.length * 3) / 4);
-    total += size;
-    if (total > MAX_SEND) throw new MailError("Вложения больше 10 МБ");
     files.push({
       filename: text(row.filename).slice(0, 180) || "file",
       contentType: text(row.contentType) || "application/octet-stream",
