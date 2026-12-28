@@ -29,6 +29,7 @@ import {
 } from "@/entities/entity";
 import { toast } from "sonner";
 import {
+  applyAutomationRichActionsRpc,
   completeAutomationTaskRpc,
   fetchAutomationTask,
   fetchAutomationTasks,
@@ -80,6 +81,25 @@ import {
   type AutomationTask,
   type AutomationTaskHighlightNote,
 } from "../model/types";
+import type { AutomationAction } from "../model/actions";
+
+/**
+ * Rich action kinds the server executes (`automation_apply_rich_actions`).
+ * An outcome goes to the server only when all its rich actions are here.
+ */
+const SERVER_RICH_ACTION_KINDS: ReadonlySet<AutomationAction["kind"]> = new Set(
+  [
+    "setFieldPrevious",
+    "updateRecords",
+    "copyFields",
+    "setRelation",
+    "addRelation",
+    "notify",
+    "startProcess",
+    "spawnTasks",
+    "attachToFolder",
+  ],
+);
 
 /** Append selected form-field values as notes on the first «Записи» tab. */
 async function appendOutcomeFieldComments(
@@ -804,7 +824,20 @@ export async function completeAutomationTask(
   );
 
   const valuesForRich: Record<string, string> = { ...valuesForForm };
-  if (richActions.length > 0) {
+  if (
+    richActions.length > 0 &&
+    richActions.every((action) => SERVER_RICH_ACTION_KINDS.has(action.kind))
+  ) {
+    // One transaction on the server; outcomes with createRecord stay in the browser.
+    const result = await applyAutomationRichActionsRpc({
+      taskId: task.id,
+      outcomeId: outcome.id,
+      formValues: formValues ?? {},
+      actorUserId: actorUserId ?? null,
+      requestId: crypto.randomUUID(),
+    });
+    Object.assign(valuesForRich, result.values);
+  } else if (richActions.length > 0) {
     const result = await executeAutomationActions(richActions, {
       entities,
       triggerEntityId: task.entityId,
