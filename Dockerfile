@@ -20,6 +20,7 @@ COPY . .
 ARG BUILD_ID=
 RUN BUILD_ID_VALUE="${BUILD_ID:-$(date -u +%Y%m%d%H%M%S)}" \
   && printf '{"buildId":"%s"}\n' "$BUILD_ID_VALUE" > public/version.json \
+  && printf '%s' "$BUILD_ID_VALUE" > /app/.build-id \
   && echo "APP_BUILD_ID=$BUILD_ID_VALUE"
 
 # Optional: bake values into the bundle (runtime /env.js still overrides).
@@ -28,7 +29,7 @@ ARG VITE_SUPABASE_ANON_KEY=
 ENV VITE_SUPABASE_URL=$VITE_SUPABASE_URL \
     VITE_SUPABASE_ANON_KEY=$VITE_SUPABASE_ANON_KEY
 
-RUN npm run build
+RUN VITE_APP_BUILD_ID="$(cat /app/.build-id)" npm run build
 
 # ─── runtime ───────────────────────────────────────────────────────────────
 FROM nginx:1.27-alpine AS runtime

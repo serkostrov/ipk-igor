@@ -40,8 +40,8 @@ export async function fetchMenuConfig(): Promise<MenuConfig | null> {
 }
 
 /**
- * Upsert menu document. When `expectedUpdatedAt` is set, the write is rejected
- * if another client already changed the row (optimistic concurrency).
+ * Update the menu document only when `expectedUpdatedAt` still matches.
+ * Unlocked upserts are rejected: stale tabs used them to flatten folders.
  */
 export async function saveMenuConfig(
   config: MenuConfig,
@@ -53,39 +53,30 @@ export async function saveMenuConfig(
 
   await assertClientCurrent();
 
-  const now = new Date().toISOString();
-  const expectedUpdatedAt = options?.expectedUpdatedAt;
-
-  if (expectedUpdatedAt) {
-    const { data, error } = await supabase
-      .from("app_documents")
-      .update({
-        value: config,
-        updated_at: now,
-      })
-      .eq("key", MENU_DOCUMENT_KEY)
-      .eq("updated_at", expectedUpdatedAt)
-      .select("updated_at")
-      .maybeSingle();
-
-    if (error) throw error;
-    if (!data) {
-      throw new Error(
-        "Меню уже изменено в другом месте. Обновите страницу и повторите.",
-      );
-    }
-    return typeof data.updated_at === "string" ? data.updated_at : now;
+  const expectedUpdatedAt = options?.expectedUpdatedAt?.trim();
+  if (!expectedUpdatedAt) {
+    throw new Error(
+      "Меню ещё не загружено. Обновите страницу и повторите.",
+    );
   }
 
-  const { error } = await supabase.from("app_documents").upsert(
-    {
-      key: MENU_DOCUMENT_KEY,
+  const now = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("app_documents")
+    .update({
       value: config,
       updated_at: now,
-    },
-    { onConflict: "key" },
-  );
+    })
+    .eq("key", MENU_DOCUMENT_KEY)
+    .eq("updated_at", expectedUpdatedAt)
+    .select("updated_at")
+    .maybeSingle();
 
   if (error) throw error;
-  return now;
+  if (!data) {
+    throw new Error(
+      "Меню уже изменено в другом месте. Обновите страницу и повторите.",
+    );
+  }
+  return typeof data.updated_at === "string" ? data.updated_at : now;
 }

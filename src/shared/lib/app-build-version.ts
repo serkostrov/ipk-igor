@@ -12,7 +12,16 @@ type VersionPayload = {
 
 type Listener = () => void;
 
-let knownBuildId: string | null = null;
+function readBundledBuildId(): string | null {
+  const value = import.meta.env.VITE_APP_BUILD_ID;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed === "dev") return null;
+  return trimmed;
+}
+
+/** Build id baked into this JS bundle. Never adopt a newer server id as our own. */
+let knownBuildId: string | null = readBundledBuildId();
 let outdated = false;
 let started = false;
 let checkInFlight: Promise<boolean> | null = null;
