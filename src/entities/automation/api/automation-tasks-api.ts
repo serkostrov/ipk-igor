@@ -153,6 +153,81 @@ export async function fetchAutomationTasks(
     .filter((item): item is AutomationTask => item != null);
 }
 
+/** Status filter of the task page: `active` = pending + returned. */
+export type AutomationTasksPageStatus = AutomationTaskStatus | "active" | "all";
+
+/**
+ * Query of `automation_tasks_page`. A filter value that is not among the
+ * facets counts as «all» on the server, as in the UI.
+ */
+export type AutomationTasksPageQuery = {
+  status: AutomationTasksPageStatus;
+  entityId?: string;
+  recordId?: string;
+  /** `__none__` — tasks without an assignee. */
+  assigneeId?: string;
+  search?: string;
+  limit: number;
+  offset: number;
+};
+
+export type AutomationTasksPageRow = {
+  task: AutomationTask;
+  recordTitle: string | null;
+  assigneeName: string | null;
+  leadManager: string | null;
+};
+
+export type AutomationTasksPageOption = { id: string; label: string };
+
+export type AutomationTasksPage = {
+  rows: AutomationTasksPageRow[];
+  total: number;
+  facets: {
+    entities: AutomationTasksPageOption[];
+    records: AutomationTasksPageOption[];
+    assignees: AutomationTasksPageOption[];
+    hasNoAssignee: boolean;
+  };
+};
+
+const EMPTY_TASKS_PAGE: AutomationTasksPage = {
+  rows: [],
+  total: 0,
+  facets: { entities: [], records: [], assignees: [], hasNoAssignee: false },
+};
+
+type AutomationTasksPageResponse = {
+  items: (Omit<AutomationTasksPageRow, "task"> & {
+    task: Record<string, unknown>;
+  })[];
+  total: number;
+  facets: AutomationTasksPage["facets"];
+};
+
+/**
+ * Task table page of the viewer: queue visibility by role, silent kinds
+ * hidden, filters, search, labels and filter options — all on the server.
+ */
+export async function fetchAutomationTasksPage(
+  query: AutomationTasksPageQuery,
+): Promise<AutomationTasksPage> {
+  if (!isSupabaseConfigured || !supabase) return EMPTY_TASKS_PAGE;
+  const { data, error } = await supabase.rpc("automation_tasks_page", {
+    p_query: query,
+  });
+  if (error) throw error;
+  const page = data as AutomationTasksPageResponse;
+  return {
+    rows: page.items.flatMap(({ task: row, ...labels }) => {
+      const task = mapTaskRow(row);
+      return task ? [{ task, ...labels }] : [];
+    }),
+    total: page.total,
+    facets: page.facets,
+  };
+}
+
 /**
  * Spawn missing beforeEnter prep tasks for a move toward `toOptionId`,
  * and return pending prep / destination tasks for the record.
@@ -397,6 +472,8 @@ export const automationTaskKeys = {
   all: (uid: string | null) => ["automation-tasks", uid] as const,
   list: (uid: string | null, query: AutomationTasksQuery) =>
     ["automation-tasks", uid, "list", erQueryHash(query)] as const,
+  page: (uid: string | null, query: AutomationTasksPageQuery) =>
+    ["automation-tasks", uid, "page", erQueryHash(query)] as const,
 };
 
 for (const table of [
