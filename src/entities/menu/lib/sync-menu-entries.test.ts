@@ -103,4 +103,65 @@ const isEntity = (id: string) => id.startsWith("entity-");
   );
 }
 
+{
+  const tree: MenuEntry[] = [
+    {
+      type: "group",
+      id: "group-finance",
+      title: "Финансовый отдел",
+      icon: "wallet",
+      entries: [
+        {
+          type: "item",
+          id: "entity-payments",
+          label: "Оплаты",
+          icon: "banknote",
+        },
+      ],
+    },
+    {
+      type: "item",
+      id: "entity-tasks",
+      label: "Задачи",
+      icon: "calendar",
+      entries: [
+        {
+          type: "item",
+          id: "entity-meetings",
+          label: "Встречи",
+          icon: "calendar",
+        },
+      ],
+    },
+  ];
+
+  const synced = syncManagedMenuEntries(
+    tree,
+    [
+      { id: "entity-payments", label: "Реестр платежей" },
+      { id: "entity-tasks", label: "Задачи" },
+      { id: "entity-meetings", label: "Встречи" },
+    ],
+    isEntity,
+    false,
+  );
+  assert(!synced.changed, "catalog rename must not rewrite configured menu items");
+  const finance = synced.entries[0];
+  const tasks = synced.entries[1];
+  assert(
+    finance?.type === "group" &&
+      finance.entries[0]?.type === "item" &&
+      finance.entries[0].label === "Оплаты" &&
+      finance.entries[0].icon === "banknote",
+    "payment menu label and icon must stay",
+  );
+  assert(
+    tasks?.type === "item" &&
+      tasks.entries?.[0]?.type === "item" &&
+      tasks.entries[0].label === "Встречи" &&
+      tasks.entries[0].icon === "calendar",
+    "meetings menu label and icon must stay",
+  );
+}
+
 console.log("sync-menu-entries.test.ts: ok");

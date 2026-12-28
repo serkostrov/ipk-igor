@@ -56,6 +56,9 @@ let confirmedUpdatedAt: string | null = null;
 /** Latest entity sync requested before menu hydration finished. */
 let pendingEntitySync: Array<{ id: string; label: string }> | null = null;
 
+/** Last catalog passed to entity sync, reapplied after a remote menu reload. */
+let lastEntitySync: Array<{ id: string; label: string }> | null = null;
+
 /** Bumped on every local config apply so stale debounced saves are dropped. */
 let persistGeneration = 0;
 
@@ -74,6 +77,7 @@ function setStatus(next: MenuStatus, message: string | null = null) {
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 /** Serialize remote writes so optimistic `updated_at` checks stay monotonic. */
 let saveQueue: Promise<void> = Promise.resolve();
+let menuSaveRunning = false;
 
 function applyLocalConfig(
   next: MenuConfig,
@@ -103,6 +107,7 @@ function scheduleRemoteSave(_snapshot: MenuConfig, generation: number) {
         // Read expected stamp and payload only after prior saves finished.
         const expectedUpdatedAt = confirmedUpdatedAt;
         const payload = config;
+        menuSaveRunning = true;
         try {
           const updatedAt = await saveMenuConfig(payload, {
             expectedUpdatedAt,
@@ -119,7 +124,10 @@ function scheduleRemoteSave(_snapshot: MenuConfig, generation: number) {
           setStatus("error", message);
           // Conflict / failed write — reload authoritative document so the next
           // edit does not keep pushing a rejected stale tree.
+          menuSaveRunning = false;
           void reloadMenuFromRemote();
+        } finally {
+          menuSaveRunning = false;
         }
       });
   }, 400);
@@ -144,18 +152,34 @@ function flushPendingEntitySync() {
   syncEntityMenuItems(pending);
 }
 
+function menuSaveInFlight() {
+  return persistTimer != null || menuSaveRunning;
+}
+
 async function reloadMenuFromRemote() {
   if (!isSupabaseConfigured) return;
+  if (menuSaveInFlight()) return;
   try {
     const document = await fetchMenuDocument();
     if (!document) return;
+    if (menuSaveInFlight()) return;
+    if (document.updatedAt === confirmedUpdatedAt) return;
     confirmedUpdatedAt = document.updatedAt;
     allowRemotePersist = true;
     applyLocalConfig(document.config);
+    if (lastEntitySync) syncEntityMenuItems(lastEntitySync);
     if (status === "error") setStatus("ready");
   } catch (error: unknown) {
     console.error("[menu] reload failed", error);
   }
+}
+
+/**
+ * Pull the stored menu after another client saved it.
+ * Read-only: never writes `app_documents`.
+ */
+export function refreshMenuConfig() {
+  return reloadMenuFromRemote();
 }
 
 /**
@@ -399,12 +423,14 @@ export function setMenuConfig(next: MenuConfig) {
  * potentially stale tree, and a label rename / structure refresh would
  * overwrite another user's folders, order, and icons (production regression).
  *
- * Add/update only — does not remove items. Use `removeEntityLinkedMenuItem`
- * when an entity is deleted. Partial catalogs must never prune.
+ * Adds missing items only. Existing labels, icons, and placement stay.
+ * Does not remove items. Use `removeEntityLinkedMenuItem` when an entity
+ * is deleted. Partial catalogs must never prune.
  */
 export function syncEntityMenuItems(
   entities: Array<{ id: string; label: string }>,
 ) {
+  lastEntitySync = entities;
   if (status !== "ready" && status !== "error") {
     pendingEntitySync = entities;
     return;

@@ -1,3 +1,4 @@
+import { businessDaysBetween } from "@/shared/lib/business-days";
 import type {
   ProjectGanttSnapshot,
   ProjectGanttWorkItem,
@@ -23,6 +24,7 @@ export type ProjectGanttRow = {
   name: string;
   startDate: string | null;
   endDate: string | null;
+  durationBusinessDays: number | null;
   plannedHours: number | null;
   status: string;
   statusColor: string | null;
@@ -244,6 +246,7 @@ function makeStageRow(
     name: stage.name,
     startDate: stage.startDate,
     endDate: stage.endDate,
+    durationBusinessDays: durationFromDates(stage.startDate, stage.endDate),
     plannedHours: null,
     status,
     statusColor: projectGanttStatusColor({
@@ -270,27 +273,26 @@ function workItemDepartmentLabel(item: {
   return label || null;
 }
 
-function groupWorkItemsByDepartment<
-  T extends { departmentName: string | null; departmentId: string | null },
->(items: readonly T[]): Array<{ key: string; name: string; items: T[] }> {
-  const groups: Array<{ key: string; name: string; items: T[] }> = [];
-  const indexByKey = new Map<string, number>();
-  for (const item of items) {
-    const label = workItemDepartmentLabel(item);
-    const key = label ?? "__none__";
-    const existing = indexByKey.get(key);
-    if (existing == null) {
-      indexByKey.set(key, groups.length);
-      groups.push({
-        key,
-        name: label ?? "Без отдела",
-        items: [item],
-      });
-    } else {
-      groups[existing]!.items.push(item);
-    }
+function durationFromDates(
+  startDate: string | null,
+  endDate: string | null,
+): number | null {
+  if (!startDate || !endDate) return null;
+  return businessDaysBetween(startDate, endDate);
+}
+
+function workItemDurationDays(item: {
+  durationBusinessDays?: number | null;
+  startDate: string | null;
+  endDate: string | null;
+}): number | null {
+  if (
+    item.durationBusinessDays != null &&
+    Number.isFinite(item.durationBusinessDays)
+  ) {
+    return item.durationBusinessDays;
   }
-  return groups;
+  return durationFromDates(item.startDate, item.endDate);
 }
 
 function dateRangeOf(
@@ -347,6 +349,7 @@ export function buildProjectGanttRows(
       name: item.name,
       startDate: item.startDate,
       endDate: item.endDate,
+      durationBusinessDays: workItemDurationDays(item),
       plannedHours: item.plannedHours ?? null,
       status: item.status,
       statusColor: isCritical
@@ -381,6 +384,7 @@ export function buildProjectGanttRows(
         name: task.title,
         startDate: null,
         endDate: task.dueDate,
+        durationBusinessDays: durationFromDates(task.dueDate, task.dueDate),
         plannedHours: null,
         status: task.status,
         statusColor: projectGanttStatusColor({
@@ -404,45 +408,7 @@ export function buildProjectGanttRows(
     stageRowId: string,
     items: typeof snapshot.workItems,
   ) => {
-    const groups = groupWorkItemsByDepartment(items);
-    const useDepartments = groups.some((group) => group.key !== "__none__");
-    if (!useDepartments) {
-      for (const item of items) appendWorkItem(item, stageRowId, 1);
-      return;
-    }
-    for (const group of groups) {
-      const range = dateRangeOf(group.items);
-      const departmentRowId = `department:${stageRowId}:${group.key}`;
-      const groupDone = group.items.every((item) => item.isDone);
-      rows.push({
-        id: departmentRowId,
-        sourceId: group.key,
-        kind: "department",
-        parentId: stageRowId,
-        depth: 1,
-        name: group.name,
-        startDate: range.startDate,
-        endDate: range.endDate,
-        plannedHours: null,
-        status: groupDone ? "Завершён" : "В работе",
-        statusColor: projectGanttStatusColor({
-          status: groupDone ? "Завершён" : "В работе",
-          statusColor: null,
-          isDone: groupDone,
-          isOverdue: false,
-        }),
-        isDone: groupDone,
-        isOverdue: false,
-        assignee: "—",
-        role: "Отдел",
-        departmentName: group.name,
-        dependencyLabels: [],
-        dependencyIds: [],
-      });
-      for (const item of group.items) {
-        appendWorkItem(item, departmentRowId, 2);
-      }
-    }
+    for (const item of items) appendWorkItem(item, stageRowId, 1);
   };
 
   for (const stage of snapshot.stages) {
@@ -465,6 +431,10 @@ export function buildProjectGanttRows(
       if (!stageRow.endDate && range.endDate) {
         stageRow.endDate = range.endDate;
       }
+      stageRow.durationBusinessDays = durationFromDates(
+        stageRow.startDate,
+        stageRow.endDate,
+      );
     }
     appendStageItems(stageRowId, items);
   }
@@ -494,6 +464,7 @@ export function buildProjectGanttRows(
         name: "Без привязки к задаче",
         startDate: null,
         endDate: null,
+        durationBusinessDays: null,
         plannedHours: null,
         status: "Группа",
         statusColor: projectGanttStatusColor({
@@ -521,6 +492,7 @@ export function buildProjectGanttRows(
           name: task.title,
           startDate: null,
           endDate: task.dueDate,
+          durationBusinessDays: durationFromDates(task.dueDate, task.dueDate),
           plannedHours: null,
           status: task.status,
           statusColor: projectGanttStatusColor({
@@ -745,27 +717,21 @@ export function buildProjectGanttMonthBands(
   return bands;
 }
 
-export function defaultCollapsedProjectGanttGroupIds(
-  rows: readonly ProjectGanttRow[],
-): string[] {
-  return rows.filter((row) => row.kind === "department").map((row) => row.id);
+export function defaultCollapsedProjectGanttGroupIds(): string[] {
+  return [];
 }
 
 export function projectGanttBarPosition(
-  row: Pick<ProjectGanttRow, "startDate" | "endDate" | "isMilestone">,
+  row: Pick<ProjectGanttRow, "startDate" | "endDate">,
   timeline: ProjectGanttTimeline,
-): { left: number; width: number; milestone: boolean } | null {
+): { left: number; width: number } | null {
   const start = isoDayToNumber(row.startDate ?? row.endDate ?? "");
   const end = isoDayToNumber(row.endDate ?? row.startDate ?? "");
   const timelineStart = isoDayToNumber(timeline.startDate);
   if (start == null || end == null || timelineStart == null) return null;
-  const milestone = Boolean(row.isMilestone) || !row.startDate || !row.endDate;
   return {
     left: (start - timelineStart) * timeline.pixelsPerDay,
-    width: milestone
-      ? 10
-      : Math.max(10, (end - start + 1) * timeline.pixelsPerDay),
-    milestone,
+    width: Math.max(10, (end - start + 1) * timeline.pixelsPerDay),
   };
 }
 
@@ -798,7 +764,7 @@ export function projectGanttScaleLabel(scale: ProjectGanttScale): string {
   return scale === "day" ? "День" : scale === "week" ? "Неделя" : "Месяц";
 }
 
-export const PROJECT_GANTT_ROW_HEIGHT = 48;
+export const PROJECT_GANTT_ROW_HEIGHT = 36;
 
 export function projectGanttOffsetDays(from: string, to: string): number {
   const fromDay = isoDayToNumber(from);

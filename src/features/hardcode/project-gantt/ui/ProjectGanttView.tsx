@@ -66,8 +66,11 @@ import {
 import type { ProjectGanttTasksBinding } from "../model/tasks-snapshot";
 import { WorkItemFormDialog } from "./WorkItemFormDialog";
 
-const LEFT_WIDTH = 428;
+const LEFT_WIDTH = 688;
 const HEADER_HEIGHT = 52;
+const DURATION_COL = "w-[6.25rem] shrink-0";
+const DEADLINE_COL = "w-[8.75rem] shrink-0 pl-1";
+const DEPARTMENT_COL = "w-[4.75rem] shrink-0";
 
 function taskCountLabel(count: number): string {
   const mod10 = count % 10;
@@ -81,6 +84,11 @@ function taskCountLabel(count: number): string {
 
 function isSummaryRow(kind: ProjectGanttRow["kind"]): boolean {
   return kind === "stage" || kind === "department";
+}
+
+function formatDurationDays(days: number | null): string {
+  if (days == null) return "—";
+  return `${days} дн.`;
 }
 
 function pinGanttMonthLabels(header: HTMLElement, scrollLeft: number) {
@@ -146,6 +154,20 @@ function formatDateRange(
     return withYear ? `${d}.${m}.${y.slice(2)}` : `${d}.${m}`;
   };
   return `${format(startDate)}–${format(endDate)}`;
+}
+
+function formatDeadline(
+  startDate: string | null,
+  endDate: string | null,
+  withYear: boolean,
+) {
+  if (startDate && endDate)
+    return formatDateRange(startDate, endDate, withYear);
+  const value = startDate ?? endDate;
+  if (!value) return "—";
+  const [y, m, d] = value.split("-");
+  if (!y || !m || !d) return value;
+  return withYear ? `${d}.${m}.${y.slice(2)}` : `${d}.${m}`;
 }
 
 export function ProjectGanttView({
@@ -232,8 +254,8 @@ export function ProjectGanttView({
   );
 
   const defaultCollapsed = useMemo(
-    () => new Set(defaultCollapsedProjectGanttGroupIds(allRows)),
-    [allRows],
+    () => new Set(defaultCollapsedProjectGanttGroupIds()),
+    [],
   );
   const collapsedIds = collapsed ?? defaultCollapsed;
   const filtersActive =
@@ -429,10 +451,7 @@ export function ProjectGanttView({
   }
 
   const collapsibleIds = useMemo(
-    () =>
-      allRows
-        .filter((row) => row.kind === "stage" || row.kind === "department")
-        .map((row) => row.id),
+    () => allRows.filter((row) => row.kind === "stage").map((row) => row.id),
     [allRows],
   );
 
@@ -528,9 +547,6 @@ export function ProjectGanttView({
 
   const taskCount = workRows.length;
 
-  const departmentsCollapsedByDefault =
-    defaultCollapsed.size > 0 && collapsed == null && !filtersActive;
-
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2">
@@ -545,7 +561,6 @@ export function ProjectGanttView({
                 : `${taskCountLabel(taskCount)}${binding ? " с вкладки «Задачи»" : ""}`}
               {undatedCount > 0 ? ` · ${undatedCount} без дат` : null}
               {dependencyCount > 0 ? ` · связей ${dependencyCount}` : null}
-              {departmentsCollapsedByDefault ? " · отделы свёрнуты" : null}
               {linksMode === "selected" &&
               !focusWorkItemId &&
               dependencyCount > 0
@@ -562,10 +577,6 @@ export function ProjectGanttView({
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-2 w-5 rounded-sm bg-[#b45309]" />
                 Критический путь
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span className="size-2.5 rotate-45 rounded-[2px] bg-[#2563eb]" />
-                Веха
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <span className="h-3 w-px bg-destructive/80" />
@@ -776,10 +787,17 @@ export function ProjectGanttView({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="flex border-b border-border bg-muted/35">
             <div
-              className="flex shrink-0 items-end border-r border-border px-3 py-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase"
+              className="flex shrink-0 items-end gap-2 border-r border-border px-2 py-2 text-[11px] font-medium text-muted-foreground"
               style={{ width: LEFT_WIDTH, height: HEADER_HEIGHT }}
             >
-              Работа / отдел
+              <span className="min-w-0 flex-1 tracking-wide uppercase">
+                Этап / задача
+              </span>
+              <span className={cn(DURATION_COL, "text-right")}>
+                Длительность
+              </span>
+              <span className={DEADLINE_COL}>Срок</span>
+              <span className={DEPARTMENT_COL}>Отдел</span>
             </div>
             <div
               ref={headerScrollRef}
@@ -833,52 +851,24 @@ export function ProjectGanttView({
                   const hasChildren = filteredRows.some(
                     (item) => item.parentId === row.id,
                   );
-                  const undated =
-                    row.kind === "work_item" && !row.startDate && !row.endDate;
                   const isLinkFocus =
                     row.kind === "work_item" &&
                     row.sourceId != null &&
                     (row.sourceId === pinnedWorkItemId ||
                       row.sourceId === hoveredWorkItemId);
-                  const groupedUnderDepartment =
-                    row.kind === "work_item" &&
-                    row.parentId?.startsWith("department:");
                   const summaryCount = isSummaryRow(row.kind)
                     ? (workItemCountByRow.get(row.id) ?? 0)
                     : 0;
-                  const meta = [
-                    isSummaryRow(row.kind) && summaryCount > 0
-                      ? taskCountLabel(summaryCount)
-                      : null,
-                    row.kind === "work_item" && !groupedUnderDepartment
-                      ? row.departmentName
-                      : null,
-                    row.isCritical ? "критический путь" : null,
-                    row.isMilestone ? "веха" : null,
-                    undated
-                      ? "без дат"
-                      : row.startDate || row.endDate
-                        ? formatDateRange(
-                            row.startDate,
-                            row.endDate,
-                            isSummaryRow(row.kind),
-                          )
-                        : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ");
                   return (
                     <div
                       key={row.id}
                       className={cn(
-                        "group/row flex items-center gap-1 border-b border-border/60 px-2",
+                        "group/row flex items-center gap-2 border-b border-border/60 px-2",
                         row.kind === "stage" && "bg-muted/15",
-                        row.kind === "department" && "bg-muted/10",
                         isLinkFocus && "bg-primary/5",
                       )}
                       style={{
                         height: PROJECT_GANTT_ROW_HEIGHT,
-                        paddingLeft: 8 + row.depth * 14,
                       }}
                       onMouseEnter={() => {
                         if (row.kind === "work_item" && row.sourceId) {
@@ -894,107 +884,138 @@ export function ProjectGanttView({
                         }
                       }}
                     >
-                      {hasChildren ? (
+                      <div
+                        className="flex min-w-0 flex-1 items-center gap-1"
+                        style={{ paddingLeft: row.depth * 14 }}
+                      >
+                        {hasChildren ? (
+                          <button
+                            type="button"
+                            className="rounded p-0.5 text-muted-foreground hover:bg-muted"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleCollapse(row.id);
+                            }}
+                          >
+                            {!filtersActive && collapsedIds.has(row.id) ? (
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        ) : (
+                          <span className="w-4" />
+                        )}
+
                         <button
                           type="button"
-                          className="rounded p-0.5 text-muted-foreground hover:bg-muted"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            toggleCollapse(row.id);
-                          }}
-                        >
-                          {!filtersActive && collapsedIds.has(row.id) ? (
-                            <ChevronRight className="h-3.5 w-3.5" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      ) : (
-                        <span className="w-4" />
-                      )}
-
-                      <button
-                        type="button"
-                        className={cn(
-                          "min-w-0 flex-1 text-left disabled:cursor-default disabled:opacity-100",
-                          row.kind === "work_item" &&
-                            onOpenRecord &&
-                            "hover:underline",
-                        )}
-                        onClick={() => {
-                          if (row.kind === "work_item" && onOpenRecord) {
-                            openTask(row);
-                            return;
-                          }
-                          if (row.kind === "work_item" && entityEditable) {
-                            openEditWorkItem(row);
-                          }
-                        }}
-                        disabled={
-                          row.kind !== "work_item" ||
-                          (!onOpenRecord && !canEdit)
-                        }
-                        title={[row.name, row.departmentName]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      >
-                        <span
                           className={cn(
-                            "block truncate text-[13px] leading-4",
-                            (row.kind === "stage" ||
-                              row.kind === "department") &&
-                              "font-medium",
-                            row.isCritical && "text-[#b45309]",
+                            "min-w-0 flex-1 text-left disabled:cursor-default disabled:opacity-100",
+                            row.kind === "work_item" &&
+                              onOpenRecord &&
+                              "hover:underline",
                           )}
+                          onClick={() => {
+                            if (row.kind === "work_item" && onOpenRecord) {
+                              openTask(row);
+                              return;
+                            }
+                            if (row.kind === "work_item" && entityEditable) {
+                              openEditWorkItem(row);
+                            }
+                          }}
+                          disabled={
+                            row.kind !== "work_item" ||
+                            (!onOpenRecord && !canEdit)
+                          }
+                          title={[row.name, row.departmentName]
+                            .filter(Boolean)
+                            .join(" · ")}
                         >
-                          {row.name}
-                        </span>
-                        {meta ? (
-                          <span className="mt-0.5 block truncate text-[11px] leading-4 text-muted-foreground">
-                            {meta}
+                          <span
+                            className={cn(
+                              "block truncate text-[13px] leading-4",
+                              row.kind === "stage" && "font-medium",
+                              row.isCritical && "text-[#b45309]",
+                            )}
+                          >
+                            {row.name}
+                            {row.kind === "stage" && summaryCount > 0 ? (
+                              <span className="ml-1.5 font-normal text-muted-foreground">
+                                {taskCountLabel(summaryCount)}
+                              </span>
+                            ) : null}
                           </span>
-                        ) : null}
-                      </button>
+                        </button>
 
-                      {row.kind === "work_item" && row.sourceId ? (
-                        <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
-                          {onOpenRecord ? (
-                            <button
-                              type="button"
-                              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                              title="Открыть задачу"
-                              onClick={() => openTask(row)}
-                            >
-                              <ExternalLink className="h-3 w-3" />
-                            </button>
-                          ) : null}
-                          {entityEditable ? (
-                            <button
-                              type="button"
-                              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                              title="Редактировать"
-                              onClick={() => openEditWorkItem(row)}
-                            >
-                              <Pencil className="h-3 w-3" />
-                            </button>
-                          ) : null}
-                          {canCreateDep ? (
-                            <button
-                              type="button"
-                              className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                              title="Зависимость"
-                              onClick={() => {
-                                setDepSuccessorId(row.sourceId);
-                                setDepPredecessorId("");
-                                setDepType(FINISH_TO_START_DEPENDENCY_TYPE);
-                                setDepOpen(true);
-                              }}
-                            >
-                              <Link2 className="h-3 w-3" />
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
+                        {row.kind === "work_item" && row.sourceId ? (
+                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
+                            {onOpenRecord ? (
+                              <button
+                                type="button"
+                                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                title="Открыть задачу"
+                                onClick={() => openTask(row)}
+                              >
+                                <ExternalLink className="h-3 w-3" />
+                              </button>
+                            ) : null}
+                            {entityEditable ? (
+                              <button
+                                type="button"
+                                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                title="Редактировать"
+                                onClick={() => openEditWorkItem(row)}
+                              >
+                                <Pencil className="h-3 w-3" />
+                              </button>
+                            ) : null}
+                            {canCreateDep ? (
+                              <button
+                                type="button"
+                                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                                title="Зависимость"
+                                onClick={() => {
+                                  setDepSuccessorId(row.sourceId);
+                                  setDepPredecessorId("");
+                                  setDepType(FINISH_TO_START_DEPENDENCY_TYPE);
+                                  setDepOpen(true);
+                                }}
+                              >
+                                <Link2 className="h-3 w-3" />
+                              </button>
+                            ) : null}
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <span
+                        className={cn(
+                          DURATION_COL,
+                          "truncate text-right text-[12px] tabular-nums text-muted-foreground",
+                        )}
+                      >
+                        {formatDurationDays(row.durationBusinessDays)}
+                      </span>
+                      <span
+                        className={cn(
+                          DEADLINE_COL,
+                          "truncate text-[12px] tabular-nums text-muted-foreground",
+                        )}
+                      >
+                        {formatDeadline(row.startDate, row.endDate, true)}
+                      </span>
+                      <span
+                        className={cn(
+                          DEPARTMENT_COL,
+                          "truncate text-[12px] text-muted-foreground",
+                        )}
+                        title={row.departmentName ?? undefined}
+                      >
+                        {row.kind === "work_item"
+                          ? (row.departmentName ?? "—")
+                          : ""}
+                      </span>
                     </div>
                   );
                 })}
@@ -1043,7 +1064,6 @@ export function ProjectGanttView({
                       className={cn(
                         "relative border-b border-border/40",
                         row.kind === "stage" && "bg-muted/10",
-                        row.kind === "department" && "bg-muted/5",
                         isLinkFocus && "bg-primary/5",
                       )}
                       style={{ height: PROJECT_GANTT_ROW_HEIGHT }}
@@ -1060,7 +1080,6 @@ export function ProjectGanttView({
                           className={cn(
                             "absolute top-1/2 -translate-y-1/2 rounded-md transition-opacity",
                             summary ? "rounded-sm opacity-70" : "shadow-sm",
-                            bar.milestone && "rotate-45 rounded-[2px]",
                             clickable
                               ? "cursor-pointer hover:opacity-100"
                               : "cursor-default",
@@ -1072,8 +1091,8 @@ export function ProjectGanttView({
                           )}
                           style={{
                             left: bar.left,
-                            width: Math.max(bar.width, bar.milestone ? 10 : 8),
-                            height: bar.milestone ? 10 : summary ? 8 : 18,
+                            width: Math.max(bar.width, 8),
+                            height: summary ? 8 : 16,
                             backgroundColor: summary
                               ? "#94a3b8"
                               : (row.statusColor ?? "#3b82f6"),

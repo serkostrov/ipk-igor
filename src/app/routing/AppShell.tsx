@@ -20,7 +20,12 @@ import {
 } from "@/entities/entity";
 import { queryClient } from "@/shared/api/query-client";
 import { useErViewer, useRecordChanges } from "@/entities/entity";
-import { initMenuConfig, useMenuConfig, useMenuStatus } from "@/entities/menu";
+import {
+  initMenuConfig,
+  refreshMenuConfig,
+  useMenuConfig,
+  useMenuStatus,
+} from "@/entities/menu";
 import { initAutomationConfig } from "@/entities/automation";
 import { initNotificationConfig } from "@/entities/notification";
 import { initWorkCalendarConfig } from "@/entities/work-calendar";
@@ -196,6 +201,7 @@ export function AppShell() {
     useMemo(() => [{ kind: "table", table: "app_documents" } as const], []),
     () => {
       void queryClient.invalidateQueries({ queryKey: ["er"] });
+      void refreshMenuConfig();
     },
   );
 

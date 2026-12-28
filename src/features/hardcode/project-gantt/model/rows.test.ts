@@ -51,6 +51,7 @@ const snapshot: ProjectGanttSnapshot = {
       statusColor: null,
       isDone: false,
       completionPercent: 0,
+      durationBusinessDays: 8,
     },
     {
       id: "t2",
@@ -67,6 +68,7 @@ const snapshot: ProjectGanttSnapshot = {
       statusColor: null,
       isDone: false,
       completionPercent: 0,
+      durationBusinessDays: 8,
     },
   ],
   subtasks: [],
@@ -88,34 +90,36 @@ assert(
   rows[0]?.kind === "stage" && rows[0]?.depth === 0,
   "stages are top-level",
 );
-
-const departments = rows.filter((row) => row.kind === "department");
-assert(departments.length === 2, "two department groups");
 assert(
-  departments.map((row) => row.name).join(",") === "ГИП,ТХО",
-  "department order follows tasks",
-);
-assert(
-  departments.every((row) => row.depth === 1),
-  "departments nest under stages",
+  rows.every((row) => row.kind !== "department"),
+  "departments are columns, not tree groups",
 );
 assert(
   rows
     .filter((row) => row.kind === "work_item")
-    .every((row) => row.depth === 2),
-  "tasks nested under departments",
+    .every((row) => row.depth === 1 && row.parentId === "stage:s1"),
+  "tasks nested under stages",
+);
+assert(
+  rows
+    .filter((row) => row.kind === "work_item")
+    .map((row) => row.departmentName)
+    .join(",") === "ГИП,ТХО",
+  "department stays on the task row",
+);
+assert(
+  rows
+    .filter((row) => row.kind === "work_item")
+    .every((row) => row.durationBusinessDays === 8),
+  "task duration is kept for the duration column",
 );
 
-const collapsedIds = defaultCollapsedProjectGanttGroupIds(rows);
-assert(collapsedIds.length === 2, "departments collapse by default");
+const collapsedIds = defaultCollapsedProjectGanttGroupIds();
+assert(collapsedIds.length === 0, "stages stay expanded by default");
 const visible = applyProjectGanttCollapse(rows, new Set(collapsedIds));
 assert(
-  visible.every((row) => row.kind !== "work_item"),
-  "collapsed departments hide tasks",
-);
-assert(
-  visible.some((row) => row.kind === "department" && row.name === "ГИП"),
-  "department rows stay visible",
+  visible.filter((row) => row.kind === "work_item").length === 2,
+  "expanded stages show tasks",
 );
 
 const timeline = buildProjectGanttTimeline(rows, "week", "2026-12-22");

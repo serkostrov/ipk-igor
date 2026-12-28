@@ -1,6 +1,9 @@
 /**
  * Pure sync of managed menu items against a source catalog.
- * Placement and icons are preserved; pruning orphans is opt-in.
+ * Existing placement, labels, and icons stay as configured in the menu.
+ * A renamed entity must not rewrite the navigation item: the next menu save
+ * would otherwise persist that rewrite and the item appears to "fly off".
+ * New catalog ids are appended at the root. Pruning orphans is opt-in.
  */
 
 import type { MenuEntry } from "../model/types";
@@ -80,16 +83,12 @@ function syncEntries(
         continue;
       }
 
-      const nextLabel = pending.get(entry.id);
-      if (nextLabel !== undefined) {
+      if (pending.has(entry.id)) {
         pending.delete(entry.id);
-        const labelChanged = entry.label !== nextLabel;
-        if (labelChanged) changed = true;
         nextEntries.push(
-          labelChanged || nested.changed || nested.entries.length > 0
+          nested.changed || nested.entries.length > 0
             ? normalizeItemEntry({
                 ...entry,
-                label: nextLabel,
                 entries: nested.entries,
               })
             : entry,
