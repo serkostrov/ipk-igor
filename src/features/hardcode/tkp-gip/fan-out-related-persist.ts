@@ -3,6 +3,7 @@
  * stage×department pair (view / costs are per department row).
  */
 
+import { resolveDeptCalculationsNestedTarget } from "../dept-calculations/model/resolve-nested";
 import { withNewDeptCalcStatus } from "../dept-calculations/model/status";
 import {
   getEntityRecordById,
@@ -31,6 +32,7 @@ import {
   isGipDepartmentRecord,
   isTkpAnalysisEntity,
   parseEntityRelationIds,
+  refreshEntityRecordsByIds,
   removeEntityRecord,
   resolveDepartmentEntity,
   serializeEntityRelationIds,
@@ -292,6 +294,12 @@ async function pruneDeptCalculationRowsToParentSelection(options: {
   // ГИП rows even when «ГИП» was not nested under the stage.
   if (keepPairs.length === 0) return;
 
+  const entities = getEntityConfig().entities;
+  const departmentEntity = resolveDepartmentEntity(entity, entities);
+  const gipId = departmentEntity
+    ? await findGipDepartmentRecordId(departmentEntity, entities)
+    : null;
+
   const keep = new Set(keepPairs.map(pairKey));
   const toRemove: string[] = [];
   const claimed = new Set<string>();
@@ -299,6 +307,14 @@ async function pruneDeptCalculationRowsToParentSelection(options: {
     const recordPairs = collectTkpStageDepartmentPairs(
       record.values[groupsFieldId],
     );
+    // Production TKP labor lives on «ГИП» rows even when the picker omitted
+    // that department. Never auto-drop those rows from a stale parent tree.
+    if (
+      gipId &&
+      recordPairs.some((pair) => pair.departmentId.trim() === gipId)
+    ) {
+      continue;
+    }
     const sole = recordPairs.length === 1 ? pairKey(recordPairs[0]!) : null;
     if (!sole || !keep.has(sole) || claimed.has(sole)) {
       toRemove.push(record.id);
@@ -308,19 +324,11 @@ async function pruneDeptCalculationRowsToParentSelection(options: {
   }
   if (toRemove.length === 0) return;
 
-  const entities = getEntityConfig().entities;
-  const lineLink = findDeptCalculationLineLink(entity, entities);
   const removable: string[] = [];
   for (const recordId of toRemove) {
-    if (lineLink) {
-      const lines = await getEntityRecordsLinkedByField(
-        lineLink.entity,
-        lineLink.fieldId,
-        recordId,
-      );
-      // Filled labor stays with the calculation even if the picker lagged.
-      if (lines.length > 0) continue;
-    }
+    const labor = await deptCalculationLaborState(entity, recordId, entities);
+    // Keep filled labor, and do not delete when the line lookup is unavailable.
+    if (labor !== "empty") continue;
     removable.push(recordId);
   }
   if (removable.length === 0) return;
@@ -338,6 +346,10 @@ function findDeptCalculationLineLink(
   host: Entity,
   entities: readonly Entity[],
 ): { entity: Entity; fieldId: string } | null {
+  const nested = resolveDeptCalculationsNestedTarget(host, entities);
+  if (nested) {
+    return { entity: nested.entity, fieldId: nested.parentLinkFieldId };
+  }
   for (const child of entities) {
     const text = `${child.name} ${child.namePlural}`
       .trim()
@@ -351,6 +363,26 @@ function findDeptCalculationLineLink(
     if (link) return { entity: child, fieldId: link.id };
   }
   return null;
+}
+
+async function deptCalculationLaborState(
+  host: Entity,
+  recordId: string,
+  entities: readonly Entity[],
+): Promise<"filled" | "empty" | "unknown"> {
+  const lineLink = findDeptCalculationLineLink(host, entities);
+  if (!lineLink) return "unknown";
+  try {
+    const lines = await getEntityRecordsLinkedByField(
+      lineLink.entity,
+      lineLink.fieldId,
+      recordId,
+    );
+    return lines.length > 0 ? "filled" : "empty";
+  } catch (error) {
+    console.error("[dept-calc] labor lookup failed", recordId, error);
+    return "unknown";
+  }
 }
 
 async function withGipUsers(options: {
@@ -639,12 +671,24 @@ export async function dedupeDeptCalculationSiblingPairs(options: {
 
   const keepIds = new Set<string>();
   const toRemove: string[] = [];
+  const entities = getEntityConfig().entities;
   for (const list of byPair.values()) {
     if (list.length === 1) {
       keepIds.add(list[0]!.id);
       continue;
     }
+    const laborById = new Map<string, "filled" | "empty" | "unknown">();
+    for (const record of list) {
+      laborById.set(
+        record.id,
+        await deptCalculationLaborState(entity, record.id, entities),
+      );
+    }
     const ranked = [...list].sort((left, right) => {
+      const laborRank = (id: string) =>
+        laborById.get(id) === "filled" ? 1 : 0;
+      const laborDiff = laborRank(right.id) - laborRank(left.id);
+      if (laborDiff !== 0) return laborDiff;
       const scoreDiff =
         scoreDeptCalculationDuplicate(entity, right, groupsField.id) -
         scoreDeptCalculationDuplicate(entity, left, groupsField.id);
@@ -652,7 +696,13 @@ export async function dedupeDeptCalculationSiblingPairs(options: {
       return left.id.localeCompare(right.id);
     });
     keepIds.add(ranked[0]!.id);
-    for (const extra of ranked.slice(1)) toRemove.push(extra.id);
+    for (const extra of ranked.slice(1)) {
+      if (laborById.get(extra.id) !== "empty") {
+        keepIds.add(extra.id);
+        continue;
+      }
+      toRemove.push(extra.id);
+    }
   }
 
   // Legacy multi-pair trees: drop when every pair already has a sole row.
@@ -676,6 +726,19 @@ export async function dedupeDeptCalculationSiblingPairs(options: {
     return siblings.filter((record) => keepIds.has(record.id));
   }
 
+  const removable: string[] = [];
+  for (const recordId of toRemove) {
+    const labor = await deptCalculationLaborState(entity, recordId, entities);
+    if (labor !== "empty") {
+      keepIds.add(recordId);
+      continue;
+    }
+    removable.push(recordId);
+  }
+  if (removable.length === 0) {
+    return siblings.filter((record) => keepIds.has(record.id));
+  }
+
   const linkFields = findDeptCalculationParentLinkFields(entity, parentEntity);
   const parentLinks =
     parentEntity && parentRecord
@@ -685,9 +748,9 @@ export async function dedupeDeptCalculationSiblingPairs(options: {
         );
 
   await Promise.all(
-    toRemove.map((recordId) => removeEntityRecord(entity.id, recordId)),
+    removable.map((recordId) => removeEntityRecord(entity.id, recordId)),
   );
-  await stripChildrenFromParents(entity.id, toRemove, parentLinks);
+  await stripChildrenFromParents(entity.id, removable, parentLinks);
 
   return siblings.filter((record) => keepIds.has(record.id));
 }
@@ -1089,7 +1152,13 @@ async function runEnsureDeptCalculationGipRows(options: {
       ) ??
       null;
     if (parentGroups) {
-      const parentValue = parentRecord.values[parentGroups.id];
+      // Open tabs can keep a parent snapshot from before «ГИП» was nested.
+      // Prune against the live tree, not that stale in-memory copy.
+      await refreshEntityRecordsByIds([parentRecord.id]);
+      const liveParent =
+        (await getEntityRecordById(parentEntity, parentRecord.id)) ??
+        parentRecord;
+      const parentValue = liveParent.values[parentGroups.id];
       const stageRoots = collectTkpStageRootIds(parentValue)
         .map((stageId) => stageId.trim())
         .filter(Boolean);
@@ -1109,7 +1178,7 @@ async function runEnsureDeptCalculationGipRows(options: {
         await pruneDeptCalculationRowsToParentSelection({
           entity,
           parentEntity,
-          parentRecord,
+          parentRecord: liveParent,
           groupsFieldId: groupsField.id,
           keepPairs,
         });
