@@ -1,4 +1,3 @@
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   useCallback,
   useEffect,
@@ -40,21 +39,18 @@ import {
 } from "@/shared/ui/table";
 import { ConfirmDialog } from "@/shared/ui/confirm-dialog";
 import { ClearableFilter } from "@/shared/ui/filter-controls";
-import {
-  automationTasksScope,
-  filterAutomationTasksForRole,
-  useCanDeleteAutomationTasks,
-  useCurrentRole,
-  viewerAutomationAssigneeUserIds,
-} from "@/entities/access";
+import { useCanDeleteAutomationTasks } from "@/entities/access";
 import {
   deleteAutomationTask,
-  isAutomationSilentTaskKind,
   notifyAutomationTasksChanged,
   registerOverdueAutomationTasksRpc,
-  useAutomationTasks,
+  useAutomationTasksPage,
   type AutomationTask,
-  type AutomationTasksQuery,
+  type AutomationTasksPage,
+  type AutomationTasksPageOption,
+  type AutomationTasksPageQuery,
+  type AutomationTasksPageRow,
+  type AutomationTasksPageStatus,
   type AutomationTaskStatus,
 } from "@/entities/automation";
 import { getAutomationErrorMessage } from "@/shared/lib/error-message";
@@ -62,30 +58,26 @@ import {
   DEFAULT_ENTITY_TABLE_PAGE_SIZE,
   ENTITY_TABLE_PAGE_SIZES,
   ENTITY_TABLE_PAGE_SIZE_STORAGE_KEY,
-  getEntityRecordById,
-  getSystemUserName,
-  isEntityNameField,
   isEntityTablePageSize,
   parseEntityTablePageSize,
-  resolveRelationRecordLabel,
-  useCurrentUserRecordId,
   useEntityConfig,
-  useEntityValueContext,
   type EntityTablePageSize,
 } from "@/entities/entity";
-import { useSessionUser } from "@/entities/session";
 import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
 import { cn } from "@/shared/lib/cn";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
 import { deptCalcApprovalDisplayDescription } from "@/features/hardcode";
 import { automationTaskStatusLabel } from "../lib/task-status-label";
-import {
-  resolveTaskAssigneeName,
-  resolveTaskLeadManagerName,
-} from "../lib/task-people";
 
-const EMPTY_TASKS: AutomationTask[] = [];
+const EMPTY_ROWS: AutomationTasksPageRow[] = [];
+const EMPTY_FACETS: AutomationTasksPage["facets"] = {
+  entities: [],
+  records: [],
+  assignees: [],
+  hasNoAssignee: false,
+};
+const SEARCH_DEBOUNCE_MS = 300;
 const ALL_OPTION = "__all__";
 const NONE_ASSIGNEE = "__none__";
 
@@ -98,8 +90,6 @@ const filterSearchClass = cn(
   "box-border py-0 leading-none md:text-sm",
 );
 
-type StatusFilter = "active" | AutomationTaskStatus | "all";
-
 const STATUS_LABELS: Record<AutomationTaskStatus, string> = {
   pending: "Ожидает",
   returned: "На доработке",
@@ -107,7 +97,10 @@ const STATUS_LABELS: Record<AutomationTaskStatus, string> = {
   cancelled: "Отменена",
 };
 
-const STATUS_FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
+const STATUS_FILTER_OPTIONS: {
+  value: AutomationTasksPageStatus;
+  label: string;
+}[] = [
   { value: "active", label: "Активные" },
   { value: "pending", label: STATUS_LABELS.pending },
   { value: "returned", label: STATUS_LABELS.returned },
@@ -118,7 +111,7 @@ const STATUS_FILTER_OPTIONS: { value: StatusFilter; label: string }[] = [
 
 const STATUS_FILTER_GROUPS: Array<{
   label: string;
-  values: StatusFilter[];
+  values: AutomationTasksPageStatus[];
 }> = [
   { label: "Сводка", values: ["active"] },
   {
@@ -281,38 +274,8 @@ function TablePagination({
   );
 }
 
-async function taskRecordTitle(
-  entities: ReturnType<typeof useEntityConfig>["entities"],
-  task: AutomationTask,
-) {
-  const entity = entities.find((item) => item.id === task.entityId);
-  if (!entity) return null;
-  const record = await getEntityRecordById(entity, task.recordId);
-  const nameField = entity.fields.find((field) => isEntityNameField(field));
-  const raw = nameField ? (record?.values[nameField.id] ?? "").trim() : "";
-  if (raw && raw !== task.recordId && !raw.startsWith("record-")) {
-    return raw;
-  }
-  if (raw && raw !== task.recordId && raw.startsWith("record-")) {
-    const resolved = resolveRelationRecordLabel(entity, raw)?.trim() ?? "";
-    if (
-      resolved &&
-      resolved !== "Без названия" &&
-      !resolved.startsWith("record-")
-    ) {
-      return resolved;
-    }
-  }
-  const fromRelation = resolveRelationRecordLabel(entity, task.recordId);
-  if (
-    fromRelation &&
-    fromRelation !== "Без названия" &&
-    fromRelation !== task.recordId &&
-    !fromRelation.startsWith("record-")
-  ) {
-    return fromRelation;
-  }
-  return raw ? "Без названия" : null;
+function sortOptions(options: readonly AutomationTasksPageOption[]) {
+  return [...options].sort((a, b) => a.label.localeCompare(b.label, "ru"));
 }
 
 function StatusBadge({ task }: { task: AutomationTask }) {
@@ -341,17 +304,15 @@ export function TaskTableView({
   onOpenRecord?: (entityId: string, recordId: string) => void;
 }) {
   const { entities } = useEntityConfig();
-  const valueContext = useEntityValueContext();
-  const role = useCurrentRole();
-  const sessionUser = useSessionUser();
-  const userRecordId = useCurrentUserRecordId();
   const canDelete = useCanDeleteAutomationTasks();
   const [pendingDelete, setPendingDelete] = useState<AutomationTask | null>(
     null,
   );
   const [deleting, setDeleting] = useState(false);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [statusFilter, setStatusFilter] =
+    useState<AutomationTasksPageStatus>("active");
   const [entityFilter, setEntityFilter] = useState(ALL_OPTION);
   const [recordFilter, setRecordFilter] = useState(ALL_OPTION);
   const [assigneeFilter, setAssigneeFilter] = useState(ALL_OPTION);
@@ -362,52 +323,70 @@ export function TaskTableView({
     DEFAULT_ENTITY_TABLE_PAGE_SIZE,
   );
 
-  // null = role not ready; string[] = «Только свои»; undefined = full queue.
-  const ownAssigneeIds = useMemo(() => {
-    if (!role) return null;
-    if (automationTasksScope(role) !== "own") return undefined;
-    return viewerAutomationAssigneeUserIds({
-      authUserId: sessionUser?.id,
-      userRecordId,
-    });
-  }, [role, sessionUser?.id, userRecordId]);
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => setDebouncedSearch(search.trim()),
+      SEARCH_DEBOUNCE_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [search]);
 
-  // Role not resolved yet — do not read the global queue. «Только свои»:
-  // ask the API for this assignee only (auth id + Users record).
-  const query = useMemo((): AutomationTasksQuery | null => {
-    if (ownAssigneeIds === null) return null;
-    if (Array.isArray(ownAssigneeIds) && ownAssigneeIds.length === 0) {
-      return null;
-    }
-    const status =
-      statusFilter === "active"
-        ? (["pending", "returned"] as AutomationTaskStatus[])
-        : statusFilter === "all"
-          ? undefined
-          : statusFilter;
-    return {
-      ...(status ? { status } : {}),
-      ...(Array.isArray(ownAssigneeIds)
-        ? { assigneeUserIds: ownAssigneeIds }
-        : {}),
-    };
-  }, [ownAssigneeIds, statusFilter]);
-  const tasksQuery = useAutomationTasks(query);
-  const tasks = useMemo(
-    () => (query ? (tasksQuery.data ?? EMPTY_TASKS) : EMPTY_TASKS),
-    [query, tasksQuery.data],
+  const paginationResetKey = `${debouncedSearch}|${statusFilter}|${entityFilter}|${recordFilter}|${assigneeFilter}|${pageSize}`;
+  const [activePaginationKey, setActivePaginationKey] =
+    useState(paginationResetKey);
+
+  let effectivePage = page;
+  if (activePaginationKey !== paginationResetKey) {
+    setActivePaginationKey(paginationResetKey);
+    setPage(1);
+    effectivePage = 1;
+  }
+
+  // Visibility by role, silent kinds, filters, search and labels — on the
+  // server; a filter that is not among the options counts as «all» there.
+  const query = useMemo(
+    (): AutomationTasksPageQuery => ({
+      status: statusFilter,
+      ...(entityFilter !== ALL_OPTION ? { entityId: entityFilter } : {}),
+      ...(recordFilter !== ALL_OPTION ? { recordId: recordFilter } : {}),
+      ...(assigneeFilter !== ALL_OPTION ? { assigneeId: assigneeFilter } : {}),
+      ...(debouncedSearch ? { search: debouncedSearch } : {}),
+      limit: pageSize,
+      offset: (effectivePage - 1) * pageSize,
+    }),
+    [
+      statusFilter,
+      entityFilter,
+      recordFilter,
+      assigneeFilter,
+      debouncedSearch,
+      pageSize,
+      effectivePage,
+    ],
   );
-  // Without a role the list stays empty; an own-only viewer with no ids too.
-  const loading = query != null && tasksQuery.isPending;
-  const error = tasksQuery.isError
-    ? tasksQuery.error instanceof Error
-      ? tasksQuery.error.message
-      : "Не удалось загрузить задачи"
+  const pageQuery = useAutomationTasksPage(query);
+  const rows = pageQuery.data?.rows ?? EMPTY_ROWS;
+  const total = pageQuery.data?.total ?? 0;
+  const facets = pageQuery.data?.facets ?? EMPTY_FACETS;
+  const loading = pageQuery.isPending;
+  const error = pageQuery.isError
+    ? getAutomationErrorMessage(pageQuery.error, "Не удалось загрузить задачи")
     : null;
-  const { refetch } = tasksQuery;
+  const { refetch } = pageQuery;
   const reload = useCallback(() => {
     void refetch();
   }, [refetch]);
+
+  // The list shrank under the current page (tasks done or deleted).
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (
+    pageQuery.data &&
+    !pageQuery.isPlaceholderData &&
+    effectivePage > totalPages
+  ) {
+    setPage(totalPages);
+  }
+  const currentPage = Math.min(Math.max(1, effectivePage), totalPages);
 
   // Mark overdue tasks once on mount — not inside the reload path, where the
   // write would echo back via realtime and retrigger an endless reload loop.
@@ -415,100 +394,18 @@ export function TaskTableView({
     void registerOverdueAutomationTasksRpc().catch(() => null);
   }, []);
 
-  const visible = useAsyncValue(
-    async () =>
-      (
-        await filterAutomationTasksForRole(role, tasks, {
-          authUserId: sessionUser?.id ?? null,
-          userRecordId,
-          entities,
-          valueContext,
-        })
-      ).filter((task) => !isAutomationSilentTaskKind(task.config.kind)),
-    [role, tasks, sessionUser?.id, userRecordId, entities, valueContext],
+  const entityOptions = useMemo(
+    () => sortOptions(facets.entities),
+    [facets.entities],
   );
-  if (visible.status === "error") throw visible.error;
-  const scopedTasks = visible.status === "ready" ? visible.value : EMPTY_TASKS;
-
-  const meta = useAsyncValue(async () => {
-    const map = new Map<
-      string,
-      { recordTitle: string | null; leadManager: string | null }
-    >();
-    await Promise.all(
-      scopedTasks.map(async (task) => {
-        const entity = entities.find((item) => item.id === task.entityId);
-        const record = entity
-          ? await getEntityRecordById(entity, task.recordId)
-          : undefined;
-        const [recordTitle, leadManager] = await Promise.all([
-          taskRecordTitle(entities, task),
-          resolveTaskLeadManagerName(entities, entity, record),
-        ]);
-        map.set(task.id, { recordTitle, leadManager });
-      }),
-    );
-    return map;
-  }, [scopedTasks, entities]);
-  if (meta.status === "error") throw meta.error;
-  const taskMeta = useMemo(
-    () =>
-      meta.status === "ready"
-        ? meta.value
-        : new Map<
-            string,
-            { recordTitle: string | null; leadManager: string | null }
-          >(),
-    [meta],
+  const recordOptions = useMemo(
+    () => sortOptions(facets.records),
+    [facets.records],
   );
-
-  const entityOptions = useMemo(() => {
-    const ids = new Set(scopedTasks.map((task) => task.entityId));
-    return entities
-      .filter((entity) => ids.has(entity.id))
-      .map((entity) => ({
-        id: entity.id,
-        label: entity.namePlural?.trim() || entity.name,
-      }))
-      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
-  }, [scopedTasks, entities]);
-
-  const recordOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    for (const task of scopedTasks) {
-      if (entityFilter !== ALL_OPTION && task.entityId !== entityFilter) {
-        continue;
-      }
-      if (seen.has(task.recordId)) continue;
-      seen.set(
-        task.recordId,
-        taskMeta.get(task.id)?.recordTitle ?? "Без названия",
-      );
-    }
-    return [...seen.entries()]
-      .map(([id, label]) => ({ id, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
-  }, [scopedTasks, taskMeta, entityFilter]);
-
-  const assigneeOptions = useMemo(() => {
-    const seen = new Map<string, string>();
-    let hasNone = false;
-    for (const task of scopedTasks) {
-      if (!task.assigneeUserId) {
-        hasNone = true;
-        continue;
-      }
-      if (seen.has(task.assigneeUserId)) continue;
-      seen.set(
-        task.assigneeUserId,
-        getSystemUserName(entities, task.assigneeUserId) ?? "Без имени",
-      );
-    }
-    const named = [...seen.entries()]
-      .map(([id, label]) => ({ id, label }))
-      .sort((a, b) => a.label.localeCompare(b.label, "ru"));
-    return { named, hasNone };
-  }, [scopedTasks, entities]);
+  const assigneeOptions = useMemo(
+    () => sortOptions(facets.assignees),
+    [facets.assignees],
+  );
 
   const effectiveEntityFilter =
     entityFilter === ALL_OPTION ||
@@ -526,83 +423,12 @@ export function TaskTableView({
     assigneeFilter === ALL_OPTION
       ? ALL_OPTION
       : assigneeFilter === NONE_ASSIGNEE
-        ? assigneeOptions.hasNone
+        ? facets.hasNoAssignee
           ? NONE_ASSIGNEE
           : ALL_OPTION
-        : assigneeOptions.named.some((item) => item.id === assigneeFilter)
+        : assigneeOptions.some((item) => item.id === assigneeFilter)
           ? assigneeFilter
           : ALL_OPTION;
-
-  const filtered = useMemo(() => {
-    const needle = search.trim().toLocaleLowerCase("ru");
-    return scopedTasks.filter((task) => {
-      if (
-        effectiveEntityFilter !== ALL_OPTION &&
-        task.entityId !== effectiveEntityFilter
-      ) {
-        return false;
-      }
-      if (
-        effectiveRecordFilter !== ALL_OPTION &&
-        task.recordId !== effectiveRecordFilter
-      ) {
-        return false;
-      }
-      if (effectiveAssigneeFilter === NONE_ASSIGNEE) {
-        if (task.assigneeUserId) return false;
-      } else if (
-        effectiveAssigneeFilter !== ALL_OPTION &&
-        task.assigneeUserId !== effectiveAssigneeFilter
-      ) {
-        return false;
-      }
-      if (!needle) return true;
-      const entity = entities.find((item) => item.id === task.entityId);
-      const info = taskMeta.get(task.id);
-      const recordTitle = info?.recordTitle ?? "";
-      const assignee = resolveTaskAssigneeName(entities, task) ?? "";
-      const leadManager = info?.leadManager ?? "";
-      const haystack = [
-        task.name,
-        task.description,
-        entity?.name ?? "",
-        recordTitle,
-        assignee,
-        leadManager,
-        automationTaskStatusLabel(task),
-        String(task.stepOrder),
-      ]
-        .join(" ")
-        .toLocaleLowerCase("ru");
-      return haystack.includes(needle);
-    });
-  }, [
-    scopedTasks,
-    search,
-    entities,
-    taskMeta,
-    effectiveEntityFilter,
-    effectiveRecordFilter,
-    effectiveAssigneeFilter,
-  ]);
-
-  const paginationResetKey = `${search}|${statusFilter}|${effectiveEntityFilter}|${effectiveRecordFilter}|${effectiveAssigneeFilter}|${pageSize}`;
-  const [activePaginationKey, setActivePaginationKey] =
-    useState(paginationResetKey);
-
-  let effectivePage = page;
-  if (activePaginationKey !== paginationResetKey) {
-    setActivePaginationKey(paginationResetKey);
-    setPage(1);
-    effectivePage = 1;
-  }
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const currentPage = Math.min(Math.max(1, effectivePage), totalPages);
-  const pageItems = useMemo(() => {
-    const start = (currentPage - 1) * pageSize;
-    return filtered.slice(start, start + pageSize);
-  }, [filtered, currentPage, pageSize]);
 
   const statusDisplay =
     STATUS_FILTER_OPTIONS.find((item) => item.value === statusFilter)?.label ??
@@ -622,9 +448,8 @@ export function TaskTableView({
       ? "все"
       : effectiveAssigneeFilter === NONE_ASSIGNEE
         ? "Без исполнителя"
-        : (assigneeOptions.named.find(
-            (item) => item.id === effectiveAssigneeFilter,
-          )?.label ?? "все");
+        : (assigneeOptions.find((item) => item.id === effectiveAssigneeFilter)
+            ?.label ?? "все");
 
   const hasExtraFilters =
     search.trim().length > 0 ||
@@ -747,10 +572,10 @@ export function TaskTableView({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL_OPTION}>Все</SelectItem>
-              {assigneeOptions.hasNone ? (
+              {facets.hasNoAssignee ? (
                 <SelectItem value={NONE_ASSIGNEE}>Без исполнителя</SelectItem>
               ) : null}
-              {assigneeOptions.named.map((item) => (
+              {assigneeOptions.map((item) => (
                 <SelectItem key={item.id} value={item.id}>
                   {item.label}
                 </SelectItem>
@@ -767,7 +592,7 @@ export function TaskTableView({
           <Select
             value={statusFilter}
             onValueChange={(next) => {
-              const value = (next ?? "active") as StatusFilter;
+              const value = (next ?? "active") as AutomationTasksPageStatus;
               setStatusFilter(value);
             }}
           >
@@ -811,7 +636,7 @@ export function TaskTableView({
           <div className="flex flex-1 items-center justify-center px-6 py-16 text-sm text-destructive">
             {error}
           </div>
-        ) : filtered.length === 0 ? (
+        ) : total === 0 ? (
           <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 py-8 text-center">
             <span className="flex size-9 items-center justify-center rounded-lg bg-muted text-muted-foreground">
               <Table2 className="size-4" aria-hidden />
@@ -864,14 +689,12 @@ export function TaskTableView({
                   </TableRow>
                 </TableHeader>
                 <TableBody className="[&_tr:last-child]:border-b">
-                  {pageItems.map((task) => {
+                  {rows.map((row) => {
+                    const { task, recordTitle, leadManager } = row;
+                    const assignee = row.assigneeName;
                     const entity = entities.find(
                       (item) => item.id === task.entityId,
                     );
-                    const info = taskMeta.get(task.id);
-                    const recordTitle = info?.recordTitle ?? null;
-                    const assignee = resolveTaskAssigneeName(entities, task);
-                    const leadManager = info?.leadManager ?? null;
                     const entityLabel =
                       entity?.namePlural?.trim() || entity?.name || "—";
                     const visibleDescription =
@@ -1005,7 +828,7 @@ export function TaskTableView({
             <TablePagination
               page={currentPage}
               pageSize={pageSize}
-              total={filtered.length}
+              total={total}
               onPageChange={setPage}
               onPageSizeChange={setPageSize}
             />
