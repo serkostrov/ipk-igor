@@ -10,3 +10,4 @@ export {
   syncRelatedLeadsAfterRecordSave,
 } from "./lib/register-related-leads-hook";
 export { retryRelatedLeadsSync } from "./lib/sync-related-leads";
+export { relatedLeadLaborNeedsDuration } from "./lib/assert-related-labor-duration";

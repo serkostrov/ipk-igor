@@ -1,13 +1,15 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Clock3, Lock } from "lucide-react";
 import {
+  automationTaskKeys,
   isAutomationSilentTaskKind,
   registerOverdueAutomationTasksRpc,
   useAutomationTasks,
   type AutomationTask,
   type AutomationTaskStatus,
 } from "@/entities/automation";
-import { useEntityConfig } from "@/entities/entity";
+import { useEntityConfig, useErUid } from "@/entities/entity";
 import { formatWorkingDurationBetween } from "@/entities/work-calendar";
 import { cn } from "@/shared/lib/cn";
 import { getAutomationErrorMessage } from "@/shared/lib/error-message";
@@ -19,6 +21,7 @@ import {
 import { taskLocation, useAppNavigate } from "@/shared/lib/navigation";
 import { isEmptyRichText, richTextToPlainText } from "@/shared/lib/rich-text";
 import { deptCalcApprovalDisplayDescription } from "@/features/hardcode";
+import { linkedTkpRecordIds } from "../lib/linked-tkp-record-ids";
 import { AppLocationLink } from "@/shared/ui/app-location-link";
 import {
   Table,
@@ -125,22 +128,39 @@ export function RecordAutomationTasksPanel({
     return () => window.clearInterval(id);
   }, []);
 
+  // Lead card also shows tasks of linked «Разбор ТКП» records. Keyed under
+  // the task key: a process step may create the linked record, so task
+  // changes re-resolve the links too.
+  const uid = useErUid();
+  const linkedQuery = useQuery({
+    queryKey: [
+      ...automationTaskKeys.all(uid),
+      "linked-tkp",
+      entityId,
+      recordId,
+    ],
+    queryFn: () => linkedTkpRecordIds(entities, entityId, recordId),
+    enabled: uid != null,
+  });
+  const recordIds = useMemo(
+    () => (linkedQuery.data ? [recordId, ...linkedQuery.data] : null),
+    [linkedQuery.data, recordId],
+  );
   // Entity card tab is already gated by record + tab ACL. Show every
   // non-silent task on this record — do not apply inbox «Только свои».
   const tasksQuery = useAutomationTasks(
-    useMemo(() => ({ recordId }), [recordId]),
+    useMemo(() => (recordIds ? { recordIds } : null), [recordIds]),
   );
-  const tasks = useMemo(
-    () =>
-      (tasksQuery.data ?? EMPTY_TASKS)
-        .filter((task) => task.entityId === entityId)
-        .filter((task) => !isAutomationSilentTaskKind(task.config.kind)),
-    [entityId, tasksQuery.data],
-  );
-  const loading = tasksQuery.isPending;
-  const error = tasksQuery.isError
-    ? getAutomationErrorMessage(tasksQuery.error)
-    : null;
+  const tasks = useMemo(() => {
+    if (!recordIds) return EMPTY_TASKS;
+    const allowedRecords = new Set(recordIds);
+    return (tasksQuery.data ?? EMPTY_TASKS)
+      .filter((task) => allowedRecords.has(task.recordId))
+      .filter((task) => !isAutomationSilentTaskKind(task.config.kind));
+  }, [recordIds, tasksQuery.data]);
+  const loading = linkedQuery.isPending || tasksQuery.isPending;
+  const queryError = linkedQuery.error ?? tasksQuery.error;
+  const error = queryError ? getAutomationErrorMessage(queryError) : null;
 
   const activeTasks = useMemo(
     () =>
@@ -163,6 +183,13 @@ export function RecordAutomationTasksPanel({
   );
 
   const shown = scope === "active" ? activeTasks : archiveTasks;
+  const leadEntity = entities.find((entity) => entity.id === entityId);
+  const showLinkedTkp =
+    leadEntity != null &&
+    [leadEntity.name, leadEntity.namePlural].some((name) => {
+      const label = name.trim().toLocaleLowerCase("ru-RU");
+      return label === "лид" || label === "лиды";
+    });
   const overdueActiveCount = activeTasks.filter((task) =>
     Boolean(taskOverdueMeta(task, now)?.active),
   ).length;
@@ -176,7 +203,9 @@ export function RecordAutomationTasksPanel({
             Задания автоматизации
           </p>
           <p className="text-xs text-muted-foreground">
-            Текущие шаги по этой карточке и архив выполненных
+            {showLinkedTkp
+              ? "Текущие шаги лида и связанного разбора ТКП, архив выполненных"
+              : "Текущие шаги по этой карточке и архив выполненных"}
           </p>
         </div>
         <div className="inline-flex rounded-lg border border-border bg-muted/30 p-0.5">

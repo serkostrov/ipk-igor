@@ -24,6 +24,7 @@ import { TaskReturnReasonBanner } from "./TaskReturnReasonBanner";
 import { TaskTimeSessionsPanel } from "./TaskTimeSessionsPanel";
 import { TaskUploadPanel } from "./TaskUploadPanel";
 import {
+  fetchRecordsByIds,
   getEntityRecordById,
   applyEntityFieldValue,
   buildTkpGipSoftFillParentRecord,
@@ -107,6 +108,8 @@ import {
   isTkpDepartmentHeadRole,
   isTkpFinalCostReviewAutomationTask,
   isTkpGipFillAutomationTask,
+  isDeptCalculationFillTask,
+  relatedLeadLaborNeedsDuration,
   isDeptCalcApprovalTask,
   deptCalcApprovalRecordId,
   deptCalcApprovalDisplayDescription,
@@ -334,9 +337,29 @@ function TaskWorkspaceBody({
       }),
     [task.entityId, task.name, task.templateId, task.triggerOptionId],
   );
-  // Editable «Общий срок выполнения работ» only on GIP fill.
+  // Editable «Общий срок выполнения работ» on GIP fill.
   // Chief approve shows the same value read-only inside «Расчёт ГИПа».
-  const showPinnedGipDuration = isGipFillTask;
+  // Related-lead labor fill asks for the same duration: that lead has no
+  // separate GIP approval step.
+  const relatedLaborDuration = useAsyncValue(
+    () =>
+      entity && isDeptCalculationFillTask({
+        entityId: task.entityId,
+        triggerOptionId: task.triggerOptionId,
+        taskName: task.name,
+      })
+        ? relatedLeadLaborNeedsDuration({
+            entityId: task.entityId,
+            recordId: task.recordId,
+            triggerOptionId: task.triggerOptionId,
+            taskName: task.name,
+          })
+        : Promise.resolve(false),
+    [entity, task.entityId, task.recordId, task.name, task.triggerOptionId],
+  );
+  const showRelatedLaborDuration =
+    relatedLaborDuration.status === "ready" && relatedLaborDuration.value;
+  const showPinnedGipDuration = isGipFillTask || showRelatedLaborDuration;
 
   const taskAsk = getAutomationTaskAskFields(task);
   const templateAsk = getAutomationTemplateAskFields(task);
@@ -1094,8 +1117,12 @@ function TaskWorkspaceBody({
     });
     if (relatedError) return relatedError;
 
-    if (isGipFillTask) {
-      const days = readTkpGipExecutionDurationDays(mergedValues, entity);
+    if (isGipFillTask || showRelatedLaborDuration) {
+      const live = (await fetchRecordsByIds([task.recordId]))[0];
+      const days = readTkpGipExecutionDurationDays(
+        live?.values ?? mergedValues,
+        entity,
+      );
       if (days == null) {
         return "Укажите «Общий срок выполнения работ» перед завершением задания";
       }
@@ -1623,7 +1650,8 @@ function TaskWorkspaceBody({
                     onChange={setRelatedValue}
                     onSeedChange={seedRelatedValue}
                     assigneeUserId={task.assigneeUserId}
-                    pinGipExecutionDuration={showPinnedGipDuration}
+                    pinGipExecutionDuration={isGipFillTask}
+                    pinExecutionDuration={showRelatedLaborDuration}
                     softFillParent={
                       entity && record
                         ? {

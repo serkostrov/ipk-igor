@@ -26,6 +26,7 @@ const MIGRATIONS = [
   "20261224151000_tkp_recalc_tz_followup.sql",
   "20261224152000_tkp_recalc_history_totals.sql",
   "20261225183000_tkp_recalc_commit_only_open_version.sql",
+  "20261228190000_tkp_recalc_allow_frozen_delete.sql",
 ] as const;
 
 const db = await newPgLite();
@@ -495,5 +496,11 @@ assert(
   plainStatus === "completed",
   "ordinary department selection completes without an open recalc",
 );
+
+await db.exec(`delete from public.entity_records where id = 'tkp-1'`);
+const frozenDeleted = await scalar<number>(
+  `select count(*)::int from public.entity_records where id = 'tkp-1'`,
+);
+assert(frozenDeleted === 0, "frozen TKP version can be deleted");
 
 console.log("tkp-recalc.sql.test.ts: ok");

@@ -2,7 +2,10 @@
  * GIP fill cannot submit a section without labor.
  * Run: npx --yes vite-node src/features/hardcode/dept-calculations/lib/assert-gip-calc-lines.test.ts
  */
-import { gipSectionFillError } from "./assert-gip-calc-lines";
+import {
+  gipCalculationRequired,
+  gipSectionFillError,
+} from "./assert-gip-calc-lines";
 
 function assert(condition: boolean, message: string) {
   if (!condition) throw new Error(message);
@@ -35,4 +38,25 @@ assert(
     lineCount: 1,
   }) == null,
   "filled section passes",
+);
+assert(
+  !gipCalculationRequired({
+    gipRowCount: 0,
+    gipDepartmentSelected: false,
+  }),
+  "GIP calculation is optional when GIP was not selected",
+);
+assert(
+  gipCalculationRequired({
+    gipRowCount: 0,
+    gipDepartmentSelected: true,
+  }),
+  "selected GIP still needs a calculation row",
+);
+assert(
+  gipCalculationRequired({
+    gipRowCount: 1,
+    gipDepartmentSelected: false,
+  }),
+  "existing GIP rows are still validated",
 );

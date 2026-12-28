@@ -7,17 +7,23 @@ import { registerBeforeAutomationTaskCompleteHook } from "@/entities/automation/
 import {
   childValuesSelectGipDepartment,
   collectDeptCalculationRecordsForParent,
+  collectTkpStageDepartmentPairs,
+  fetchRecordsByIds,
   filterDeptCalculationRowsToSelectedGipStages,
+  findDeptCalculationsGroupsField,
   getEntityConfig,
   getEntityRecordById,
   getEntityRecordsLinkedByField,
   isDeptCalculationsEntity,
+  isGipDepartmentRecord,
   isTkpAnalysisEntity,
+  resolveDepartmentEntity,
   type Entity,
   type EntityRecord,
 } from "@/entities/entity";
 import { isGipFillSubmitOutcome } from "./gip-calc-status";
 import { isTkpGipFillAutomationTask } from "@/features/hardcode/tkp-review/lib/assert-gip-execution-duration";
+import { tkpBelongsToRelatedLead } from "@/features/hardcode/related-leads/lib/related-tkp";
 import {
   resolveDeptCalculationsHostFields,
   resolveDeptCalculationsSubtaskFields,
@@ -54,6 +60,47 @@ export function gipSectionFillError(options: {
     return `Заполните трудозатраты ГИПа по разделу «${stage}»: добавьте хотя бы одну подзадачу`;
   }
   return null;
+}
+
+/** «ГИП» в «Стадия/отделы» выбирают явно: без выбора расчёт ГИПа не требуется. */
+export function gipCalculationRequired(options: {
+  gipRowCount: number;
+  gipDepartmentSelected: boolean;
+}): boolean {
+  return options.gipRowCount > 0 || options.gipDepartmentSelected;
+}
+
+async function hostSelectedGipDepartment(
+  host: Entity,
+  hostRecord: EntityRecord,
+  dept: Entity,
+  entities: readonly Entity[],
+): Promise<boolean> {
+  const groupsField =
+    findDeptCalculationsGroupsField(host) ??
+    host.fields.find(
+      (field) =>
+        field.type === "relationGroups" &&
+        Boolean(field.relationGroups?.levels.length),
+    ) ??
+    null;
+  const departmentEntity = resolveDepartmentEntity(dept, entities);
+  if (!groupsField || !departmentEntity) return false;
+
+  const departmentIds = [
+    ...new Set(
+      collectTkpStageDepartmentPairs(hostRecord.values[groupsField.id])
+        .map((pair) => pair.departmentId.trim())
+        .filter(Boolean),
+    ),
+  ];
+  if (departmentIds.length === 0) return false;
+
+  const departments = await fetchRecordsByIds(departmentIds);
+  if (departments.length < departmentIds.length) return true;
+  return departments.some((record) =>
+    isGipDepartmentRecord(departmentEntity, record, entities),
+  );
 }
 
 async function gipRowsForTkp(
@@ -111,8 +158,24 @@ export async function assertGipCalculationLinesForComplete(options: {
   if (!host || !dept || !isTkpAnalysisEntity(host)) return;
   const hostRecord = await getEntityRecordById(host, options.recordId);
   if (!hostRecord) return;
+  // Смежный лид не ведёт отдельный расчёт ГИПа: ГИ сам заполняет трудозатраты.
+  if (await tkpBelongsToRelatedLead(entities, host.id, hostRecord.id)) return;
 
   const rows = await gipRowsForTkp(dept, host, hostRecord, entities);
+  const gipSelected = await hostSelectedGipDepartment(
+    host,
+    hostRecord,
+    dept,
+    entities,
+  );
+  if (
+    !gipCalculationRequired({
+      gipRowCount: rows.length,
+      gipDepartmentSelected: gipSelected,
+    })
+  ) {
+    return;
+  }
   if (rows.length === 0) {
     throw new Error("Нет расчёта ГИПа для этого разбора ТКП");
   }
