@@ -1,16 +1,16 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { Clock3, Lock } from "lucide-react";
 import {
-  fetchAutomationTasks,
+  automationTaskKeys,
   isAutomationSilentTaskKind,
   registerOverdueAutomationTasksRpc,
-  subscribeAutomationTasks,
+  useAutomationTasks,
   type AutomationTask,
   type AutomationTaskStatus,
 } from "@/entities/automation";
-import { useEntityConfig } from "@/entities/entity";
+import { useEntityConfig, useErUid } from "@/entities/entity";
 import { formatWorkingDurationBetween } from "@/entities/work-calendar";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { cn } from "@/shared/lib/cn";
 import { getAutomationErrorMessage } from "@/shared/lib/error-message";
 import { formatTimestampDisplay } from "@/shared/lib/format-date";
@@ -116,22 +116,11 @@ export function RecordAutomationTasksPanel({
   const { entities } = useEntityConfig();
   const { openTask } = useAppNavigate();
   const [scope, setScope] = useState<Scope>("active");
-  const [reloadToken, setReloadToken] = useState(0);
   const [now, setNow] = useState(() => Date.now());
-
-  const reload = useCallback(() => {
-    setReloadToken((token) => token + 1);
-  }, []);
 
   useEffect(() => {
     void registerOverdueAutomationTasksRpc();
   }, []);
-
-  useEffect(() => {
-    return subscribeAutomationTasks(() => {
-      reload();
-    });
-  }, [reload]);
 
   useEffect(() => {
     // Live duration for active tasks (minute precision).
@@ -139,27 +128,39 @@ export function RecordAutomationTasksPanel({
     return () => window.clearInterval(id);
   }, []);
 
-  const tasksResult = useAsyncValue(async () => {
-    // `reloadToken` forces a refetch after realtime task changes.
-    void reloadToken;
-    // Entity card tab is already gated by record + tab ACL. Show every
-    // non-silent task on this record — do not apply inbox «Только свои».
-    const linkedIds = await linkedTkpRecordIds(entities, entityId, recordId);
-    const recordIds = [recordId, ...linkedIds];
-    const rows = await fetchAutomationTasks({ recordIds });
+  // Lead card also shows tasks of linked «Разбор ТКП» records. Keyed under
+  // the task key: a process step may create the linked record, so task
+  // changes re-resolve the links too.
+  const uid = useErUid();
+  const linkedQuery = useQuery({
+    queryKey: [
+      ...automationTaskKeys.all(uid),
+      "linked-tkp",
+      entityId,
+      recordId,
+    ],
+    queryFn: () => linkedTkpRecordIds(entities, entityId, recordId),
+    enabled: uid != null,
+  });
+  const recordIds = useMemo(
+    () => (linkedQuery.data ? [recordId, ...linkedQuery.data] : null),
+    [linkedQuery.data, recordId],
+  );
+  // Entity card tab is already gated by record + tab ACL. Show every
+  // non-silent task on this record — do not apply inbox «Только свои».
+  const tasksQuery = useAutomationTasks(
+    useMemo(() => (recordIds ? { recordIds } : null), [recordIds]),
+  );
+  const tasks = useMemo(() => {
+    if (!recordIds) return EMPTY_TASKS;
     const allowedRecords = new Set(recordIds);
-    return rows
+    return (tasksQuery.data ?? EMPTY_TASKS)
       .filter((task) => allowedRecords.has(task.recordId))
       .filter((task) => !isAutomationSilentTaskKind(task.config.kind));
-  }, [entities, entityId, recordId, reloadToken]);
-
-  const tasks =
-    tasksResult.status === "ready" ? tasksResult.value : EMPTY_TASKS;
-  const loading = tasksResult.status === "loading";
-  const error =
-    tasksResult.status === "error"
-      ? getAutomationErrorMessage(tasksResult.error)
-      : null;
+  }, [recordIds, tasksQuery.data]);
+  const loading = linkedQuery.isPending || tasksQuery.isPending;
+  const queryError = linkedQuery.error ?? tasksQuery.error;
+  const error = queryError ? getAutomationErrorMessage(queryError) : null;
 
   const activeTasks = useMemo(
     () =>

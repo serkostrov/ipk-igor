@@ -351,6 +351,8 @@ export {
   stopAutomationTaskTimeSession,
   subscribeAutomationTasks,
   notifyAutomationTasksChanged,
+  automationTaskKeys,
+  type AutomationTasksQuery,
   setAutomationTasksHighlightNote,
   completeAutomationTaskRpc,
   type AutomationTaskTimeSession,
@@ -387,6 +389,10 @@ export {
   useAutomationStatus,
   useRunningAutomationTimers,
 } from "./hooks/use-automations";
+export {
+  useAutomationTasks,
+  useAutomationTasksChanges,
+} from "./hooks/use-automation-tasks";
 export { AssigneeEditor } from "./ui/AssigneeEditor";
 export { UserFieldPathPicker } from "./ui/UserFieldPathPicker";
 export {

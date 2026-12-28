@@ -11,6 +11,7 @@ import {
   fetchAutomationTasks,
   isAutomationSilentTaskKind,
   subscribeAutomationTasks,
+  useAutomationTasksChanges,
   type AutomationTask,
 } from "@/entities/automation";
 import {
@@ -62,6 +63,8 @@ export function AutomationTasksHost() {
   const syncingRef = useRef(false);
   const queuedSyncRef = useRef(false);
   const lastSilentErrorKeyRef = useRef<string | null>(null);
+  /** Sync of the current session; set by the effect below, used by realtime. */
+  const syncRef = useRef<(() => void) | null>(null);
   // Inbox / task page — user opens rows themselves; never auto-popup there.
   const onTasksSurface =
     appLocation.type === "tasks" || appLocation.type === "task";
@@ -96,6 +99,11 @@ export function AutomationTasksHost() {
     userRecordId: profileRecordId,
   });
   const ownAssigneeIdsKey = ownAssigneeIds.join("\0");
+
+  // Changes from other tabs / users arrive through the kernel subscription.
+  useAutomationTasksChanges(() => {
+    syncRef.current?.();
+  });
 
   useEffect(() => {
     if (!sessionUser?.id) {
@@ -228,12 +236,16 @@ export function AutomationTasksHost() {
 
     void syncTasks({ announceNew: false });
 
-    const unsubscribe = subscribeAutomationTasks(() => {
+    const syncAnnounced = () => {
       void syncTasks({ announceNew: true });
-    });
+    };
+    syncRef.current = syncAnnounced;
+    // Same-tab signal right after own actions (complete / approve).
+    const unsubscribe = subscribeAutomationTasks(syncAnnounced);
 
     return () => {
       cancelled = true;
+      if (syncRef.current === syncAnnounced) syncRef.current = null;
       unsubscribe();
     };
     // Intentionally omit `entities`: record creates during silent complete would

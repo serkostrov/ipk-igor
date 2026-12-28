@@ -15,6 +15,7 @@ import {
   isAutomationSilentTaskKind,
   registerOverdueAutomationTasksRpc,
   subscribeAutomationTasks,
+  useAutomationTasksChanges,
   type AutomationTask,
 } from "@/entities/automation";
 import {
@@ -120,11 +121,9 @@ export function TaskInbox({
     void registerOverdueAutomationTasksRpc().catch(() => null);
   }, []);
 
-  useEffect(() => {
-    return subscribeAutomationTasks(() => {
-      setReloadToken((token) => token + 1);
-    });
-  }, []);
+  // Changes from other tabs arrive through realtime, own RPCs — locally.
+  useAutomationTasksChanges(reload);
+  useEffect(() => subscribeAutomationTasks(reload), [reload]);
 
   return (
     <AsyncValue promise={visible}>
