@@ -1944,9 +1944,10 @@ async function resolveAssigneeIsLeadGip(options: {
 }
 
 /**
- * «ГИП» calc rows belong only to stages that selected «ГИП».
- * A leftover row for an unselected stage must not appear in the parent
- * table or block fill/complete.
+ * Keep existing «ГИП» calculation rows visible.
+ * Production reviews stored GIP labor on these rows even when «ГИП» was not
+ * nested in «Стадия/отделы»; hiding them made the GIP calculation and labor
+ * disappear from the TKP table.
  */
 export async function filterDeptCalculationRowsToSelectedGipStages(options: {
   entity: Entity;
@@ -1955,41 +1956,11 @@ export async function filterDeptCalculationRowsToSelectedGipStages(options: {
   parentEntity: Entity;
   parentRecord: EntityRecord;
 }): Promise<EntityRecord[]> {
-  const { entity, records, entities, parentEntity, parentRecord } = options;
+  const { entity, records, parentEntity } = options;
   if (!isDeptCalculationsEntity(entity) || !isTkpAnalysisEntity(parentEntity)) {
     return [...records];
   }
-  const parentGroups = findDeptCalculationsGroupsField(parentEntity);
-  const childGroups = findDeptCalculationsGroupsField(entity);
-  if (!parentGroups || !childGroups) return [...records];
-
-  const parentValue = parentRecord.values[parentGroups.id];
-  if (collectTkpStageRootIds(parentValue).length === 0) return [...records];
-
-  const departmentEntity = resolveDepartmentEntity(entity, entities);
-  const gipId = departmentEntity
-    ? await findGipDepartmentRecordId(departmentEntity, entities)
-    : null;
-  if (!gipId) return [...records];
-
-  const selectedGipStages = new Set<string>();
-  for (const pair of collectTkpStageDepartmentPairs(parentValue)) {
-    if (pair.departmentId.trim() === gipId) {
-      selectedGipStages.add(pair.stageId.trim());
-    }
-  }
-
-  const visible: EntityRecord[] = [];
-  for (const record of records) {
-    const pairs = collectTkpStageDepartmentPairs(record.values[childGroups.id]);
-    const unselectedGip = pairs.some(
-      (pair) =>
-        pair.departmentId.trim() === gipId &&
-        !selectedGipStages.has(pair.stageId.trim()),
-    );
-    if (!unselectedGip) visible.push(record);
-  }
-  return visible;
+  return [...records];
 }
 
 /**

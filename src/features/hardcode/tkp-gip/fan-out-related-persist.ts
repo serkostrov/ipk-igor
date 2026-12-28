@@ -25,6 +25,7 @@ import {
   relatedLeadForeignDepartmentIds,
   getEntityConfig,
   getEntityFieldDisplayName,
+  getEntityRecordsLinkedByField,
   getEntityRelationTargetId,
   isDeptCalculationsEntity,
   isGipDepartmentRecord,
@@ -286,7 +287,11 @@ async function pruneDeptCalculationRowsToParentSelection(options: {
   });
   if (siblings.length === 0) return;
 
-  // Empty keep → drop every sibling (stages present, no departments / ГИП).
+  // Stages without nested departments are an incomplete tree, not a command
+  // to wipe every calculation. Production TKP reviews historically stored
+  // ГИП rows even when «ГИП» was not nested under the stage.
+  if (keepPairs.length === 0) return;
+
   const keep = new Set(keepPairs.map(pairKey));
   const toRemove: string[] = [];
   const claimed = new Set<string>();
@@ -303,13 +308,49 @@ async function pruneDeptCalculationRowsToParentSelection(options: {
   }
   if (toRemove.length === 0) return;
 
+  const entities = getEntityConfig().entities;
+  const lineLink = findDeptCalculationLineLink(entity, entities);
+  const removable: string[] = [];
+  for (const recordId of toRemove) {
+    if (lineLink) {
+      const lines = await getEntityRecordsLinkedByField(
+        lineLink.entity,
+        lineLink.fieldId,
+        recordId,
+      );
+      // Filled labor stays with the calculation even if the picker lagged.
+      if (lines.length > 0) continue;
+    }
+    removable.push(recordId);
+  }
+  if (removable.length === 0) return;
+
   const parentLinks = [
     { parentEntityId: parentEntity.id, parentRecordId: parentRecord.id },
   ];
   await Promise.all(
-    toRemove.map((recordId) => removeEntityRecord(entity.id, recordId)),
+    removable.map((recordId) => removeEntityRecord(entity.id, recordId)),
   );
-  await stripChildrenFromParents(entity.id, toRemove, parentLinks);
+  await stripChildrenFromParents(entity.id, removable, parentLinks);
+}
+
+function findDeptCalculationLineLink(
+  host: Entity,
+  entities: readonly Entity[],
+): { entity: Entity; fieldId: string } | null {
+  for (const child of entities) {
+    const text = `${child.name} ${child.namePlural}`
+      .trim()
+      .toLocaleLowerCase("ru");
+    if (!text.includes("подзадач")) continue;
+    const link = child.fields.find(
+      (field) =>
+        (field.type === "relation" || field.type === "belonging") &&
+        getEntityRelationTargetId(field) === host.id,
+    );
+    if (link) return { entity: child, fieldId: link.id };
+  }
+  return null;
 }
 
 async function withGipUsers(options: {
