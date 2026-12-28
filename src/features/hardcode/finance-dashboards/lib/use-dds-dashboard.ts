@@ -1,6 +1,7 @@
 import { useMemo } from "react";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
-import { getCurrentUserRecordId } from "@/entities/entity";
+import { useQuery } from "@tanstack/react-query";
+import { getCurrentUserRecordId, useErUid } from "@/entities/entity";
+import { ddsKeys } from "../api/dds-query";
 import { fetchDdsSlices, type DdsSlices } from "../api/dds-slices-api";
 import { buildFinanceDashboardData } from "../model/dds-calculations";
 import { localIsoDate } from "../model/period";
@@ -8,6 +9,7 @@ import type {
   DashboardBalanceView,
   FinanceDashboardData,
 } from "../model/types";
+import { useDdsChanges } from "./use-dds-changes";
 
 const EMPTY_SLICES: DdsSlices = {
   entries: [],
@@ -43,13 +45,16 @@ export function useDdsDashboard(input: {
   // The backend RPC prepares the normalized source arrays. It depends only on
   // the viewer — period / legal / wallet / project filters are applied
   // client-side in the calculation below, so changing a filter re-computes
-  // without a refetch.
-  const slices = useAsyncValue(async () => {
-    const userId = getCurrentUserRecordId();
-    return fetchDdsSlices({ userId });
-  }, []);
-  if (slices.status === "error") throw slices.error;
-  const ready = slices.status === "ready" ? slices.value : EMPTY_SLICES;
+  // without a refetch. A change of a bound record re-reads it.
+  const uid = useErUid();
+  useDdsChanges(true, "dashboard");
+  const slices = useQuery({
+    queryKey: ddsKeys.dashboard(uid),
+    queryFn: () => fetchDdsSlices({ userId: getCurrentUserRecordId() }),
+    enabled: uid != null,
+  });
+  if (slices.isError) throw slices.error;
+  const ready = slices.data ?? EMPTY_SLICES;
 
   const data = useMemo(
     () =>
