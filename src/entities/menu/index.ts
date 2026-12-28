@@ -66,6 +66,7 @@ export {
   removeMenuItem,
   reorderMenuEntry,
   reorderMenuItem,
+  refreshMenuConfig,
   removeEntityLinkedMenuItem,
   resetMenuConfig,
   setMenuConfig,
