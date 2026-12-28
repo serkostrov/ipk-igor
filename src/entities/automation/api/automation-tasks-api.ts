@@ -1,6 +1,7 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import {
   erQueryHash,
+  invalidateErEntityRecords,
   invalidateErTable,
   registerErInvalidationRule,
 } from "@/entities/entity";
@@ -395,6 +396,8 @@ export async function applyAutomationRichActionsRpc(input: {
   if (error) {
     throw new Error(error.message || "Ошибка действия автоматизации");
   }
+  // Actions may touch several entities: refetch server-side record data.
+  invalidateErEntityRecords(null);
   const result = data as { values?: unknown };
   return { values: parseRpcFieldValues(result.values) ?? {} };
 }
