@@ -839,8 +839,6 @@ export function Sidebar({
         )}
       </nav>
 
-      <AttendanceClockCard collapsed={collapsed} />
-
       <RunningTimerCard
         collapsed={collapsed}
         onOpenRecord={onOpenRecord}
@@ -856,6 +854,7 @@ export function Sidebar({
               onOpenTasks={() => onNavigate?.(AUTOMATION_TASKS_ITEM_ID)}
             />
             <SidebarUserAvatar name={currentUser.name} />
+            <AttendanceClockCard collapsed />
             <Button
               type="button"
               variant="ghost"
@@ -872,37 +871,40 @@ export function Sidebar({
             </Button>
           </div>
         ) : (
-          <div className="flex h-7 items-center gap-2 px-0.5">
-            <SidebarUserAvatar name={currentUser.name} />
-            <div className="flex min-w-0 flex-1 flex-col justify-center leading-none">
-              <p className="truncate text-xs font-medium text-sidebar-foreground">
-                {currentUser.name}
-              </p>
-              {role?.name?.trim() ? (
-                <p className="mt-0.5 truncate text-[10px] text-sidebar-foreground/55">
-                  {role.name.trim()}
+          <div className="rounded-xl border border-sidebar-border bg-sidebar-accent/80 px-2 py-2">
+            <div className="flex min-h-7 items-center gap-2">
+              <SidebarUserAvatar name={currentUser.name} />
+              <div className="flex min-w-0 flex-1 flex-col justify-center leading-none">
+                <p className="truncate text-xs font-medium text-sidebar-foreground">
+                  {currentUser.name}
                 </p>
-              ) : null}
+                {role?.name?.trim() ? (
+                  <p className="mt-0.5 truncate text-[10px] text-sidebar-foreground/55">
+                    {role.name.trim()}
+                  </p>
+                ) : null}
+              </div>
+              <NotificationBell
+                onOpenAll={() => onNavigate?.(NOTIFICATIONS_ITEM_ID)}
+                onOpenRecord={onOpenRecord}
+                onOpenTasks={() => onNavigate?.(AUTOMATION_TASKS_ITEM_ID)}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => {
+                  queryClient.clear();
+                  void signOut();
+                }}
+                aria-label="Выйти"
+                title="Выйти"
+                className="size-7 shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              >
+                <LogOut className="size-3.5" aria-hidden />
+              </Button>
             </div>
-            <NotificationBell
-              onOpenAll={() => onNavigate?.(NOTIFICATIONS_ITEM_ID)}
-              onOpenRecord={onOpenRecord}
-              onOpenTasks={() => onNavigate?.(AUTOMATION_TASKS_ITEM_ID)}
-            />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              onClick={() => {
-                queryClient.clear();
-                void signOut();
-              }}
-              aria-label="Выйти"
-              title="Выйти"
-              className="size-7 shrink-0 text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            >
-              <LogOut className="size-3.5" aria-hidden />
-            </Button>
+            <AttendanceClockCard collapsed={false} />
           </div>
         )}
       </div>
