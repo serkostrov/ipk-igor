@@ -1,6 +1,7 @@
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import {
   erQueryHash,
+  invalidateErEntityRecords,
   invalidateErTable,
   registerErInvalidationRule,
 } from "@/entities/entity";
@@ -366,6 +367,39 @@ export async function completeAutomationTaskRpc(
     fieldValues: parseRpcFieldValues(result.fieldValues),
     waitingForAssignees: result.waitingForAssignees === true,
   };
+}
+
+/**
+ * Simple rich actions of the outcome on the server (C-09 п.3, step 1):
+ * setFieldPrevious, updateRecords, copyFields, setRelation, addRelation,
+ * notify, startProcess. One transaction; a repeat with the same `requestId`
+ * returns the saved result. Returns the trigger values after the actions.
+ */
+export async function applyAutomationRichActionsRpc(input: {
+  taskId: string;
+  outcomeId: string;
+  /** Task form draft; the server reads the record values itself. */
+  formValues: Record<string, string>;
+  actorUserId: string | null;
+  requestId: string;
+}): Promise<{ values: Record<string, string> }> {
+  const { data, error } = await requireClient().rpc(
+    "automation_apply_rich_actions",
+    {
+      p_task_id: input.taskId,
+      p_outcome_id: input.outcomeId,
+      p_values: input.formValues,
+      p_actor_user_id: input.actorUserId,
+      p_request_id: input.requestId,
+    },
+  );
+  if (error) {
+    throw new Error(error.message || "Ошибка действия автоматизации");
+  }
+  // Actions may touch several entities: refetch server-side record data.
+  invalidateErEntityRecords(null);
+  const result = data as { values?: unknown };
+  return { values: parseRpcFieldValues(result.values) ?? {} };
 }
 
 function parseRpcFieldValues(value: unknown): Record<string, string> | null {
