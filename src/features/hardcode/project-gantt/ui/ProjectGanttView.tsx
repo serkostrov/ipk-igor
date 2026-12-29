@@ -3,6 +3,7 @@ import {
   CalendarOff,
   ChevronDown,
   ChevronRight,
+  ChevronUp,
   ExternalLink,
   FoldVertical,
   Link2,
@@ -66,11 +67,12 @@ import {
 import type { ProjectGanttTasksBinding } from "../model/tasks-snapshot";
 import { WorkItemFormDialog } from "./WorkItemFormDialog";
 
-const LEFT_WIDTH = 688;
+const LEFT_WIDTH = 476;
+const LEFT_WIDTH_REORDER = 496;
 const HEADER_HEIGHT = 52;
-const DURATION_COL = "w-[6.25rem] shrink-0";
-const DEADLINE_COL = "w-[8.75rem] shrink-0 pl-1";
-const DEPARTMENT_COL = "w-[4.75rem] shrink-0";
+const DURATION_COL = "w-11 shrink-0";
+const DEADLINE_COL = "w-[7.6rem] shrink-0";
+const DEPARTMENT_COL = "w-9 shrink-0";
 
 function taskCountLabel(count: number): string {
   const mod10 = count % 10;
@@ -84,11 +86,6 @@ function taskCountLabel(count: number): string {
 
 function isSummaryRow(kind: ProjectGanttRow["kind"]): boolean {
   return kind === "stage" || kind === "department";
-}
-
-function formatDurationDays(days: number | null): string {
-  if (days == null) return "—";
-  return `${days} дн.`;
 }
 
 function pinGanttMonthLabels(header: HTMLElement, scrollLeft: number) {
@@ -175,6 +172,8 @@ export function ProjectGanttView({
   comparison,
   canEdit,
   onOpenRecord,
+  onWorkItemActivate,
+  onWorkItemReorder,
   onChanged,
 }: {
   /** When null, schedule is driven by project_work_items RPC (no entity «Задачи»). */
@@ -182,6 +181,13 @@ export function ProjectGanttView({
   comparison: ProjectGanttComparison;
   canEdit: boolean;
   onOpenRecord?: (taskId: string) => void;
+  /** Schedule chart: click a task to edit it. */
+  onWorkItemActivate?: (workItemId: string) => void;
+  /** Schedule chart: move a task within its stage. */
+  onWorkItemReorder?: (
+    workItemId: string,
+    direction: "up" | "down",
+  ) => void | Promise<void>;
   onChanged?: () => void;
 }) {
   const entityEditable = Boolean(binding) && canEdit;
@@ -209,6 +215,7 @@ export function ProjectGanttView({
   const [hoveredWorkItemId, setHoveredWorkItemId] = useState<string | null>(
     null,
   );
+  const [reorderingId, setReorderingId] = useState<string | null>(null);
   const focusedRef = useRef(false);
 
   const snapshot = useMemo(
@@ -260,6 +267,8 @@ export function ProjectGanttView({
   const collapsedIds = collapsed ?? defaultCollapsed;
   const filtersActive =
     search.trim() !== "" || assignee !== "all" || state !== "all";
+  const canReorder = Boolean(onWorkItemReorder) && !filtersActive;
+  const leftWidth = canReorder ? LEFT_WIDTH_REORDER : LEFT_WIDTH;
 
   const visibleRows = useMemo(
     () =>
@@ -547,6 +556,29 @@ export function ProjectGanttView({
 
   const taskCount = workRows.length;
 
+  const stageOrder = useMemo(() => {
+    const byStage = new Map<string | null, string[]>();
+    for (const item of [...snapshot.workItems].sort(
+      (left, right) =>
+        left.rowOrder - right.rowOrder || left.id.localeCompare(right.id),
+    )) {
+      const list = byStage.get(item.stageId) ?? [];
+      list.push(item.id);
+      byStage.set(item.stageId, list);
+    }
+    return byStage;
+  }, [snapshot.workItems]);
+
+  async function moveWorkItem(workItemId: string, direction: "up" | "down") {
+    if (!onWorkItemReorder || reorderingId) return;
+    setReorderingId(workItemId);
+    try {
+      await onWorkItemReorder(workItemId, direction);
+    } finally {
+      setReorderingId(null);
+    }
+  }
+
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <div className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2">
@@ -561,7 +593,12 @@ export function ProjectGanttView({
                 : `${taskCountLabel(taskCount)}${binding ? " с вкладки «Задачи»" : ""}`}
               {undatedCount > 0 ? ` · ${undatedCount} без дат` : null}
               {dependencyCount > 0 ? ` · связей ${dependencyCount}` : null}
-              {linksMode === "selected" &&
+              {onWorkItemActivate
+                ? " · нажмите на задачу, чтобы изменить"
+                : null}
+              {canReorder ? " · стрелки меняют порядок" : null}
+              {!onWorkItemActivate &&
+              linksMode === "selected" &&
               !focusWorkItemId &&
               dependencyCount > 0
                 ? " · выберите задачу, чтобы увидеть её связи"
@@ -787,16 +824,20 @@ export function ProjectGanttView({
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
           <div className="flex border-b border-border bg-muted/35">
             <div
-              className="flex shrink-0 items-end gap-2 border-r border-border px-2 py-2 text-[11px] font-medium text-muted-foreground"
-              style={{ width: LEFT_WIDTH, height: HEADER_HEIGHT }}
+              className="flex shrink-0 items-end gap-1.5 border-r border-border px-2 py-2 text-[11px] font-medium text-muted-foreground"
+              style={{ width: leftWidth, height: HEADER_HEIGHT }}
             >
+              {canReorder ? <span className="w-4 shrink-0" /> : null}
               <span className="min-w-0 flex-1 tracking-wide uppercase">
                 Этап / задача
               </span>
-              <span className={cn(DURATION_COL, "text-right")}>
-                Длительность
-              </span>
               <span className={DEADLINE_COL}>Срок</span>
+              <span
+                className={cn(DURATION_COL, "text-right")}
+                title="Длительность"
+              >
+                Дн.
+              </span>
               <span className={DEPARTMENT_COL}>Отдел</span>
             </div>
             <div
@@ -841,11 +882,11 @@ export function ProjectGanttView({
           >
             <div
               className="flex"
-              style={{ minWidth: LEFT_WIDTH + timeline.width }}
+              style={{ minWidth: leftWidth + timeline.width }}
             >
               <div
                 className="sticky left-0 z-10 shrink-0 border-r border-border bg-card"
-                style={{ width: LEFT_WIDTH }}
+                style={{ width: leftWidth }}
               >
                 {visibleRows.map((row) => {
                   const hasChildren = filteredRows.some(
@@ -859,11 +900,23 @@ export function ProjectGanttView({
                   const summaryCount = isSummaryRow(row.kind)
                     ? (workItemCountByRow.get(row.id) ?? 0)
                     : 0;
+                  const stageItem =
+                    row.kind === "work_item" && row.sourceId
+                      ? snapshot.workItems.find(
+                          (value) => value.id === row.sourceId,
+                        )
+                      : undefined;
+                  const siblings = stageItem
+                    ? (stageOrder.get(stageItem.stageId) ?? [])
+                    : [];
+                  const siblingIndex = row.sourceId
+                    ? siblings.indexOf(row.sourceId)
+                    : -1;
                   return (
                     <div
                       key={row.id}
                       className={cn(
-                        "group/row flex items-center gap-2 border-b border-border/60 px-2",
+                        "group/row flex items-center gap-1.5 border-b border-border/60 px-2",
                         row.kind === "stage" && "bg-muted/15",
                         isLinkFocus && "bg-primary/5",
                       )}
@@ -877,16 +930,61 @@ export function ProjectGanttView({
                       }}
                       onMouseLeave={() => setHoveredWorkItemId(null)}
                       onClick={() => {
-                        if (row.kind === "work_item" && row.sourceId) {
-                          setPinnedWorkItemId((prev) =>
-                            prev === row.sourceId ? null : row.sourceId,
-                          );
+                        if (row.kind !== "work_item" || !row.sourceId) return;
+                        if (onWorkItemActivate) {
+                          setPinnedWorkItemId(row.sourceId);
+                          onWorkItemActivate(row.sourceId);
+                          return;
                         }
+                        setPinnedWorkItemId((prev) =>
+                          prev === row.sourceId ? null : row.sourceId,
+                        );
                       }}
                     >
+                      {canReorder ? (
+                        <div className="flex h-full w-4 shrink-0 flex-col items-center justify-center">
+                          {row.kind === "work_item" && row.sourceId ? (
+                            <>
+                              <button
+                                type="button"
+                                className="flex h-3.5 w-4 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                                title="Выше"
+                                aria-label={`Выше: ${row.name}`}
+                                disabled={
+                                  reorderingId != null || siblingIndex <= 0
+                                }
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void moveWorkItem(row.sourceId!, "up");
+                                }}
+                              >
+                                <ChevronUp className="h-3 w-3" />
+                              </button>
+                              <button
+                                type="button"
+                                className="flex h-3.5 w-4 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-30"
+                                title="Ниже"
+                                aria-label={`Ниже: ${row.name}`}
+                                disabled={
+                                  reorderingId != null ||
+                                  siblingIndex < 0 ||
+                                  siblingIndex >= siblings.length - 1
+                                }
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  void moveWorkItem(row.sourceId!, "down");
+                                }}
+                              >
+                                <ChevronDown className="h-3 w-3" />
+                              </button>
+                            </>
+                          ) : null}
+                        </div>
+                      ) : null}
+
                       <div
                         className="flex min-w-0 flex-1 items-center gap-1"
-                        style={{ paddingLeft: row.depth * 14 }}
+                        style={{ paddingLeft: row.depth * 12 }}
                       >
                         {hasChildren ? (
                           <button
@@ -912,21 +1010,29 @@ export function ProjectGanttView({
                           className={cn(
                             "min-w-0 flex-1 text-left disabled:cursor-default disabled:opacity-100",
                             row.kind === "work_item" &&
-                              onOpenRecord &&
+                              (onOpenRecord || onWorkItemActivate) &&
                               "hover:underline",
                           )}
-                          onClick={() => {
-                            if (row.kind === "work_item" && onOpenRecord) {
+                          onClick={(event) => {
+                            if (row.kind !== "work_item" || !row.sourceId)
+                              return;
+                            if (onWorkItemActivate) {
+                              event.stopPropagation();
+                              setPinnedWorkItemId(row.sourceId);
+                              onWorkItemActivate(row.sourceId);
+                              return;
+                            }
+                            if (onOpenRecord) {
                               openTask(row);
                               return;
                             }
-                            if (row.kind === "work_item" && entityEditable) {
+                            if (entityEditable) {
                               openEditWorkItem(row);
                             }
                           }}
                           disabled={
                             row.kind !== "work_item" ||
-                            (!onOpenRecord && !canEdit)
+                            (!onOpenRecord && !canEdit && !onWorkItemActivate)
                           }
                           title={[row.name, row.departmentName]
                             .filter(Boolean)
@@ -991,19 +1097,21 @@ export function ProjectGanttView({
 
                       <span
                         className={cn(
-                          DURATION_COL,
-                          "truncate text-right text-[12px] tabular-nums text-muted-foreground",
-                        )}
-                      >
-                        {formatDurationDays(row.durationBusinessDays)}
-                      </span>
-                      <span
-                        className={cn(
                           DEADLINE_COL,
                           "truncate text-[12px] tabular-nums text-muted-foreground",
                         )}
                       >
                         {formatDeadline(row.startDate, row.endDate, true)}
+                      </span>
+                      <span
+                        className={cn(
+                          DURATION_COL,
+                          "truncate text-right text-[12px] tabular-nums text-muted-foreground",
+                        )}
+                      >
+                        {row.durationBusinessDays == null
+                          ? "—"
+                          : row.durationBusinessDays}
                       </span>
                       <span
                         className={cn(
@@ -1100,6 +1208,11 @@ export function ProjectGanttView({
                           title={`${row.name}: ${row.startDate ?? "—"} — ${row.endDate ?? "—"}`}
                           onClick={() => {
                             if (!clickable || !row.sourceId) return;
+                            if (onWorkItemActivate) {
+                              setPinnedWorkItemId(row.sourceId);
+                              onWorkItemActivate(row.sourceId);
+                              return;
+                            }
                             setPinnedWorkItemId((prev) =>
                               prev === row.sourceId ? null : row.sourceId,
                             );

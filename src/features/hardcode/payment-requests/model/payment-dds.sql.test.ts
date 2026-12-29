@@ -202,13 +202,31 @@ const created = await db.query<{
    where entity_id = 'entity-dds'`,
 );
 assert(created.rows.length === 1, "one DDS operation is created");
-assert(created.rows[0]?.wallet === "wallet-bank", "DDS wallet comes from the request");
-assert(created.rows[0]?.pay_date === "2026-12-28", "DDS date is the payment date");
-assert(created.rows[0]?.gross === "122000.00", "DDS amount comes from the request");
-assert(created.rows[0]?.vat === "22000.00", "missing request VAT is filled from gross minus net");
-assert(created.rows[0]?.rate === "vat-22", "VAT rate is mapped to the DDS list option");
+assert(
+  created.rows[0]?.wallet === "wallet-bank",
+  "DDS wallet comes from the request",
+);
+assert(
+  created.rows[0]?.pay_date === "2026-12-28",
+  "DDS date is the payment date",
+);
+assert(
+  created.rows[0]?.gross === "122000.00",
+  "DDS amount comes from the request",
+);
+assert(
+  created.rows[0]?.vat === "22000.00",
+  "missing request VAT is filled from gross minus net",
+);
+assert(
+  created.rows[0]?.rate === "vat-22",
+  "VAT rate is mapped to the DDS list option",
+);
 assert(created.rows[0]?.movement === "move-out", "DDS movement is expense");
-assert(created.rows[0]?.request_id === "req-pay", "DDS operation is linked to the request");
+assert(
+  created.rows[0]?.request_id === "req-pay",
+  "DDS operation is linked to the request",
+);
 
 await db.query(
   `update public.entity_records
@@ -218,7 +236,10 @@ await db.query(
 const again = await db.query<{ n: number }>(
   `select count(*)::int as n from public.entity_records where entity_id = 'entity-dds'`,
 );
-assert(again.rows[0]?.n === 1, "saving an already paid request does not create a second operation");
+assert(
+  again.rows[0]?.n === 1,
+  "saving an already paid request does not create a second operation",
+);
 
 await db.exec(`
   insert into public.entity_records (id, entity_id, field_values) values
@@ -269,9 +290,78 @@ const safeOp = await db.query<{ safe: string }>(
    where entity_id = 'entity-dds'
      and field_values ->> 'field-prp-dds-request' = 'req-safe'`,
 );
-assert(safeOp.rows[0]?.safe === "safe-1", "safe payment stores the chosen safe");
+assert(
+  safeOp.rows[0]?.safe === "safe-1",
+  "safe payment stores the chosen safe",
+);
+
+await db.exec(loadMigration("20261230160000_payment_request_drop_safe.sql"));
+
+const safeField = await db.query<{ show_on_record: string | null }>(
+  `select f ->> 'showOnRecord' as show_on_record
+   from public.entities e,
+        jsonb_array_elements(e.definition -> 'fields') f
+   where e.id = 'entity-request'
+     and f ->> 'name' = 'Сейф оплаты'`,
+);
+assert(
+  safeField.rows[0]?.show_on_record === "false",
+  "safe field is hidden on the payment request",
+);
+
+assert(
+  (
+    await db.query<{ ok: boolean }>(
+      `select public.prp_payment_picker_allows('entity-wallet', 'wallet-bank', 'req-pay') as ok`,
+    )
+  ).rows[0]?.ok === true,
+  "bank wallet stays available for the payment request",
+);
+assert(
+  (
+    await db.query<{ ok: boolean }>(
+      `select public.prp_payment_picker_allows('entity-wallet', 'wallet-safe', 'req-pay') as ok`,
+    )
+  ).rows[0]?.ok === false,
+  "safe wallet is omitted from the payment request picker",
+);
+
+await db.exec(`
+  insert into public.entity_records (id, entity_id, field_values) values
+  (
+    'req-safe-blocked',
+    'entity-request',
+    '{
+      "f-name":"Выплата из сейфа",
+      "f-stage":"opt-pay",
+      "f-legal":"legal-1",
+      "f-cpty":"cpty-1",
+      "f-article":"article-1",
+      "f-net":"1000",
+      "f-gross":"1000",
+      "f-vat":"0",
+      "f-rate":"0",
+      "field-prp-pay-date":"2026-12-28",
+      "field-prp-pay-wallet":"wallet-safe",
+      "field-prp-pay-safe":"safe-1"
+    }'::jsonb
+  );
+`);
+
+let safePaymentBlocked = false;
+try {
+  await db.query(
+    `update public.entity_records
+     set field_values = field_values || '{"f-stage":"opt-paid"}'::jsonb
+     where id = 'req-safe-blocked'`,
+  );
+} catch (error) {
+  safePaymentBlocked = String(error).includes("сейф");
+}
+assert(safePaymentBlocked, "paying a request from a safe wallet is rejected");
 
 await db.exec(loadMigration("20261230120000_payment_request_dds_on_paid.sql"));
+await db.exec(loadMigration("20261230160000_payment_request_drop_safe.sql"));
 const fieldCount = await db.query<{ n: number }>(
   `select count(*)::int as n
    from public.entities e,
@@ -280,5 +370,17 @@ const fieldCount = await db.query<{ n: number }>(
      and f ->> 'name' = 'Кошелёк оплаты'`,
 );
 assert(fieldCount.rows[0]?.n === 1, "rerun does not duplicate payment fields");
+
+const hiddenAgain = await db.query<{ show_on_record: string | null }>(
+  `select f ->> 'showOnRecord' as show_on_record
+   from public.entities e,
+        jsonb_array_elements(e.definition -> 'fields') f
+   where e.id = 'entity-request'
+     and f ->> 'name' = 'Сейф оплаты'`,
+);
+assert(
+  hiddenAgain.rows[0]?.show_on_record === "false",
+  "rerun keeps the safe field hidden",
+);
 
 console.log("payment-dds.sql.test.ts ok");

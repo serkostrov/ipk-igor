@@ -12,9 +12,13 @@ import {
 import { Loader } from "@/shared/ui/loader";
 import type { ProjectGanttComparison } from "../../project-gantt/model/contracts";
 import { ProjectGanttView } from "../../project-gantt/ui/ProjectGanttView";
-import { fetchProjectScheduleSlice } from "../api/schedule-api";
+import {
+  fetchProjectScheduleSlice,
+  reorderProjectScheduleWorkItem,
+} from "../api/schedule-api";
 import { DependencyMatrix } from "./DependencyMatrix";
 import { ScheduleBuildWizard } from "./ScheduleBuildWizard";
+import { ScheduleTaskEditDialog } from "./ScheduleTaskEditDialog";
 import { ScheduleToolbar, type ScheduleViewMode } from "./ScheduleToolbar";
 
 export function ProjectSchedulePanel({
@@ -32,6 +36,9 @@ export function ProjectSchedulePanel({
   const [wizardOpen, setWizardOpen] = useState(false);
   const [wizardKey, setWizardKey] = useState(0);
   const [reloadToken, setReloadToken] = useState(0);
+  const [editingWorkItemId, setEditingWorkItemId] = useState<string | null>(
+    null,
+  );
 
   const reload = useCallback(() => {
     setReloadToken((value) => value + 1);
@@ -70,6 +77,10 @@ export function ProjectSchedulePanel({
     sliceValue.status === "ready" ? sliceValue.value : null;
   const workItems = comparison?.fact.workItems ?? [];
   const hasWorkItems = workItems.length > 0;
+  const editingWorkItem =
+    editingWorkItemId == null
+      ? null
+      : (workItems.find((item) => item.id === editingWorkItemId) ?? null);
 
   if (sliceValue.status === "loading" && !comparison) {
     return <Loader block label="Загрузка графика…" />;
@@ -106,6 +117,32 @@ export function ProjectSchedulePanel({
             <ProjectGanttView
               comparison={comparison}
               canEdit={false}
+              onWorkItemActivate={
+                canEdit
+                  ? (workItemId) => setEditingWorkItemId(workItemId)
+                  : undefined
+              }
+              onWorkItemReorder={
+                canEdit
+                  ? async (workItemId, direction) => {
+                      try {
+                        await reorderProjectScheduleWorkItem({
+                          projectEntityId,
+                          projectRecordId,
+                          workItemId,
+                          direction,
+                        });
+                        reload();
+                      } catch (error) {
+                        toast.error(
+                          error instanceof Error
+                            ? error.message
+                            : "Не удалось изменить порядок",
+                        );
+                      }
+                    }
+                  : undefined
+              }
               onChanged={reload}
             />
           )}
@@ -162,6 +199,20 @@ export function ProjectSchedulePanel({
           />
         </DialogContent>
       </Dialog>
+
+      {editingWorkItem ? (
+        <ScheduleTaskEditDialog
+          open
+          projectEntityId={projectEntityId}
+          projectRecordId={projectRecordId}
+          snapshot={comparison.fact}
+          workItem={editingWorkItem}
+          onOpenChange={(open) => {
+            if (!open) setEditingWorkItemId(null);
+          }}
+          onSaved={reload}
+        />
+      ) : null}
     </div>
   );
 }

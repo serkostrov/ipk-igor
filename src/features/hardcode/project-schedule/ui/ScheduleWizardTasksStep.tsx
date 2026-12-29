@@ -7,6 +7,9 @@ import {
   type ScheduleTaskType,
 } from "../model/catalog";
 import type { ProjectStage } from "../model/project-stages";
+import type { ScheduleWizardTaskChange } from "../model/wizard-edit-diff";
+import { ScheduleEditMark } from "./ScheduleEditMark";
+import { scheduleEditMarkClass } from "./schedule-edit-mark";
 
 export type ScheduleWizardCatalogTask = {
   tempId: string;
@@ -33,6 +36,8 @@ export function ScheduleWizardTasksStep({
   onToggleGroup,
   onMoveTask,
   onRemoveTask,
+  taskChangeOf,
+  tasksReordered = false,
 }: {
   query: string;
   onQueryChange: (value: string) => void;
@@ -46,6 +51,8 @@ export function ScheduleWizardTasksStep({
   onToggleGroup: (tasks: ScheduleWizardCatalogTask[], checked: boolean) => void;
   onMoveTask: (tempId: string, delta: number) => void;
   onRemoveTask: (tempId: string) => void;
+  taskChangeOf?: (tempId: string) => ScheduleWizardTaskChange | null;
+  tasksReordered?: boolean;
 }) {
   const stageNameById = new Map(
     selectedStages.map((stage) => [stage.id, stage.name] as const),
@@ -119,12 +126,14 @@ export function ScheduleWizardTasksStep({
                         assignedStageId && !inActive
                           ? stageNameById.get(assignedStageId)
                           : null;
+                      const change = taskChangeOf?.(task.tempId) ?? null;
                       return (
                         <label
                           key={task.tempId}
                           className={cn(
                             "flex cursor-pointer items-start gap-2 px-3 py-2 text-sm hover:bg-muted/30",
-                            inActive && "bg-primary/5",
+                            inActive && !change && "bg-primary/5",
+                            change && scheduleEditMarkClass(change),
                           )}
                         >
                           <input
@@ -137,7 +146,10 @@ export function ScheduleWizardTasksStep({
                             }
                           />
                           <span className="min-w-0 flex-1">
-                            <span className="block">{task.name}</span>
+                            <span className="flex items-start justify-between gap-2">
+                              <span className="block">{task.name}</span>
+                              <ScheduleEditMark kind={change} />
+                            </span>
                             <span className="text-xs text-muted-foreground">
                               {task.departmentName}
                               {otherStageName
@@ -162,6 +174,12 @@ export function ScheduleWizardTasksStep({
           <div className="text-xs text-muted-foreground">
             Выберите ячейку этапа и отметьте задачи слева. В выбранном этапе:{" "}
             {activeCount} · всего: {totalCount}
+            {tasksReordered ? (
+              <span className="text-amber-800 dark:text-amber-200">
+                {" "}
+                · порядок изменён
+              </span>
+            ) : null}
           </div>
         </div>
         <div className="min-h-0 flex-1 space-y-2 overflow-auto p-3">
@@ -214,51 +232,62 @@ export function ScheduleWizardTasksStep({
                   </p>
                 ) : (
                   <div className="divide-y divide-border/70 border-t border-border/70">
-                    {tasks.map((task, index) => (
-                      <div
-                        key={task.tempId}
-                        className="flex items-start gap-2 px-2 py-2"
-                      >
-                        <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
-                          {index + 1}
-                        </span>
-                        <div className="min-w-0 flex-1">
-                          <div className="text-sm leading-5">{task.name}</div>
-                          <div className="text-xs text-muted-foreground">
-                            {task.departmentName}
+                    {tasks.map((task, index) => {
+                      const change = taskChangeOf?.(task.tempId) ?? null;
+                      return (
+                        <div
+                          key={task.tempId}
+                          className={cn(
+                            "flex items-start gap-2 px-2 py-2",
+                            change && scheduleEditMarkClass(change),
+                          )}
+                        >
+                          <span className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
+                            {index + 1}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="text-sm leading-5">
+                                {task.name}
+                              </div>
+                              <ScheduleEditMark kind={change} />
+                            </div>
+                            <div className="text-xs text-muted-foreground">
+                              {task.departmentName}
+                            </div>
                           </div>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="outline"
+                            disabled={index === 0}
+                            aria-label="Выше"
+                            onClick={() => onMoveTask(task.tempId, -1)}
+                          >
+                            <ChevronUp />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="outline"
+                            disabled={index === tasks.length - 1}
+                            aria-label="Ниже"
+                            onClick={() => onMoveTask(task.tempId, 1)}
+                          >
+                            <ChevronDown />
+                          </Button>
+                          <Button
+                            type="button"
+                            size="icon-xs"
+                            variant="ghost"
+                            aria-label="Убрать из этапа"
+                            onClick={() => onRemoveTask(task.tempId)}
+                          >
+                            <X />
+                          </Button>
                         </div>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="outline"
-                          disabled={index === 0}
-                          aria-label="Выше"
-                          onClick={() => onMoveTask(task.tempId, -1)}
-                        >
-                          <ChevronUp />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="outline"
-                          disabled={index === tasks.length - 1}
-                          aria-label="Ниже"
-                          onClick={() => onMoveTask(task.tempId, 1)}
-                        >
-                          <ChevronDown />
-                        </Button>
-                        <Button
-                          type="button"
-                          size="icon-xs"
-                          variant="ghost"
-                          aria-label="Убрать из этапа"
-                          onClick={() => onRemoveTask(task.tempId)}
-                        >
-                          <X />
-                        </Button>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

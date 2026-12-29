@@ -1,7 +1,12 @@
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/shared/ui/button";
 import { Input } from "@/shared/ui/input";
+import { cn } from "@/shared/lib/cn";
 import { pluralRu } from "@/shared/lib/plural";
 import type { ProjectStage } from "../model/project-stages";
+import { ScheduleEditMark } from "./ScheduleEditMark";
+import { scheduleEditMarkClass } from "./schedule-edit-mark";
+import type { ScheduleWizardTaskChange } from "../model/wizard-edit-diff";
 import type { ScheduleWizardCatalogTask } from "./ScheduleWizardTasksStep";
 
 export type ScheduleWizardDurationTask = ScheduleWizardCatalogTask & {
@@ -13,15 +18,23 @@ export function ScheduleWizardDurationsStep({
   tasksByStageId,
   durationOf,
   hint,
+  originalDurationOf,
+  tasksReordered = false,
+  taskChangeOf,
   onDurationChange,
   onResetDuration,
+  onMoveTask,
 }: {
   selectedStages: ProjectStage[];
   tasksByStageId: Map<string, ScheduleWizardDurationTask[]>;
   durationOf: (task: ScheduleWizardDurationTask) => number;
   hint?: string;
+  originalDurationOf?: (task: ScheduleWizardDurationTask) => number;
+  tasksReordered?: boolean;
+  taskChangeOf?: (tempId: string) => ScheduleWizardTaskChange | null;
   onDurationChange: (tempId: string, value: number) => void;
   onResetDuration: (tempId: string) => void;
+  onMoveTask: (tempId: string, delta: number) => void;
 }) {
   const stagesWithTasks = selectedStages.filter(
     (stage) => (tasksByStageId.get(stage.id) ?? []).length > 0,
@@ -33,7 +46,14 @@ export function ScheduleWizardDurationsStep({
         <div className="text-sm font-medium">Длительность задач</div>
         <p className="text-xs text-muted-foreground">
           {hint ??
-            "По умолчанию стоят сроки из настроек. Их можно поправить только для этого графика."}
+            "По умолчанию стоят сроки из настроек. Их можно поправить только для этого графика."}{" "}
+          Порядок задач меняется слева и сохраняется в графике.
+          {tasksReordered ? (
+            <span className="text-amber-800 dark:text-amber-200">
+              {" "}
+              Порядок уже изменён.
+            </span>
+          ) : null}
         </p>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">
@@ -63,9 +83,12 @@ export function ScheduleWizardDurationsStep({
                   {pluralRu(totalDays, "раб. день", "раб. дня", "раб. дней")}
                 </span>
               </div>
-              <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+              <table className="w-full min-w-[640px] border-collapse text-left text-sm">
                 <thead>
                   <tr className="border-b border-border/70 text-xs text-muted-foreground">
+                    <th className="w-[7.5rem] px-3 py-2 font-medium">
+                      Порядок
+                    </th>
                     <th className="px-3 py-2 font-medium">Задача</th>
                     <th className="px-3 py-2 font-medium">Отдел</th>
                     <th className="px-3 py-2 font-medium">Раб. дни</th>
@@ -73,15 +96,61 @@ export function ScheduleWizardDurationsStep({
                   </tr>
                 </thead>
                 <tbody>
-                  {tasks.map((task) => {
+                  {tasks.map((task, index) => {
                     const value = durationOf(task);
-                    const changed = value !== task.defaultDurationBusinessDays;
+                    const original = originalDurationOf
+                      ? originalDurationOf(task)
+                      : task.defaultDurationBusinessDays;
+                    const changed = value !== original;
+                    const change = changed
+                      ? "changed"
+                      : (taskChangeOf?.(task.tempId) ?? null);
                     return (
                       <tr
                         key={task.tempId}
-                        className="border-b border-border/70 last:border-b-0"
+                        className={cn(
+                          "border-b border-border/70 last:border-b-0",
+                          change && scheduleEditMarkClass(change),
+                        )}
                       >
-                        <td className="px-3 py-2">{task.name}</td>
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-1">
+                            <span className="flex size-6 shrink-0 items-center justify-center rounded-md bg-muted text-xs text-muted-foreground">
+                              {index + 1}
+                            </span>
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="outline"
+                              disabled={index === 0}
+                              aria-label={`Выше: ${task.name}`}
+                              onClick={() => onMoveTask(task.tempId, -1)}
+                            >
+                              <ChevronUp />
+                            </Button>
+                            <Button
+                              type="button"
+                              size="icon-xs"
+                              variant="outline"
+                              disabled={index === tasks.length - 1}
+                              aria-label={`Ниже: ${task.name}`}
+                              onClick={() => onMoveTask(task.tempId, 1)}
+                            >
+                              <ChevronDown />
+                            </Button>
+                          </div>
+                        </td>
+                        <td className="px-3 py-2">
+                          <span className="flex items-center gap-2">
+                            <span>{task.name}</span>
+                            {change ? <ScheduleEditMark kind={change} /> : null}
+                          </span>
+                          {originalDurationOf && changed ? (
+                            <span className="mt-0.5 block text-xs text-muted-foreground">
+                              было {original}
+                            </span>
+                          ) : null}
+                        </td>
                         <td className="px-3 py-2 text-muted-foreground">
                           {task.departmentName}
                         </td>
@@ -111,11 +180,15 @@ export function ScheduleWizardDurationsStep({
                               variant="ghost"
                               onClick={() => onResetDuration(task.tempId)}
                             >
-                              Вернуть шаблон
+                              {originalDurationOf
+                                ? "Вернуть как было"
+                                : "Вернуть шаблон"}
                             </Button>
                           ) : (
                             <span className="text-xs text-muted-foreground">
-                              из настроек
+                              {originalDurationOf
+                                ? "как в графике"
+                                : "из настроек"}
                             </span>
                           )}
                         </td>

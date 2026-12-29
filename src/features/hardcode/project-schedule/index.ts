@@ -15,6 +15,8 @@ export {
   generateProjectScheduleLinks,
   recalcProjectScheduleCpm,
   setProjectScheduleDependency,
+  updateProjectScheduleWorkItem,
+  reorderProjectScheduleWorkItem,
   mapScheduleSliceToSnapshot,
 } from "./api/schedule-api";
 export {

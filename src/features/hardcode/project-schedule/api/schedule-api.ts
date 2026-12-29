@@ -251,6 +251,64 @@ export async function recalcProjectScheduleCpm(input: {
   return data as { critical: number; projectEnd: string | null };
 }
 
+export async function reorderProjectScheduleWorkItem(input: {
+  projectEntityId: string;
+  projectRecordId: string;
+  workItemId: string;
+  direction: "up" | "down";
+}): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("project_schedule_reorder_work_item", {
+    p_project_entity_id: input.projectEntityId,
+    p_project_record_id: input.projectRecordId,
+    p_work_item_id: input.workItemId,
+    p_direction: input.direction,
+  });
+  if (error) throw error;
+}
+
+export async function updateProjectScheduleWorkItem(input: {
+  projectEntityId: string;
+  projectRecordId: string;
+  workItemId: string;
+  name: string;
+  durationBusinessDays: number;
+  stageId: string | null;
+}): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("project_schedule_update_work_item", {
+    p_project_entity_id: input.projectEntityId,
+    p_project_record_id: input.projectRecordId,
+    p_work_item_id: input.workItemId,
+    p_name: input.name,
+    p_duration_business_days: input.durationBusinessDays,
+    p_stage_id: input.stageId,
+  });
+  if (error) throw error;
+}
+
+export async function applyProjectScheduleDependency(input: {
+  projectEntityId: string;
+  projectRecordId: string;
+  predecessorWorkItemId: string;
+  successorWorkItemId: string;
+  dependencyType?: WorkItemDependencyType;
+  lagBusinessDays?: number;
+  enabled?: boolean;
+}): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.rpc("project_schedule_apply_dependency", {
+    p_project_entity_id: input.projectEntityId,
+    p_project_record_id: input.projectRecordId,
+    p_predecessor_work_item_id: input.predecessorWorkItemId,
+    p_successor_work_item_id: input.successorWorkItemId,
+    p_dependency_type: input.dependencyType ?? "finish_to_start",
+    p_lag_business_days: input.lagBusinessDays ?? 0,
+    p_enabled: input.enabled ?? true,
+  });
+  if (error) throw error;
+}
+
 export async function setProjectScheduleDependency(input: {
   projectEntityId: string;
   projectRecordId: string;

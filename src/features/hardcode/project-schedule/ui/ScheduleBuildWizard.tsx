@@ -35,6 +35,16 @@ import {
   type ScheduleWizardPrefill,
 } from "../model/wizard-prefill";
 import {
+  diffScheduleWizardEdit,
+  scheduleWizardDepartmentChange,
+  scheduleWizardLinkChange,
+  scheduleWizardLinkKey,
+  scheduleWizardStageChange,
+  scheduleWizardStepHasChanges,
+  scheduleWizardTaskChange,
+  type ScheduleWizardEditSnapshot,
+} from "../model/wizard-edit-diff";
+import {
   FINISH_TO_START_DEPENDENCY_TYPE,
   type WorkItemDependencyType,
 } from "../../project-gantt/model/contracts";
@@ -43,6 +53,8 @@ import {
   generateProjectSchedule,
 } from "../api/schedule-api";
 import { fetchScheduleSettings } from "../api/schedule-settings-api";
+import { ScheduleEditMark } from "./ScheduleEditMark";
+import { scheduleEditMarkClass } from "./schedule-edit-mark";
 import { ScheduleWizardDurationsStep } from "./ScheduleWizardDurationsStep";
 import {
   ScheduleWizardLinksStep,
@@ -65,12 +77,12 @@ type CatalogTask = ScheduleImportRow & {
 
 type WizardLink = ScheduleWizardLink;
 
-const STEPS: { id: WizardStep; title: string; hint: string }[] = [
-  { id: 1, title: "Этапы", hint: "Из проекта" },
-  { id: 2, title: "Отделы", hint: "Кто участвует" },
-  { id: 3, title: "Задачи", hint: "Состав и порядок" },
-  { id: 4, title: "Длительности", hint: "Сроки по задачам" },
-  { id: 5, title: "Связи", hint: "Последовательность" },
+const STEPS: { id: WizardStep; title: string }[] = [
+  { id: 1, title: "Этапы" },
+  { id: 2, title: "Отделы" },
+  { id: 3, title: "Задачи" },
+  { id: 4, title: "Длительности" },
+  { id: 5, title: "Связи" },
 ];
 
 function orderTasksByStages(
@@ -109,6 +121,40 @@ function catalogFromSettings(
       durationBusinessDays: duration,
     };
   });
+}
+
+function snapshotFromSeed(
+  seed: ScheduleWizardPrefill,
+  stages: { id: string }[],
+): ScheduleWizardEditSnapshot {
+  const stageIds =
+    seed.stageIds.length > 0 ? seed.stageIds : stages.map((stage) => stage.id);
+  const selectedStages = stages.filter((stage) => stageIds.includes(stage.id));
+  const fallbackStageId = stageIds[0] ?? "";
+  const taskStages: Record<string, string> = {};
+  for (const id of seed.selectedIds) {
+    const current = seed.taskStages[id];
+    taskStages[id] =
+      current && stageIds.includes(current) ? current : fallbackStageId;
+  }
+  return {
+    stageIds,
+    departmentCodes: [...seed.departmentCodes],
+    selectedIds: orderTasksByStages(
+      seed.selectedIds,
+      selectedStages,
+      taskStages,
+    ),
+    taskStages,
+    durations: { ...seed.durations },
+    links: seed.links.map((link) => ({
+      predecessorTempId: link.predecessorTempId,
+      successorTempId: link.successorTempId,
+      dependencyType: link.dependencyType,
+      lagBusinessDays: link.lagBusinessDays,
+    })),
+    startDate: seed.startDate ?? todayIsoDate(),
+  };
 }
 
 function scheduleErrorMessage(error: unknown, fallback: string): string {
@@ -299,6 +345,7 @@ function ScheduleBuildWizardForm({
   const [linkType, setLinkType] = useState<WorkItemDependencyType>(
     FINISH_TO_START_DEPENDENCY_TYPE,
   );
+  const [linkLag, setLinkLag] = useState(0);
   const [startDate, setStartDate] = useState(
     () => seed?.startDate ?? todayIsoDate(),
   );
@@ -470,6 +517,40 @@ function ScheduleBuildWizardForm({
     defaultDurationBusinessDays: number;
   }) => durations[task.tempId] ?? task.defaultDurationBusinessDays;
 
+  const originalDurationOf = (task: {
+    tempId: string;
+    defaultDurationBusinessDays: number;
+  }) => seed?.durations[task.tempId] ?? task.defaultDurationBusinessDays;
+
+  const editDiff = (() => {
+    if (!editing || !seed) return null;
+    const selectedIdSet = new Set(selectedTasks.map((task) => task.tempId));
+    return diffScheduleWizardEdit(snapshotFromSeed(seed, projectStages), {
+      stageIds: selectedStageIds,
+      departmentCodes,
+      selectedIds: selectedTasks.map((task) => task.tempId),
+      taskStages: Object.fromEntries(
+        selectedTasks.map((task) => [task.tempId, stageOf(task.tempId)]),
+      ),
+      durations: Object.fromEntries(
+        selectedTasks.map((task) => [task.tempId, durationOf(task)]),
+      ),
+      links: links
+        .filter(
+          (link) =>
+            selectedIdSet.has(link.predecessorTempId) &&
+            selectedIdSet.has(link.successorTempId),
+        )
+        .map((link) => ({
+          predecessorTempId: link.predecessorTempId,
+          successorTempId: link.successorTempId,
+          dependencyType: link.dependencyType,
+          lagBusinessDays: link.lagBusinessDays,
+        })),
+      startDate,
+    });
+  })();
+
   const rebuildLinks = () => {
     const generated = generateScheduleLinks(
       selectedTasks.map((task, index) => ({
@@ -555,45 +636,144 @@ function ScheduleBuildWizardForm({
     }
   };
 
-  const addManualLink = () => {
-    if (!predId || !succId || predId === succId) return;
+  const linkEdges = (items: WizardLink[]) =>
+    items.map((link) => ({
+      predecessorId: link.predecessorTempId,
+      successorId: link.successorTempId,
+    }));
+
+  const hasLink = (
+    items: WizardLink[],
+    predecessorTempId: string,
+    successorTempId: string,
+  ) =>
+    items.some(
+      (link) =>
+        link.predecessorTempId === predecessorTempId &&
+        link.successorTempId === successorTempId,
+    );
+
+  const addManualLink = (): boolean => {
+    if (!predId || !succId) {
+      toast.error("Выберите предшественника и последователя");
+      return false;
+    }
+    if (predId === succId) {
+      toast.error("Задача не может зависеть от самой себя");
+      return false;
+    }
+    if (hasLink(links, predId, succId)) {
+      toast.error("Такая связь уже есть");
+      return false;
+    }
+    if (scheduleLinkWouldCycle(linkEdges(links), predId, succId)) {
+      toast.error("Эта связь образует цикл");
+      return false;
+    }
+    setLinks((prev) => [
+      ...prev,
+      {
+        predecessorTempId: predId,
+        successorTempId: succId,
+        dependencyType: linkType,
+        lagBusinessDays: linkLag,
+        source: "manual",
+        ruleCode: null,
+      },
+    ]);
+    setPredId("");
+    setSuccId("");
+    setLinkLag(0);
+    return true;
+  };
+
+  const replaceLink = (
+    current: WizardLink,
+    next: Pick<
+      WizardLink,
+      | "predecessorTempId"
+      | "successorTempId"
+      | "dependencyType"
+      | "lagBusinessDays"
+    >,
+  ): boolean => {
+    if (!next.predecessorTempId || !next.successorTempId) {
+      toast.error("Выберите предшественника и последователя");
+      return false;
+    }
+    if (next.predecessorTempId === next.successorTempId) {
+      toast.error("Задача не может зависеть от самой себя");
+      return false;
+    }
+    const endsChanged =
+      next.predecessorTempId !== current.predecessorTempId ||
+      next.successorTempId !== current.successorTempId;
+    const others = links.filter(
+      (link) =>
+        link.predecessorTempId !== current.predecessorTempId ||
+        link.successorTempId !== current.successorTempId,
+    );
+    if (
+      endsChanged &&
+      hasLink(others, next.predecessorTempId, next.successorTempId)
+    ) {
+      toast.error("Такая связь уже есть");
+      return false;
+    }
+    if (
+      endsChanged &&
+      scheduleLinkWouldCycle(
+        linkEdges(others),
+        next.predecessorTempId,
+        next.successorTempId,
+      )
+    ) {
+      toast.error("Эта связь образует цикл");
+      return false;
+    }
+    setLinks((prev) =>
+      prev.map((item) =>
+        item.predecessorTempId === current.predecessorTempId &&
+        item.successorTempId === current.successorTempId
+          ? {
+              ...item,
+              predecessorTempId: next.predecessorTempId,
+              successorTempId: next.successorTempId,
+              dependencyType: next.dependencyType,
+              lagBusinessDays: next.lagBusinessDays,
+              source: endsChanged ? "manual" : item.source,
+              ruleCode: endsChanged ? null : item.ruleCode,
+            }
+          : item,
+      ),
+    );
+    return true;
+  };
+
+  const restoreLink = (link: WizardLink) => {
+    const selectedIdSet = new Set(selectedTasks.map((task) => task.tempId));
+    if (
+      !selectedIdSet.has(link.predecessorTempId) ||
+      !selectedIdSet.has(link.successorTempId)
+    ) {
+      toast.error("Сначала верните задачи этой связи");
+      return;
+    }
+    if (hasLink(links, link.predecessorTempId, link.successorTempId)) {
+      toast.error("Такая связь уже есть");
+      return;
+    }
     if (
       scheduleLinkWouldCycle(
-        links.map((link) => ({
-          predecessorId: link.predecessorTempId,
-          successorId: link.successorTempId,
-        })),
-        predId,
-        succId,
+        linkEdges(links),
+        link.predecessorTempId,
+        link.successorTempId,
       )
     ) {
       toast.error("Эта связь образует цикл");
       return;
     }
-    setLinks((prev) => {
-      if (
-        prev.some(
-          (link) =>
-            link.predecessorTempId === predId &&
-            link.successorTempId === succId,
-        )
-      ) {
-        return prev;
-      }
-      return [
-        ...prev,
-        {
-          predecessorTempId: predId,
-          successorTempId: succId,
-          dependencyType: linkType,
-          lagBusinessDays: 0,
-          source: "manual",
-          ruleCode: null,
-        },
-      ];
-    });
-    setPredId("");
-    setSuccId("");
+    setLinks((prev) => [...prev, link]);
   };
 
   const generate = async () => {
@@ -686,41 +866,45 @@ function ScheduleBuildWizardForm({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex gap-2 overflow-x-auto border-b border-border px-5 py-4">
-        {STEPS.map((item) => {
-          const done = step > item.id;
-          const active = step === item.id;
-          return (
-            <div
-              key={item.id}
-              className={cn(
-                "flex min-w-36 flex-1 items-center gap-3 rounded-lg border px-3 py-2",
-                active
-                  ? "border-primary/40 bg-primary/5"
-                  : "border-border bg-muted/20",
-              )}
-            >
-              <span
+      <div className="border-b border-border px-5 py-2.5">
+        <div className="grid grid-cols-5 gap-1.5">
+          {STEPS.map((item) => {
+            const done = step > item.id;
+            const active = step === item.id;
+            const changed = Boolean(
+              editDiff && scheduleWizardStepHasChanges(editDiff, item.id),
+            );
+            return (
+              <div
+                key={item.id}
                 className={cn(
-                  "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                  done || active
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-muted text-muted-foreground",
+                  "flex h-9 min-w-0 items-center justify-center gap-1.5 rounded-md px-2 text-sm",
+                  changed
+                    ? "bg-amber-50 text-amber-950 dark:bg-amber-950/35 dark:text-amber-100"
+                    : active
+                      ? "bg-primary/10 text-foreground"
+                      : "text-muted-foreground",
                 )}
               >
-                {done ? <Check className="size-3.5" /> : item.id}
-              </span>
-              <div className="min-w-0">
-                <div className="text-sm font-medium text-foreground">
+                <span
+                  className={cn(
+                    "flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
+                    changed
+                      ? "bg-amber-400 text-amber-950"
+                      : done || active
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {done ? <Check className="size-3" /> : item.id}
+                </span>
+                <span className={cn("truncate", active && "font-medium")}>
                   {item.title}
-                </div>
-                <div className="truncate text-xs text-muted-foreground">
-                  {item.hint}
-                </div>
+                </span>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
+        </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden px-5 py-4">
@@ -772,14 +956,19 @@ function ScheduleBuildWizardForm({
                       stage.startDate,
                       stage.endDate,
                     );
+                    const change = editDiff
+                      ? scheduleWizardStageChange(editDiff, stage.id)
+                      : null;
                     return (
                       <label
                         key={stage.id}
                         className={cn(
                           "flex cursor-pointer items-start gap-3 rounded-lg border px-3 py-2.5",
-                          checked
-                            ? "border-primary/30 bg-primary/5"
-                            : "border-border hover:bg-muted/30",
+                          change
+                            ? scheduleEditMarkClass(change)
+                            : checked
+                              ? "border-primary/30 bg-primary/5"
+                              : "border-border hover:bg-muted/30",
                         )}
                       >
                         <input
@@ -800,8 +989,11 @@ function ScheduleBuildWizardForm({
                           }}
                         />
                         <span className="min-w-0 flex-1">
-                          <span className="block text-sm font-medium">
-                            {stage.order}. {stage.name}
+                          <span className="flex items-start justify-between gap-2">
+                            <span className="block text-sm font-medium">
+                              {stage.order}. {stage.name}
+                            </span>
+                            <ScheduleEditMark kind={change} />
                           </span>
                           {period ? (
                             <span className="text-xs text-muted-foreground">
@@ -850,14 +1042,19 @@ function ScheduleBuildWizardForm({
               <div className="grid gap-2 sm:grid-cols-2">
                 {departmentOptions.map((dept) => {
                   const checked = departmentCodes.includes(dept.code);
+                  const change = editDiff
+                    ? scheduleWizardDepartmentChange(editDiff, dept.code)
+                    : null;
                   return (
                     <label
                       key={dept.code}
                       className={cn(
                         "flex cursor-pointer items-center gap-3 rounded-lg border px-3 py-2.5",
-                        checked
-                          ? "border-primary/30 bg-primary/5"
-                          : "border-border hover:bg-muted/30",
+                        change
+                          ? scheduleEditMarkClass(change)
+                          : checked
+                            ? "border-primary/30 bg-primary/5"
+                            : "border-border hover:bg-muted/30",
                       )}
                     >
                       <input
@@ -873,8 +1070,11 @@ function ScheduleBuildWizardForm({
                         }}
                       />
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium">
-                          {dept.name}
+                        <span className="flex items-start justify-between gap-2">
+                          <span className="block text-sm font-medium">
+                            {dept.name}
+                          </span>
+                          <ScheduleEditMark kind={change} />
                         </span>
                         <span className="text-xs text-muted-foreground">
                           Задач в шаблоне: {dept.taskCount}
@@ -902,6 +1102,12 @@ function ScheduleBuildWizardForm({
             onToggleGroup={toggleGroup}
             onMoveTask={moveTaskInStage}
             onRemoveTask={(tempId) => removeTasks([tempId])}
+            taskChangeOf={
+              editDiff
+                ? (tempId) => scheduleWizardTaskChange(editDiff, tempId)
+                : undefined
+            }
+            tasksReordered={editDiff?.tasksReordered ?? false}
           />
         ) : null}
 
@@ -910,16 +1116,27 @@ function ScheduleBuildWizardForm({
             selectedStages={selectedStages}
             tasksByStageId={tasksByStageId}
             durationOf={durationOf}
-            hint={
-              editing
-                ? "Сейчас стоят сроки текущего графика. Их можно поправить только для этого расчёта."
+            originalDurationOf={editing ? originalDurationOf : undefined}
+            tasksReordered={editDiff?.tasksReordered ?? false}
+            taskChangeOf={
+              editDiff
+                ? (tempId) => scheduleWizardTaskChange(editDiff, tempId)
                 : undefined
             }
+            hint={
+              editing
+                ? "Сейчас стоят сроки текущего графика. Изменённые строки отмечены относительно исходных значений."
+                : undefined
+            }
+            onMoveTask={moveTaskInStage}
             onDurationChange={(tempId, value) =>
               setDurations((prev) => ({ ...prev, [tempId]: value }))
             }
             onResetDuration={(tempId) =>
               setDurations((prev) => {
+                if (editing && seed?.durations[tempId] != null) {
+                  return { ...prev, [tempId]: seed.durations[tempId]! };
+                }
                 const next = { ...prev };
                 delete next[tempId];
                 return next;
@@ -938,36 +1155,44 @@ function ScheduleBuildWizardForm({
             predId={predId}
             succId={succId}
             linkType={linkType}
+            linkLag={linkLag}
             hint={
               editing
-                ? "Связи текущего графика сохранены. Их можно править или пересобрать по шаблону."
+                ? "Связи текущего графика сохранены. Изменение открывается отдельно для выбранной строки."
                 : undefined
+            }
+            linkChangeOf={
+              editDiff
+                ? (link) => scheduleWizardLinkChange(editDiff, link)
+                : undefined
+            }
+            removedLinks={
+              editing && seed && editDiff
+                ? seed.links.filter((link) => {
+                    if (
+                      !editDiff.linksRemoved.includes(
+                        scheduleWizardLinkKey(link),
+                      )
+                    ) {
+                      return false;
+                    }
+                    const keep = new Set(
+                      selectedTasks.map((task) => task.tempId),
+                    );
+                    return (
+                      keep.has(link.predecessorTempId) &&
+                      keep.has(link.successorTempId)
+                    );
+                  })
+                : []
             }
             onPredIdChange={setPredId}
             onSuccIdChange={setSuccId}
             onLinkTypeChange={setLinkType}
+            onLinkLagChange={setLinkLag}
             onAddLink={addManualLink}
             onRebuildLinks={rebuildLinks}
-            onTypeChange={(predecessorTempId, successorTempId, value) =>
-              setLinks((prev) =>
-                prev.map((item) =>
-                  item.predecessorTempId === predecessorTempId &&
-                  item.successorTempId === successorTempId
-                    ? { ...item, dependencyType: value }
-                    : item,
-                ),
-              )
-            }
-            onLagChange={(predecessorTempId, successorTempId, value) =>
-              setLinks((prev) =>
-                prev.map((item) =>
-                  item.predecessorTempId === predecessorTempId &&
-                  item.successorTempId === successorTempId
-                    ? { ...item, lagBusinessDays: value }
-                    : item,
-                ),
-              )
-            }
+            onReplaceLink={replaceLink}
             onRemoveLink={(predecessorTempId, successorTempId) =>
               setLinks((prev) =>
                 prev.filter(
@@ -977,6 +1202,7 @@ function ScheduleBuildWizardForm({
                 ),
               )
             }
+            onRestoreLink={editing ? restoreLink : undefined}
           />
         ) : null}
       </div>

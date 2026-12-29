@@ -16,11 +16,8 @@ import {
   setAutomationTasksHighlightNote,
 } from "@/entities/automation";
 import {
-  childValuesSelectGipDepartment,
   collectDeptCalculationRecordsForParent,
-  collectTkpStageDepartmentPairs,
   findDeptCalculationUserFields,
-  findDeptCalculationsGroupsField,
   getEntityConfig,
   getEntityFieldDisplayName,
   getEntityRecordById,
@@ -28,14 +25,12 @@ import {
   isEntityNameField,
   isTkpAnalysisEntity,
   parseEntityRelationIds,
-  relatedLeadForeignDepartmentIds,
   resolveTkpGipUserIdsFromHost,
   updateEntityRecord,
   type Entity,
   type EntityRecord,
 } from "@/entities/entity";
 import { supabase } from "@/shared/api/supabase";
-import { filterDeptCalculationRecordsForAssignee } from "../model/assignee-records";
 import { resolveDeptCalcDepartmentRecord } from "../model/stage-groups";
 import {
   DEPT_CALC_STATUS_APPROVED,
@@ -148,49 +143,6 @@ async function departmentLabel(
   return "отдел";
 }
 
-async function departmentRowsForAssignee(options: {
-  parent: { entity: Entity; record: EntityRecord };
-  assigneeUserId: string | null | undefined;
-}): Promise<{ dept: Entity; rows: EntityRecord[] }> {
-  const entities = getEntityConfig().entities;
-  const dept = entities.find((item) => isDeptCalculationsEntity(item));
-  if (!dept) return { dept: options.parent.entity, rows: [] };
-  const linked = await collectDeptCalculationRecordsForParent(dept, {
-    entity: options.parent.entity,
-    recordId: options.parent.record.id,
-  });
-  const visible = await filterDeptCalculationRecordsForAssignee({
-    entity: dept,
-    records: linked,
-    entities,
-    assigneeUserId: options.assigneeUserId,
-    leadParent: options.parent,
-  });
-  const foreignDepartments = await relatedLeadForeignDepartmentIds(
-    options.parent.record.id,
-  );
-  const rows: EntityRecord[] = [];
-  for (const row of visible) {
-    const isGip = await childValuesSelectGipDepartment({
-      childEntity: dept,
-      childValues: row.values,
-      entities,
-    });
-    if (isGip) continue;
-    const groupsField = findDeptCalculationsGroupsField(dept);
-    const departmentId =
-      resolveDeptCalcDepartmentRecord(dept, row, entities)?.record.id ||
-      collectTkpStageDepartmentPairs(
-        groupsField ? row.values[groupsField.id] : undefined,
-      )[0]?.departmentId ||
-      "";
-    // Related-lead placeholders are already approved on the parent review.
-    if (departmentId && foreignDepartments.has(departmentId)) continue;
-    rows.push(row);
-  }
-  return { dept, rows };
-}
-
 async function writeStatus(
   dept: Entity,
   row: EntityRecord,
@@ -208,21 +160,18 @@ async function writeStatus(
   await updateEntityRecord(dept.id, row.id, { [field.id]: optionId });
 }
 
-async function spawnApprovalTask(options: {
-  tkpRecordId: string;
-  calcRecordId: string;
-  gipUserId: string;
-  title: string;
-}): Promise<void> {
+async function releaseGipAfterDepartmentFill(
+  tkpRecordId: string,
+): Promise<void> {
   if (!supabase) throw new Error("Supabase is not configured");
-  const { error } = await supabase.rpc("deptcalc_spawn_gip_approval", {
-    p_tkp_record_id: options.tkpRecordId,
-    p_calc_record_id: options.calcRecordId,
-    p_gip_user_id: options.gipUserId,
-    p_title: options.title,
+  const { error } = await supabase.rpc("deptcalc_release_gip_after_dept_fill", {
+    p_tkp_record_id: tkpRecordId,
   });
-  if (error)
-    throw new Error(error.message || "Не удалось создать задание ГИПу");
+  if (error) {
+    throw new Error(
+      error.message || "Не удалось передать расчёт отдела на утверждение ГИПу",
+    );
+  }
   notifyAutomationTasksChanged();
 }
 
@@ -258,45 +207,48 @@ export async function submitDeptCalculationsForGipApproval(args: {
 
   const parent = await loadParent(args.entityId, args.recordId, args.values);
   if (!parent) return;
-  const { dept, rows } = await departmentRowsForAssignee({
-    parent,
-    assigneeUserId: args.assigneeUserId,
-  });
-  if (rows.length === 0) return;
-
   const entities = getEntityConfig().entities;
-  // Смежный лид: ГИ сам вносит расчёт, повторно утверждать его себе не нужно.
+  // Смежный лид закрывает расчёт без повторного утверждения тем же человеком.
   if (
     await tkpBelongsToRelatedLead(entities, parent.entity.id, parent.record.id)
   ) {
-    for (const row of rows) {
-      await writeStatus(dept, row, DEPT_CALC_STATUS_APPROVED);
-    }
-    await tryAdvanceAfterApprovals(parent.record.id);
     return;
   }
-
   const gipIds = await resolveTkpGipUserIdsFromHost({
     hostEntity: parent.entity,
     hostValues: parent.record.values,
     entities,
   });
-  const gipUserId = gipIds[0]?.trim() ?? "";
-  if (!gipUserId) {
+  if (!(gipIds[0]?.trim() ?? "")) {
     throw new Error(
       "Не найден ГИП лида — некому отправить расчёт на утверждение",
     );
   }
+}
 
-  for (const row of rows) {
-    await writeStatus(dept, row, DEPT_CALC_STATUS_AWAITING);
-    await spawnApprovalTask({
-      tkpRecordId: parent.record.id,
-      calcRecordId: row.id,
-      gipUserId,
-      title: await departmentLabel(dept, row, entities),
-    });
+export async function submitDeptCalculationsForGipApprovalAfterComplete(args: {
+  entityId: string;
+  recordId: string;
+  values: Record<string, string>;
+  triggerOptionId?: string | null;
+  taskName?: string | null;
+  outcomeLabel?: string | null;
+}): Promise<void> {
+  if (
+    !isDeptCalculationFillTask({
+      entityId: args.entityId,
+      triggerOptionId: args.triggerOptionId,
+      taskName: args.taskName,
+    })
+  ) {
+    return;
   }
+  if (!isFillSubmitOutcome(args.outcomeLabel)) return;
+  const parent = await loadParent(args.entityId, args.recordId, args.values);
+  if (!parent) return;
+  // Задание уже completed, поэтому сервер видит сдачу отдела и выпускает
+  // согласование. Повторный вызов безопасен: открытое согласование не дублируется.
+  await releaseGipAfterDepartmentFill(parent.record.id);
 }
 
 async function loadApprovalCalc(
@@ -453,7 +405,9 @@ async function settleNoVolumeIssuesAfterDecision(options: {
     )
     .filter((issue): issue is NonNullable<typeof issue> => issue != null);
 
-  if (serializeTkpNoVolumeIssues(next) === serializeTkpNoVolumeIssues(current)) {
+  if (
+    serializeTkpNoVolumeIssues(next) === serializeTkpNoVolumeIssues(current)
+  ) {
     return;
   }
   await updateEntityRecord(options.parent.entity.id, options.parent.record.id, {
@@ -494,7 +448,9 @@ async function finishRelatedLeadAfterLabor(args: {
   }
   if (!isFillSubmitOutcome(args.outcomeLabel)) return;
   const entities = getEntityConfig().entities;
-  if (!(await tkpBelongsToRelatedLead(entities, args.entityId, args.recordId))) {
+  if (
+    !(await tkpBelongsToRelatedLead(entities, args.entityId, args.recordId))
+  ) {
     return;
   }
   if (!supabase) return;
@@ -502,7 +458,9 @@ async function finishRelatedLeadAfterLabor(args: {
     p_tkp_id: args.recordId,
   });
   if (error) {
-    throw new Error(error.message || "Не удалось завершить разбор смежного лида");
+    throw new Error(
+      error.message || "Не удалось завершить разбор смежного лида",
+    );
   }
   notifyAutomationTasksChanged();
 }
@@ -526,6 +484,10 @@ export function registerDeptCalcApprovalHooks(): void {
   registerBeforeAutomationTaskCompleteHook(
     (args) => submitDeptCalculationsForGipApproval(args),
     "dept-calc-approval-submit",
+  );
+  registerAfterAutomationTaskCompleteHook(
+    (args) => submitDeptCalculationsForGipApprovalAfterComplete(args),
+    "dept-calc-approval-submit-after",
   );
   registerBeforeAutomationTaskCompleteHook(
     (args) => assertDeptCalcApprovalBeforeComplete(args),
