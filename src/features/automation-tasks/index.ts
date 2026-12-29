@@ -52,3 +52,8 @@ export {
 } from "./model/pending-list-change";
 import "./lib/apply-record-list-change";
 export { applyRecordListChange } from "./lib/apply-record-list-change";
+export {
+  changeRecordStage,
+  type ChangeRecordStageErrorCode,
+  type ChangeRecordStageResult,
+} from "./lib/stage-change-command";
