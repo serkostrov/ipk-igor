@@ -1,6 +1,7 @@
 import { createNotification } from "@/entities/notification";
 import { richTextToPlainText } from "@/shared/lib/rich-text";
 import type { Entity, EntityTabRecordMention } from "../model/types";
+import { getCurrentUserRecordId } from "../store/entity-store";
 import {
   extractNewMentionedUserIds,
   listMentionableUsers,
@@ -17,6 +18,8 @@ export type NotifyRecordMentionsInput = {
   /** Users-record id of the author — excluded from recipients. */
   authorId?: string | null;
   entityName?: string;
+  tabId?: string | null;
+  commentId?: string | null;
 };
 
 /**
@@ -39,7 +42,12 @@ export async function notifyRecordMentions(
   );
   if (newIds.length === 0) return;
 
-  const authorId = input.authorId?.trim() || null;
+  const authorId =
+    input.authorId?.trim() || getCurrentUserRecordId()?.trim() || null;
+  const author = authorId
+    ? users.find((item) => item.id === authorId)
+    : undefined;
+  const authorAuthId = author?.authUserId?.trim() || null;
   const preview = plainText.trim().slice(0, 160);
   const where = input.entityName?.trim()
     ? `в «${input.entityName.trim()}»`
@@ -52,6 +60,7 @@ export async function notifyRecordMentions(
       if (!user) return;
       const recipientId = user.authUserId?.trim() || user.id;
       if (authorId && recipientId === authorId) return;
+      if (authorAuthId && recipientId === authorAuthId) return;
       try {
         await createNotification({
           userId: recipientId,
@@ -60,6 +69,8 @@ export async function notifyRecordMentions(
           source: "action",
           entityId: input.entityId,
           recordId: input.recordId,
+          tabId: input.tabId ?? null,
+          commentId: input.commentId ?? null,
           showToast: true,
         });
       } catch (error: unknown) {

@@ -51,7 +51,7 @@ import {
   roleMenuFlat,
   useCurrentRole,
 } from "@/entities/access";
-import { useUnreadNotificationCount } from "@/entities/notification";
+import { useErNotificationUnreadCount } from "@/entities/notification";
 import { useUnreadMessengerChatCount } from "@/entities/messenger";
 import { signOut, useSessionUser } from "@/entities/session";
 import { useMyOpenAutomationTaskCount } from "@/features/automation-tasks";
@@ -694,7 +694,7 @@ export function Sidebar({
   const { entities } = useEntityConfig();
   const role = useCurrentRole();
   const openTaskCount = useMyOpenAutomationTaskCount();
-  const unreadNotificationCount = useUnreadNotificationCount();
+  const unreadNotificationCount = useErNotificationUnreadCount();
   const unreadChatCount = useUnreadMessengerChatCount();
   const navBadges = useMemo<NavBadges>(
     () => ({

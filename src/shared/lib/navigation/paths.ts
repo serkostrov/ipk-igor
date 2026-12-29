@@ -69,7 +69,13 @@ export type AppLocation =
   | { type: "project-timesheet" }
   | { type: "payment-calendar" }
   | { type: "entity"; entityId: string; view?: EntityBrowsePathView }
-  | { type: "record"; entityId: string; recordId: string; tabId?: string };
+  | {
+      type: "record";
+      entityId: string;
+      recordId: string;
+      tabId?: string;
+      commentId?: string;
+    };
 
 /** One-shot signals carried via `location.state` (not part of the URL). */
 export type AppLocationState = {
@@ -127,9 +133,12 @@ export function toPath(location: AppLocation): string {
     }
     case "record": {
       const base = `/e/${encodeURIComponent(location.entityId)}/r/${encodeURIComponent(location.recordId)}`;
-      return location.tabId
+      const path = location.tabId
         ? `${base}/t/${encodeURIComponent(location.tabId)}`
         : base;
+      return location.commentId
+        ? `${path}#${recordNoteHash(location.commentId)}`
+        : path;
     }
   }
 }
@@ -318,14 +327,34 @@ export function entityListLocation(
     : { type: "entity", entityId };
 }
 
+export const RECORD_NOTE_HASH_PREFIX = "note-";
+
+export function recordNoteHash(commentId: string): string {
+  return `${RECORD_NOTE_HASH_PREFIX}${encodeURIComponent(commentId)}`;
+}
+
+export function parseRecordNoteHash(hash: string): string | null {
+  const raw = hash.startsWith("#") ? hash.slice(1) : hash;
+  if (!raw.startsWith(RECORD_NOTE_HASH_PREFIX)) return null;
+  const commentId = decodeURIComponent(
+    raw.slice(RECORD_NOTE_HASH_PREFIX.length),
+  ).trim();
+  return commentId || null;
+}
+
 export function recordLocation(
   entityId: string,
   recordId: string,
   tabId?: string,
+  commentId?: string,
 ): AppLocation {
-  return tabId
-    ? { type: "record", entityId, recordId, tabId }
-    : { type: "record", entityId, recordId };
+  return {
+    type: "record",
+    entityId,
+    recordId,
+    ...(tabId ? { tabId } : {}),
+    ...(commentId ? { commentId } : {}),
+  };
 }
 
 export function taskLocation(taskId: string): AppLocation {
@@ -383,7 +412,8 @@ export function locationsEqual(a: AppLocation, b: AppLocation): boolean {
       return (
         a.entityId === other.entityId &&
         a.recordId === other.recordId &&
-        (a.tabId ?? null) === (other.tabId ?? null)
+        (a.tabId ?? null) === (other.tabId ?? null) &&
+        (a.commentId ?? null) === (other.commentId ?? null)
       );
     }
   }

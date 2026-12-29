@@ -15,7 +15,13 @@ import {
   type Notification,
 } from "@/entities/notification";
 import { useNotificationInboxPage } from "@/entities/notification";
-import { useEnsureRecordsByIds, useEntityConfig } from "@/entities/entity";
+import {
+  isEntityInternal,
+  useEnsureRecordsByIds,
+  useEntityConfig,
+} from "@/entities/entity";
+import { canEntity, useCurrentRole } from "@/entities/access";
+import { useAppNavigate } from "@/shared/lib/navigation";
 import { AppLocationLink } from "@/shared/ui/app-location-link";
 import { Button } from "@/shared/ui/button";
 import { notificationAppLocation } from "./notification-location";
@@ -34,6 +40,8 @@ export function NotificationInbox({
   const inboxPage = useNotificationInboxPage(200);
   const inbox = inboxPage.rows;
   const { entities } = useEntityConfig();
+  const role = useCurrentRole();
+  const { go } = useAppNavigate();
   const [filter, setFilter] = useState<"all" | "unread">("all");
   const [page, setPage] = useState(1);
   const [pageFilter, setPageFilter] = useState(filter);
@@ -67,8 +75,14 @@ export function NotificationInbox({
     if (item.readAt == null) {
       void markNotificationRead(item.id);
     }
-    if (item.entityId && item.recordId && onOpenRecord) {
-      onOpenRecord(item.entityId, item.recordId);
+    if (item.entityId && item.recordId) {
+      if (role && !canEntity(role, item.entityId, "read")) return;
+      const entity = entities.find((row) => row.id === item.entityId);
+      if (entity && isEntityInternal(entity) && onOpenRecord) {
+        onOpenRecord(item.entityId, item.recordId);
+        return;
+      }
+      go(notificationAppLocation(item));
       return;
     }
     if (item.taskId && onOpenTasks) {
