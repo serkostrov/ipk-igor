@@ -5,7 +5,7 @@ import {
   formatMessengerCrmChatTitle,
   isMessengerCrmEntity,
 } from "@/entities/messenger";
-import { resolveRelationRecordLabel, useEntityConfig } from "@/entities/entity";
+import { erRecordsByIds, useEntityConfig } from "@/entities/entity";
 import { parsePath } from "@/shared/lib/navigation";
 import { Button } from "@/shared/ui/button";
 import {
@@ -61,10 +61,14 @@ export function MessengerBindDialog({
       toast.error("Эта сущность не поддерживает привязку чата");
       return;
     }
+    // The record comes from a pasted link and may be outside the store (cold
+    // start): its current name is read from the server, never from the store.
+    const recordLabel = await erRecordsByIds([recordId])
+      .then((result) => result.labels[recordId]?.label?.trim() ?? "")
+      .catch(() => "");
     const title = formatMessengerCrmChatTitle(
       entity,
-      resolveRelationRecordLabel(entity, recordId)?.trim() ||
-        recordId.slice(0, 8),
+      recordLabel || recordId.slice(0, 8),
     );
     setBusy(true);
     try {

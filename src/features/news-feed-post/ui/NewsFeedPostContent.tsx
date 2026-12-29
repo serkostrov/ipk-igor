@@ -3,8 +3,6 @@ import { Download, ExternalLink, FileText } from "lucide-react";
 import { toast } from "sonner";
 import {
   EntityFileViewer,
-  ensureEntityRecords,
-  findLegalEntitiesEntity,
   useEntityConfig,
   type EntityFileViewerItem,
 } from "@/entities/entity";
@@ -15,12 +13,11 @@ import {
   isFeedImageAttachment,
   isFeedVideoAttachment,
   resolveCityLabel,
-  resolveLegalEntityLabel,
+  resolvePostLegalEntityLabel,
   type FeedAttachment,
   type FeedPost,
   useNewsFeedIsAdminViewer,
 } from "@/entities/news-feed";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { downloadBlobAsFile } from "@/shared/lib/download-file";
 import { RichTextContent } from "@/shared/ui/rich-text-content";
 import { NewsFeedPollBlock } from "./NewsFeedPollBlock";
@@ -217,19 +214,6 @@ export function NewsFeedPostContent({
 }) {
   const { entities } = useEntityConfig();
   const isAdminViewer = useNewsFeedIsAdminViewer();
-  const legalEntitiesEntity = useMemo(
-    () => findLegalEntitiesEntity(entities),
-    [entities],
-  );
-  const catalogsReady = useAsyncValue(async () => {
-    if (!isAdminViewer) return true;
-    const ids = [legalEntitiesEntity?.id].filter((id): id is string =>
-      Boolean(id),
-    );
-    await Promise.all(ids.map((id) => ensureEntityRecords(id)));
-    return true;
-  }, [isAdminViewer, legalEntitiesEntity?.id]);
-  void catalogsReady;
 
   const externalLinks = post.links.filter((link) => link.kind === "external");
   const formLinks = post.links.filter((link) => link.kind === "google_form");
@@ -292,11 +276,7 @@ export function NewsFeedPostContent({
                 key={`le-${id}`}
                 className="rounded-full bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground"
               >
-                {resolveLegalEntityLabel(
-                  entities,
-                  id,
-                  legalEntitiesEntity?.id ?? null,
-                )}
+                {resolvePostLegalEntityLabel(post.legalEntities, id)}
               </span>
             ))
           )}

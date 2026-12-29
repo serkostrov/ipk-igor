@@ -19,6 +19,7 @@ import {
   useEntityConfig,
   type Entity,
   type EntityRecord,
+  type EntityValueContext,
 } from "@/entities/entity";
 import { useSessionUser } from "@/entities/session";
 import { useAppNavigate } from "@/shared/lib/navigation";
@@ -34,20 +35,33 @@ import {
 import { Input } from "@/shared/ui/input";
 import { cn } from "@/shared/lib/cn";
 
-function recordTitle(entity: Entity, record: EntityRecord): string {
+/** The record's name as its card shows it — through the card's context, not the store. */
+function recordTitle(
+  entity: Entity,
+  record: EntityRecord,
+  entities: readonly Entity[],
+  valueContext: EntityValueContext,
+): string {
   return (
-    resolveRelationRecordLabel(entity, record.id)?.trim() ||
-    record.id.slice(0, 8)
+    resolveRelationRecordLabel(
+      entity,
+      record.id,
+      entities,
+      valueContext,
+    )?.trim() || record.id.slice(0, 8)
   );
 }
 
 export function CreateRecordChatButton({
   entity,
   record,
+  valueContext,
   className,
 }: {
   entity: Entity;
   record: EntityRecord;
+  /** Значения и метки карточки, на которой стоит кнопка. */
+  valueContext: EntityValueContext;
   className?: string;
 }) {
   const { entities } = useEntityConfig();
@@ -73,7 +87,7 @@ export function CreateRecordChatButton({
 
   const title = formatMessengerCrmChatTitle(
     entity,
-    recordTitle(entity, record),
+    recordTitle(entity, record, entities, valueContext),
   );
 
   const userOptions = useAsyncValue(() => {

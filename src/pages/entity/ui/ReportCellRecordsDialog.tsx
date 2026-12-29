@@ -6,18 +6,14 @@ import {
   formatEntityDecimalTotal,
   formatRecordFieldValue,
   getEntityFieldFractionDigits,
-  getEntityRecordsByIds,
   getEntityTimelineSetup,
   getRecordFieldNumber,
   parseEntityRelationIds,
-  useEnsureRecordsByIds,
-  useEntityValueContext,
   type Entity,
   type EntityField,
   type EntityRecord,
   type EntityValueContext,
 } from "@/entities/entity";
-import { retainVisibleEntityRecords } from "@/entities/access";
 import {
   ddsRefPath,
   loadDdsSettings,
@@ -25,7 +21,6 @@ import {
 } from "@/features/hardcode";
 import { TimelineGroupRecordsDialog } from "./TimelineGroupRecordsDialog";
 
-const NO_RECORDS: readonly EntityRecord[] = [];
 const NO_IDS: readonly string[] = [];
 
 /** Resolve a single- or multi-hop `dds_settings` field path to its display text. */
@@ -82,9 +77,10 @@ export type ReportCellRecords = {
 );
 
 /**
- * The records behind a report cell in the compact timeline list: loaded by
- * their ids (not the whole entity) and cut down to what the role may see.
- * Stays mounted while closed, so reopening a cell is instant.
+ * The records behind a report cell in the compact timeline list. The dialog
+ * loads them by their ids (never the whole entity); what the role may see is
+ * decided by the server. Stays mounted while closed, so reopening a cell is
+ * instant.
  */
 export function ReportCellRecordsDialog({
   entity,
@@ -96,9 +92,6 @@ export function ReportCellRecordsDialog({
   onClose: () => void;
 }) {
   const recordIds = cell?.recordIds ?? NO_IDS;
-  useEnsureRecordsByIds(recordIds);
-
-  const valueContext = useEntityValueContext();
   const labelField = useMemo(
     () => getEntityTimelineSetup(entity)?.labelField ?? null,
     [entity],
@@ -131,15 +124,6 @@ export function ReportCellRecordsDialog({
     };
   }, [ddsSettings, entity.id]);
 
-  const recordsValue = useAsyncValue(
-    () =>
-      getEntityRecordsByIds(entity, recordIds).then((records) =>
-        retainVisibleEntityRecords(entity, records),
-      ),
-    [entity, recordIds],
-  );
-  if (recordsValue.status === "error") throw recordsValue.error;
-
   const amounts = cell?.amounts;
   const formatAmount = useMemo(() => {
     if (amounts) {
@@ -149,55 +133,49 @@ export function ReportCellRecordsDialog({
       };
     }
     if (!labelField || negative.size === 0) return undefined;
-    const amountText = (record: EntityRecord) =>
-      formatRecordFieldValue(valueContext, entity, record, labelField);
     const unit = labelField.unitSuffix?.trim() ?? "";
-    return (record: EntityRecord) => {
-      if (!negative.has(record.id)) return amountText(record);
-      const amount = getRecordFieldNumber(
-        valueContext,
+    return (record: EntityRecord, ctx: EntityValueContext) => {
+      const amountText = formatRecordFieldValue(
+        ctx,
         entity,
         record,
         labelField,
       );
+      if (!negative.has(record.id)) return amountText;
+      const amount = getRecordFieldNumber(ctx, entity, record, labelField);
       // A label that is not a number has no sign to turn over.
-      if (amount == null) return amountText(record);
+      if (amount == null) return amountText;
       const text = formatEntityDecimalTotal(
         -amount,
         getEntityFieldFractionDigits(labelField),
       );
       return unit.length > 0 ? `${text} ${unit}` : text;
     };
-  }, [amounts, entity, labelField, negative, valueContext]);
+  }, [amounts, entity, labelField, negative]);
 
   const formatPeriod = useMemo(() => {
     if (!ddsOperationPaths || ddsOperationPaths.date.length === 0) {
       return undefined;
     }
     const datePath = ddsOperationPaths.date;
-    return (record: EntityRecord): string | null => {
-      const resolved = resolveDdsPathValue(
-        valueContext,
-        entity,
-        record,
-        datePath,
-      );
+    return (record: EntityRecord, ctx: EntityValueContext): string | null => {
+      const resolved = resolveDdsPathValue(ctx, entity, record, datePath);
       if (!resolved) return null;
       const iso = extractIsoDate(resolved.raw);
       if (iso) return formatDateDisplay(iso);
       const text = resolved.formatted.trim();
       return text && text !== "—" ? text : null;
     };
-  }, [ddsOperationPaths, entity, valueContext]);
+  }, [ddsOperationPaths, entity]);
 
   const formatSubtitle = useMemo(() => {
     if (!ddsOperationPaths || ddsOperationPaths.counterparty.length === 0) {
       return undefined;
     }
     const counterpartyPath = ddsOperationPaths.counterparty;
-    return (record: EntityRecord): string | null => {
+    return (record: EntityRecord, ctx: EntityValueContext): string | null => {
       const resolved = resolveDdsPathValue(
-        valueContext,
+        ctx,
         entity,
         record,
         counterpartyPath,
@@ -206,7 +184,7 @@ export function ReportCellRecordsDialog({
       const text = resolved.formatted.trim();
       return text && text !== "—" ? text : null;
     };
-  }, [ddsOperationPaths, entity, valueContext]);
+  }, [ddsOperationPaths, entity]);
 
   return (
     <TimelineGroupRecordsDialog
@@ -216,9 +194,6 @@ export function ReportCellRecordsDialog({
       }}
       entity={entity}
       recordIds={recordIds}
-      visibleRecords={
-        recordsValue.status === "ready" ? recordsValue.value : NO_RECORDS
-      }
       formatAmount={formatAmount}
       formatPeriod={formatPeriod}
       formatSubtitle={formatSubtitle}

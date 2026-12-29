@@ -62,6 +62,42 @@ export function formatMessengerCrmChatTitle(
   return `${typeLabel} — ${name}`;
 }
 
+type StoredChatTitles = {
+  title?: unknown;
+  entity_title?: unknown;
+  entityTitle?: unknown;
+  entity_id?: unknown;
+  entityId?: unknown;
+};
+
+/**
+ * Patch with the current titles of a record-bound chat. The stored
+ * `entity_title` — and the `title` of a chat the user never renamed (it equals
+ * the entity title since creation) — were written once, when the chat was
+ * created or the record bound, and go stale once the record is renamed; the
+ * chat preview carries the record's current name. A name the user gave the
+ * chat stays. Without a record name to show the patch is empty.
+ */
+export function resolveMessengerChatTitles(
+  row: StoredChatTitles,
+  recordLabel: string | null | undefined,
+  entities: readonly Pick<Entity, "id" | "name" | "namePlural">[],
+): { title?: string; entity_title?: string } {
+  const storedTitle = row.title;
+  const storedEntityTitle = row.entity_title ?? row.entityTitle;
+  const entityId = row.entity_id ?? row.entityId;
+  const entity = entities.find((item) => item.id === entityId);
+  if (!recordLabel || !entity) return {};
+  const live = formatMessengerCrmChatTitle(entity, recordLabel);
+  const untitledByUser =
+    typeof storedTitle === "string" &&
+    typeof storedEntityTitle === "string" &&
+    storedTitle.trim() === storedEntityTitle.trim();
+  return untitledByUser
+    ? { title: live, entity_title: live }
+    : { entity_title: live };
+}
+
 export function getMessengerCrmNavigateLabel(
   entity: Pick<Entity, "id" | "name" | "namePlural">,
 ): string {

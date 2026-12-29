@@ -1,11 +1,12 @@
 import { PaymentRegistryWalletBalances } from "@/features/hardcode";
 import type { Entity, EntityRecord } from "@/entities/entity";
-import { EntityBoardView } from "./EntityBoardView";
+import { EntityBoardView, type EntityBoardSource } from "./EntityBoardView";
 
 /** Payment registry board: wallet remainders, page layout, and kanban columns. */
 export function PaymentRegistryView({
   entity,
   records,
+  source,
   hiddenFilterFieldIds,
   hiddenOptionIds,
   chromeCollapsed,
@@ -18,6 +19,8 @@ export function PaymentRegistryView({
 }: {
   entity: Entity;
   records: EntityRecord[];
+  /** Серверские данные доски (`useEntityBoardPage`, B-07). */
+  source?: EntityBoardSource;
   hiddenFilterFieldIds?: ReadonlySet<string> | null;
   hiddenOptionIds?: Map<string, Set<string>> | null;
   chromeCollapsed?: boolean;
@@ -32,6 +35,7 @@ export function PaymentRegistryView({
     <EntityBoardView
       entity={entity}
       records={records}
+      source={source}
       title={entity.namePlural.trim() || entity.name.trim() || "Реестр платежа"}
       chromeCollapsed={chromeCollapsed}
       onChromeCollapsedChange={onChromeCollapsedChange}

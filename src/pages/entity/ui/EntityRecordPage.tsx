@@ -1800,7 +1800,13 @@ function EntityRecordContent({
             />
           ) : null
         }
-        iconActions={<CreateRecordChatButton entity={entity} record={record} />}
+        iconActions={
+          <CreateRecordChatButton
+            entity={entity}
+            record={record}
+            valueContext={valueContext}
+          />
+        }
         onEdit={canEditRecord ? () => setEditOpen(true) : undefined}
         onDelete={canDelete ? () => setDeleteOpen(true) : undefined}
         onDuplicate={

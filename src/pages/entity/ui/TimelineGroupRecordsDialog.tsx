@@ -1,6 +1,5 @@
 import { useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, SlidersHorizontal } from "lucide-react";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Button } from "@/shared/ui/button";
 import { Loader } from "@/shared/ui/loader";
 import {
@@ -21,8 +20,8 @@ import { cn } from "@/shared/lib/cn";
 import { formatDateDisplay } from "@/shared/lib/format-date";
 import { pluralRu } from "@/shared/lib/plural";
 import {
+  collectDistinctBrowseFilterValueIds,
   formatRecordFieldValue,
-  getEntityRecords,
   getEntityTimelineDates,
   getEntityTimelineSetup,
   resolveRelationRecordLabel,
@@ -33,7 +32,7 @@ import {
   type EntityTimelineSetup,
   type EntityValueContext,
 } from "@/entities/entity";
-import { retainVisibleEntityRecords, useCurrentRole } from "@/entities/access";
+import { useCurrentRole } from "@/entities/access";
 import {
   EntityBrowseFilters,
   getEntityBrowseFilterFields,
@@ -43,12 +42,18 @@ import {
   type EntityFiltersState,
 } from "./EntityBrowseFilters";
 import { EntityRecordDialog } from "./EntityRecordDialog";
+import { ServerPageError } from "./ServerPageLimitPlate";
+import { useEntityRecordsContext } from "./use-entity-records-context";
 
 const PAGE_SIZES = [10, 25, 50, 100] as const;
 type DialogPageSize = (typeof PAGE_SIZES)[number];
 
-/** Stable identity for the loading fallback so renders don't churn. */
-const EMPTY_RECORDS_BY_ID = new Map<string, EntityRecord>();
+/** Formatting of one dialog row; receives the dialog's value context. */
+type CellFormatter = (record: EntityRecord, ctx: EntityValueContext) => string;
+type CellTextSource = (
+  record: EntityRecord,
+  ctx: EntityValueContext,
+) => string | null;
 
 function isDialogPageSize(value: number): value is DialogPageSize {
   return (PAGE_SIZES as readonly number[]).includes(value);
@@ -66,11 +71,17 @@ type TimelineGroupRecordsDialogProps = {
   filtersCollapsible?: boolean;
 } & (
   | {
+      /** Ids of the cell — the dialog loads the records by them from the server (B-07). */
       recordIds: readonly string[];
+      /**
+       * Records already prepared by the caller instead of loading by ids.
+       * Legacy path of the payment calendar (it still reads the store, C-02);
+       * the dialog then formats them with the store context, as before.
+       */
       visibleRecords?: readonly EntityRecord[];
-      formatAmount?: (record: EntityRecord) => string;
-      formatPeriod?: (record: EntityRecord) => string | null;
-      formatSubtitle?: (record: EntityRecord) => string | null;
+      formatAmount?: CellFormatter;
+      formatPeriod?: CellTextSource;
+      formatSubtitle?: CellTextSource;
       cellRows?: never;
     }
   | {
@@ -95,16 +106,19 @@ export type TimelineCellRow = {
 
 function buildRowModel(
   entity: Entity,
+  entities: readonly Entity[],
   record: EntityRecord,
   setup: EntityTimelineSetup | null,
   valueContext: EntityValueContext,
-  formatAmount?: (record: EntityRecord) => string,
-  formatPeriod?: (record: EntityRecord) => string | null,
-  formatSubtitle?: (record: EntityRecord) => string | null,
+  formatAmount?: CellFormatter,
+  formatPeriod?: CellTextSource,
+  formatSubtitle?: CellTextSource,
 ): TimelineCellRow {
-  const title = resolveRelationRecordLabel(entity, record.id) ?? "Без названия";
+  const title =
+    resolveRelationRecordLabel(entity, record.id, entities, valueContext) ??
+    "Без названия";
   const amount = formatAmount
-    ? formatAmount(record)
+    ? formatAmount(record, valueContext)
     : setup?.labelField != null
       ? formatRecordFieldValue(valueContext, entity, record, setup.labelField)
       : null;
@@ -116,9 +130,9 @@ function buildRowModel(
       : `${formatDateDisplay(dates.start)} — ${formatDateDisplay(dates.end)}`;
   })();
   const period = formatPeriod
-    ? (formatPeriod(record) ?? fallbackPeriod)
+    ? (formatPeriod(record, valueContext) ?? fallbackPeriod)
     : fallbackPeriod;
-  const subtitle = formatSubtitle ? formatSubtitle(record) : null;
+  const subtitle = formatSubtitle ? formatSubtitle(record, valueContext) : null;
   return { record, title, amount, period, subtitle };
 }
 
@@ -143,7 +157,6 @@ export function TimelineGroupRecordsDialog({
 }: TimelineGroupRecordsDialogProps) {
   const role = useCurrentRole();
   const { entities } = useEntityConfig();
-  const valueContext = useEntityValueContext();
   const setup = useMemo(() => getEntityTimelineSetup(entity), [entity]);
   const hiddenFieldIds = useMemo(
     () => roleHiddenFieldIds(role, entity),
@@ -162,6 +175,16 @@ export function TimelineGroupRecordsDialog({
     () => sourceIds ?? cellRows.map((row) => row.record.id),
     [sourceIds, cellRows],
   );
+
+  // Records the caller prepared itself (payment calendar, C-02) are formatted
+  // with the store context, as before. Otherwise the dialog loads the records
+  // behind `recordIds` from the server and formats them with its context.
+  const storeValueContext = useEntityValueContext();
+  const serverIds = sourceIds?.length && !visibleRecords ? sourceIds : null;
+  const serverRecords = useEntityRecordsContext(entity, serverIds);
+  const valueContext = serverIds
+    ? serverRecords.valueContext
+    : storeValueContext;
 
   const [editing, setEditing] = useState<EntityRecord | null>(null);
   const [search, setSearch] = useState("");
@@ -182,30 +205,52 @@ export function TimelineGroupRecordsDialog({
     setEditing(null);
   }
 
-  const recordsByIdValue = useAsyncValue(async () => {
-    if (!open || suppliedRows) return EMPTY_RECORDS_BY_ID;
-    const records =
-      visibleRecords ??
-      (await retainVisibleEntityRecords(
-        entity,
-        await getEntityRecords(entity),
-      ));
-    const requestedIds = new Set(sourceIds);
-    const map = new Map<string, EntityRecord>();
-    for (const record of records) {
-      if (requestedIds.has(record.id)) map.set(record.id, record);
-    }
-    return map;
-  }, [entity, open, sourceIds, suppliedRows, visibleRecords]);
   // Calendar rows are already scoped by the caller and include virtual plans.
   const recordsById = useMemo(() => {
     if (suppliedRows) {
       return new Map(Array.from(suppliedRows, ([id, row]) => [id, row.record]));
     }
-    return recordsByIdValue.status === "ready"
-      ? recordsByIdValue.value
-      : EMPTY_RECORDS_BY_ID;
-  }, [suppliedRows, recordsByIdValue]);
+    const list = visibleRecords ?? (serverIds ? serverRecords.records : []);
+    const requestedIds = new Set(recordIds);
+    const map = new Map<string, EntityRecord>();
+    for (const record of list) {
+      if (requestedIds.has(record.id)) map.set(record.id, record);
+    }
+    return map;
+  }, [
+    recordIds,
+    serverIds,
+    serverRecords.records,
+    suppliedRows,
+    visibleRecords,
+  ]);
+  const loading = serverIds != null && serverRecords.query.isPending;
+  const loadFailed = serverIds != null && serverRecords.query.isError;
+  /** Records are not there yet: no count in the header, no pager. */
+  const recordsPending = loading || loadFailed;
+
+  const scopeRecords = useMemo(
+    () =>
+      recordIds
+        .map((id) => recordsById.get(id))
+        .filter((record): record is EntityRecord => record != null),
+    [recordIds, recordsById],
+  );
+  // Server path: the filter bar takes option ids from these records and their
+  // labels from the server response — the store may hold nothing (cold mode).
+  const filterFacets = useMemo(() => {
+    const map: Record<string, string[]> = {};
+    for (const field of filterFields) {
+      const used = collectDistinctBrowseFilterValueIds(
+        valueContext,
+        entity,
+        field,
+        scopeRecords,
+      );
+      if (used.size > 0) map[field.id] = [...used];
+    }
+    return map;
+  }, [entity, filterFields, scopeRecords, valueContext]);
 
   const filtersKey = useMemo(() => JSON.stringify(filters), [filters]);
   const paginationResetKey = `${search}|${filtersKey}|${pageSize}`;
@@ -285,6 +330,7 @@ export function TimelineGroupRecordsDialog({
       next.push(
         buildRowModel(
           entity,
+          entities,
           record,
           setup,
           valueContext,
@@ -296,6 +342,7 @@ export function TimelineGroupRecordsDialog({
     }
     return next;
   }, [
+    entities,
     entity,
     filteredIds,
     formatAmount,
@@ -340,9 +387,11 @@ export function TimelineGroupRecordsDialog({
               <div className="min-w-0 flex-1">
                 <DialogTitle className="truncate">{groupLabel}</DialogTitle>
                 <DialogDescription className="mt-0.5 truncate">
-                  {cellLabel
-                    ? `${cellLabel} · ${filteredLabel}`
-                    : filteredLabel}
+                  {recordsPending
+                    ? (cellLabel ?? "")
+                    : cellLabel
+                      ? `${cellLabel} · ${filteredLabel}`
+                      : filteredLabel}
                 </DialogDescription>
               </div>
               {filtersCollapsible ? (
@@ -376,9 +425,13 @@ export function TimelineGroupRecordsDialog({
                 entity={entity}
                 fields={filterFields}
                 entities={entities}
-                scopeRecords={recordIds
-                  .map((id) => recordsById.get(id))
-                  .filter((record): record is EntityRecord => record != null)}
+                scopeRecords={scopeRecords}
+                facetValueIds={serverIds ? filterFacets : undefined}
+                pageLabels={
+                  serverIds
+                    ? (serverRecords.query.data?.labels ?? null)
+                    : undefined
+                }
                 search={search}
                 onSearchChange={setSearch}
                 filters={filters}
@@ -391,8 +444,12 @@ export function TimelineGroupRecordsDialog({
 
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border">
             <div className="min-h-0 flex-1 overflow-y-auto">
-              {!suppliedRows && recordsByIdValue.status === "loading" ? (
+              {!suppliedRows && loading ? (
                 <Loader block label="Загрузка…" />
+              ) : !suppliedRows && loadFailed ? (
+                <ServerPageError
+                  onRetry={() => void serverRecords.query.refetch()}
+                />
               ) : rows.length === 0 ? (
                 <p className="px-3 py-8 text-center text-sm text-muted-foreground">
                   {sourceCount === 0
@@ -539,64 +596,66 @@ export function TimelineGroupRecordsDialog({
               )}
             </div>
 
-            <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-t border-border bg-muted/50 px-2.5">
-              <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
-                <span className="shrink-0">На стр.</span>
-                <Select
-                  value={String(pageSize)}
-                  onValueChange={(next) => {
-                    const size = Number(next);
-                    if (isDialogPageSize(size)) setPageSize(size);
-                  }}
-                >
-                  <SelectTrigger
-                    size="sm"
-                    className="h-7 w-[3.25rem] px-1.5 text-[11px]"
-                    aria-label="Записей на странице"
+            {recordsPending ? null : (
+              <div className="flex h-9 shrink-0 items-center justify-between gap-2 border-t border-border bg-muted/50 px-2.5">
+                <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <span className="shrink-0">На стр.</span>
+                  <Select
+                    value={String(pageSize)}
+                    onValueChange={(next) => {
+                      const size = Number(next);
+                      if (isDialogPageSize(size)) setPageSize(size);
+                    }}
                   >
-                    <SelectValue>{pageSize}</SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {PAGE_SIZES.map((size) => (
-                      <SelectItem key={size} value={String(size)}>
-                        {size}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <span className="truncate tabular-nums">
-                  {total === 0 ? "0" : `${from}–${to}`} из {total}
-                </span>
-              </div>
+                    <SelectTrigger
+                      size="sm"
+                      className="h-7 w-[3.25rem] px-1.5 text-[11px]"
+                      aria-label="Записей на странице"
+                    >
+                      <SelectValue>{pageSize}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {PAGE_SIZES.map((size) => (
+                        <SelectItem key={size} value={String(size)}>
+                          {size}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <span className="truncate tabular-nums">
+                    {total === 0 ? "0" : `${from}–${to}`} из {total}
+                  </span>
+                </div>
 
-              <div className="flex shrink-0 items-center gap-0.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  className="size-7"
-                  disabled={currentPage <= 1}
-                  aria-label="Предыдущая страница"
-                  onClick={() => setPage(currentPage - 1)}
-                >
-                  <ChevronLeft className="size-3.5" />
-                </Button>
-                <span className="min-w-[2.5rem] text-center text-[11px] tabular-nums text-muted-foreground">
-                  {currentPage}/{totalPages}
-                </span>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="icon-sm"
-                  className="size-7"
-                  disabled={currentPage >= totalPages}
-                  aria-label="Следующая страница"
-                  onClick={() => setPage(currentPage + 1)}
-                >
-                  <ChevronRight className="size-3.5" />
-                </Button>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    className="size-7"
+                    disabled={currentPage <= 1}
+                    aria-label="Предыдущая страница"
+                    onClick={() => setPage(currentPage - 1)}
+                  >
+                    <ChevronLeft className="size-3.5" />
+                  </Button>
+                  <span className="min-w-[2.5rem] text-center text-[11px] tabular-nums text-muted-foreground">
+                    {currentPage}/{totalPages}
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon-sm"
+                    className="size-7"
+                    disabled={currentPage >= totalPages}
+                    aria-label="Следующая страница"
+                    onClick={() => setPage(currentPage + 1)}
+                  >
+                    <ChevronRight className="size-3.5" />
+                  </Button>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </DialogContent>
       </Dialog>
