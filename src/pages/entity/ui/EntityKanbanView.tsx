@@ -807,6 +807,9 @@ export function EntityKanbanView({
     : [];
   const hiddenCount = page.data?.total.hidden ?? 0;
   const showHiddenBar = !boardRecords && (hiddenCount > 0 || showHidden);
+  const showLimitPlate = Boolean(
+    !boardRecords && page.data && page.data.total.filtered > records.length,
+  );
   function moveRecord(recordId: string, toColumnId: string) {
     if (!groupField || isEntityComputedListField(groupField)) return;
     if (!canField(role, entity.id, groupField.id, "edit")) return;
@@ -852,19 +855,21 @@ export function EntityKanbanView({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      {showHiddenBar ? (
-        <div className="flex justify-end">
-          <HiddenRecordsBar
-            count={hiddenCount}
-            showHidden={showHidden}
-            onToggle={setShowHidden}
-          />
+      {showHiddenBar || showLimitPlate ? (
+        <div className="flex shrink-0 items-center justify-between gap-3">
+          {showLimitPlate ? (
+            <ServerPageLimitPlate shown={records.length} />
+          ) : (
+            <span className="min-w-0 flex-1" />
+          )}
+          {showHiddenBar ? (
+            <HiddenRecordsBar
+              count={hiddenCount}
+              showHidden={showHidden}
+              onToggle={setShowHidden}
+            />
+          ) : null}
         </div>
-      ) : null}
-      {!boardRecords &&
-      page.data &&
-      page.data.total.filtered > records.length ? (
-        <ServerPageLimitPlate shown={records.length} />
       ) : null}
       {showFilters ? (
         <div className="shrink-0">

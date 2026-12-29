@@ -12,12 +12,14 @@ export function ScheduleWizardDurationsStep({
   selectedStages,
   tasksByStageId,
   durationOf,
+  hint,
   onDurationChange,
   onResetDuration,
 }: {
   selectedStages: ProjectStage[];
   tasksByStageId: Map<string, ScheduleWizardDurationTask[]>;
   durationOf: (task: ScheduleWizardDurationTask) => number;
+  hint?: string;
   onDurationChange: (tempId: string, value: number) => void;
   onResetDuration: (tempId: string) => void;
 }) {
@@ -30,8 +32,8 @@ export function ScheduleWizardDurationsStep({
       <div className="border-b border-border px-4 py-3">
         <div className="text-sm font-medium">Длительность задач</div>
         <p className="text-xs text-muted-foreground">
-          По умолчанию стоят сроки из настроек. Их можно поправить только для
-          этого графика.
+          {hint ??
+            "По умолчанию стоят сроки из настроек. Их можно поправить только для этого графика."}
         </p>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-auto p-3">

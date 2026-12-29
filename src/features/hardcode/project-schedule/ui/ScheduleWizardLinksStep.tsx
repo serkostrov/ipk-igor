@@ -238,6 +238,7 @@ export function ScheduleWizardLinksStep({
   predId,
   succId,
   linkType,
+  hint,
   onPredIdChange,
   onSuccIdChange,
   onLinkTypeChange,
@@ -255,6 +256,7 @@ export function ScheduleWizardLinksStep({
   predId: string;
   succId: string;
   linkType: WorkItemDependencyType;
+  hint?: string;
   onPredIdChange: (value: string) => void;
   onSuccIdChange: (value: string) => void;
   onLinkTypeChange: (value: WorkItemDependencyType) => void;
@@ -311,8 +313,8 @@ export function ScheduleWizardLinksStep({
       <div className="rounded-xl border border-border bg-muted/20 p-3">
         <div className="mb-2 text-sm font-medium">Добавить связь</div>
         <p className="mb-3 text-xs text-muted-foreground">
-          Тип связи задаёт, от какой точки предшественника считается старт
-          последователя.
+          {hint ??
+            "Тип связи задаёт, от какой точки предшественника считается старт последователя."}
         </p>
         <div className="flex flex-wrap items-end gap-2">
           <div className="flex flex-col gap-1">

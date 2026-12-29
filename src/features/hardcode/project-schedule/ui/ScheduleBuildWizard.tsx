@@ -13,6 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/shared/ui/dialog";
+import { Loader } from "@/shared/ui/loader";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useEntityConfig } from "@/entities/entity";
 import {
@@ -30,10 +31,17 @@ import { blankScheduleSettings } from "../model/settings";
 import { templateTaskKey } from "../model/template-catalog";
 import type { ScheduleImportRow } from "../model/types";
 import {
+  buildScheduleWizardPrefill,
+  type ScheduleWizardPrefill,
+} from "../model/wizard-prefill";
+import {
   FINISH_TO_START_DEPENDENCY_TYPE,
   type WorkItemDependencyType,
 } from "../../project-gantt/model/contracts";
-import { generateProjectSchedule } from "../api/schedule-api";
+import {
+  fetchProjectScheduleSliceData,
+  generateProjectSchedule,
+} from "../api/schedule-api";
 import { fetchScheduleSettings } from "../api/schedule-settings-api";
 import { ScheduleWizardDurationsStep } from "./ScheduleWizardDurationsStep";
 import {
@@ -44,6 +52,8 @@ import {
   ScheduleWizardTasksStep,
   type ScheduleWizardCatalogTask,
 } from "./ScheduleWizardTasksStep";
+
+export type ScheduleBuildWizardMode = "create" | "edit";
 
 type WizardStep = 1 | 2 | 3 | 4 | 5;
 
@@ -82,6 +92,25 @@ function orderTasksByStages(
   ];
 }
 
+function catalogFromSettings(
+  settings: ReturnType<typeof blankScheduleSettings>,
+): CatalogTask[] {
+  const rows = catalogRowsFromSettings(settings);
+  const counters = new Map<string, number>();
+  return rows.map((row) => {
+    const group = `${row.departmentCode}::${row.name}`;
+    const index = counters.get(group) ?? 0;
+    counters.set(group, index + 1);
+    const duration = row.durationBusinessDays ?? 1;
+    return {
+      ...row,
+      tempId: templateTaskKey(String(row.departmentCode), row.name, index),
+      defaultDurationBusinessDays: duration,
+      durationBusinessDays: duration,
+    };
+  });
+}
+
 function scheduleErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error && error.message.trim()) return error.message;
   if (
@@ -99,6 +128,41 @@ function scheduleErrorMessage(error: unknown, fallback: string): string {
 export function ScheduleBuildWizard({
   projectEntityId,
   projectRecordId,
+  mode = "create",
+  onGenerated,
+  onCancel,
+}: {
+  projectEntityId: string;
+  projectRecordId: string;
+  mode?: ScheduleBuildWizardMode;
+  onGenerated: () => void;
+  onCancel?: () => void;
+}) {
+  if (mode === "edit") {
+    return (
+      <ScheduleBuildWizardEditLoader
+        projectEntityId={projectEntityId}
+        projectRecordId={projectRecordId}
+        onGenerated={onGenerated}
+        onCancel={onCancel}
+      />
+    );
+  }
+  return (
+    <ScheduleBuildWizardForm
+      projectEntityId={projectEntityId}
+      projectRecordId={projectRecordId}
+      mode="create"
+      seed={null}
+      onGenerated={onGenerated}
+      onCancel={onCancel}
+    />
+  );
+}
+
+function ScheduleBuildWizardEditLoader({
+  projectEntityId,
+  projectRecordId,
   onGenerated,
   onCancel,
 }: {
@@ -107,6 +171,76 @@ export function ScheduleBuildWizard({
   onGenerated: () => void;
   onCancel?: () => void;
 }) {
+  const { entities } = useEntityConfig();
+  const settingsLoad = useAsyncValue(() => fetchScheduleSettings(), []);
+  const stagesLoad = useAsyncValue(
+    () => loadProjectStages(projectEntityId, projectRecordId, entities),
+    [projectEntityId, projectRecordId, entities],
+  );
+  const sliceLoad = useAsyncValue(
+    () => fetchProjectScheduleSliceData({ projectEntityId, projectRecordId }),
+    [projectEntityId, projectRecordId],
+  );
+
+  if (
+    settingsLoad.status === "error" ||
+    stagesLoad.status === "error" ||
+    sliceLoad.status === "error"
+  ) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center px-5 py-10 text-center text-sm text-muted-foreground">
+        Не удалось загрузить текущий график. Закройте окно и попробуйте ещё раз.
+      </div>
+    );
+  }
+
+  if (
+    settingsLoad.status !== "ready" ||
+    stagesLoad.status !== "ready" ||
+    sliceLoad.status !== "ready"
+  ) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center px-5 py-10">
+        <Loader block label="Загружаем текущий график…" />
+      </div>
+    );
+  }
+
+  const seed = buildScheduleWizardPrefill({
+    slice: sliceLoad.value,
+    catalog: catalogFromSettings(settingsLoad.value),
+    projectStages: stagesLoad.value.stages,
+    settings: settingsLoad.value,
+  });
+
+  return (
+    <ScheduleBuildWizardForm
+      projectEntityId={projectEntityId}
+      projectRecordId={projectRecordId}
+      mode="edit"
+      seed={seed}
+      onGenerated={onGenerated}
+      onCancel={onCancel}
+    />
+  );
+}
+
+function ScheduleBuildWizardForm({
+  projectEntityId,
+  projectRecordId,
+  mode,
+  seed,
+  onGenerated,
+  onCancel,
+}: {
+  projectEntityId: string;
+  projectRecordId: string;
+  mode: ScheduleBuildWizardMode;
+  seed: ScheduleWizardPrefill | null;
+  onGenerated: () => void;
+  onCancel?: () => void;
+}) {
+  const editing = mode === "edit";
   const { entities } = useEntityConfig();
   const settingsLoad = useAsyncValue(() => fetchScheduleSettings(), []);
   const stagesLoad = useAsyncValue(
@@ -124,22 +258,18 @@ export function ScheduleBuildWizard({
   const stagesMessage =
     stagesLoad.status === "ready" ? stagesLoad.value.message : null;
 
-  const catalog = useMemo(() => {
-    const rows = catalogRowsFromSettings(settings);
-    const counters = new Map<string, number>();
-    return rows.map((row) => {
-      const group = `${row.departmentCode}::${row.name}`;
-      const index = counters.get(group) ?? 0;
-      counters.set(group, index + 1);
-      const duration = row.durationBusinessDays ?? 1;
-      return {
-        ...row,
-        tempId: templateTaskKey(String(row.departmentCode), row.name, index),
-        defaultDurationBusinessDays: duration,
-        durationBusinessDays: duration,
-      } satisfies CatalogTask;
-    });
-  }, [settings]);
+  const templateCatalog = useMemo(
+    () => catalogFromSettings(settings),
+    [settings],
+  );
+  const [extraTasks] = useState<CatalogTask[]>(() => seed?.extraTasks ?? []);
+  const catalog = useMemo(
+    () =>
+      extraTasks.length === 0
+        ? templateCatalog
+        : [...templateCatalog, ...extraTasks],
+    [templateCatalog, extraTasks],
+  );
   const catalogById = useMemo(
     () => new Map(catalog.map((task) => [task.tempId, task] as const)),
     [catalog],
@@ -147,19 +277,31 @@ export function ScheduleBuildWizard({
 
   const [step, setStep] = useState<WizardStep>(1);
   const [query, setQuery] = useState("");
-  const [stageChoice, setStageChoice] = useState<string[] | null>(null);
-  const [departmentCodes, setDepartmentCodes] = useState<string[]>([]);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [taskStages, setTaskStages] = useState<Record<string, string>>({});
+  const [stageChoice, setStageChoice] = useState<string[] | null>(() =>
+    seed && seed.stageIds.length > 0 ? seed.stageIds : null,
+  );
+  const [departmentCodes, setDepartmentCodes] = useState<string[]>(
+    () => seed?.departmentCodes ?? [],
+  );
+  const [selectedIds, setSelectedIds] = useState<string[]>(
+    () => seed?.selectedIds ?? [],
+  );
+  const [taskStages, setTaskStages] = useState<Record<string, string>>(
+    () => seed?.taskStages ?? {},
+  );
   const [activeStageId, setActiveStageId] = useState("");
-  const [durations, setDurations] = useState<Record<string, number>>({});
-  const [links, setLinks] = useState<WizardLink[]>([]);
+  const [durations, setDurations] = useState<Record<string, number>>(
+    () => seed?.durations ?? {},
+  );
+  const [links, setLinks] = useState<WizardLink[]>(() => seed?.links ?? []);
   const [predId, setPredId] = useState("");
   const [succId, setSuccId] = useState("");
   const [linkType, setLinkType] = useState<WorkItemDependencyType>(
     FINISH_TO_START_DEPENDENCY_TYPE,
   );
-  const [startDate, setStartDate] = useState(todayIsoDate());
+  const [startDate, setStartDate] = useState(
+    () => seed?.startDate ?? todayIsoDate(),
+  );
   const [startDialogOpen, setStartDialogOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -397,7 +539,18 @@ export function ScheduleBuildWizard({
       return;
     }
     if (step === 4) {
-      rebuildLinks();
+      if (editing) {
+        const keep = new Set(selectedTasks.map((task) => task.tempId));
+        setLinks((prev) =>
+          prev.filter(
+            (link) =>
+              keep.has(link.predecessorTempId) &&
+              keep.has(link.successorTempId),
+          ),
+        );
+      } else {
+        rebuildLinks();
+      }
       setStep(5);
     }
   };
@@ -485,14 +638,21 @@ export function ScheduleBuildWizard({
         })),
       });
       toast.success(
-        `График создан: ${result.created} задач, ${result.linksCreated} связей`,
+        editing
+          ? `График обновлён: ${result.created} задач, ${result.linksCreated} связей`
+          : `График создан: ${result.created} задач, ${result.linksCreated} связей`,
       );
       setStartDialogOpen(false);
       onGenerated();
     } catch (error) {
       console.error(error);
       toast.error(
-        scheduleErrorMessage(error, "Не удалось сгенерировать график"),
+        scheduleErrorMessage(
+          error,
+          editing
+            ? "Не удалось сохранить график"
+            : "Не удалось сгенерировать график",
+        ),
       );
     } finally {
       setBusy(false);
@@ -500,6 +660,29 @@ export function ScheduleBuildWizard({
   };
 
   const stagesReady = stagesLoad.status === "ready";
+  const saveLabel = editing ? "Сохранить график" : "Сгенерировать график";
+
+  if (
+    editing &&
+    (settingsLoad.status === "error" || stagesLoad.status === "error")
+  ) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center px-5 py-10 text-center text-sm text-muted-foreground">
+        Не удалось загрузить текущий график. Закройте окно и попробуйте ещё раз.
+      </div>
+    );
+  }
+
+  if (
+    editing &&
+    (settingsLoad.status !== "ready" || stagesLoad.status !== "ready")
+  ) {
+    return (
+      <div className="flex min-h-0 flex-1 items-center justify-center px-5 py-10">
+        <Loader block label="Загружаем текущий график…" />
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -547,8 +730,9 @@ export function ScheduleBuildWizard({
               <div>
                 <div className="text-sm font-medium">Этапы проекта</div>
                 <p className="text-xs text-muted-foreground">
-                  Этапы берутся с вкладки проекта. В график попадут только
-                  отмеченные.
+                  {editing
+                    ? "Этапы текущего графика уже отмечены. В новый расчёт попадут только выбранные."
+                    : "Этапы берутся с вкладки проекта. В график попадут только отмеченные."}
                 </p>
               </div>
               {projectStages.length > 0 ? (
@@ -640,8 +824,9 @@ export function ScheduleBuildWizard({
               <div>
                 <div className="text-sm font-medium">Отделы</div>
                 <p className="text-xs text-muted-foreground">
-                  Отметьте отделы, которые участвуют в проекте. Задачи остальных
-                  отделов в график не попадут.
+                  {editing
+                    ? "Отделы текущего графика уже отмечены. Задачи снятых отделов в расчёт не попадут."
+                    : "Отметьте отделы, которые участвуют в проекте. Задачи остальных отделов в график не попадут."}
                 </p>
               </div>
               <Button
@@ -725,6 +910,11 @@ export function ScheduleBuildWizard({
             selectedStages={selectedStages}
             tasksByStageId={tasksByStageId}
             durationOf={durationOf}
+            hint={
+              editing
+                ? "Сейчас стоят сроки текущего графика. Их можно поправить только для этого расчёта."
+                : undefined
+            }
             onDurationChange={(tempId, value) =>
               setDurations((prev) => ({ ...prev, [tempId]: value }))
             }
@@ -748,6 +938,11 @@ export function ScheduleBuildWizard({
             predId={predId}
             succId={succId}
             linkType={linkType}
+            hint={
+              editing
+                ? "Связи текущего графика сохранены. Их можно править или пересобрать по шаблону."
+                : undefined
+            }
             onPredIdChange={setPredId}
             onSuccIdChange={setSuccId}
             onLinkTypeChange={setLinkType}
@@ -797,7 +992,9 @@ export function ScheduleBuildWizard({
           <DialogHeader>
             <DialogTitle>Начало проекта</DialogTitle>
             <DialogDescription>
-              От этой даты будут рассчитаны сроки задач графика.
+              {editing
+                ? "От этой даты заново рассчитаются сроки задач. Текущий график будет заменён."
+                : "От этой даты будут рассчитаны сроки задач графика."}
             </DialogDescription>
           </DialogHeader>
           <label className="flex flex-col gap-1.5 text-sm">
@@ -823,7 +1020,7 @@ export function ScheduleBuildWizard({
               onClick={() => void generate()}
             >
               {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
-              Сгенерировать график
+              {saveLabel}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -870,7 +1067,7 @@ export function ScheduleBuildWizard({
               onClick={() => setStartDialogOpen(true)}
               disabled={busy}
             >
-              Сгенерировать график
+              {saveLabel}
             </Button>
           )}
         </div>

@@ -114,12 +114,11 @@ export function mapScheduleSliceToSnapshot(
   };
 }
 
-export async function fetchProjectScheduleSlice(input: {
+export async function fetchProjectScheduleSliceData(input: {
   projectEntityId: string;
   projectRecordId: string;
   scopeDepartmentId?: string | null;
-  canEditSchedule?: boolean;
-}): Promise<ProjectGanttComparison> {
+}): Promise<ScheduleSlice> {
   const client = requireClient();
   const { data, error } = await client.rpc("project_schedule_slice", {
     p_project_entity_id: input.projectEntityId,
@@ -127,7 +126,16 @@ export async function fetchProjectScheduleSlice(input: {
     p_scope_department_id: input.scopeDepartmentId ?? null,
   });
   if (error) throw error;
-  const slice = data as ScheduleSlice;
+  return data as ScheduleSlice;
+}
+
+export async function fetchProjectScheduleSlice(input: {
+  projectEntityId: string;
+  projectRecordId: string;
+  scopeDepartmentId?: string | null;
+  canEditSchedule?: boolean;
+}): Promise<ProjectGanttComparison> {
+  const slice = await fetchProjectScheduleSliceData(input);
   return {
     fact: mapScheduleSliceToSnapshot(slice, input.canEditSchedule ?? true),
     baseline: null,

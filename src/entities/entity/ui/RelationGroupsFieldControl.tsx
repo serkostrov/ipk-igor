@@ -36,6 +36,7 @@ import {
   type EntityRelationGroupsLevel,
   type RelationRecordOption,
 } from "../model/types";
+import { withDepartmentProductionCatalogFilter } from "../model/departments";
 import { ListSelect } from "./ListSelect";
 import { RelationSelect } from "./RelationSelect";
 
@@ -117,9 +118,7 @@ function isKeptStoredGroupRecord(
   const record = ctx.getRecord(entity.id, id);
   return keepStoredRelationGroupsCatalogId(
     Boolean(record),
-    record
-      ? isEntityRelationRecordGhost(entity, id, ctx.entities, ctx)
-      : false,
+    record ? isEntityRelationRecordGhost(entity, id, ctx.entities, ctx) : false,
   );
 }
 
@@ -498,7 +497,11 @@ export function RelationGroupsFieldControl({
     );
   }
 
-  const rootFilter = levelCatalogFilter(rootLevel);
+  const rootFilter = withDepartmentProductionCatalogFilter(
+    ctx.entities,
+    rootEntity,
+    levelCatalogFilter(rootLevel),
+  );
   const rootFilterParent = catalogFilterSource?.entity ?? null;
   const rootFilterParentId = catalogFilterSource?.record.id ?? "";
   const rootOptions = enrichOptions(
@@ -544,7 +547,11 @@ export function RelationGroupsFieldControl({
     if (!isListSource && !entity) return null;
 
     const allowed = allowedIdsFromParent(ctx, parentEntity, parentId, level);
-    const catalogFilter = levelCatalogFilter(level);
+    const catalogFilter = withDepartmentProductionCatalogFilter(
+      ctx.entities,
+      entity,
+      levelCatalogFilter(level),
+    );
     const filterParentEntity = catalogFilterSource?.entity ?? parentEntity;
     const filterParentId = catalogFilterSource?.record.id ?? parentId;
     const selectedIds = node.children

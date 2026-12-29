@@ -92,7 +92,7 @@ export function ProjectSchedulePanel({
             mode={mode}
             onModeChange={setMode}
             hasWorkItems={hasWorkItems}
-            onRebuildClick={openWizard}
+            onEditClick={openWizard}
           />
           {mode === "matrix" ? (
             <DependencyMatrix
@@ -140,17 +140,19 @@ export function ProjectSchedulePanel({
         >
           <DialogHeader className="border-b border-border px-5 py-4">
             <DialogTitle>
-              {hasWorkItems ? "Собрать график заново" : "Создать график"}
+              {hasWorkItems ? "Редактировать график" : "Создать график"}
             </DialogTitle>
             <DialogDescription>
-              Этапы проекта, затем отделы и задачи. Длительности и связи берутся
-              из шаблона и их можно поправить.
+              {hasWorkItems
+                ? "Данные текущего графика уже подставлены. Можно изменить этапы, задачи, длительности и связи, затем сохранить."
+                : "Этапы проекта, затем отделы и задачи. Длительности и связи берутся из шаблона и их можно поправить."}
             </DialogDescription>
           </DialogHeader>
           <ScheduleBuildWizard
             key={wizardKey}
             projectEntityId={projectEntityId}
             projectRecordId={projectRecordId}
+            mode={hasWorkItems ? "edit" : "create"}
             onCancel={() => setWizardOpen(false)}
             onGenerated={() => {
               setWizardOpen(false);

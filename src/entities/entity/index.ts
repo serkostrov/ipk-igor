@@ -537,8 +537,10 @@ export {
   collectUserDepartmentIds,
   collectViewerDepartmentIds,
   entitySupportsDepartmentScope,
+  departmentProductionRelationFilter,
   findDepartmentsEntity,
   getDepartmentLinkFields,
+  withDepartmentProductionCatalogFilter,
   recordMatchesDepartmentScope,
 } from "./model/departments";
 export {

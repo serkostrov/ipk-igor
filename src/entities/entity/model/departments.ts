@@ -16,7 +16,12 @@ import {
   getSystemUsersEntity,
   SYSTEM_USERS_ENTITY_ID,
 } from "./system-entities";
-import type { Entity, EntityField, EntityRecord } from "./types";
+import type {
+  Entity,
+  EntityField,
+  EntityRecord,
+  EntityRelationFilter,
+} from "./types";
 
 const DEPARTMENT_ENTITY_NAMES = [
   "Отделы",
@@ -92,6 +97,78 @@ export function findDepartmentsEntity(
     if (target) return target;
   }
   return null;
+}
+
+const DEPARTMENT_SPHERE_FIELD_NAMES = ["сфера", "сфера деятельности"] as const;
+const DEPARTMENT_PRODUCTION_OPTION_NAME = "производство";
+const DEPARTMENT_PRODUCTION_CONDITION_ID = "condition-dept-sphere-production";
+
+function departmentSphereField(departments: Entity): EntityField | null {
+  return (
+    departments.fields.find((field) => {
+      if (field.type !== "list") return false;
+      const name = normalizeName(getEntityFieldDisplayName(field));
+      return DEPARTMENT_SPHERE_FIELD_NAMES.some((key) => name === key);
+    }) ?? null
+  );
+}
+
+/**
+ * Catalog filter: department «Сфера» is «Производство».
+ * `null` when the catalog has no such list — callers keep the full set.
+ */
+export function departmentProductionRelationFilter(
+  departments: Entity,
+): EntityRelationFilter | null {
+  const sphere = departmentSphereField(departments);
+  if (!sphere) return null;
+  const production = sphere.listOptions.find(
+    (option) =>
+      normalizeName(option.name) === DEPARTMENT_PRODUCTION_OPTION_NAME,
+  );
+  if (!production) return null;
+  return {
+    matches: [],
+    conditions: [
+      {
+        id: DEPARTMENT_PRODUCTION_CONDITION_ID,
+        fieldId: sphere.id,
+        operator: "in",
+        values: [production.id],
+      },
+    ],
+  };
+}
+
+/**
+ * Nested «Отделы» in «Стадия/отделы» only offer production departments.
+ * Other catalogs keep their own level filter.
+ */
+export function withDepartmentProductionCatalogFilter(
+  entities: readonly Entity[],
+  levelEntity: Entity | null | undefined,
+  filter: EntityRelationFilter | null,
+): EntityRelationFilter | null {
+  if (!levelEntity) return filter;
+  const departments = findDepartmentsEntity(entities);
+  if (!departments || departments.id !== levelEntity.id) return filter;
+  const production = departmentProductionRelationFilter(departments);
+  if (!production) return filter;
+  if (!filter) return production;
+  const sphereFieldId = production.conditions[0]?.fieldId;
+  const productionId = production.conditions[0]?.values?.[0];
+  if (!sphereFieldId || !productionId) return filter;
+  const already = filter.conditions.some(
+    (condition) =>
+      condition.fieldId === sphereFieldId &&
+      condition.operator === "in" &&
+      (condition.values ?? []).includes(productionId),
+  );
+  if (already) return filter;
+  return {
+    matches: filter.matches,
+    conditions: [...filter.conditions, ...production.conditions],
+  };
 }
 
 /** Relation / belonging fields that target the departments catalog. */
