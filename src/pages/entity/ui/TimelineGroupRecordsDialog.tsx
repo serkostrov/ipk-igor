@@ -43,7 +43,7 @@ import {
 } from "./EntityBrowseFilters";
 import { EntityRecordDialog } from "./EntityRecordDialog";
 import { ServerPageError } from "./ServerPageLimitPlate";
-import { useTimelineCellRecords } from "./use-timeline-cell-records";
+import { useEntityRecordsContext } from "./use-entity-records-context";
 
 const PAGE_SIZES = [10, 25, 50, 100] as const;
 type DialogPageSize = (typeof PAGE_SIZES)[number];
@@ -181,7 +181,7 @@ export function TimelineGroupRecordsDialog({
   // behind `recordIds` from the server and formats them with its context.
   const storeValueContext = useEntityValueContext();
   const serverIds = sourceIds?.length && !visibleRecords ? sourceIds : null;
-  const serverRecords = useTimelineCellRecords(entity, serverIds);
+  const serverRecords = useEntityRecordsContext(entity, serverIds);
   const valueContext = serverIds
     ? serverRecords.valueContext
     : storeValueContext;

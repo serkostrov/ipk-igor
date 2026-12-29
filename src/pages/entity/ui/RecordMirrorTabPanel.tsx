@@ -8,6 +8,9 @@ import {
   getEntityFieldGroupArea,
   getEntityFieldGroupName,
   getEntityFieldTabId,
+  getEntityTabChecklistValueKey,
+  getEntityTabFilesValueKey,
+  getEntityTabRecordsValueKey,
   groupEntityFields,
   isEntityFieldVisibleOnRecord,
   isEntityAutomationTasksTab,
@@ -22,12 +25,13 @@ import {
   RecordValue,
   resolveEntityMirrorTab,
   useEntityConfig,
-  useEntityValueContext,
   type Entity,
   type EntityField,
   type EntityRecord,
   type EntityTab,
+  type EntityValueContext,
 } from "@/entities/entity";
+import { Loader } from "@/shared/ui/loader";
 import { RecordAutomationTasksPanel } from "@/features/automation-tasks";
 import { RecordChecklistTabPanel } from "./RecordChecklistTabPanel";
 import { RecordEntityTabPanel } from "./RecordEntityTabPanel";
@@ -35,6 +39,8 @@ import { RecordFilesTabPanel } from "./RecordFilesTabPanel";
 import { RecordHistoryTabPanel } from "./RecordHistoryTabPanel";
 import { RecordNotesTabPanel } from "./RecordNotesTabPanel";
 import { RecordTimeSessionsTabPanel } from "./RecordTimeSessionsTabPanel";
+import { ServerPageError } from "./ServerPageLimitPlate";
+import { useEntityRecordsContext } from "./use-entity-records-context";
 
 type RecordMirrorTabPanelProps = {
   hostEntity: Entity;
@@ -55,13 +61,15 @@ function MirrorFieldsPanel({
   entity,
   record,
   tab,
+  valueContext,
 }: {
   entity: Entity;
   record: EntityRecord;
   tab: EntityTab;
+  /** Контекст значений записи-источника (B-08): с сервера, не из стора. */
+  valueContext: EntityValueContext;
 }) {
   const role = useCurrentRole();
-  const valueContext = useEntityValueContext();
 
   const groups = useMemo(() => {
     const fields = entity.fields.filter((field) => {
@@ -145,33 +153,90 @@ export function RecordMirrorTabPanel({
     );
   }
 
-  const {
-    relationField,
-    sourceEntity,
-    sourceTab,
-    sourceRecord,
-    sourceRecordId,
-  } = resolved;
-  const relationLabel = getEntityFieldDisplayName(relationField);
-  const nameField =
-    sourceEntity.fields.find((field) => isEntityNameField(field)) ?? null;
-  const sourceTitle = sourceRecord
-    ? nameField
-      ? sourceRecord.values[nameField.id]?.trim() || "Без названия"
-      : "Запись"
-    : null;
-
-  if (!sourceRecordId || !sourceRecord) {
+  const { relationField, sourceEntity, sourceRecordId } = resolved;
+  if (!sourceRecordId) {
     return (
       <MirrorEmpty>
-        В поле «{relationLabel}» не выбрана запись — нечего показать.
+        В поле «{getEntityFieldDisplayName(relationField)}» не выбрана запись —
+        нечего показать.
       </MirrorEmpty>
     );
   }
 
+  return (
+    <MirrorSourcePanel
+      sourceEntity={sourceEntity}
+      sourceRecordId={sourceRecordId}
+      sourceTab={resolved.sourceTab}
+      relationLabel={getEntityFieldDisplayName(relationField)}
+      onOpenRelation={onOpenRelation}
+    />
+  );
+}
+
+/**
+ * Tab of the source record, mirrored onto the host card (B-08). The source
+ * record is loaded by id with all its fields and the tab's stored content —
+ * the host card's `related` carry stored values only, without computed cells,
+ * and the local store may hold nothing (cold start).
+ */
+function MirrorSourcePanel({
+  sourceEntity,
+  sourceRecordId,
+  sourceTab,
+  relationLabel,
+  onOpenRelation,
+}: {
+  sourceEntity: Entity;
+  sourceRecordId: string;
+  sourceTab: EntityTab;
+  relationLabel: string;
+  onOpenRelation?: (entityId: string, recordId: string) => void;
+}) {
+  const { entities } = useEntityConfig();
+  const valueKeys = useMemo(
+    () => [
+      getEntityTabFilesValueKey(sourceTab.id),
+      getEntityTabRecordsValueKey(sourceTab.id),
+      getEntityTabChecklistValueKey(sourceTab.id),
+    ],
+    [sourceTab.id],
+  );
+  const source = useEntityRecordsContext(
+    sourceEntity,
+    [sourceRecordId],
+    valueKeys,
+  );
+
+  if (source.query.isPending) {
+    return <Loader block label="Загрузка…" />;
+  }
+  if (source.query.isError) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col">
+        <ServerPageError onRetry={() => void source.query.refetch()} />
+      </div>
+    );
+  }
+
+  const record = source.records[0] ?? null;
+  if (!record) {
+    return (
+      <MirrorEmpty>
+        Запись из поля «{relationLabel}» не найдена или недоступна.
+      </MirrorEmpty>
+    );
+  }
+
+  const nameField =
+    sourceEntity.fields.find((field) => isEntityNameField(field)) ?? null;
+  const sourceTitle = nameField
+    ? record.values[nameField.id]?.trim() || "Без названия"
+    : "Запись";
+
   const openSource =
     onOpenRelation != null
-      ? () => onOpenRelation(sourceEntity.id, sourceRecord.id)
+      ? () => onOpenRelation(sourceEntity.id, record.id)
       : undefined;
 
   const header = (
@@ -182,7 +247,7 @@ export function RecordMirrorTabPanel({
       {openSource ? (
         <RecordLink
           entityId={sourceEntity.id}
-          recordId={sourceRecord.id}
+          recordId={record.id}
           onNavigate={openSource}
           className="inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-foreground hover:bg-muted"
         >
@@ -202,7 +267,7 @@ export function RecordMirrorTabPanel({
           tab={sourceTab}
           linkedEntity={linkedEntity}
           parentEntityId={sourceEntity.id}
-          parentRecordId={sourceRecord.id}
+          parentRecordId={record.id}
           entities={entities}
           onOpenRelation={onOpenRelation}
         />
@@ -214,7 +279,7 @@ export function RecordMirrorTabPanel({
       return (
         <RecordNotesTabPanel
           entity={sourceEntity}
-          record={sourceRecord}
+          record={record}
           tab={sourceTab}
         />
       );
@@ -223,7 +288,7 @@ export function RecordMirrorTabPanel({
       return (
         <RecordChecklistTabPanel
           entity={sourceEntity}
-          record={sourceRecord}
+          record={record}
           tab={sourceTab}
         />
       );
@@ -232,7 +297,7 @@ export function RecordMirrorTabPanel({
       return (
         <RecordFilesTabPanel
           entity={sourceEntity}
-          record={sourceRecord}
+          record={record}
           tab={sourceTab}
         />
       );
@@ -241,7 +306,7 @@ export function RecordMirrorTabPanel({
       return (
         <RecordHistoryTabPanel
           entity={sourceEntity}
-          record={sourceRecord}
+          record={record}
           tab={sourceTab}
         />
       );
@@ -250,7 +315,7 @@ export function RecordMirrorTabPanel({
       return (
         <RecordTimeSessionsTabPanel
           entity={sourceEntity}
-          record={sourceRecord}
+          record={record}
           tab={sourceTab}
         />
       );
@@ -259,15 +324,16 @@ export function RecordMirrorTabPanel({
       return (
         <RecordAutomationTasksPanel
           entityId={sourceEntity.id}
-          recordId={sourceRecord.id}
+          recordId={record.id}
         />
       );
     }
     return (
       <MirrorFieldsPanel
         entity={sourceEntity}
-        record={sourceRecord}
+        record={record}
         tab={sourceTab}
+        valueContext={source.valueContext}
       />
     );
   })();
