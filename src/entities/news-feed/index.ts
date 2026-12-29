@@ -24,9 +24,7 @@ export {
   assertFeedFileAllowed,
   assertFeedFilesCount,
   FEED_FILE_ACCEPT,
-  FEED_MAX_FILE_BYTES,
   FEED_MAX_FILES_PER_POST,
-  FEED_MAX_VIDEO_BYTES,
   formatFeedFileSize,
   getFeedFileExtension,
   isFeedImageAttachment,
@@ -44,6 +42,7 @@ export {
   resolveLegalEntityLabel,
 } from "./lib/user-directory";
 export { downloadFeedFileBlob, getFeedFileUrl } from "./api/news-feed-api";
+export type { FeedAttachmentUploadProgress } from "./api/news-feed-api";
 export type { NewsFeedStatus } from "./store/news-feed-store";
 export {
   createNewsFeedComment,

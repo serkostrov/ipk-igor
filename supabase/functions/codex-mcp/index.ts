@@ -67,7 +67,6 @@ const feedWrite = {
 };
 const feedBucket = "feed-files";
 const taskBucket = "entity-files";
-const feedMaxFileBytes = 25 * 1024 * 1024;
 const feedMaxInlineFileBytes = 128 * 1024;
 const feedMaxAttachments = 10;
 const postFilePickerUri = "ui://ipk-crm/post-file-picker-v2.html";
@@ -252,18 +251,10 @@ async function downloadChatFile(
         "Ссылка открывает страницу вместо файла. Прикрепите файл заново",
       );
     }
-    if (Number(response.headers.get("content-length")) > feedMaxFileBytes) {
-      await response.body.cancel();
-      throw new CrmError("Файл превышает допустимый размер (25 МБ)");
-    }
-
     const chunks: BlobPart[] = [];
     let size = 0;
     for await (const chunk of response.body) {
       size += chunk.byteLength;
-      if (size > feedMaxFileBytes) {
-        throw new CrmError("Файл превышает допустимый размер (25 МБ)");
-      }
       chunks.push(chunk.slice().buffer);
     }
     if (size === 0) throw new CrmError("Нельзя прикрепить пустой файл");
@@ -501,8 +492,8 @@ const postFilePickerHtml = `<!doctype html>
       status.textContent = "Доступно мест для вложений: " + target.remaining + ".";
       return;
     }
-    if (files.some((file) => !file.size || file.size > ${feedMaxFileBytes})) {
-      status.textContent = "Выберите непустые файлы до 25 МБ каждый.";
+    if (files.some((file) => !file.size)) {
+      status.textContent = "Выберите непустые файлы.";
       return;
     }
 
@@ -794,15 +785,11 @@ Deno.serve(async (request) => {
     if (!files.length) return uploadedFiles;
     const prefix = await getTaskUploadPrefix(requestId, taskId, parentTaskId);
     const attachments = [...uploadedFiles];
-    let total = 0;
     for (const file of files) {
       const uploadId = await fileUploadId(file.file_id);
       if (attachments.some((attachment) => attachment.uploadId === uploadId))
         continue;
       const downloaded = await downloadChatFile(file, true);
-      total += downloaded.content.size;
-      if (total > feedMaxFileBytes)
-        throw new CrmError("Общий размер файлов превышает 25 МБ");
       await storeFile(
         taskStorage,
         prefix + uploadId,
@@ -1290,7 +1277,6 @@ Deno.serve(async (request) => {
           uploadId,
           uploadUrl: publicStorageLink(data.signedUrl, request),
           method: "PUT",
-          maxBytes: feedMaxFileBytes,
         };
       }),
   );
@@ -2229,7 +2215,6 @@ Deno.serve(async (request) => {
           uploadId,
           uploadUrl: publicStorageLink(data.signedUrl, request),
           method: "PUT",
-          maxBytes: feedMaxFileBytes,
         };
       }),
   );

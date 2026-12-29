@@ -14,9 +14,9 @@ function readEnv(key: IpkEnvKey): string {
 }
 
 export const supabaseUrl = readEnv("VITE_SUPABASE_URL");
-const anonKey = readEnv("VITE_SUPABASE_ANON_KEY");
+export const supabaseAnonKey = readEnv("VITE_SUPABASE_ANON_KEY");
 
-export const isSupabaseConfigured = Boolean(supabaseUrl && anonKey);
+export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
 if (!isSupabaseConfigured) {
   console.error(
@@ -27,5 +27,5 @@ if (!isSupabaseConfigured) {
 }
 
 export const supabase: SupabaseClient | null = isSupabaseConfigured
-  ? createClient(supabaseUrl, anonKey)
+  ? createClient(supabaseUrl, supabaseAnonKey)
   : null;

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -18,14 +18,14 @@ import {
   assertFeedFilesCount,
   expandFeedPollAudience,
   FEED_FILE_ACCEPT,
-  FEED_MAX_FILE_BYTES,
   FEED_MAX_FILES_PER_POST,
-  FEED_MAX_VIDEO_BYTES,
   formatFeedFileSize,
+  type FeedAttachmentUploadProgress,
   type FeedLinkInput,
   type FeedPollAudienceTarget,
   type FeedPost,
   type FeedPostInput,
+  loadNewsFeedPost,
   publishNewsFeedPost,
   saveNewsFeedPollEndsAt,
   saveNewsFeedPost,
@@ -45,6 +45,8 @@ import { Label } from "@/shared/ui/label";
 import { Switch } from "@/shared/ui/switch";
 import { RichTextEditor } from "@/shared/ui/rich-text-editor";
 import { TimePicker } from "@/shared/ui/time-picker";
+import { Progress } from "@/shared/ui/progress";
+import { createAbortError, isAbortError } from "@/shared/lib/abort";
 import { cn } from "@/shared/lib/cn";
 import { joinDatetime, splitDatetime } from "@/shared/lib/format-date";
 import { serializeRichTextValue } from "@/shared/lib/rich-text";
@@ -161,6 +163,23 @@ function audienceTargetsFromDraft(
     kind: "legal_entity",
     id,
   }));
+}
+
+function uploadPercent(loaded: number, total: number): number {
+  if (!Number.isFinite(loaded) || !Number.isFinite(total) || total <= 0) {
+    return 0;
+  }
+  return Math.min(100, Math.max(0, (loaded / total) * 100));
+}
+
+function completedUploadCount(
+  progress: FeedAttachmentUploadProgress | null,
+): number {
+  if (!progress) return 0;
+  if (progress.totalBytes > 0 && progress.loadedBytes >= progress.totalBytes) {
+    return progress.fileIndex + 1;
+  }
+  return progress.fileIndex;
 }
 
 function validateUrl(value: string): boolean {
@@ -301,12 +320,22 @@ export function NewsFeedComposeDialog({
   onOpenChange: (open: boolean) => void;
   post?: FeedPost | null;
 }) {
+  const [busy, setBusy] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && busy) return;
+        if (!next) setBusy(false);
+        onOpenChange(next);
+      }}
+    >
       {open ? (
         <NewsFeedComposeForm
           key={post?.id ?? "new"}
           post={post}
+          busy={busy}
+          onBusyChange={setBusy}
           onOpenChange={onOpenChange}
         />
       ) : null}
@@ -316,9 +345,13 @@ export function NewsFeedComposeDialog({
 
 function NewsFeedComposeForm({
   post,
+  busy,
+  onBusyChange,
   onOpenChange,
 }: {
   post: FeedPost | null;
+  busy: boolean;
+  onBusyChange: (busy: boolean) => void;
   onOpenChange: (open: boolean) => void;
 }) {
   const { entities } = useEntityConfig();
@@ -353,7 +386,20 @@ function NewsFeedComposeForm({
   );
   const [files, setFiles] = useState<File[]>([]);
   const [removeAttachmentIds, setRemoveAttachmentIds] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [uploadProgress, setUploadProgress] =
+    useState<FeedAttachmentUploadProgress | null>(null);
+  const [cancelling, setCancelling] = useState(false);
+  const [savedAttachments, setSavedAttachments] = useState(
+    post?.attachments ?? [],
+  );
+  const uploadAbortRef = useRef<AbortController | null>(null);
+  const uploadProgressRef = useRef<FeedAttachmentUploadProgress | null>(null);
+
+  useEffect(() => {
+    return () => {
+      uploadAbortRef.current?.abort();
+    };
+  }, []);
 
   const legalEntitiesEntity = useMemo(
     () => findLegalEntitiesEntity(entities),
@@ -376,10 +422,10 @@ function NewsFeedComposeForm({
 
   const visibleAttachments = useMemo(() => {
     if (!post) return [];
-    return post.attachments.filter(
+    return savedAttachments.filter(
       (item) => !removeAttachmentIds.includes(item.id),
     );
-  }, [post, removeAttachmentIds]);
+  }, [post, removeAttachmentIds, savedAttachments]);
 
   function addLink(kind: DraftLink["kind"]) {
     setLinks((current) => [...current, { kind, url: "", title: "" }]);
@@ -396,7 +442,7 @@ function NewsFeedComposeForm({
   }
 
   function onPickFiles(list: FileList | null) {
-    if (!list || list.length === 0) return;
+    if (busy || !list || list.length === 0) return;
     try {
       const next = Array.from(list);
       for (const file of next) assertFeedFileAllowed(file);
@@ -412,8 +458,19 @@ function NewsFeedComposeForm({
     }
   }
 
+  function cancelUpload() {
+    if (!busy || cancelling) return;
+    setCancelling(true);
+    uploadAbortRef.current?.abort();
+  }
+
   async function handleSubmit() {
-    setBusy(true);
+    const controller = new AbortController();
+    uploadAbortRef.current = controller;
+    onBusyChange(true);
+    setCancelling(false);
+    setUploadProgress(null);
+    uploadProgressRef.current = null;
     try {
       const keepPoll = pollLocked && poll.enabled;
       const input = await buildInput({
@@ -428,13 +485,28 @@ function NewsFeedComposeForm({
         keepPoll,
         entities,
       });
+      if (controller.signal.aborted) throw createAbortError();
       if (!input.title) throw new Error("Укажите заголовок");
       if (!input.body) throw new Error("Укажите текст публикации");
+
+      let lastProgressAt = 0;
+      const onProgress = (progress: FeedAttachmentUploadProgress) => {
+        const now = Date.now();
+        const done =
+          progress.totalUploadBytes > 0 &&
+          progress.uploadedBytes >= progress.totalUploadBytes;
+        uploadProgressRef.current = progress;
+        if (!done && now - lastProgressAt < 80) return;
+        lastProgressAt = now;
+        setUploadProgress(progress);
+      };
 
       if (editing && post) {
         await saveNewsFeedPost(post.id, input, {
           filesToAdd: files,
           attachmentIdsToRemove: removeAttachmentIds,
+          onProgress,
+          signal: controller.signal,
         });
         // keep_poll skips replace — patch ends_at separately for managers.
         if (keepPoll && poll.enabled && post.poll) {
@@ -446,21 +518,45 @@ function NewsFeedComposeForm({
         }
         toast.success("Публикация сохранена");
       } else {
-        await publishNewsFeedPost(input, files);
+        await publishNewsFeedPost(input, files, onProgress, controller.signal);
         toast.success("Публикация создана");
       }
       onOpenChange(false);
     } catch (error) {
-      toast.error(
-        error instanceof Error ? error.message : "Не удалось сохранить",
-      );
+      if (isAbortError(error) || controller.signal.aborted) {
+        const completed = completedUploadCount(uploadProgressRef.current);
+        if (editing && post) {
+          setFiles((current) => current.slice(completed));
+          try {
+            const next = await loadNewsFeedPost(post.id);
+            setSavedAttachments(next.attachments);
+            setRemoveAttachmentIds([]);
+          } catch {
+            // Keep the draft if the post cannot be refreshed.
+          }
+        }
+        toast.info("Загрузка отменена");
+      } else {
+        toast.error(
+          error instanceof Error ? error.message : "Не удалось сохранить",
+        );
+      }
     } finally {
-      setBusy(false);
+      if (uploadAbortRef.current === controller) {
+        uploadAbortRef.current = null;
+      }
+      onBusyChange(false);
+      setCancelling(false);
+      setUploadProgress(null);
+      uploadProgressRef.current = null;
     }
   }
 
   return (
-    <DialogContent className="flex max-h-[90vh] w-full max-w-[min(92vw,52rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(92vw,52rem)]">
+    <DialogContent
+      showCloseButton={!busy}
+      className="flex max-h-[90vh] w-full max-w-[min(92vw,52rem)] flex-col gap-0 overflow-hidden p-0 sm:max-w-[min(92vw,52rem)]"
+    >
       <DialogHeader className="shrink-0 border-b border-border px-6 py-4">
         <DialogTitle>
           {editing ? "Редактировать публикацию" : "Создать публикацию"}
@@ -585,9 +681,7 @@ function NewsFeedComposeForm({
           <div className="flex items-center justify-between gap-2">
             <Label>Вложения</Label>
             <span className="text-[11px] text-muted-foreground">
-              до {FEED_MAX_FILES_PER_POST} файлов, документы до{" "}
-              {FEED_MAX_FILE_BYTES / (1024 * 1024)} МБ, видео до{" "}
-              {FEED_MAX_VIDEO_BYTES / (1024 * 1024)} МБ
+              до {FEED_MAX_FILES_PER_POST} файлов
             </span>
           </div>
           {visibleAttachments.length > 0 ? (
@@ -608,6 +702,7 @@ function NewsFeedComposeForm({
                     variant="ghost"
                     size="icon"
                     className="size-7 shrink-0"
+                    disabled={busy}
                     onClick={() =>
                       setRemoveAttachmentIds((current) => [...current, item.id])
                     }
@@ -620,40 +715,98 @@ function NewsFeedComposeForm({
           ) : null}
           {files.length > 0 ? (
             <ul className="space-y-1.5">
-              {files.map((file, index) => (
-                <li
-                  key={`${file.name}-${index}`}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm"
-                >
-                  <span className="min-w-0 truncate">
-                    {file.name}
-                    <span className="ml-2 text-xs text-muted-foreground">
-                      {formatFeedFileSize(file.size)}
-                    </span>
-                  </span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="size-7 shrink-0"
-                    onClick={() =>
-                      setFiles((current) =>
-                        current.filter((_, i) => i !== index),
-                      )
-                    }
+              {files.map((file, index) => {
+                const current =
+                  uploadProgress && uploadProgress.fileIndex === index
+                    ? uploadProgress
+                    : null;
+                const done = Boolean(
+                  uploadProgress && uploadProgress.fileIndex > index,
+                );
+                const loadedBytes = done
+                  ? file.size
+                  : (current?.loadedBytes ?? 0);
+                const percent = done
+                  ? 100
+                  : current
+                    ? uploadPercent(loadedBytes, file.size)
+                    : 0;
+                return (
+                  <li
+                    key={`${file.name}-${index}`}
+                    className="rounded-lg border border-dashed border-border px-3 py-2 text-sm"
                   >
-                    <X className="size-3.5" />
-                  </Button>
-                </li>
-              ))}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 truncate">
+                        {file.name}
+                        <span className="ml-2 text-xs text-muted-foreground">
+                          {busy
+                            ? `${formatFeedFileSize(loadedBytes)} из ${formatFeedFileSize(file.size)}`
+                            : formatFeedFileSize(file.size)}
+                        </span>
+                      </span>
+                      {busy ? (
+                        <div className="flex shrink-0 items-center gap-1">
+                          <span className="text-xs tabular-nums text-muted-foreground">
+                            {Math.round(percent)}%
+                          </span>
+                          {!done ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-7 shrink-0"
+                              disabled={cancelling}
+                              aria-label={`Отменить загрузку ${file.name}`}
+                              title="Отменить загрузку"
+                              onClick={cancelUpload}
+                            >
+                              <X className="size-3.5" />
+                            </Button>
+                          ) : null}
+                        </div>
+                      ) : (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="size-7 shrink-0"
+                          aria-label={`Убрать ${file.name}`}
+                          onClick={() =>
+                            setFiles((currentFiles) =>
+                              currentFiles.filter((_, i) => i !== index),
+                            )
+                          }
+                        >
+                          <X className="size-3.5" />
+                        </Button>
+                      )}
+                    </div>
+                    {busy ? (
+                      <Progress
+                        value={percent}
+                        className={cn("mt-2 h-1.5", cancelling && "opacity-60")}
+                      />
+                    ) : null}
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
-          <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-muted/10 px-4 py-8 transition-colors hover:border-border hover:bg-muted/20">
+          <label
+            className={cn(
+              "flex flex-col items-center justify-center rounded-xl border border-dashed border-border/80 bg-muted/10 px-4 py-8 transition-colors",
+              busy
+                ? "pointer-events-none opacity-60"
+                : "cursor-pointer hover:border-border hover:bg-muted/20",
+            )}
+          >
             <input
               type="file"
               multiple
               accept={FEED_FILE_ACCEPT}
               className="hidden"
+              disabled={busy}
               onChange={(event) => {
                 onPickFiles(event.target.files);
                 event.target.value = "";
@@ -901,17 +1054,37 @@ function NewsFeedComposeForm({
         <Button
           type="button"
           variant="outline"
-          disabled={busy}
-          onClick={() => onOpenChange(false)}
+          disabled={cancelling || (busy && files.length === 0)}
+          onClick={() => {
+            if (busy) {
+              cancelUpload();
+              return;
+            }
+            onOpenChange(false);
+          }}
         >
-          Отмена
+          {busy && files.length > 0
+            ? cancelling
+              ? "Отмена…"
+              : "Отменить загрузку"
+            : "Отмена"}
         </Button>
         <Button
           type="button"
           disabled={busy}
           onClick={() => void handleSubmit()}
         >
-          {editing ? "Сохранить" : "Опубликовать"}
+          {busy
+            ? files.length > 0
+              ? cancelling
+                ? "Отмена…"
+                : "Загрузка…"
+              : editing
+                ? "Сохранение…"
+                : "Публикация…"
+            : editing
+              ? "Сохранить"
+              : "Опубликовать"}
         </Button>
       </DialogFooter>
     </DialogContent>

@@ -1,5 +1,3 @@
-const MAX_FILE_BYTES = 50 * 1024 * 1024;
-
 const ALLOWED_EXTENSIONS = new Set([
   "pdf",
   "doc",
@@ -74,9 +72,4 @@ export function assertMessengerFileAllowed(file: File): void {
   if (extension && !ALLOWED_EXTENSIONS.has(extension)) {
     throw new Error("Данный тип файла запрещен для загрузки");
   }
-  if (file.size > MAX_FILE_BYTES) {
-    throw new Error("Файл превышает допустимый размер");
-  }
 }
-
-export const MESSENGER_MAX_FILE_BYTES = MAX_FILE_BYTES;

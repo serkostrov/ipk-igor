@@ -1,11 +1,10 @@
 /**
- * Feed attachment policy: documents stay at 25 MB, video containers are allowed
- * up to 100 MB.
+ * Feed attachment policy: allowed types and blocked extensions.
  * Run: npx --yes vite-node src/entities/news-feed/lib/file-policy.test.ts
  */
 import {
   assertFeedFileAllowed,
-  feedFileMaxBytes,
+  formatFeedFileSize,
   isFeedVideoAttachment,
   resolveFeedUploadContentType,
 } from "./file-policy";
@@ -26,31 +25,12 @@ assert(isFeedVideoAttachment("video/quicktime", "mov"), "mov");
 assert(!isFeedVideoAttachment("image/png", "png"), "image is not video");
 assert(!isFeedVideoAttachment("application/pdf", "pdf"), "pdf is not video");
 
-assert(feedFileMaxBytes("pdf") === 25 * 1024 * 1024, "document limit");
-assert(feedFileMaxBytes("webm") === 100 * 1024 * 1024, "video limit");
-
 assertFeedFileAllowed(file("clip.mp4", 1024, "video/mp4"));
 assertFeedFileAllowed(file("clip.AVI", 1024));
+assertFeedFileAllowed(file("clip.mp4", 500 * 1024 * 1024, "video/mp4"));
+assertFeedFileAllowed(file("notes.pdf", 80 * 1024 * 1024, "application/pdf"));
 
 let blocked = false;
-try {
-  assertFeedFileAllowed(file("clip.mp4", 100 * 1024 * 1024 + 1, "video/mp4"));
-} catch (error) {
-  blocked = error instanceof Error && error.message.includes("100 МБ");
-}
-assert(blocked, "oversized video");
-
-blocked = false;
-try {
-  assertFeedFileAllowed(
-    file("notes.pdf", 25 * 1024 * 1024 + 1, "application/pdf"),
-  );
-} catch (error) {
-  blocked = error instanceof Error && error.message.includes("25 МБ");
-}
-assert(blocked, "oversized document");
-
-blocked = false;
 try {
   assertFeedFileAllowed(file("script.exe", 16));
 } catch {
@@ -67,5 +47,7 @@ assert(
     "video/mp4",
   "keeps browser mime",
 );
+
+assert(formatFeedFileSize(2765.1 * 1024 * 1024) === "2.7 ГБ", "gigabyte size");
 
 console.log("file-policy.test.ts ok");

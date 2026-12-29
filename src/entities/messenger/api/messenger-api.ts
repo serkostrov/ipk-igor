@@ -1,3 +1,4 @@
+import { uploadStorageObjectResumable } from "@/shared/api/storage-resumable-upload";
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
 import {
   assertMessengerFileAllowed,
@@ -441,16 +442,15 @@ export async function uploadMessengerFile(
   file: File,
 ): Promise<MessengerAttachmentMeta> {
   assertMessengerFileAllowed(file);
-  const client = requireClient();
   const extension = getFileExtension(file.name);
   const objectName = `${chatId}/${crypto.randomUUID()}${extension ? `.${extension}` : ""}`;
-  const { error } = await client.storage
-    .from("messenger-files")
-    .upload(objectName, file, {
-      contentType: file.type || "application/octet-stream",
-      upsert: false,
-    });
-  if (error) throw error;
+  await uploadStorageObjectResumable({
+    bucket: "messenger-files",
+    objectName,
+    file,
+    contentType: file.type || "application/octet-stream",
+    upsert: false,
+  });
   return {
     file_name: file.name,
     extension,

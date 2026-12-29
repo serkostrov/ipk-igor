@@ -1,7 +1,6 @@
 import type { McpServer } from "npm:@modelcontextprotocol/sdk@1.32.2/server/mcp.js";
 import { z } from "npm:zod@3.25.76";
 
-const maxFileBytes = 25 * 1024 * 1024;
 const maxInlineFileBytes = 128 * 1024;
 const imageExtensions: Record<string, string> = {
   "image/png": "png",
@@ -259,7 +258,7 @@ export function registerHrEmployeeTools<TResult, TStorage extends StorageLike>(
     {
       title: "Получить ссылку для загрузки кадрового документа",
       description:
-        "Выдаёт подписанную ссылку PUT для загрузки исходного PDF/скана сотрудника (до 25 МБ) без изменений. После PUT передайте uploadId, fileName и тот же requestId в attach_employee_documents(dryRun: false).",
+        "Выдаёт подписанную ссылку PUT для загрузки исходного PDF/скана сотрудника без изменений. После PUT передайте uploadId, fileName и тот же requestId в attach_employee_documents(dryRun: false).",
       inputSchema: { employeeId, requestId },
       annotations: { ...writeOpts, idempotentHint: false },
     },
@@ -283,7 +282,6 @@ export function registerHrEmployeeTools<TResult, TStorage extends StorageLike>(
           uploadId,
           uploadUrl: publicStorageLink(data.signedUrl, request),
           method: "PUT",
-          maxBytes: maxFileBytes,
         };
       }),
   );
@@ -421,7 +419,7 @@ export function registerHrEmployeeTools<TResult, TStorage extends StorageLike>(
       .regex(/^[0-9a-f]{64}$/i)
       .optional()
       .describe("SHA-256 содержимого файла в hex для точной дедупликации"),
-    size: z.number().int().min(1).max(maxFileBytes).optional(),
+    size: z.number().int().min(1).optional(),
     mimeType: z.string().trim().max(200).optional(),
   });
 
@@ -489,7 +487,6 @@ export function registerHrEmployeeTools<TResult, TStorage extends StorageLike>(
             }),
           );
 
-          let totalBytes = 0;
           for (let i = 0; i < preparedDocs.length; i += 1) {
             const doc = preparedDocs[i]!;
             if (typeof doc.uploadId === "string" && doc.uploadId) continue;
@@ -499,12 +496,6 @@ export function registerHrEmployeeTools<TResult, TStorage extends StorageLike>(
 
             const downloaded = await downloadChatFile(chatFile, true);
             const buffer = await downloaded.content.arrayBuffer();
-            totalBytes += buffer.byteLength;
-            if (totalBytes > 100 * 1024 * 1024) {
-              throw createError(
-                "Суммарный размер пакета файлов превышает 100 МБ",
-              );
-            }
             const sha = await sha256Hex(buffer);
             const uploadId = await fileUploadId(
               `${employeeId}:${requestId}:${chatFile.file_id}:${i}`,

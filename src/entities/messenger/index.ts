@@ -28,7 +28,6 @@ export {
   formatFileSize,
   getFileExtension,
   isMessengerImageAttachment,
-  MESSENGER_MAX_FILE_BYTES,
 } from "./lib/file-policy";
 export {
   formatMessengerCrmChatTitle,

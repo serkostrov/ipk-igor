@@ -1,4 +1,9 @@
 import { isSupabaseConfigured } from "@/shared/api/supabase";
+import {
+  createAbortError,
+  isAbortError,
+  throwIfAborted,
+} from "@/shared/lib/abort";
 import { getErrorMessage } from "@/shared/lib/error-message";
 import {
   addFeedComment,
@@ -13,8 +18,44 @@ import {
   updateFeedPost,
   uploadFeedAttachment,
   voteFeedPoll,
+  type FeedAttachmentUploadProgress,
 } from "../api/news-feed-api";
 import type { FeedPost, FeedPostInput } from "../model/types";
+
+export type { FeedAttachmentUploadProgress };
+
+async function uploadFeedAttachments(
+  postId: string,
+  files: File[],
+  startOrder: number,
+  onProgress?: (progress: FeedAttachmentUploadProgress) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const totalUploadBytes = files.reduce((sum, file) => sum + file.size, 0);
+  let uploadedBytes = 0;
+  for (let i = 0; i < files.length; i += 1) {
+    throwIfAborted(signal);
+    const file = files[i]!;
+    await uploadFeedAttachment(
+      postId,
+      file,
+      startOrder + i,
+      (part) => {
+        onProgress?.({
+          fileIndex: i,
+          fileCount: files.length,
+          fileName: file.name,
+          loadedBytes: part.loadedBytes,
+          totalBytes: part.totalBytes,
+          uploadedBytes: uploadedBytes + part.loadedBytes,
+          totalUploadBytes,
+        });
+      },
+      signal,
+    );
+    uploadedBytes += file.size;
+  }
+}
 
 function feedErrorMessage(error: unknown, fallback: string): string {
   const raw = getErrorMessage(error, fallback);
@@ -169,19 +210,33 @@ export async function loadMoreNewsFeed() {
   }
 }
 
+function isCancelledUpload(error: unknown, signal?: AbortSignal): boolean {
+  return isAbortError(error) || Boolean(signal?.aborted);
+}
+
 export async function publishNewsFeedPost(
   input: FeedPostInput,
   files: File[] = [],
+  onProgress?: (progress: FeedAttachmentUploadProgress) => void,
+  signal?: AbortSignal,
 ): Promise<FeedPost> {
+  throwIfAborted(signal);
   const post = await createFeedPost(input);
-  for (let i = 0; i < files.length; i += 1) {
-    await uploadFeedAttachment(post.id, files[i]!, i);
+  try {
+    throwIfAborted(signal);
+    await uploadFeedAttachments(post.id, files, 0, onProgress, signal);
+    const next = files.length > 0 ? await fetchFeedPost(post.id) : post;
+    upsertPost(next);
+    canCreate = true;
+    notify();
+    return next;
+  } catch (error) {
+    if (isCancelledUpload(error, signal)) {
+      await softDeleteFeedPost(post.id).catch(() => undefined);
+      throw isAbortError(error) ? error : createAbortError();
+    }
+    throw error;
   }
-  const next = files.length > 0 ? await fetchFeedPost(post.id) : post;
-  upsertPost(next);
-  canCreate = true;
-  notify();
-  return next;
 }
 
 export async function saveNewsFeedPost(
@@ -190,22 +245,44 @@ export async function saveNewsFeedPost(
   options?: {
     filesToAdd?: File[];
     attachmentIdsToRemove?: string[];
+    onProgress?: (progress: FeedAttachmentUploadProgress) => void;
+    signal?: AbortSignal;
   },
 ): Promise<FeedPost> {
+  const signal = options?.signal;
+  throwIfAborted(signal);
   for (const attachmentId of options?.attachmentIdsToRemove ?? []) {
+    throwIfAborted(signal);
     await removeFeedAttachment(attachmentId);
   }
   let post = await updateFeedPost(postId, input);
   const existingCount = post.attachments.length;
   const files = options?.filesToAdd ?? [];
-  for (let i = 0; i < files.length; i += 1) {
-    await uploadFeedAttachment(postId, files[i]!, existingCount + i);
+  try {
+    throwIfAborted(signal);
+    await uploadFeedAttachments(
+      postId,
+      files,
+      existingCount,
+      options?.onProgress,
+      signal,
+    );
+    if (files.length > 0 || (options?.attachmentIdsToRemove?.length ?? 0) > 0) {
+      post = await fetchFeedPost(postId);
+    }
+    upsertPost(post);
+    return post;
+  } catch (error) {
+    if (isCancelledUpload(error, signal)) {
+      try {
+        upsertPost(await fetchFeedPost(postId));
+      } catch {
+        upsertPost(post);
+      }
+      throw isAbortError(error) ? error : createAbortError();
+    }
+    throw error;
   }
-  if (files.length > 0 || (options?.attachmentIdsToRemove?.length ?? 0) > 0) {
-    post = await fetchFeedPost(postId);
-  }
-  upsertPost(post);
-  return post;
 }
 
 export async function deleteNewsFeedPost(postId: string): Promise<void> {
