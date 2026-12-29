@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
-  ensureEntityRecords,
+  erOptionsLoader,
   findBranchesEntity,
   findLegalEntitiesEntity,
   getRelationRecordOptions,
@@ -68,26 +68,16 @@ export function NewsFeedPollAudienceFields({
   );
   const usersEntity = useMemo(() => getSystemUsersEntity(entities), [entities]);
 
-  const catalogsReady = useAsyncValue(async () => {
-    const ids = [
-      legalEntitiesEntity?.id,
-      branchesEntity?.id,
-      usersEntity?.id,
-    ].filter((id): id is string => Boolean(id));
-    await Promise.all(ids.map((id) => ensureEntityRecords(id)));
-    return true;
-  }, [legalEntitiesEntity?.id, branchesEntity?.id, usersEntity?.id]);
-
-  // Recompute when ensureEntityRecords merges rows into the store.
-  void catalogsReady;
-
-  const legalEntityOptions = useMemo(
-    () => getRelationRecordOptions(legalEntitiesEntity, entities),
-    [legalEntitiesEntity, entities],
+  // Юрлица и филиалы — серверные пикеры (B-13): в холодном режиме стора
+  // каталога в браузере нет, статичный список был бы неполным. Сотрудники —
+  // каталог «Пользователи», он загружен в браузере.
+  const loadLegalEntityOptions = useMemo(
+    () => erOptionsLoader(legalEntitiesEntity?.id ?? null),
+    [legalEntitiesEntity?.id],
   );
-  const branchOptions = useMemo(
-    () => getRelationRecordOptions(branchesEntity, entities),
-    [branchesEntity, entities],
+  const loadBranchOptions = useMemo(
+    () => erOptionsLoader(branchesEntity?.id ?? null),
+    [branchesEntity?.id],
   );
   const employeeOptions = useMemo(
     () => getRelationRecordOptions(usersEntity, entities),
@@ -173,7 +163,7 @@ export function NewsFeedPollAudienceFields({
               id="feed-poll-legal"
               multiple
               disabled={disabled}
-              options={legalEntityOptions}
+              loadOptions={loadLegalEntityOptions}
               value={serializeEntityRelationIds(value.legalEntityIds)}
               placeholder="Выберите юрлица"
               aria-label="Юрлица аудитории опроса"
@@ -203,7 +193,7 @@ export function NewsFeedPollAudienceFields({
               id="feed-poll-branches"
               multiple
               disabled={disabled}
-              options={branchOptions}
+              loadOptions={loadBranchOptions}
               value={serializeEntityRelationIds(value.branchIds)}
               placeholder="Выберите филиалы"
               aria-label="Филиалы аудитории опроса"

@@ -2,17 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import {
-  ensureEntityRecords,
+  erOptionsLoader,
   findLegalEntitiesEntity,
   getFeedCityOptions,
-  getRelationRecordOptions,
   getSystemUsersEntity,
   parseEntityRelationIds,
   RelationSelect,
   serializeEntityRelationIds,
   useEntityConfig,
 } from "@/entities/entity";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   assertFeedFileAllowed,
   assertFeedFilesCount,
@@ -405,18 +403,10 @@ function NewsFeedComposeForm({
     () => findLegalEntitiesEntity(entities),
     [entities],
   );
-  const catalogsReady = useAsyncValue(async () => {
-    const ids = [legalEntitiesEntity?.id].filter((id): id is string =>
-      Boolean(id),
-    );
-    await Promise.all(ids.map((id) => ensureEntityRecords(id)));
-    return true;
-  }, [legalEntitiesEntity?.id]);
-  void catalogsReady;
-
-  const legalEntityOptions = useMemo(
-    () => getRelationRecordOptions(legalEntitiesEntity, entities),
-    [legalEntitiesEntity, entities],
+  // Юрлица — серверный пикер (B-13): в холодном режиме каталога в сторе нет.
+  const loadLegalEntityOptions = useMemo(
+    () => erOptionsLoader(legalEntitiesEntity?.id ?? null),
+    [legalEntitiesEntity?.id],
   );
   const cityOptions = useMemo(() => getFeedCityOptions(entities), [entities]);
 
@@ -614,7 +604,7 @@ function NewsFeedComposeForm({
               <RelationSelect
                 id="feed-legal-entities"
                 multiple
-                options={legalEntityOptions}
+                loadOptions={loadLegalEntityOptions}
                 value={serializeEntityRelationIds(legalEntityIds)}
                 placeholder="Выберите юрлица"
                 aria-label="Юридические лица"
