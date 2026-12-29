@@ -287,6 +287,7 @@ export { pickAutomationOutcome } from "./lib/pick-outcome";
 export { resolveAssigneeUserIds } from "./lib/resolve-assignee";
 export {
   getOutcomeStageOptionId,
+  nextProcessStageOptionId,
   normalizeProcessStageOptionId,
   outcomeChangesProcessStage,
   processStageOptionIdsMatch,

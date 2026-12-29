@@ -89,6 +89,8 @@ export type EntityRecordSubmitMeta = {
   password?: string;
   /** Preallocated record id for create (storage paths / insert). */
   recordId?: string;
+  /** Create, then move the new record to the next stage. */
+  advanceStage?: boolean;
 };
 
 type EntityRecordDialogProps = {
@@ -117,6 +119,8 @@ type EntityRecordDialogProps = {
   previewComputedFieldIds?: ReadonlySet<string>;
   titleOverride?: string;
   submitLabel?: string;
+  /** Extra create action, e.g. create and move to the next stage. */
+  secondarySubmitLabel?: string;
   /** When creating a Users account — require password and pass it in meta. */
   requireAccountPassword?: boolean;
   /** When editing a Users account — optional password reset field. */
@@ -257,6 +261,7 @@ function EntityRecordForm({
   previewComputedFieldIds,
   titleOverride,
   submitLabel,
+  secondarySubmitLabel,
   requireAccountPassword = false,
   allowAccountPasswordReset = false,
   showPlanLinks = true,
@@ -275,6 +280,7 @@ function EntityRecordForm({
   previewComputedFieldIds?: ReadonlySet<string>;
   titleOverride?: string;
   submitLabel?: string;
+  secondarySubmitLabel?: string;
   requireAccountPassword?: boolean;
   allowAccountPasswordReset?: boolean;
   showPlanLinks?: boolean;
@@ -712,6 +718,75 @@ function EntityRecordForm({
     );
   }
 
+  async function submitForm(advanceStage: boolean) {
+    const fieldValues = reconcileEntityScheduleValues(entity, {
+      ...buildRecordValues(
+        editableFields,
+        record?.values,
+        presetValues,
+        currentUserRecordId,
+      ),
+      ...normalizeRecordValues(editableFields, {
+        ...values,
+        ...formulaSoftFill,
+      }),
+    });
+    // Keep Files-tab uploads from the create panel (not field values).
+    const nextValues = { ...fieldValues };
+    for (const [key, value] of Object.entries(values)) {
+      if (key.startsWith("__tab_files__:")) {
+        nextValues[key] = value;
+      }
+    }
+    const meta: EntityRecordSubmitMeta = {
+      ...(showPasswordField && password.trim()
+        ? { password: password.trim() }
+        : {}),
+      ...(!isEdit ? { recordId: draftRecordId } : {}),
+      ...(!isEdit && advanceStage ? { advanceStage: true } : {}),
+    };
+    const planForm = {
+      ctx: valueContext,
+      entities,
+      entity,
+      recordId: draftRecordId,
+      values: nextValues,
+    };
+    setPending(true);
+    setSubmitError(null);
+    try {
+      if (usesPlanLinks && (planLinks || isEdit)) {
+        const error = await validatePaymentPlanLinks(planForm, planLinks);
+        if (error) {
+          setSubmitError(error);
+          return;
+        }
+      }
+      if (createdBeforeLinkRetry)
+        await updateEntityRecord(entity.id, draftRecordId, nextValues);
+      else await onSubmit(nextValues, meta);
+      if (usesPlanLinks && planLinks) {
+        try {
+          await savePaymentPlanLinks(planForm, planLinks);
+        } catch (error: unknown) {
+          if (!isEdit) setCreatedBeforeLinkRetry(true);
+          throw new Error(
+            `Операция сохранена, но привязка к плану не записана: ${getErrorMessage(error, "ошибка")}`,
+            { cause: error },
+          );
+        }
+      }
+      if (isDdsOperation) {
+        notifyPaymentCalendarDdsChanged();
+      }
+      onCancel();
+    } catch (error: unknown) {
+      setSubmitError(getErrorMessage(error, "Не удалось сохранить"));
+    } finally {
+      setPending(false);
+    }
+  }
+
   return (
     <>
       <DialogHeader className="pr-20">
@@ -868,83 +943,31 @@ function EntityRecordForm({
         </p>
       ) : null}
 
-      <DialogFooter>
+      <DialogFooter
+        className={
+          secondarySubmitLabel && !isEdit
+            ? "sm:flex-wrap sm:justify-end"
+            : undefined
+        }
+      >
         <Button type="button" variant="outline" onClick={onCancel}>
           Отмена
         </Button>
+        {secondarySubmitLabel && !isEdit ? (
+          <Button
+            type="button"
+            variant="secondary"
+            className="h-auto min-h-8 max-w-full whitespace-normal py-1.5 text-left"
+            disabled={!canSubmit || pending}
+            onClick={() => void submitForm(true)}
+          >
+            {pending ? "Сохранение…" : secondarySubmitLabel}
+          </Button>
+        ) : null}
         <Button
           type="button"
           disabled={!canSubmit || pending}
-          onClick={async () => {
-            const fieldValues = reconcileEntityScheduleValues(entity, {
-              ...buildRecordValues(
-                editableFields,
-                record?.values,
-                presetValues,
-                currentUserRecordId,
-              ),
-              ...normalizeRecordValues(editableFields, {
-                ...values,
-                ...formulaSoftFill,
-              }),
-            });
-            // Keep Files-tab uploads from the create panel (not field values).
-            const nextValues = { ...fieldValues };
-            for (const [key, value] of Object.entries(values)) {
-              if (key.startsWith("__tab_files__:")) {
-                nextValues[key] = value;
-              }
-            }
-            const meta: EntityRecordSubmitMeta = {
-              ...(showPasswordField && password.trim()
-                ? { password: password.trim() }
-                : {}),
-              ...(!isEdit ? { recordId: draftRecordId } : {}),
-            };
-            const planForm = {
-              ctx: valueContext,
-              entities,
-              entity,
-              recordId: draftRecordId,
-              values: nextValues,
-            };
-            setPending(true);
-            setSubmitError(null);
-            try {
-              if (usesPlanLinks && (planLinks || isEdit)) {
-                const error = await validatePaymentPlanLinks(
-                  planForm,
-                  planLinks,
-                );
-                if (error) {
-                  setSubmitError(error);
-                  return;
-                }
-              }
-              if (createdBeforeLinkRetry)
-                await updateEntityRecord(entity.id, draftRecordId, nextValues);
-              else await onSubmit(nextValues, meta);
-              if (usesPlanLinks && planLinks) {
-                try {
-                  await savePaymentPlanLinks(planForm, planLinks);
-                } catch (error: unknown) {
-                  if (!isEdit) setCreatedBeforeLinkRetry(true);
-                  throw new Error(
-                    `Операция сохранена, но привязка к плану не записана: ${getErrorMessage(error, "ошибка")}`,
-                    { cause: error },
-                  );
-                }
-              }
-              if (isDdsOperation) {
-                notifyPaymentCalendarDdsChanged();
-              }
-              onCancel();
-            } catch (error: unknown) {
-              setSubmitError(getErrorMessage(error, "Не удалось сохранить"));
-            } finally {
-              setPending(false);
-            }
-          }}
+          onClick={() => void submitForm(false)}
         >
           {pending
             ? "Сохранение…"
@@ -1028,6 +1051,7 @@ export function EntityRecordDialog({
   previewComputedFieldIds,
   titleOverride,
   submitLabel,
+  secondarySubmitLabel,
   requireAccountPassword = false,
   allowAccountPasswordReset = false,
   showPlanLinks = true,
@@ -1071,7 +1095,9 @@ export function EntityRecordDialog({
         className={cn(
           minimized
             ? "fixed right-4 bottom-4 top-auto left-auto z-50 flex h-auto max-h-none w-[min(calc(100vw-2rem),22rem)] max-w-none translate-x-0 translate-y-0 gap-0 overflow-hidden rounded-xl p-0 shadow-lg ring-1 ring-foreground/10"
-            : "max-h-[90vh] w-full min-w-[min(100%,28rem)] max-w-[min(92vw,36rem)] overflow-y-auto sm:max-w-[min(92vw,36rem)]",
+            : secondarySubmitLabel
+              ? "max-h-[90vh] w-full min-w-[min(100%,28rem)] max-w-[min(92vw,44rem)] overflow-y-auto sm:max-w-[min(92vw,44rem)]"
+              : "max-h-[90vh] w-full min-w-[min(100%,28rem)] max-w-[min(92vw,36rem)] overflow-y-auto sm:max-w-[min(92vw,36rem)]",
         )}
       >
         {open ? (
@@ -1116,6 +1142,7 @@ export function EntityRecordDialog({
                 previewComputedFieldIds={previewComputedFieldIds}
                 titleOverride={titleOverride}
                 submitLabel={submitLabel}
+                secondarySubmitLabel={secondarySubmitLabel}
                 requireAccountPassword={requireAccountPassword}
                 allowAccountPasswordReset={allowAccountPasswordReset}
                 showPlanLinks={showPlanLinks}

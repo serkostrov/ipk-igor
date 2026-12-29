@@ -213,6 +213,10 @@ export const PAYMENT_CALENDAR_LABEL = "Платежный календарь";
 export const PAYROLL_ITEM_ID = "payroll";
 export const PAYROLL_LABEL = "Табель учёта рабочего времени";
 
+/** System page «Действие»: create records the current role may create. */
+export const ACTIONS_ITEM_ID = "actions";
+export const ACTIONS_LABEL = "Действие";
+
 /** Default icon for a menu item (пункт). */
 export const DEFAULT_MENU_ITEM_ICON: MenuIconName = "circle-help";
 
@@ -368,6 +372,7 @@ export function isSystemMenuItem(id: string) {
     id === PROJECT_TIMESHEET_ITEM_ID ||
     id === PAYMENT_CALENDAR_ITEM_ID ||
     id === PAYROLL_ITEM_ID ||
+    id === ACTIONS_ITEM_ID ||
     id === SYSTEM_USERS_MENU_ITEM_ID
   );
 }

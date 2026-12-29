@@ -24,6 +24,8 @@ import {
   PAYMENT_CALENDAR_LABEL,
   PAYROLL_ITEM_ID,
   PAYROLL_LABEL,
+  ACTIONS_ITEM_ID,
+  ACTIONS_LABEL,
   NOTIFICATIONS_ITEM_ID,
   SETTINGS_ITEM_ID,
   walkMenuGroups,
@@ -135,6 +137,7 @@ const SYSTEM_PAGE_ITEMS: MenuItem[] = [
     icon: "banknote",
   },
   { id: PAYROLL_ITEM_ID, label: PAYROLL_LABEL, icon: "clipboard" },
+  { id: ACTIONS_ITEM_ID, label: ACTIONS_LABEL, icon: "zap" },
 ];
 
 function hasMenuItem(entries: MenuEntry[], itemId: string): boolean {

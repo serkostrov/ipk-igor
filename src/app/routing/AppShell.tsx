@@ -73,6 +73,7 @@ import { FinanceDashboardsPage } from "@/pages/finance-dashboards";
 import { ProjectTimesheetPage } from "@/pages/project-timesheet";
 import { PaymentCalendarPage } from "@/pages/payment-calendar";
 import { PayrollPage } from "@/pages/payroll";
+import { ActionsPage } from "@/pages/actions";
 import { SettingsPage } from "@/pages/settings";
 import { NotificationsHost } from "@/widgets/notifications";
 import { MessengerHost } from "@/widgets/messenger";
@@ -503,6 +504,8 @@ export function AppShell() {
           <PaymentCalendarPage onOpenRecord={handleOpenRecord} />
         ) : accessResolved.type === "payroll" ? (
           <PayrollPage />
+        ) : accessResolved.type === "actions" ? (
+          <ActionsPage onOpenRecord={handleOpenRecord} />
         ) : (
           <div className="flex min-h-0 flex-1 flex-col overflow-auto p-8">
             <h1 className="text-2xl font-semibold tracking-tight">Раздел</h1>

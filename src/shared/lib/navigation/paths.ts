@@ -14,6 +14,7 @@ const FINANCE_DASHBOARDS_ID = "finance-dashboards";
 const PROJECT_TIMESHEET_ID = "project-timesheet";
 const PAYMENT_CALENDAR_ID = "payment-calendar";
 const PAYROLL_ID = "payroll";
+const ACTIONS_ID = "actions";
 const ENTITY_PREFIX = "entity-";
 
 /** Settings page tabs (kept here so shared routing does not import access). */
@@ -73,6 +74,7 @@ export type AppLocation =
   | { type: "project-timesheet" }
   | { type: "payment-calendar" }
   | { type: "payroll" }
+  | { type: "actions" }
   | { type: "entity"; entityId: string; view?: EntityBrowsePathView }
   | {
       type: "record";
@@ -132,6 +134,8 @@ export function toPath(location: AppLocation): string {
       return "/payment-calendar";
     case "payroll":
       return "/payroll";
+    case "actions":
+      return "/actions";
     case "entity": {
       const base = `/e/${encodeURIComponent(location.entityId)}`;
       return location.view
@@ -180,6 +184,7 @@ export function parsePath(pathname: string): AppLocation | null {
   if (path === "/project-timesheet") return { type: "project-timesheet" };
   if (path === "/payment-calendar") return { type: "payment-calendar" };
   if (path === "/payroll") return { type: "payroll" };
+  if (path === "/actions") return { type: "actions" };
 
   const taskPath = /^\/tasks\/([^/]+)$/.exec(path);
   if (taskPath) {
@@ -282,6 +287,8 @@ export function locationToMenuId(location: AppLocation): string {
       return PAYMENT_CALENDAR_ID;
     case "payroll":
       return PAYROLL_ID;
+    case "actions":
+      return ACTIONS_ID;
     case "entity":
     case "record":
       return location.entityId;
@@ -302,6 +309,7 @@ export function menuIdToLocation(menuId: string): AppLocation {
   if (menuId === PROJECT_TIMESHEET_ID) return { type: "project-timesheet" };
   if (menuId === PAYMENT_CALENDAR_ID) return { type: "payment-calendar" };
   if (menuId === PAYROLL_ID) return { type: "payroll" };
+  if (menuId === ACTIONS_ID) return { type: "actions" };
   if (menuId.startsWith(ENTITY_PREFIX)) {
     return { type: "entity", entityId: menuId };
   }
@@ -403,6 +411,7 @@ export function locationsEqual(a: AppLocation, b: AppLocation): boolean {
     case "project-timesheet":
     case "payment-calendar":
     case "payroll":
+    case "actions":
       return true;
     case "task": {
       const other = b as typeof a;

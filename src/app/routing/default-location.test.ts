@@ -236,6 +236,22 @@ assertSame(
   false,
   "feed list still requires the menu checklist",
 );
+
+assertSame(
+  isLocationAllowed({ type: "actions" }, role(["actions"], [])),
+  true,
+  "actions page opens when the menu item is checked",
+);
+assertSame(
+  isLocationAllowed({ type: "actions" }, role(["history"], [])),
+  false,
+  "actions page stays closed without the menu checklist",
+);
+assertSame(
+  isLocationAllowed({ type: "actions" }, createAdminRole()),
+  true,
+  "admin opens the actions page",
+);
 feedHidden.permissions.canAccessNewsFeed = false;
 assertSame(
   isLocationAllowed({ type: "feed-post", postId: "post-1" }, feedHidden),
