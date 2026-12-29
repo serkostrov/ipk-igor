@@ -28,11 +28,18 @@ export const AUTOMATION_CONDITION_FUNCTIONS: readonly AutomationSqlFunction[] =
     ],
   ];
 
-/** Last `create or replace function public.<name>(…)` statement in a migration. */
+/**
+ * Last `create or replace function <schema>.<name>(…)` statement in a
+ * migration; `name` without a schema means `public`.
+ */
 export function functionDefinition(name: string, fileName: string): string {
   const sql = loadMigration(fileName);
+  const qualified = (name.includes(".") ? name : `public.${name}`).replace(
+    ".",
+    "\\.",
+  );
   const start = new RegExp(
-    `create\\s+or\\s+replace\\s+function\\s+public\\.${name}\\s*\\(`,
+    `create\\s+or\\s+replace\\s+function\\s+${qualified}\\s*\\(`,
     "gi",
   );
   let latest: string | null = null;
