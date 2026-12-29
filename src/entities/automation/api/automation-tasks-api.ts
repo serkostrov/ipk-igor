@@ -332,28 +332,22 @@ export async function deleteAutomationTask(taskId: string): Promise<void> {
   if (error) throw error;
 }
 
-export async function completeAutomationTaskRpc(
-  taskId: string,
-  outcomeId: string,
-  actorUserId?: string | null,
-): Promise<{
+export type AutomationTaskCompleteResult = {
   taskId: string;
   runId: string;
   outcomeId: string;
+  /** Record values after the completion and the stage triggers. */
   fieldValues: Record<string, string> | null;
   /** True when other fan-out assignees still have open tasks. */
   waitingForAssignees: boolean;
-}> {
-  const client = requireClient();
-  const { data, error } = await client.rpc("complete_automation_task", {
-    p_task_id: taskId,
-    p_outcome_id: outcomeId,
-    p_actor_user_id: actorUserId ?? null,
-  });
-  if (error) {
-    throw new Error(error.message || "Ошибка завершения задачи");
-  }
-  const result = data as {
+};
+
+function parseCompleteTaskResult(
+  data: unknown,
+  taskId: string,
+  outcomeId: string,
+): AutomationTaskCompleteResult {
+  const result = (data ?? {}) as {
     taskId?: string;
     runId?: string;
     outcomeId?: string;
@@ -367,6 +361,53 @@ export async function completeAutomationTaskRpc(
     fieldValues: parseRpcFieldValues(result.fieldValues),
     waitingForAssignees: result.waitingForAssignees === true,
   };
+}
+
+export async function completeAutomationTaskRpc(
+  taskId: string,
+  outcomeId: string,
+  actorUserId?: string | null,
+): Promise<AutomationTaskCompleteResult> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("complete_automation_task", {
+    p_task_id: taskId,
+    p_outcome_id: outcomeId,
+    p_actor_user_id: actorUserId ?? null,
+  });
+  if (error) {
+    throw new Error(error.message || "Ошибка завершения задачи");
+  }
+  return parseCompleteTaskResult(data, taskId, outcomeId);
+}
+
+/**
+ * Task completion on the server in one transaction (C-10 PR 1): required
+ * fields, «комм.» notes, rich actions, clearing on return, the completion
+ * itself and the return-reason highlight. A repeat with the same `requestId`
+ * returns the first answer.
+ */
+export async function completeAutomationTaskOnServerRpc(input: {
+  taskId: string;
+  outcomeId: string;
+  /** Task form draft; the server reads the record values itself. */
+  formValues: Record<string, string>;
+  actorUserId: string | null;
+  requestId: string;
+}): Promise<AutomationTaskCompleteResult> {
+  const { data, error } = await requireClient().rpc(
+    "automation_complete_task",
+    {
+      p_task_id: input.taskId,
+      p_outcome_id: input.outcomeId,
+      p_values: input.formValues,
+      p_request_id: input.requestId,
+      p_actor_user_id: input.actorUserId,
+    },
+  );
+  if (error) {
+    throw new Error(error.message || "Ошибка завершения задачи");
+  }
+  return parseCompleteTaskResult(data, input.taskId, input.outcomeId);
 }
 
 /**

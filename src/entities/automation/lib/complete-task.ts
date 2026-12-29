@@ -19,7 +19,7 @@ import {
   parseEntityListValueIds,
   persistEntityTabRecordEntries,
   resolveEntityListFieldOptions,
-  setEntityRecordValuesLocal,
+  invalidateErEntityRecords,
   isTaskFormWriteActive,
   runAsTaskFormWrite,
   updateEntityRecord,
@@ -30,18 +30,23 @@ import {
 import { toast } from "sonner";
 import {
   applyAutomationRichActionsRpc,
+  completeAutomationTaskOnServerRpc,
   completeAutomationTaskRpc,
   fetchAutomationTask,
   fetchAutomationTasks,
   notifyAutomationTasksChanged,
   returnAutomationTaskForRevisionRpc,
   setAutomationTasksHighlightNote,
+  type AutomationTaskCompleteResult,
 } from "../api/automation-tasks-api";
 import { resolveAutomationActionValue } from "../model/action-values";
 import { getAutomationConfig } from "../store/automation-store";
 import { resolveAskRelatedTarget } from "./ask-related";
 import { resolveAutomationGateError } from "./blocking-error";
-import { clearDestinationStageAskFields } from "./clear-destination-ask-fields";
+import {
+  clearDestinationStageAskFields,
+  findDestinationStageAskTemplates,
+} from "./clear-destination-ask-fields";
 import { executeAutomationActions } from "./execute-actions";
 import {
   assigneeDefersProcessStage,
@@ -77,6 +82,7 @@ import {
   isAutomationSilentTaskKind,
   normalizeAutomationOutcomeFieldAccess,
   relatedAskValueKey,
+  type AutomationOutcome,
   type AutomationOutcomeFieldAccess,
   type AutomationTask,
   type AutomationTaskHighlightNote,
@@ -640,23 +646,454 @@ async function validateRelatedRequiredFields(
   return [...new Set(missing)];
 }
 
+/** Process stage move of the outcome after the «Если / Иначе» gateway. */
+type CompletionStage = {
+  triggerFieldId: string;
+  /** The outcome writes the process stage to another option. */
+  changes: boolean;
+  /** Destination after the gateway; "" — no stage move. */
+  destinationStageId: string;
+  /** Set when the gateway blocks the move. */
+  blockMessage: string | null;
+};
+
+function resolveCompletionStage(input: {
+  task: AutomationTask;
+  outcome: AutomationOutcome;
+  entity: Entity | undefined;
+  entities: Entity[];
+  values: Record<string, string>;
+  previousValues: Record<string, string>;
+}): CompletionStage {
+  const { task, outcome, entity, entities, values, previousValues } = input;
+  const process = getAutomationConfig().processes.find(
+    (item) => item.id === task.processId,
+  );
+  const triggerFieldId = process?.triggerFieldId?.trim() ?? "";
+  const changes = outcomeChangesProcessStage(
+    outcome.actions,
+    triggerFieldId,
+    task.triggerOptionId,
+  );
+  let destinationStageId = changes
+    ? normalizeProcessStageOptionId(
+        getOutcomeStageOptionId(outcome.actions, triggerFieldId),
+      )
+    : "";
+  let blockMessage: string | null = null;
+  // Outcomes often hard-code the sequential next stage («Иначе»). Resolve the
+  // gateway so empty-field «Если» still wins before spawn / RPC side-effects.
+  if (destinationStageId && entity && triggerFieldId) {
+    const currentStageId = normalizeProcessStageOptionId(
+      task.triggerOptionId ?? "",
+    );
+    if (
+      currentStageId &&
+      !processStageOptionIdsMatch(currentStageId, destinationStageId)
+    ) {
+      const gate = resolveProcessScenarioForStageGate({
+        entityId: entity.id,
+        triggerFieldId,
+        values,
+        previousValues,
+      });
+      const resolution = resolveStageTransition({
+        transitions: gate?.scenario.stageTransitions ?? [],
+        fromOptionId: currentStageId,
+        toOptionId: destinationStageId,
+        values,
+        previousValues,
+        entityId: entity.id,
+        entities,
+      });
+      if (resolution.kind === "block") {
+        blockMessage = resolution.message;
+      } else {
+        destinationStageId = normalizeProcessStageOptionId(resolution.optionId);
+      }
+    }
+  }
+  return { triggerFieldId, changes, destinationStageId, blockMessage };
+}
+
+/** Everything both completion paths need, read once. */
+type CompletionContext = {
+  task: AutomationTask;
+  outcome: AutomationOutcome;
+  entity: Entity | undefined;
+  entities: Entity[];
+  record: EntityRecord | undefined;
+  actorUserId: string | null;
+  formValues: Record<string, string>;
+  /** Record values merged with the form draft. */
+  valuesForForm: Record<string, string>;
+  /** Record values before the completion. */
+  previousValues: Record<string, string>;
+  richActions: AutomationAction[];
+  reasonAccess: AutomationOutcomeFieldAccess;
+  stage: CompletionStage;
+};
+
+type CompletionResult = {
+  rpcResult: AutomationTaskCompleteResult;
+  /** Record values after the completion, for the after-hooks. */
+  patchedValues: Record<string, string>;
+};
+
+const SERVER_COMMENT_FIELD_TYPES_EXCLUDED: ReadonlySet<string> = new Set([
+  "relationGroups",
+  "dependencies",
+]);
+
 /**
- * Complete via SQL RPC, then run rich client-side actions from outcome.
- * `formValues` — draft values from the fill dialog (for comments that are
- * not written onto the record).
+ * The server command `automation_complete_task` covers the outcome unless it
+ * still needs browser steps: rich actions the server cannot run yet (C-09
+ * step 2b) or related-record fields — comments, return reason, clearing
+ * (C-10 PR 2). The server refuses the same outcomes.
+ */
+function canCompleteOnServer(ctx: CompletionContext): boolean {
+  const { task, outcome, entity, entities, stage } = ctx;
+  if (!entity) return false;
+  if (!ctx.richActions.every((action) => isServerRichAction(action, entities)))
+    return false;
+  if (outcome.fieldAccess.relatedCommentIds.length > 0) return false;
+  const excludedComment = outcome.fieldAccess.commentFieldIds.some((fieldId) =>
+    SERVER_COMMENT_FIELD_TYPES_EXCLUDED.has(
+      entity.fields.find((field) => field.id === fieldId)?.type ?? "",
+    ),
+  );
+  if (excludedComment) return false;
+  if (!outcome.isReturn || !stage.changes) return true;
+  if (ctx.reasonAccess.relatedReasonId) return false;
+  if (outcome.keepFilledData !== false || !stage.destinationStageId) {
+    return true;
+  }
+  return !findDestinationStageAskTemplates(
+    task.scenarioId,
+    stage.destinationStageId,
+  ).some((template) => template.fieldAccess.relatedVisibleFields.length > 0);
+}
+
+function gateErrorContext(task: AutomationTask) {
+  return {
+    taskId: task.id,
+    recordId: task.recordId,
+    triggerOptionId: task.triggerOptionId,
+    stepOrder: task.stepOrder,
+    launchPhase: task.config.launchPhase ?? "onEnter",
+    taskName: task.name,
+  };
+}
+
+/** Child rows (расчёт отделов) must exist before SQL setField fires fieldEnter. */
+async function runStageSpawnHook(ctx: CompletionContext): Promise<void> {
+  const { stage } = ctx;
+  if (!stage.changes || !stage.destinationStageId) return;
+  await runBeforeAutomationStageSpawnHook({
+    entityId: ctx.task.entityId,
+    recordId: ctx.task.recordId,
+    values: ctx.valuesForForm,
+    destinationStageId: stage.destinationStageId,
+  });
+}
+
+/** One server transaction for the middle of the pipeline (C-10 PR 1). */
+async function completeOnServer(
+  ctx: CompletionContext,
+): Promise<CompletionResult> {
+  const { task, outcome } = ctx;
+  if (ctx.stage.blockMessage) throw new Error(ctx.stage.blockMessage);
+  await runStageSpawnHook(ctx);
+
+  let rpcResult: AutomationTaskCompleteResult;
+  try {
+    rpcResult = await completeAutomationTaskOnServerRpc({
+      taskId: task.id,
+      outcomeId: outcome.id,
+      formValues: ctx.formValues,
+      actorUserId: ctx.actorUserId,
+      requestId: crypto.randomUUID(),
+    });
+  } catch (error: unknown) {
+    const message = await resolveAutomationGateError(
+      error,
+      gateErrorContext(task),
+    );
+    throw new Error(message, { cause: error });
+  }
+  return {
+    rpcResult,
+    patchedValues: {
+      ...ctx.previousValues,
+      ...ctx.valuesForForm,
+      ...rpcResult.fieldValues,
+    },
+  };
+}
+
+/** Browser steps around `complete_automation_task` (until C-10 PR 2). */
+async function completeInBrowser(
+  ctx: CompletionContext,
+): Promise<CompletionResult> {
+  const {
+    task,
+    outcome,
+    entity,
+    entities,
+    record,
+    actorUserId,
+    formValues,
+    valuesForForm,
+    previousValues,
+    richActions,
+    reasonAccess,
+    stage,
+  } = ctx;
+
+  // Include upcoming setField values so «комм.» can duplicate autofill writes.
+  const valuesForComments = { ...valuesForForm };
+  if (entity) {
+    for (const action of outcome.actions) {
+      if (action.kind !== "setField" || !action.fieldId.trim()) continue;
+      const field = entity.fields.find((item) => item.id === action.fieldId);
+      valuesForComments[action.fieldId] = await resolveAutomationActionValue(
+        action.value,
+        valuesForForm,
+        {
+          entities,
+          triggerEntityId: entity.id,
+          triggerRecordId: task.recordId,
+          fieldType: field?.type,
+          datetimeWithTime: field?.datetimeWithTime,
+          actorUserId: actorUserId ?? getCurrentUserRecordId(),
+        },
+      );
+    }
+  }
+
+  if (entity && record) {
+    await appendOutcomeFieldComments(
+      entity,
+      record,
+      outcome.fieldAccess,
+      valuesForComments,
+    );
+    await appendRelatedOutcomeFieldComments(
+      entity,
+      entities,
+      outcome.fieldAccess,
+      valuesForComments,
+      task.recordId,
+    );
+  }
+
+  // Rich actions (createRecord, …) MUST run before RPC complete.
+  // Otherwise silent autofill is marked done, the next interactive task opens,
+  // and createRecord either races after related-ask resolves empty — or fails
+  // with the task already completed (no retry).
+  const valuesForRich: Record<string, string> = { ...valuesForForm };
+  if (
+    richActions.length > 0 &&
+    richActions.every((action) => isServerRichAction(action, entities))
+  ) {
+    // One transaction on the server.
+    const result = await applyAutomationRichActionsRpc({
+      taskId: task.id,
+      outcomeId: outcome.id,
+      formValues,
+      actorUserId,
+      requestId: crypto.randomUUID(),
+    });
+    Object.assign(valuesForRich, result.values);
+  } else if (richActions.length > 0) {
+    const result = await executeAutomationActions(richActions, {
+      entities,
+      triggerEntityId: task.entityId,
+      triggerRecordId: task.recordId,
+      values: valuesForRich,
+      previousValues,
+      actorUserId,
+      depth: 1,
+      formValues,
+      // Silent create runs before RPC; retries must not insert another child.
+      reuseExistingLinkedCreates: isAutomationSilentTaskKind(task.config.kind),
+    });
+    if (result.errors.length > 0) {
+      throw new Error(result.errors.join("; "));
+    }
+  }
+
+  const { triggerFieldId, destinationStageId } = stage;
+  const stageChanges = stage.changes;
+  const returnReason =
+    outcome.isReturn &&
+    stageChanges &&
+    (reasonAccess.reasonFieldId || reasonAccess.relatedReasonId)
+      ? await resolveReturnReasonSnapshot({
+          triggerEntity: entity,
+          entities,
+          fieldAccess: reasonAccess,
+          values: valuesForForm,
+          recordValues: record?.values,
+          triggerRecordId: task.recordId,
+          sourceTaskId: task.id,
+        })
+      : null;
+  if (stage.blockMessage) throw new Error(stage.blockMessage);
+  // Lower bound with skew cushion so server `created_at` is not missed.
+  const spawnAfterMs = Date.now() - 15_000;
+
+  await runStageSpawnHook(ctx);
+
+  // Return without filled data: wipe destination ask fields before stage spawn.
+  if (
+    outcome.isReturn &&
+    stageChanges &&
+    destinationStageId &&
+    outcome.keepFilledData === false &&
+    entity
+  ) {
+    const preserveFieldIds = [
+      reasonAccess.reasonFieldId,
+      ...(reasonAccess.reasonFieldId ? [] : reasonAccess.requiredFieldIds),
+    ].filter((id): id is string => Boolean(id?.trim()));
+    await clearDestinationStageAskFields({
+      entity,
+      recordId: task.recordId,
+      scenarioId: task.scenarioId,
+      destinationStageId,
+      entities,
+      preserveFieldIds,
+      hostValues: valuesForForm,
+    });
+  }
+
+  let rpcResult: AutomationTaskCompleteResult;
+  try {
+    rpcResult = await completeAutomationTaskRpc(
+      task.id,
+      outcome.id,
+      actorUserId,
+    );
+  } catch (error: unknown) {
+    const message = await resolveAutomationGateError(
+      error,
+      gateErrorContext(task),
+    );
+    throw new Error(message, { cause: error });
+  }
+
+  // Attach / forward return-reason banner onto newly spawned tasks.
+  const highlightNote =
+    returnReason ??
+    (task.highlightNote?.kind === "return_reason" ? task.highlightNote : null);
+  if (highlightNote) {
+    try {
+      const stageFilter = returnReason
+        ? destinationStageId
+        : normalizeProcessStageOptionId(
+            task.config.triggerOptionId || task.triggerOptionId,
+          );
+      const targetIds = await collectHighlightTargetTaskIds({
+        recordId: task.recordId,
+        processId: task.processId,
+        excludeTaskId: task.id,
+        createdAtFromMs: spawnAfterMs,
+        // Stage return → destination; sequential continue → same stage.
+        destinationStageId: stageFilter || undefined,
+      });
+      if (targetIds.length > 0) {
+        await setAutomationTasksHighlightNote({
+          taskIds: targetIds,
+          note: highlightNote,
+        });
+      }
+    } catch (error: unknown) {
+      console.error(
+        "[automation] failed to attach return-reason highlight",
+        error,
+      );
+    }
+  }
+
+  const patchedValues: Record<string, string> = {
+    ...previousValues,
+    ...valuesForForm,
+    ...valuesForRich,
+  };
+  if (rpcResult.fieldValues) {
+    Object.assign(patchedValues, rpcResult.fieldValues);
+  } else if (entity) {
+    for (const action of outcome.actions) {
+      if (action.kind !== "setField" || !action.fieldId.trim()) continue;
+      const field = entity.fields.find((item) => item.id === action.fieldId);
+      if (
+        triggerFieldId &&
+        action.fieldId === triggerFieldId &&
+        destinationStageId
+      ) {
+        patchedValues[action.fieldId] = destinationStageId;
+        continue;
+      }
+      patchedValues[action.fieldId] = await resolveAutomationActionValue(
+        action.value,
+        valuesForForm,
+        {
+          entities,
+          triggerEntityId: entity.id,
+          triggerRecordId: task.recordId,
+          fieldType: field?.type,
+          datetimeWithTime: field?.datetimeWithTime,
+          actorUserId: actorUserId ?? getCurrentUserRecordId(),
+        },
+      );
+    }
+  }
+
+  // Process stage after complete: prefer post-gate RPC (source of truth).
+  // Fall back to the client gateway winner when RPC omitted field values.
+  // Skip while completeWhen=all still waits on sibling assignees.
+  const rpcStageId = normalizeProcessStageOptionId(
+    rpcResult.fieldValues?.[triggerFieldId] ?? "",
+  );
+  if (
+    triggerFieldId &&
+    !rpcResult.waitingForAssignees &&
+    (destinationStageId || rpcStageId)
+  ) {
+    const appliedStageId = rpcStageId || destinationStageId;
+    patchedValues[triggerFieldId] = appliedStageId;
+    if (
+      entity &&
+      appliedStageId &&
+      !processStageOptionIdsMatch(rpcStageId, appliedStageId)
+    ) {
+      try {
+        await updateEntityRecord(entity.id, task.recordId, {
+          [triggerFieldId]: appliedStageId,
+        });
+      } catch (error: unknown) {
+        console.error(
+          "[automation] gateway stage correction after complete failed",
+          error,
+        );
+      }
+    }
+  }
+  return { rpcResult, patchedValues };
+}
+
+/**
+ * Complete a task: browser checks and hardcode hooks around the server
+ * command. `formValues` — draft values from the fill dialog (for comments that
+ * are not written onto the record).
  */
 export async function completeAutomationTask(
   taskId: string,
   outcomeId: string,
   actorUserId?: string | null,
   formValues?: Record<string, string>,
-): Promise<{
-  taskId: string;
-  runId: string;
-  outcomeId: string;
-  fieldValues: Record<string, string> | null;
-  waitingForAssignees: boolean;
-}> {
+): Promise<AutomationTaskCompleteResult> {
   if (!isTaskFormWriteActive()) {
     return runAsTaskFormWrite(() =>
       completeAutomationTask(taskId, outcomeId, actorUserId, formValues),
@@ -742,6 +1179,7 @@ export async function completeAutomationTask(
   });
 
   // Template («ЗАПОЛНИТЬ») + outcome required fields + requireFields action.
+  // The server checks the record fields again; this is the early highlight.
   const completionAccess = mergeAutomationFieldAccessForCompletion(
     task.config.fieldAccess,
     outcome.fieldAccess,
@@ -792,242 +1230,44 @@ export async function completeAutomationTask(
       );
     }
   }
-  const previousValues: Record<string, string> = {
-    ...(record?.values ?? {}),
+
+  const previousValues: Record<string, string> = { ...valuesBefore };
+  const ctx: CompletionContext = {
+    task,
+    outcome,
+    entity,
+    entities,
+    record,
+    actorUserId: actorUserId ?? null,
+    formValues: formValues ?? {},
+    valuesForForm,
+    previousValues,
+    richActions: outcome.actions.filter(
+      (action) =>
+        action.kind !== "setField" &&
+        action.kind !== "noop" &&
+        action.kind !== "requireFields" &&
+        action.kind !== "viewField" &&
+        action.kind !== "viewTabs" &&
+        action.kind !== "cancelTasks",
+    ),
+    reasonAccess: outcome.isReturn
+      ? resolveReturnReasonFieldAccess(task, outcome.fieldAccess, entity)
+      : normalizeAutomationOutcomeFieldAccess(outcome.fieldAccess),
+    stage: resolveCompletionStage({
+      task,
+      outcome,
+      entity,
+      entities,
+      values: valuesForForm,
+      previousValues,
+    }),
   };
 
-  // Include upcoming setField values so «комм.» can duplicate autofill writes.
-  const valuesForComments = { ...valuesForForm };
-  if (entity) {
-    for (const action of outcome.actions) {
-      if (action.kind !== "setField" || !action.fieldId.trim()) continue;
-      const field = entity.fields.find((item) => item.id === action.fieldId);
-      valuesForComments[action.fieldId] = await resolveAutomationActionValue(
-        action.value,
-        valuesForForm,
-        {
-          entities,
-          triggerEntityId: entity.id,
-          triggerRecordId: task.recordId,
-          fieldType: field?.type,
-          datetimeWithTime: field?.datetimeWithTime,
-          actorUserId: actorUserId ?? getCurrentUserRecordId(),
-        },
-      );
-    }
-  }
-
-  if (entity && record) {
-    await appendOutcomeFieldComments(
-      entity,
-      record,
-      outcome.fieldAccess,
-      valuesForComments,
-    );
-    await appendRelatedOutcomeFieldComments(
-      entity,
-      entities,
-      outcome.fieldAccess,
-      valuesForComments,
-      task.recordId,
-    );
-  }
-
-  // Rich actions (createRecord, …) MUST run before RPC complete.
-  // Otherwise silent autofill is marked done, the next interactive task opens,
-  // and createRecord either races after related-ask resolves empty — or fails
-  // with the task already completed (no retry).
-  const richActions = outcome.actions.filter(
-    (action) =>
-      action.kind !== "setField" &&
-      action.kind !== "noop" &&
-      action.kind !== "requireFields" &&
-      action.kind !== "viewField" &&
-      action.kind !== "viewTabs" &&
-      action.kind !== "cancelTasks",
-  );
-
-  const valuesForRich: Record<string, string> = { ...valuesForForm };
-  if (
-    richActions.length > 0 &&
-    richActions.every((action) => isServerRichAction(action, entities))
-  ) {
-    // One transaction on the server.
-    const result = await applyAutomationRichActionsRpc({
-      taskId: task.id,
-      outcomeId: outcome.id,
-      formValues: formValues ?? {},
-      actorUserId: actorUserId ?? null,
-      requestId: crypto.randomUUID(),
-    });
-    Object.assign(valuesForRich, result.values);
-  } else if (richActions.length > 0) {
-    const result = await executeAutomationActions(richActions, {
-      entities,
-      triggerEntityId: task.entityId,
-      triggerRecordId: task.recordId,
-      values: valuesForRich,
-      previousValues,
-      actorUserId: actorUserId ?? null,
-      depth: 1,
-      formValues: formValues ?? {},
-      // Silent create runs before RPC; retries must not insert another child.
-      reuseExistingLinkedCreates: isAutomationSilentTaskKind(task.config.kind),
-    });
-    if (result.errors.length > 0) {
-      throw new Error(result.errors.join("; "));
-    }
-  }
-
-  const process = getAutomationConfig().processes.find(
-    (item) => item.id === task.processId,
-  );
-  const triggerFieldId = process?.triggerFieldId?.trim() ?? "";
-  const stageChanges = outcomeChangesProcessStage(
-    outcome.actions,
-    triggerFieldId,
-    task.triggerOptionId,
-  );
-  const reasonAccess = outcome.isReturn
-    ? resolveReturnReasonFieldAccess(task, outcome.fieldAccess, entity)
-    : normalizeAutomationOutcomeFieldAccess(outcome.fieldAccess);
-  const returnReason =
-    outcome.isReturn &&
-    stageChanges &&
-    (reasonAccess.reasonFieldId || reasonAccess.relatedReasonId)
-      ? await resolveReturnReasonSnapshot({
-          triggerEntity: entity,
-          entities,
-          fieldAccess: reasonAccess,
-          values: valuesForForm,
-          recordValues: record?.values,
-          triggerRecordId: task.recordId,
-          sourceTaskId: task.id,
-        })
-      : null;
-  let destinationStageId = stageChanges
-    ? normalizeProcessStageOptionId(
-        getOutcomeStageOptionId(outcome.actions, triggerFieldId),
-      )
-    : "";
-  // Outcomes often hard-code the sequential next stage («Иначе»). Resolve the
-  // gateway so empty-field «Если» still wins before spawn / RPC side-effects.
-  if (destinationStageId && entity && triggerFieldId) {
-    const currentStageId = normalizeProcessStageOptionId(
-      task.triggerOptionId ?? "",
-    );
-    if (
-      currentStageId &&
-      !processStageOptionIdsMatch(currentStageId, destinationStageId)
-    ) {
-      const gate = resolveProcessScenarioForStageGate({
-        entityId: entity.id,
-        triggerFieldId,
-        values: valuesForForm,
-        previousValues,
-      });
-      const resolution = resolveStageTransition({
-        transitions: gate?.scenario.stageTransitions ?? [],
-        fromOptionId: currentStageId,
-        toOptionId: destinationStageId,
-        values: valuesForForm,
-        previousValues,
-        entityId: entity.id,
-        entities,
-      });
-      if (resolution.kind === "block") {
-        throw new Error(resolution.message);
-      }
-      destinationStageId = normalizeProcessStageOptionId(resolution.optionId);
-    }
-  }
-  // Lower bound with skew cushion so server `created_at` is not missed.
-  const spawnAfterMs = Date.now() - 15_000;
-
-  // Child rows (расчёт отделов) must exist before SQL setField fires fieldEnter.
-  if (stageChanges && destinationStageId) {
-    await runBeforeAutomationStageSpawnHook({
-      entityId: task.entityId,
-      recordId: task.recordId,
-      values: valuesForForm,
-      destinationStageId,
-    });
-  }
-
-  // Return without filled data: wipe destination ask fields before stage spawn.
-  if (
-    outcome.isReturn &&
-    stageChanges &&
-    destinationStageId &&
-    outcome.keepFilledData === false &&
-    entity
-  ) {
-    const preserveFieldIds = [
-      reasonAccess.reasonFieldId,
-      ...(reasonAccess.reasonFieldId ? [] : reasonAccess.requiredFieldIds),
-    ].filter((id): id is string => Boolean(id?.trim()));
-    await clearDestinationStageAskFields({
-      entity,
-      recordId: task.recordId,
-      scenarioId: task.scenarioId,
-      destinationStageId,
-      entities,
-      preserveFieldIds,
-      hostValues: valuesForForm,
-    });
-  }
-
-  let rpcResult;
-  try {
-    rpcResult = await completeAutomationTaskRpc(
-      taskId,
-      outcome.id,
-      actorUserId,
-    );
-  } catch (error: unknown) {
-    const message = await resolveAutomationGateError(error, {
-      taskId: task.id,
-      recordId: task.recordId,
-      triggerOptionId: task.triggerOptionId,
-      stepOrder: task.stepOrder,
-      launchPhase: task.config.launchPhase ?? "onEnter",
-      taskName: task.name,
-    });
-    throw new Error(message, { cause: error });
-  }
-
-  // Attach / forward return-reason banner onto newly spawned tasks.
-  const highlightNote =
-    returnReason ??
-    (task.highlightNote?.kind === "return_reason" ? task.highlightNote : null);
-  if (highlightNote) {
-    try {
-      const stageFilter = returnReason
-        ? destinationStageId
-        : normalizeProcessStageOptionId(
-            task.config.triggerOptionId || task.triggerOptionId,
-          );
-      const targetIds = await collectHighlightTargetTaskIds({
-        recordId: task.recordId,
-        processId: task.processId,
-        excludeTaskId: task.id,
-        createdAtFromMs: spawnAfterMs,
-        // Stage return → destination; sequential continue → same stage.
-        destinationStageId: stageFilter || undefined,
-      });
-      if (targetIds.length > 0) {
-        await setAutomationTasksHighlightNote({
-          taskIds: targetIds,
-          note: highlightNote,
-        });
-      }
-    } catch (error: unknown) {
-      console.error(
-        "[automation] failed to attach return-reason highlight",
-        error,
-      );
-    }
-  }
+  const { rpcResult, patchedValues } = canCompleteOnServer(ctx)
+    ? await completeOnServer(ctx)
+    : await completeInBrowser(ctx);
+  const { triggerFieldId } = ctx.stage;
 
   notifyAutomationTasksChanged();
 
@@ -1039,73 +1279,6 @@ export async function completeAutomationTask(
     toast.message("Задание завершено", {
       description: "Следующий шаг откроется, когда закончат все исполнители",
     });
-  }
-
-  // SQL setField writes the DB; realtime is often down — mirror into local store
-  // so Kanban / record views move to the configured stage immediately.
-  const patchedValues: Record<string, string> = {
-    ...previousValues,
-    ...valuesForForm,
-    ...valuesForRich,
-  };
-  if (rpcResult.fieldValues) {
-    Object.assign(patchedValues, rpcResult.fieldValues);
-  } else if (entity) {
-    for (const action of outcome.actions) {
-      if (action.kind !== "setField" || !action.fieldId.trim()) continue;
-      const field = entity.fields.find((item) => item.id === action.fieldId);
-      if (
-        triggerFieldId &&
-        action.fieldId === triggerFieldId &&
-        destinationStageId
-      ) {
-        patchedValues[action.fieldId] = destinationStageId;
-        continue;
-      }
-      patchedValues[action.fieldId] = await resolveAutomationActionValue(
-        action.value,
-        valuesForForm,
-        {
-          entities,
-          triggerEntityId: entity.id,
-          triggerRecordId: task.recordId,
-          fieldType: field?.type,
-          datetimeWithTime: field?.datetimeWithTime,
-          actorUserId: actorUserId ?? getCurrentUserRecordId(),
-        },
-      );
-    }
-  }
-
-  // Process stage after complete: prefer post-gate RPC (source of truth).
-  // Fall back to the client gateway winner when RPC omitted field values.
-  // Skip while completeWhen=all still waits on sibling assignees.
-  const rpcStageId = normalizeProcessStageOptionId(
-    rpcResult.fieldValues?.[triggerFieldId] ?? "",
-  );
-  if (
-    triggerFieldId &&
-    !rpcResult.waitingForAssignees &&
-    (destinationStageId || rpcStageId)
-  ) {
-    const appliedStageId = rpcStageId || destinationStageId;
-    patchedValues[triggerFieldId] = appliedStageId;
-    if (
-      entity &&
-      appliedStageId &&
-      !processStageOptionIdsMatch(rpcStageId, appliedStageId)
-    ) {
-      try {
-        await updateEntityRecord(entity.id, task.recordId, {
-          [triggerFieldId]: appliedStageId,
-        });
-      } catch (error: unknown) {
-        console.error(
-          "[automation] gateway stage correction after complete failed",
-          error,
-        );
-      }
-    }
   }
 
   // Product hardcode after complete (e.g. ensure stage×ГИП rows) — must run
@@ -1129,7 +1302,7 @@ export async function completeAutomationTask(
   // Skip if SQL already landed (avoids a second fieldEnter / duplicate spawn).
   // Same-stage setField does not count as an advance (misconfigured accept).
   const launchPhase = task.config.launchPhase ?? "onEnter";
-  const hasAdvancingStage = stageChanges;
+  const hasAdvancingStage = ctx.stage.changes;
   if (launchPhase === "beforeEnter") {
     const destination = normalizeProcessStageOptionId(
       task.config.triggerOptionId?.trim() ?? "",
@@ -1152,8 +1325,6 @@ export async function completeAutomationTask(
         await updateEntityRecord(entity.id, task.recordId, {
           [triggerFieldId]: destination,
         });
-        // Reflect the advance only after the DB accepted it, so the final local
-        // apply never shows a stage the backend rejected.
         patchedValues[triggerFieldId] = destination;
       } catch (error: unknown) {
         console.error("[automation] beforeEnter stage advance failed", error);
@@ -1210,8 +1381,6 @@ export async function completeAutomationTask(
           await updateEntityRecord(entity.id, task.recordId, {
             [triggerFieldId]: destination,
           });
-          // Reflect the advance only after the DB accepted it.
-          patchedValues[triggerFieldId] = destination;
         } catch (error: unknown) {
           console.error("[automation] decision stage advance failed", error);
         }
@@ -1219,9 +1388,8 @@ export async function completeAutomationTask(
     }
   }
 
-  if (entity) {
-    setEntityRecordValuesLocal(entity.id, task.recordId, patchedValues);
-  }
+  // The completion touched several records: refetch them from the server.
+  invalidateErEntityRecords(null);
 
   // Silent «actions» steps (stage advance after all dept tasks) must run even
   // when the task was closed from the inbox, not only from the fill dialog.
