@@ -1,5 +1,7 @@
 import { uploadStorageObjectResumable } from "@/shared/api/storage-resumable-upload";
 import { isSupabaseConfigured, supabase } from "@/shared/api/supabase";
+import { getEntityConfig } from "@/entities/entity";
+import { resolveMessengerChatTitles } from "../lib/crm-entities";
 import {
   assertMessengerFileAllowed,
   getFileExtension,
@@ -54,6 +56,8 @@ type ChatPreviewRow = {
   last_message_at: string | null;
   last_message_preview: string | null;
   last_message_has_attachment: boolean;
+  /** Current name of the chat's CRM record (B-12); null for chats without one. */
+  record_label: string | null;
 };
 
 /** Latest message of each chat as the current user sees it. */
@@ -120,8 +124,14 @@ export async function fetchMessengerChats(
     const preview = previews.get(mine.chatId);
     // The stored last_message_* is shared by all members and goes stale after
     // edits and deletions: show the latest message this user can see instead.
+    // The record's name comes with the preview as well (B-12).
     const raw: Record<string, unknown> = {
       ...(row as Record<string, unknown>),
+      ...resolveMessengerChatTitles(
+        row as Record<string, unknown>,
+        preview?.record_label,
+        getEntityConfig().entities,
+      ),
       last_message_at: preview?.last_message_at ?? null,
       last_message_preview: preview?.last_message_preview ?? null,
       last_message_has_attachment:
