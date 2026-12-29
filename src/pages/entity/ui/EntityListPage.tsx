@@ -112,6 +112,8 @@ import {
 } from "./ReportCellRecordsDialog";
 import { HiddenRecordsBar } from "./HiddenRecordsBar";
 import { useEntityRecordScope } from "./use-entity-record-scope";
+import { useEntityBoardPage } from "./use-entity-board-page";
+import { ServerPageError } from "./ServerPageLimitPlate";
 import { useEntityTablePage } from "./use-entity-table-page";
 import { downloadUsersExport } from "../lib/users-export";
 import { parseTimelineScale, type TimelineScale } from "../lib/timeline-layout";
@@ -190,10 +192,10 @@ type EntityListPageProps = {
 };
 
 /**
- * Представления, которым нужны записи из стора (BF-07). Серверная таблица
- * и канбан читают `er_records_page`; реестр ДДС и его отчёт — свои RPC.
- * Пока поток C не перевёл свои представления, скоуп остаётся только там,
- * где он реально читается.
+ * Представления, которым нужны записи из стора (BF-07). Серверная таблица,
+ * канбан и доска макета читают `er_records_page`; реестр ДДС и его отчёт —
+ * свои RPC. Пока поток C не перевёл свои представления, скоуп остаётся
+ * только там, где он реально читается.
  */
 function listViewNeedsScope(
   entity: Entity,
@@ -201,13 +203,7 @@ function listViewNeedsScope(
   ddsRegisterBound: boolean,
 ): boolean {
   if (view === "table") {
-    return (
-      !ddsRegisterBound &&
-      (isDeptCalculationsEntity(entity) || isPaymentRegistryEntity(entity))
-    );
-  }
-  if (view === "kanban") {
-    return isPaymentRegistryEntity(entity) && hasEntityPageLayout(entity);
+    return !ddsRegisterBound && isDeptCalculationsEntity(entity);
   }
   return !ddsRegisterBound; // timeline: DdsReportView записей не читает
 }
@@ -243,6 +239,31 @@ export function EntityListPage({
     needsScope ? [entityId] : [],
   );
   const scope = useEntityRecordScope(entity);
+  // Доска макета страницы (B-07): записи — серверная страница, не скоуп стора.
+  // Ждём настроек ДДС: привязанная к реестру «ДДС» доску не показывает.
+  const boardShown =
+    ddsBinding === "generic" &&
+    hasEntityPageLayout(entity) &&
+    (activeView === "table" || activeView === "kanban");
+  const boardPage = useEntityBoardPage({
+    entity,
+    entities,
+    enabled: boardShown,
+  });
+  const boardSource = useMemo(
+    () => ({
+      valueContext: boardPage.valueContext,
+      facets: boardPage.facets,
+      labels: boardPage.labels,
+      total: boardPage.totals.visible,
+    }),
+    [
+      boardPage.facets,
+      boardPage.labels,
+      boardPage.totals.visible,
+      boardPage.valueContext,
+    ],
+  );
   // The register decides what the viewer sees of the operations entity: its
   // generic views (the kanban) never show a record the register hides.
   const ddsHiddenRecordIds = useDdsHiddenRecordIds({
@@ -250,22 +271,24 @@ export function EntityListPage({
     enabled: ddsRegisterBound,
   });
   const viewRecords = useMemo(() => {
-    const scoped = ddsHiddenRecordIds
-      ? scope.records.filter((record) => !ddsHiddenRecordIds.has(record.id))
-      : scope.records;
+    const scoped = boardShown
+      ? boardPage.rows
+      : ddsHiddenRecordIds
+        ? scope.records.filter((record) => !ddsHiddenRecordIds.has(record.id))
+        : scope.records;
     if (!isPaymentRegistryEntity(entity)) return scoped;
     return scoped.filter(
       (record) => !isPaymentRegistryPaidRecord(entity, record),
     );
-  }, [ddsHiddenRecordIds, entity, scope.records]);
+  }, [boardPage.rows, boardShown, ddsHiddenRecordIds, entity, scope.records]);
   // Контейнер данных таблицы (B-05): поиск/фильтры/сортировка/страница —
-  // на сервере. Канбан и таймлайн пока читают скоуп (их перевод — B-07).
+  // на сервере. Доске он не нужна: её записи читает `useEntityBoardPage`.
   const parentField = resolveEntityTableParentField(entity);
   const subgroupField = resolveEntityTableSubgroupField(entity);
   const tablePage = useEntityTablePage({
     entity,
     entities,
-    enabled: !ddsRegisterBound,
+    enabled: !ddsRegisterBound && !boardShown,
     ddsHiddenRecordIds: ddsHiddenRecordIds ?? undefined,
     hierarchy: Boolean(parentField || subgroupField),
   });
@@ -385,8 +408,15 @@ export function EntityListPage({
     replace(entityListLocation(entityId));
   }, [editRecordId, handledEditId, replace, entityId]);
 
-  if (!pageRecordsReady) {
+  if (!pageRecordsReady || (boardShown && boardPage.isPending)) {
     return <EntityPageSkeleton />;
+  }
+  if (boardShown && boardPage.isError) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col p-8">
+        <ServerPageError onRetry={boardPage.refetch} />
+      </div>
+    );
   }
 
   const currentEntity = entity;
@@ -607,7 +637,15 @@ export function EntityListPage({
   const serverTable = activeView === "table" && !showDdsRegister;
   const hiddenRecordsAction = isPaymentRegistryEntity(
     currentEntity,
-  ) ? undefined : serverTable ? (
+  ) ? undefined : boardShown ? (
+    boardPage.hiddenCount > 0 || boardPage.showHidden ? (
+      <HiddenRecordsBar
+        count={boardPage.hiddenCount}
+        showHidden={boardPage.showHidden}
+        onToggle={boardPage.setShowHidden}
+      />
+    ) : undefined
+  ) : serverTable ? (
     tablePage.hiddenCount > 0 || tablePage.showHidden ? (
       <HiddenRecordsBar
         count={tablePage.hiddenCount}
@@ -733,6 +771,7 @@ export function EntityListPage({
       const table = hasEntityPageLayout(currentEntity) ? (
         <EntityBoardView
           {...tableProps}
+          source={boardSource}
           chromeCollapsed={boardChromeCollapsed}
           onChromeCollapsedChange={setBoardChromeCollapsed}
         />
@@ -744,8 +783,11 @@ export function EntityListPage({
         <PaymentRegistryView
           entity={currentEntity}
           records={viewRecords}
+          source={boardSource}
           hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
-          hiddenOptionIds={scope.showHidden ? null : scope.hiddenOptionIds}
+          hiddenOptionIds={
+            boardPage.showHidden ? null : boardPage.hiddenOptionIds
+          }
           chromeCollapsed={boardChromeCollapsed}
           onChromeCollapsedChange={setBoardChromeCollapsed}
           onOpenRecord={canOpenRecord ? openRecordLocal : undefined}
@@ -789,8 +831,11 @@ export function EntityListPage({
         <PaymentRegistryView
           entity={currentEntity}
           records={viewRecords}
+          source={boardSource}
           hiddenFilterFieldIds={filterPrefs.hiddenFilterFieldIds}
-          hiddenOptionIds={scope.showHidden ? null : scope.hiddenOptionIds}
+          hiddenOptionIds={
+            boardPage.showHidden ? null : boardPage.hiddenOptionIds
+          }
           chromeCollapsed={boardChromeCollapsed}
           onChromeCollapsedChange={setBoardChromeCollapsed}
           recordsMode="kanban"

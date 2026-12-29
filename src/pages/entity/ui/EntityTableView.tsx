@@ -286,6 +286,13 @@ type EntityTableViewProps = {
    * прежний клиентский пайплайн по `records`.
    */
   serverPage?: EntityTablePage | null;
+  /**
+   * Серверский контекст значений по `records` (панель записей доски, B-07):
+   * без него — сторовый контекст сущности.
+   */
+  valueContext?: EntityValueContext;
+  /** Записей до поиска и фильтров доски — отличает «пусто» от «отфильтровано». */
+  totalCount?: number;
   title: string;
   /** Pencil — quick edit dialog. */
   onEditRecord?: (record: EntityRecord) => void;
@@ -424,11 +431,15 @@ function EntityTableViewInner({
   columnResizeMode = false,
   hiddenColumnIds,
   hiddenFilterFieldIds,
+  valueContext: boardValueContext,
+  totalCount,
 }: EntityTableViewProps) {
   const { entities } = useEntityConfig();
   const server = serverPageProp;
   const localValueContext = useDisplayValueContext(entity);
-  const valueContext = server ? server.valueContext : localValueContext;
+  const valueContext = server
+    ? server.valueContext
+    : (boardValueContext ?? localValueContext);
   // Серверные строки перекрывают записи скоупа: все нижние потребители
   // (иерархия, суммы групп, выделение, префетчи) читают их как `records`.
   const records = server ? server.rows : propRecords;
@@ -976,9 +987,10 @@ function EntityTableViewInner({
 
   const totalRecords = server
     ? server.totals.visible
-    : totalRecordCount.status === "ready"
-      ? totalRecordCount.value
-      : records.length;
+    : (totalCount ??
+      (totalRecordCount.status === "ready"
+        ? totalRecordCount.value
+        : records.length));
   const isFiltered = server
     ? server.totals.filtered !== server.totals.visible ||
       search.trim().length > 0 ||
