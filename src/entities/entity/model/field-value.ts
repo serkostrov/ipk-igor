@@ -3953,7 +3953,9 @@ export function sanitizeEntityRelationGroupsFieldValue(
     }
     // Catalog rows that are not in the store yet are unknown, not deleted.
     // Dropping them here writes a truncated «Стадия/отделы» tree.
-    return getEntityRecordsLoadStatus(host.id) !== "loaded";
+    if (getEntityRecordsLoadStatus(host.id) !== "loaded") return true;
+    // Cold start marks catalogs loaded while the store is still empty.
+    return ctx.getRecords(host.id).length === 0;
   }
 
   return pruneEntityRelationGroupsValue(value, isValidId);

@@ -377,8 +377,10 @@ export function formatEntityDependencyLag(lag: number) {
 export {
   buildEntityRelationGroupsValue,
   buildEntityRelationGroupsValueLegacy,
+  collectRelationGroupsAllIds,
   collectRelationGroupsIdsAtDepth,
   collectRelationGroupsLeafIds,
+  keepStoredRelationGroupsCatalogId,
   createEntityRelationGroupsLevel,
   createRelationGroupsLevelId,
   emptyEntityRelationGroupsConfig,
