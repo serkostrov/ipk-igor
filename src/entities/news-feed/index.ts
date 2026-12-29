@@ -12,6 +12,7 @@ export type {
   FeedPollOption,
   FeedPost,
   FeedPostInput,
+  FeedPostLegalEntity,
 } from "./model/types";
 export {
   normalizeFeedAttachment,
@@ -31,17 +32,20 @@ export {
   isFeedVideoAttachment,
 } from "./lib/file-policy";
 export {
-  expandFeedPollAudience,
+  previewFeedPollAudience,
   type FeedPollAudiencePreview,
-} from "./lib/expand-poll-audience";
+} from "./lib/poll-audience-preview";
 export {
   describeFeedPollAudience,
-  resolveBranchLabel,
   resolveCityLabel,
   resolveFeedAuthorName,
-  resolveLegalEntityLabel,
+  resolvePostLegalEntityLabel,
 } from "./lib/user-directory";
-export { downloadFeedFileBlob, getFeedFileUrl } from "./api/news-feed-api";
+export {
+  downloadFeedFileBlob,
+  fetchFeedPollAudiencePreview,
+  getFeedFileUrl,
+} from "./api/news-feed-api";
 export type { FeedAttachmentUploadProgress } from "./api/news-feed-api";
 export type { NewsFeedStatus } from "./store/news-feed-store";
 export {

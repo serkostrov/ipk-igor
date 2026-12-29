@@ -17,6 +17,8 @@ import {
   type FeedAttachment,
   type FeedComment,
   type FeedPoll,
+  type FeedPollAudienceMode,
+  type FeedPollAudienceTarget,
   type FeedPost,
   type FeedPostInput,
 } from "../model/types";
@@ -39,6 +41,7 @@ function requireClient() {
   return supabase;
 }
 
+/** The server computes the audience from the targets (B-13). */
 function pollToJson(poll: FeedPostInput["poll"]) {
   if (!poll) return null;
   return {
@@ -51,7 +54,34 @@ function pollToJson(poll: FeedPostInput["poll"]) {
       kind: target.kind,
       id: target.id,
     })),
-    eligible_user_ids: poll.eligibleUserIds,
+  };
+}
+
+/**
+ * Who may vote — the same list `feed_create_post` stores for these targets.
+ */
+export async function fetchFeedPollAudiencePreview(
+  mode: FeedPollAudienceMode,
+  targets: readonly FeedPollAudienceTarget[],
+): Promise<{ eligibleUserIds: string[]; eligibleCount: number }> {
+  const client = requireClient();
+  const { data, error } = await client.rpc("feed_poll_audience_preview", {
+    p_mode: mode,
+    p_targets: targets.map((target) => ({ kind: target.kind, id: target.id })),
+  });
+  if (error) throw error;
+  const row = (data ?? {}) as Record<string, unknown>;
+  const eligibleUserIds = Array.isArray(row.eligible_user_ids)
+    ? row.eligible_user_ids.filter(
+        (id): id is string => typeof id === "string" && id.trim() !== "",
+      )
+    : [];
+  return {
+    eligibleUserIds,
+    eligibleCount:
+      typeof row.eligible_count === "number"
+        ? row.eligible_count
+        : eligibleUserIds.length,
   };
 }
 

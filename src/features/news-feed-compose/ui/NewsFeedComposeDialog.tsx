@@ -10,11 +10,11 @@ import {
   RelationSelect,
   serializeEntityRelationIds,
   useEntityConfig,
+  type Entity,
 } from "@/entities/entity";
 import {
   assertFeedFileAllowed,
   assertFeedFilesCount,
-  expandFeedPollAudience,
   FEED_FILE_ACCEPT,
   FEED_MAX_FILES_PER_POST,
   formatFeedFileSize,
@@ -199,7 +199,7 @@ async function buildInput(params: {
   links: DraftLink[];
   poll: DraftPoll;
   keepPoll: boolean;
-  entities: Parameters<typeof expandFeedPollAudience>[0]["entities"];
+  entities: readonly Entity[];
 }): Promise<FeedPostInput> {
   const links: FeedLinkInput[] = [];
   for (const link of params.links) {
@@ -237,40 +237,17 @@ async function buildInput(params: {
       throw new Error("Выберите хотя бы одного сотрудника для опроса");
     }
 
-    const draftTargets = audienceTargetsFromDraft(audience);
-    const preview = await expandFeedPollAudience({
-      entities: params.entities,
-      mode: audience.mode,
-      targets: draftTargets,
-    });
-    if (preview.eligibleCount < 1) {
-      throw new Error("В аудитории опроса нет участников");
-    }
-
-    const users = getSystemUsersEntity(params.entities);
+    // Employees are stored by auth id; the «Пользователи» catalog (loaded in
+    // the browser, contract §11.1) maps the picked record to it. The audience
+    // itself is computed on the server from the targets (B-13).
     const recordToAuth = new Map(
-      (users?.records ?? [])
+      (getSystemUsersEntity(params.entities)?.records ?? [])
         .map((record) => {
           const auth = record.authUserId?.trim();
           return auth ? ([record.id, auth] as const) : null;
         })
         .filter((item): item is readonly [string, string] => Boolean(item)),
     );
-
-    const audienceTargets: FeedPollAudienceTarget[] =
-      audience.mode === "employees"
-        ? preview.eligibleUserIds.map((id) => ({
-            kind: "employee" as const,
-            id,
-          }))
-        : draftTargets.map((target) =>
-            target.kind === "employee"
-              ? {
-                  kind: "employee" as const,
-                  id: recordToAuth.get(target.id) ?? target.id,
-                }
-              : target,
-          );
 
     poll = {
       question,
@@ -280,8 +257,14 @@ async function buildInput(params: {
         : null,
       options,
       audienceMode: audience.mode,
-      audienceTargets,
-      eligibleUserIds: preview.eligibleUserIds,
+      audienceTargets: audienceTargetsFromDraft(audience).map((target) =>
+        target.kind === "employee"
+          ? {
+              kind: "employee" as const,
+              id: recordToAuth.get(target.id) ?? target.id,
+            }
+          : target,
+      ),
     };
   }
 

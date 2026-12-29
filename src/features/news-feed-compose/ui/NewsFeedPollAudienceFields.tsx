@@ -12,7 +12,7 @@ import {
   useEntityConfig,
 } from "@/entities/entity";
 import {
-  expandFeedPollAudience,
+  previewFeedPollAudience,
   type FeedPollAudienceMode,
 } from "@/entities/news-feed";
 import { Label } from "@/shared/ui/label";
@@ -105,7 +105,7 @@ export function NewsFeedPollAudienceFields({
 
   const preview = useAsyncValue(
     () =>
-      expandFeedPollAudience({
+      previewFeedPollAudience({
         entities,
         mode: value.mode,
         targets,
