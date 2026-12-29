@@ -9,12 +9,14 @@ import {
   getCurrentUserRecordId,
   getEntityConfig,
   getEntityFieldDisplayName,
+  getEntityRelationTargetId,
   resolveEntityFieldLabel,
   getEntityValueContext,
   isDeptCalculationsEntity,
   isEntityComputedFieldType,
   isEntityRecordsTab,
   isEntityRelationGroupsFilled,
+  isEntityTabWithLinkedEntity,
   notifyRecordMentions,
   parseEntityListValueIds,
   persistEntityTabRecordEntries,
@@ -82,6 +84,7 @@ import {
   isAutomationSilentTaskKind,
   normalizeAutomationOutcomeFieldAccess,
   relatedAskValueKey,
+  type AutomationAskRelatedField,
   type AutomationOutcome,
   type AutomationOutcomeFieldAccess,
   type AutomationTask,
@@ -745,33 +748,81 @@ const SERVER_COMMENT_FIELD_TYPES_EXCLUDED: ReadonlySet<string> = new Set([
   "dependencies",
 ]);
 
+/** Entity of the related records an ask row points at (tab or relation). */
+function relatedAskEntity(
+  entity: Entity,
+  entities: readonly Entity[],
+  ask: AutomationAskRelatedField,
+): Entity | undefined {
+  const tabId = ask.linkedTabId?.trim();
+  const relationField = tabId
+    ? undefined
+    : entity.fields.find((field) => field.id === ask.relationFieldId);
+  const targetId = tabId
+    ? entity.tabs.find(
+        (tab) => tab.id === tabId && isEntityTabWithLinkedEntity(tab),
+      )?.linkedEntityId
+    : relationField && getEntityRelationTargetId(relationField);
+  return targetId ? entities.find((item) => item.id === targetId) : undefined;
+}
+
+/** Related rows the completion reads or writes: comments, reason, clearing. */
+function completionRelatedAsks(ctx: CompletionContext): {
+  comments: AutomationAskRelatedField[];
+  other: AutomationAskRelatedField[];
+} {
+  const { task, outcome, reasonAccess, stage } = ctx;
+  const access = outcome.fieldAccess;
+  const comments = access.relatedVisibleFields.filter((ask) =>
+    access.relatedCommentIds.includes(ask.id),
+  );
+  const other: AutomationAskRelatedField[] = [];
+  if (!outcome.isReturn || !stage.changes) return { comments, other };
+  const reason = reasonAccess.relatedVisibleFields.find(
+    (ask) => ask.id === reasonAccess.relatedReasonId,
+  );
+  if (reason) other.push(reason);
+  if (outcome.keepFilledData === false && stage.destinationStageId) {
+    for (const template of findDestinationStageAskTemplates(
+      task.scenarioId,
+      stage.destinationStageId,
+    )) {
+      other.push(...template.fieldAccess.relatedVisibleFields);
+    }
+  }
+  return { comments, other };
+}
+
 /**
  * The server command `automation_complete_task` covers the outcome unless it
  * still needs browser steps: rich actions the server cannot run yet (C-09
- * step 2b) or related-record fields — comments, return reason, clearing
- * (C-10 PR 2). The server refuses the same outcomes.
+ * step 2b), «Расчёты отделов» rows (C-05) or «комм.» of group / dependency
+ * fields. The server refuses the same outcomes.
  */
 function canCompleteOnServer(ctx: CompletionContext): boolean {
-  const { task, outcome, entity, entities, stage } = ctx;
+  const { outcome, entity, entities } = ctx;
   if (!entity) return false;
   if (!ctx.richActions.every((action) => isServerRichAction(action, entities)))
     return false;
-  if (outcome.fieldAccess.relatedCommentIds.length > 0) return false;
   const excludedComment = outcome.fieldAccess.commentFieldIds.some((fieldId) =>
     SERVER_COMMENT_FIELD_TYPES_EXCLUDED.has(
       entity.fields.find((field) => field.id === fieldId)?.type ?? "",
     ),
   );
   if (excludedComment) return false;
-  if (!outcome.isReturn || !stage.changes) return true;
-  if (ctx.reasonAccess.relatedReasonId) return false;
-  if (outcome.keepFilledData !== false || !stage.destinationStageId) {
-    return true;
-  }
-  return !findDestinationStageAskTemplates(
-    task.scenarioId,
-    stage.destinationStageId,
-  ).some((template) => template.fieldAccess.relatedVisibleFields.length > 0);
+  const { comments, other } = completionRelatedAsks(ctx);
+  const excludedRelatedComment = comments.some((ask) =>
+    SERVER_COMMENT_FIELD_TYPES_EXCLUDED.has(
+      relatedAskEntity(entity, entities, ask)?.fields.find(
+        (field) => field.id === ask.fieldId,
+      )?.type ?? "",
+    ),
+  );
+  if (excludedRelatedComment) return false;
+  return ![...comments, ...other].some((ask) => {
+    const related = relatedAskEntity(entity, entities, ask);
+    return related ? isDeptCalculationsEntity(related) : false;
+  });
 }
 
 function gateErrorContext(task: AutomationTask) {
@@ -831,7 +882,10 @@ async function completeOnServer(
   };
 }
 
-/** Browser steps around `complete_automation_task` (until C-10 PR 2). */
+/**
+ * Browser steps around `complete_automation_task` for outcomes the server
+ * command refuses (see `canCompleteOnServer`).
+ */
 async function completeInBrowser(
   ctx: CompletionContext,
 ): Promise<CompletionResult> {

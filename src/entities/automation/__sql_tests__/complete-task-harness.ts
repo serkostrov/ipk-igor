@@ -20,7 +20,11 @@ import {
 } from "./automation-sql";
 import { newRichActionsDb } from "./rich-actions-harness";
 
-const COMPLETE_TASK_MIGRATION = "20261231100000_automation_complete_task.sql";
+/** PR 1 (command) and PR 2 (related-record fields), in apply order. */
+const COMPLETE_TASK_MIGRATIONS = [
+  "20261231100000_automation_complete_task.sql",
+  "20261231110000_automation_complete_task_related.sql",
+] as const;
 
 const TEST_DOUBLES = `
 CREATE TABLE IF NOT EXISTS public.automation_processes (
@@ -100,7 +104,7 @@ END;
 $$;
 `;
 
-/** Rich-action database + completion command (its migration run twice). */
+/** Rich-action database + completion command (its migrations run twice). */
 export async function newCompleteTaskDb(): Promise<PGlite> {
   const db = await newRichActionsDb();
   await db.exec(TEST_DOUBLES);
@@ -112,7 +116,9 @@ export async function newCompleteTaskDb(): Promise<PGlite> {
     ],
   ]);
   for (let pass = 0; pass < 2; pass++) {
-    await db.exec(loadMigration(COMPLETE_TASK_MIGRATION));
+    for (const migration of COMPLETE_TASK_MIGRATIONS) {
+      await db.exec(loadMigration(migration));
+    }
   }
   return db;
 }
@@ -164,6 +170,102 @@ export type CompleteCall = {
 export async function completeCalls(db: PGlite): Promise<CompleteCall[]> {
   const result = await db.query<CompleteCall>(
     "SELECT task_id, outcome_id, actor, record_values FROM public.test_complete_calls ORDER BY n",
+  );
+  return result.rows;
+}
+
+// ---- world ------------------------------------------------------------------
+
+export type CompleteTaskSpec = {
+  outcome: Record<string, unknown>;
+  fieldAccess?: Record<string, unknown>;
+  /** Task entity and record; default «entity-leads» / «lead-1». */
+  entityId?: string;
+  recordId?: string;
+  stage?: string;
+  status?: string;
+  kind?: string;
+  createdAt?: string;
+  processId?: string;
+  highlightNote?: Record<string, unknown> | null;
+  assignee?: string | null;
+};
+
+/** Task of process «proc-1» / scenario «scn-1» on the stage field «f-stage». */
+export async function addTask(
+  db: PGlite,
+  id: string,
+  spec: CompleteTaskSpec,
+): Promise<void> {
+  await db.query(
+    `INSERT INTO public.automation_tasks
+       (id, process_id, scenario_id, template_id, entity_id, record_id, trigger_field_id,
+        trigger_option_id, assignee_user_id, status, config, created_at, highlight_note)
+     VALUES ($1, $2, 'scn-1', 'tpl-' || $1, $3, $4, 'f-stage', $5, $6, $7, $8::jsonb,
+             coalesce($9::timestamptz, now()), $10::jsonb)`,
+    [
+      id,
+      spec.processId ?? "proc-1",
+      spec.entityId ?? "entity-leads",
+      spec.recordId ?? "lead-1",
+      spec.stage ?? "st-2",
+      spec.assignee === undefined ? "user-ann" : spec.assignee,
+      spec.status ?? "pending",
+      JSON.stringify({
+        kind: spec.kind ?? "single",
+        triggerOptionId: spec.stage ?? "st-2",
+        ...(spec.fieldAccess ? { fieldAccess: spec.fieldAccess } : {}),
+        outcomes: [
+          { id: "out-other", label: "Другое", actions: [] },
+          { id: "out-1", label: "Готово", actions: [], ...spec.outcome },
+        ],
+      }),
+      spec.createdAt ?? null,
+      spec.highlightNote ? JSON.stringify(spec.highlightNote) : null,
+    ],
+  );
+}
+
+/** Step template of scenario «scn-1» on `stage`. */
+export async function addTemplate(
+  db: PGlite,
+  id: string,
+  stage: string,
+  fieldAccess: Record<string, unknown>,
+  extra: { kind?: string; enabled?: boolean } = {},
+): Promise<void> {
+  await db.query(
+    `INSERT INTO public.automation_task_templates (id, scenario_id, trigger_option_id, kind, enabled, field_access)
+     VALUES ($1, 'scn-1', $2, $3, $4, $5::jsonb)`,
+    [
+      id,
+      stage,
+      extra.kind ?? "single",
+      extra.enabled ?? true,
+      JSON.stringify(fieldAccess),
+    ],
+  );
+}
+
+export async function taskRow(db: PGlite, id: string) {
+  return runJson<{
+    status: string;
+    highlight_note: Record<string, unknown> | null;
+  }>(
+    db,
+    "SELECT jsonb_build_object('status', status, 'highlight_note', highlight_note) FROM public.automation_tasks WHERE id = $1",
+    [id],
+  );
+}
+
+export async function notifications(db: PGlite) {
+  const result = await db.query<{
+    user_id: string;
+    title: string;
+    message: string;
+    tab_id: string | null;
+  }>(
+    "SELECT user_id, title, message, tab_id FROM public.test_notifications ORDER BY n",
   );
   return result.rows;
 }
