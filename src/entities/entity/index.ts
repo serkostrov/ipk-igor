@@ -857,6 +857,8 @@ export {
   childValuesSelectGipDepartment,
   collectTkpStageDepartmentPairs,
   collectTkpStageRootIds,
+  addDepartmentToEveryTkpStage,
+  addDepartmentToTkpStages,
   coerceTkpNestedIdsToDepartments,
   deptCalculationSoleStagePair,
   deptCalculationValuesMatchStagePair,

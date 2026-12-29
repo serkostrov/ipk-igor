@@ -57,8 +57,10 @@ import {
   formatRecordFieldValue,
   ENTITY_FIELD_GROUP_COLUMNS,
   getEntityFieldDisplayName,
+  getEntityConfig,
   getEntityRecordById,
   getEntityRecordsByIds,
+  refreshEntityRecordsByIds,
   getEntityRecordTitle,
   getEntityTableDisplayColumnNumber,
   getEntityTableFields,
@@ -137,6 +139,7 @@ import {
   isDeptCalculationsEntity,
   isTkpAnalysisEntity,
   isTkpDepartmentHeadRole,
+  isTkpLeadGipRole,
   isDeptCalculationsHardReadOnly,
   resolveDeptCalcTabEditGrant,
   roleCanEditDeptCalculations,
@@ -2430,6 +2433,7 @@ export function RecordEntityTabPanel({
     groupId: string;
     subgroupId?: string;
   } | null>(null);
+  const [deptCalcReload, setDeptCalcReload] = useState(0);
 
   const nestedTarget = useMemo(
     () => resolveEntityTableNestedTarget(linkedEntity, entities),
@@ -2446,11 +2450,27 @@ export function RecordEntityTabPanel({
   );
 
   const parentRecordValue = useAsyncValue(async () => {
-    if (isSelfRef) {
-      return (await getEntityRecordById(linkedEntity, parentRecordId)) ?? null;
+    void deptCalcReload;
+    const entity = isSelfRef ? linkedEntity : hostEntity;
+    if (!entity || !parentRecordId) return null;
+    if (deptCalcReload > 0) {
+      await refreshEntityRecordsByIds([parentRecordId]);
     }
-    return (await getEntityRecordById(hostEntity, parentRecordId)) ?? null;
-  }, [hostEntity, isSelfRef, linkedEntity, parentRecordId]);
+    const liveEntity =
+      getEntityConfig().entities.find((item) => item.id === entity.id) ??
+      entity;
+    return (
+      liveEntity.records.find((record) => record.id === parentRecordId) ??
+      (await getEntityRecordById(liveEntity, parentRecordId)) ??
+      null
+    );
+  }, [
+    deptCalcReload,
+    hostEntity,
+    isSelfRef,
+    linkedEntity,
+    parentRecordId,
+  ]);
   const parentRecord =
     parentRecordValue.status === "ready" ? parentRecordValue.value : null;
   const hostFrozen = Boolean(
@@ -2527,6 +2547,8 @@ export function RecordEntityTabPanel({
 
   const extraRecordIdsKey = extraRecordIds?.join("\0") ?? "";
   const recordsValue = useAsyncValue(async () => {
+    void deptCalcReload;
+    void extraRecordIdsKey;
     let ids = await collectLinkedTabRecordIds({
       tab,
       linkedEntity,
@@ -2614,6 +2636,7 @@ export function RecordEntityTabPanel({
     role,
     valueContext,
     tab,
+    deptCalcReload,
   ]);
   const records: EntityRecord[] =
     recordsValue.status === "ready" ? recordsValue.value : EMPTY_LINKED_RECORDS;
@@ -2943,6 +2966,17 @@ export function RecordEntityTabPanel({
         : { editableRecordIds: null, taskWriteParity: false };
   const editableDeptRecordIds = deptCalcEditGrant.editableRecordIds;
   const deptCalcTaskWriteParity = deptCalcEditGrant.taskWriteParity;
+  const canAddDeptCalcDepartment =
+    isDeptCalculationsEntity(linkedEntity) &&
+    hostEntity != null &&
+    isTkpAnalysisEntity(hostEntity) &&
+    parentRecord != null &&
+    !hostFrozen &&
+    !readOnlyProp &&
+    (isAdminRole(role) ||
+      isTkpLeadGipRole(role) ||
+      (roleCanEditDeptCalculations(role, linkedEntity.id) &&
+        !isTkpDepartmentHeadRole(role)));
 
   /** Hardcode: GIP cost summary above the departments table on TKP. */
   const tkpGipSummary =
@@ -3003,7 +3037,25 @@ export function RecordEntityTabPanel({
         </header>
       ) : null}
 
-      {records.length === 0 ? (
+      {records.length === 0 &&
+      isDeptCalculationsEntity(linkedEntity) &&
+      hostEntity &&
+      parentRecord ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 p-3">
+          {tkpGipSummary}
+          <DeptCalculationsView
+            entity={linkedEntity}
+            records={records}
+            leadParent={deptCalcLeadParent}
+            editableRecordIds={
+              hostBlocksLinkedEdit ? new Set() : editableDeptRecordIds
+            }
+            taskWriteParity={!hostBlocksLinkedEdit && deptCalcTaskWriteParity}
+            canAddDepartment={canAddDeptCalcDepartment}
+            onDepartmentAdded={() => setDeptCalcReload((value) => value + 1)}
+          />
+        </div>
+      ) : records.length === 0 ? (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">
             <div className="flex flex-col gap-1.5">
@@ -3047,6 +3099,8 @@ export function RecordEntityTabPanel({
                 hostBlocksLinkedEdit ? new Set() : editableDeptRecordIds
               }
               taskWriteParity={!hostBlocksLinkedEdit && deptCalcTaskWriteParity}
+              canAddDepartment={canAddDeptCalcDepartment}
+              onDepartmentAdded={() => setDeptCalcReload((value) => value + 1)}
             />
           </div>
         ) : (
