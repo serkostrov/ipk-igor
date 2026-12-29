@@ -148,7 +148,11 @@ export type TimesheetFieldIssue = { path: string; ref: string; kind: "field" };
 
 type EntityLite = {
   id: string;
-  fields: ReadonlyArray<{ id: string }>;
+  fields: ReadonlyArray<{
+    id: string;
+    /** Relation target — how a multi-hop path hops to the next entity. */
+    relationEntityId?: string | null;
+  }>;
 };
 
 /**
@@ -166,48 +170,70 @@ export function findStaleFieldRefs(
   const byId = new Map(entities.map((e) => [e.id, e]));
   const issues: TimesheetFieldIssue[] = [];
 
-  // Flag `fieldId` only when its entity exists but lacks the field.
-  const check = (
+  // Walk a (possibly multi-hop) field path: hop 0 lives on the base entity,
+  // every next hop lives on the relation target of the previous field. A field
+  // missing on its owner is stale; a missing owner entity is the server
+  // validator's domain (entity-level issues).
+  const checkPath = (
     path: string,
-    entityId: string | null,
-    fieldId: string | null,
+    baseEntityId: string | null,
+    fieldIds: readonly string[],
   ) => {
-    if (!entityId || !fieldId) return;
-    const entity = byId.get(entityId);
-    if (!entity) return; // entity-level issue — reported server-side
-    if (!entity.fields.some((f) => f.id === fieldId)) {
-      issues.push({ path, ref: fieldId, kind: "field" });
+    let owner = baseEntityId;
+    for (const fieldId of fieldIds) {
+      if (!owner || !fieldId) return;
+      const entity = byId.get(owner);
+      if (!entity) return; // entity-level issue — reported server-side
+      const field = entity.fields.find((f) => f.id === fieldId);
+      if (!field) {
+        issues.push({ path, ref: fieldId, kind: "field" });
+        return;
+      }
+      owner = field.relationEntityId ?? null;
     }
   };
 
+  const walkRef = (
+    path: string,
+    baseEntityId: string | null,
+    ref: TimesheetRef | null | undefined,
+  ) => checkPath(path, baseEntityId, ref?.path ?? []);
+  const walkField = (
+    path: string,
+    baseEntityId: string | null,
+    fieldId: string | null,
+  ) => checkPath(path, baseEntityId, fieldId ? [fieldId] : []);
+
   const s = settings.shared;
-  check("shared.userNameField", s.usersEntityId, s.userNameField);
-  check("shared.userDeptField", s.usersEntityId, s.userDeptField);
-  check("shared.userLegalField", s.usersEntityId, s.userLegalField);
-  check("shared.deptNameField", s.deptEntityId, s.deptNameField);
-  check("shared.projectNameField", s.projectEntityId, s.projectNameField);
-  check("shared.taskNameField", s.taskEntityId, s.taskNameField);
-  check("shared.stageNameField", s.stageEntityId, s.stageNameField);
+  walkField("shared.userNameField", s.usersEntityId, s.userNameField);
+  walkField("shared.userDeptField", s.usersEntityId, s.userDeptField);
+  walkField("shared.userLegalField", s.usersEntityId, s.userLegalField);
+  walkField("shared.deptNameField", s.deptEntityId, s.deptNameField);
+  walkField("shared.projectNameField", s.projectEntityId, s.projectNameField);
+  walkField("shared.taskNameField", s.taskEntityId, s.taskNameField);
+  walkField("shared.stageNameField", s.stageEntityId, s.stageNameField);
 
   settings.sources.forEach((src, i) => {
-    // `method` is resolved via a (possibly multi-hop) path, so it's validated by
-    // path resolution, not the single-hop leaf check below.
-    const entryKeys = [
+    for (const key of [
       "start",
       "end",
       "hours",
       "employee",
       "link",
       "comment",
-    ] as const;
-    for (const key of entryKeys) {
-      check(
+    ] as const) {
+      walkRef(
         `sources[${i}].fields.${key}`,
         src.entryEntityId,
-        refLeafFieldId(src.fields[key]),
+        src.fields[key],
       );
     }
-    const hostKeys = [
+    walkRef(
+      `sources[${i}].fields.method`,
+      src.entryEntityId,
+      src.fields.method,
+    );
+    for (const key of [
       "name",
       "project",
       "parentTask",
@@ -217,13 +243,8 @@ export function findStaleFieldRefs(
       "status",
       "stage",
       "assignee",
-    ] as const;
-    for (const key of hostKeys) {
-      check(
-        `sources[${i}].host.${key}`,
-        src.hostEntityId,
-        refLeafFieldId(src.host[key]),
-      );
+    ] as const) {
+      walkRef(`sources[${i}].host.${key}`, src.hostEntityId, src.host[key]);
     }
   });
 
