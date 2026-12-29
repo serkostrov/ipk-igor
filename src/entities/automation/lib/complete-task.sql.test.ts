@@ -16,10 +16,14 @@ import { createAdminRole } from "@/entities/access";
 import { runJson } from "@/entities/entity/__sql_tests__/sql-test-utils";
 import { isEntityRelationGroupsFilled } from "@/entities/entity/model/relation-groups";
 import {
+  addTask,
+  addTemplate,
   completeCalls,
   complete,
   newCompleteTaskDb,
+  notifications,
   resetCompletion,
+  taskRow,
 } from "../__sql_tests__/complete-task-harness";
 import {
   createChecker,
@@ -205,94 +209,10 @@ async function seed(
   );
 }
 
-type TaskSpec = {
-  outcome: Record<string, unknown>;
-  fieldAccess?: Record<string, unknown>;
-  stage?: string;
-  status?: string;
-  kind?: string;
-  createdAt?: string;
-  processId?: string;
-  highlightNote?: Record<string, unknown> | null;
-  assignee?: string | null;
-};
-
-async function addTask(db: PGlite, id: string, spec: TaskSpec): Promise<void> {
-  await db.query(
-    `INSERT INTO public.automation_tasks
-       (id, process_id, scenario_id, template_id, entity_id, record_id, trigger_field_id,
-        trigger_option_id, assignee_user_id, status, config, created_at, highlight_note)
-     VALUES ($1, $2, 'scn-1', 'tpl-' || $1, $3, 'lead-1', 'f-stage', $4, $5, $6, $7::jsonb,
-             coalesce($8::timestamptz, now()), $9::jsonb)`,
-    [
-      id,
-      spec.processId ?? "proc-1",
-      LEADS,
-      spec.stage ?? "st-2",
-      spec.assignee === undefined ? "user-ann" : spec.assignee,
-      spec.status ?? "pending",
-      JSON.stringify({
-        kind: spec.kind ?? "single",
-        triggerOptionId: spec.stage ?? "st-2",
-        ...(spec.fieldAccess ? { fieldAccess: spec.fieldAccess } : {}),
-        outcomes: [
-          { id: "out-other", label: "Другое", actions: [] },
-          { id: "out-1", label: "Готово", actions: [], ...spec.outcome },
-        ],
-      }),
-      spec.createdAt ?? null,
-      spec.highlightNote ? JSON.stringify(spec.highlightNote) : null,
-    ],
-  );
-}
-
-async function addTemplate(
-  db: PGlite,
-  id: string,
-  stage: string,
-  fieldAccess: Record<string, unknown>,
-  extra: { kind?: string; enabled?: boolean } = {},
-): Promise<void> {
-  await db.query(
-    `INSERT INTO public.automation_task_templates (id, scenario_id, trigger_option_id, kind, enabled, field_access)
-     VALUES ($1, 'scn-1', $2, $3, $4, $5::jsonb)`,
-    [
-      id,
-      stage,
-      extra.kind ?? "single",
-      extra.enabled ?? true,
-      JSON.stringify(fieldAccess),
-    ],
-  );
-}
-
 function notes(record: Record<string, string>): Array<Record<string, unknown>> {
   return JSON.parse(record[NOTES_KEY] ?? "[]") as Array<
     Record<string, unknown>
   >;
-}
-
-async function taskRow(db: PGlite, id: string) {
-  return runJson<{
-    status: string;
-    highlight_note: Record<string, unknown> | null;
-  }>(
-    db,
-    "SELECT jsonb_build_object('status', status, 'highlight_note', highlight_note) FROM public.automation_tasks WHERE id = $1",
-    [id],
-  );
-}
-
-async function notifications(db: PGlite) {
-  const result = await db.query<{
-    user_id: string;
-    title: string;
-    message: string;
-    tab_id: string | null;
-  }>(
-    "SELECT user_id, title, message, tab_id FROM public.test_notifications ORDER BY n",
-  );
-  return result.rows;
 }
 
 // ---- checks ----------------------------------------------------------------
@@ -361,6 +281,12 @@ async function checkNormalizers(db: PGlite, expectEqual: Expect) {
       visibleFieldIds: ts.visibleFieldIds,
       commentFieldIds: ts.commentFieldIds,
       recordFieldIds: ts.recordFieldIds,
+      relatedAsks: ts.relatedVisibleFields.map((item) => ({
+        id: item.id,
+        relationFieldId: item.relationFieldId,
+        linkedTabId: item.linkedTabId ?? null,
+        fieldId: item.fieldId,
+      })),
       relatedAskIds: ts.relatedVisibleFields.map((item) => item.id),
       relatedCommentIds: ts.relatedCommentIds,
       reasonFieldId: ts.reasonFieldId,
@@ -913,60 +839,13 @@ async function checkReturn(db: PGlite, expectEqual: Expect) {
 /** Outcomes the browser still completes itself are refused (rolled back). */
 async function checkUnsupported(db: PGlite, expectEqual: Expect) {
   await seed(db);
-  const related = [{ relationFieldId: "f-contact", fieldId: "f-c-name" }];
-  await addTask(db, "t-u1", {
-    outcome: {
-      fieldAccess: {
-        relatedVisibleFields: related,
-        relatedCommentIds: ["related-f-contact-f-c-name"],
-      },
-    },
-  });
-  expectEqual(
-    "unsupported: related comments",
-    await errorOf(() => complete(db, ANN, "t-u1")),
-    "AUTOMATION_COMPLETE_UNSUPPORTED: комментарии связанных записей",
-  );
-  await addTask(db, "t-u2", {
-    outcome: {
-      isReturn: true,
-      fieldAccess: {
-        relatedVisibleFields: related,
-        relatedReasonId: "related-f-contact-f-c-name",
-      },
-      actions: [
-        { id: "a-1", kind: "setField", fieldId: "f-stage", value: "st-1" },
-      ],
-    },
-  });
-  expectEqual(
-    "unsupported: related reason",
-    await errorOf(() => complete(db, ANN, "t-u2")),
-    "AUTOMATION_COMPLETE_UNSUPPORTED: причина возврата из связанной записи",
-  );
   await addTask(db, "t-u3", {
-    outcome: { fieldAccess: { commentFieldIds: ["f-deps"] } },
+    outcome: { fieldAccess: { commentFieldIds: ["f-note", "f-deps"] } },
   });
   expectEqual(
     "unsupported: dependencies comment",
-    await errorOf(() => complete(db, ANN, "t-u3")),
+    await errorOf(() => complete(db, ANN, "t-u3", { "f-note": "x" })),
     "AUTOMATION_COMPLETE_UNSUPPORTED: комментарий из поля групп или зависимостей",
-  );
-  await addTemplate(db, "tpl-rel", "st-1", { relatedVisibleFields: related });
-  await addTask(db, "t-u4", {
-    outcome: {
-      isReturn: true,
-      keepFilledData: false,
-      fieldAccess: { commentFieldIds: ["f-note"] },
-      actions: [
-        { id: "a-1", kind: "setField", fieldId: "f-stage", value: "st-1" },
-      ],
-    },
-  });
-  expectEqual(
-    "unsupported: clearing related fields",
-    await errorOf(() => complete(db, ANN, "t-u4", { "f-note": "x" })),
-    "AUTOMATION_COMPLETE_UNSUPPORTED: очистка полей связанных записей",
   );
   expectEqual(
     "unsupported: note rolled back",
