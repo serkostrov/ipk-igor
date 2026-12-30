@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
+import { DatePicker } from "@/shared/ui/date-picker";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { RecordLink } from "@/shared/ui/app-location-link";
@@ -326,13 +327,14 @@ export function PaymentDistributionSplitPanel({
         </div>
         <div className="flex flex-col gap-1.5">
           <Label className="text-xs font-medium">Дата части</Label>
-          <Input
-            type="date"
-            value={splitDate}
-            onChange={(event) => setSplitDate(event.target.value)}
-            disabled={busy || !dateField}
-            data-testid="payment-distribution-split-date"
-          />
+          <div data-testid="payment-distribution-split-date">
+            <DatePicker
+              value={splitDate}
+              onChange={setSplitDate}
+              disabled={busy || !dateField}
+              aria-label="Дата части"
+            />
+          </div>
         </div>
         <Button
           type="button"
@@ -397,13 +399,14 @@ export function PaymentDistributionSplitPanel({
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <Label className="text-xs font-medium">Дата платежа</Label>
-              <Input
-                type="date"
-                value={remainderDate}
-                onChange={(event) => setRemainderDate(event.target.value)}
-                disabled={busy || !dateField}
-                data-testid="payment-distribution-remainder-date"
-              />
+              <div data-testid="payment-distribution-remainder-date">
+                <DatePicker
+                  value={remainderDate}
+                  onChange={setRemainderDate}
+                  disabled={busy || !dateField}
+                  aria-label="Дата платежа"
+                />
+              </div>
             </div>
             <Button
               type="button"
