@@ -1675,7 +1675,6 @@ function TaskWorkspaceBody({
                     slots={createAskSlots}
                     values={values}
                     entities={entities}
-                    ctx={previewContext}
                     disabled={busy}
                     softFillParent={
                       entity && record
