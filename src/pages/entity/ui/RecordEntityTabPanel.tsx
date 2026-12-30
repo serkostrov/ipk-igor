@@ -57,10 +57,8 @@ import {
   formatRecordFieldValue,
   ENTITY_FIELD_GROUP_COLUMNS,
   getEntityFieldDisplayName,
-  getEntityConfig,
   getEntityRecordById,
   getEntityRecordsByIds,
-  refreshEntityRecordsByIds,
   getEntityRecordTitle,
   getEntityTableDisplayColumnNumber,
   getEntityTableFields,
@@ -87,14 +85,15 @@ import {
   resolveEntityTableNestedTarget,
   resolveEntityTableParentField,
   resolveEntityTableSubgroupField,
+  resolveEntityTabParentLinkFieldIds,
   resolveRecordValueOpenTargets,
   RecordValue,
   serializeEntityRelationIds,
   filterDeptCalculationRecordsForAssignee,
   useCurrentUserRecordId,
   useEntityConfig,
-  useEntityValueContext,
   useErOptions,
+  useErRecord,
   canCreateFromTaskMeetingTab,
   finalizeTaskMeetingLinkedCreate,
   isMeetingEntity,
@@ -106,6 +105,7 @@ import {
   sortTaskRecordsByOverdue,
   TaskOverdueChip,
   taskMeetingTabPresets,
+  toEntityRecord,
   viewerMayEditProjectTaskRecord,
   type Entity,
   type EntityField,
@@ -127,7 +127,6 @@ import { useSessionUser } from "@/entities/session";
 import {
   canEntity,
   canField,
-  filterVisibleEntityRecords,
   isAdminRole,
   readVisibleEntityRecords,
   useCanSettingsTab,
@@ -192,7 +191,12 @@ import {
 import { EntityTableColumnResizeHandle } from "./EntityTableColumnResizeHandle";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { EntityRecordDialog } from "./EntityRecordDialog";
-import { ServerPageError } from "./ServerPageLimitPlate";
+import {
+  ServerPageError,
+  ServerPageLimitPlate,
+  ServerPageSkeleton,
+} from "./ServerPageLimitPlate";
+import { useEntityTabLinkedRecords } from "./use-entity-tab-linked-records";
 import {
   findPaymentRegistryStatusField,
   isPaymentRegistryPaidStatusOption,
@@ -556,6 +560,7 @@ function RecordsTableFieldCell({
 function RecordsTable({
   entity,
   records,
+  valueContext,
   parentLinkFieldId,
   flat = false,
   hiddenColumnIds,
@@ -570,6 +575,8 @@ function RecordsTable({
 }: {
   entity: Entity;
   records: EntityRecord[];
+  /** The list's own context: its rows, cells and labels. */
+  valueContext: EntityValueContext;
   parentLinkFieldId: string | null;
   /** Ignore entity table hierarchy — flat rows for this tab only. */
   flat?: boolean;
@@ -591,7 +598,8 @@ function RecordsTable({
 }) {
   const canMutate = onEdit != null || onDelete != null;
   const { entities } = useEntityConfig();
-  const valueContext = useDisplayValueContext(entity);
+  // Nested rows are another entity's records, read from the store as before.
+  const nestedValueContext = useDisplayValueContext(entity);
   const role = useCurrentRole();
   const trackerOverdueList = isTaskOverdueSubjectEntity(entity);
   const [draftColumnPercents, setDraftColumnPercents] = useState<
@@ -1200,8 +1208,8 @@ function RecordsTable({
                           child.values[nestedTarget.parentLinkFieldId],
                         ).includes(parentRecord.id) &&
                         isTaskRecordOverdue(nestedTarget.entity, child, {
-                          entities: valueContext.entities,
-                          today: valueContext.today,
+                          entities: nestedValueContext.entities,
+                          today: nestedValueContext.today,
                         }),
                     );
                   return (
@@ -1419,14 +1427,14 @@ function RecordsTable({
                 const nestedEntity = nestedTarget!.entity;
                 const meta = recordMeta?.get(`${row.groupId}:${row.record.id}`);
                 const title = getEntityRecordTitle(
-                  valueContext,
+                  nestedValueContext,
                   nestedEntity,
                   row.record,
                 );
                 const nestedFields = getNestedRowDisplayFields(
                   nestedEntity,
                   nestedTarget!.parentLinkFieldId,
-                  valueContext,
+                  nestedValueContext,
                   row.record,
                   role,
                 );
@@ -1438,8 +1446,8 @@ function RecordsTable({
                   nestedEntity,
                   row.record,
                   {
-                    entities: valueContext.entities,
-                    today: valueContext.today,
+                    entities: nestedValueContext.entities,
+                    today: nestedValueContext.today,
                   },
                 );
 
@@ -1481,7 +1489,7 @@ function RecordsTable({
                                 record={row.record}
                                 fields={nestedFields}
                                 entities={entities}
-                                valueContext={valueContext}
+                                valueContext={nestedValueContext}
                               />
                             </div>
                           ) : null}
@@ -1497,7 +1505,7 @@ function RecordsTable({
                             record={row.record}
                             fields={nestedFields}
                             entities={entities}
-                            valueContext={valueContext}
+                            valueContext={nestedValueContext}
                           />
                         </TableCell>
                       ) : null}
@@ -1867,6 +1875,7 @@ function RecordCardFieldValue({
 function RecordCard({
   entity,
   record,
+  valueContext,
   parentEntity,
   parentRecord,
   parentLinkFieldId,
@@ -1878,6 +1887,8 @@ function RecordCard({
 }: {
   entity: Entity;
   record: EntityRecord;
+  /** The list's own context: its rows, cells and labels. */
+  valueContext: EntityValueContext;
   parentEntity?: Entity | null;
   parentRecord?: EntityRecord | null;
   parentLinkFieldId: string | null;
@@ -1889,7 +1900,6 @@ function RecordCard({
   onDelete?: () => void;
 }) {
   const { entities } = useEntityConfig();
-  const valueContext = useDisplayValueContext(entity);
   const postpayDate = useDetailsPostpayDate({
     entity,
     record,
@@ -2494,7 +2504,6 @@ export function RecordEntityTabPanel({
   createPresetValues,
   createPresetPlanLinks,
 }: RecordEntityTabPanelProps) {
-  const valueContext = useEntityValueContext();
   const role = useCurrentRole();
   const sessionUser = useSessionUser();
   const authUserId = sessionUser?.id ?? null;
@@ -2540,35 +2549,26 @@ export function RecordEntityTabPanel({
     [entities, parentEntityId],
   );
 
-  const parentRecordValue = useAsyncValue(async () => {
-    void deptCalcReload;
-    const entity = isSelfRef ? linkedEntity : hostEntity;
-    if (!entity || !parentRecordId) return null;
-    if (deptCalcReload > 0) {
-      await refreshEntityRecordsByIds([parentRecordId]);
-    }
-    const liveEntity =
-      getEntityConfig().entities.find((item) => item.id === entity.id) ??
-      entity;
-    return (
-      liveEntity.records.find((record) => record.id === parentRecordId) ??
-      (await getEntityRecordById(liveEntity, parentRecordId)) ??
-      null
-    );
-  }, [deptCalcReload, hostEntity, isSelfRef, linkedEntity, parentRecordId]);
-  const parentRecord =
-    parentRecordValue.status === "ready" ? parentRecordValue.value : null;
-  const hostLeadClosed = useHostLeadClosed(
-    isSelfRef ? linkedEntity : hostEntity,
-    parentRecord,
+  const parentEntity = isSelfRef ? linkedEntity : hostEntity;
+  // The host record is the card's own `er_record_get` answer: same query key,
+  // no second request on the record page.
+  const parentQuery = useErRecord(parentRecordId, parentEntity?.id ?? null);
+  const parentData = parentQuery.data ?? null;
+  const parentRecord = useMemo(
+    () =>
+      parentData?.status === "ok" && parentData.record
+        ? toEntityRecord(parentData.record)
+        : null,
+    [parentData],
   );
+  const hostLeadClosed = useHostLeadClosed(parentEntity, parentRecord);
   const hostFrozen = Boolean(
     (hostEntity && parentRecord && isRecordFrozen(hostEntity, parentRecord)) ||
     (isSelfRef && parentRecord && isRecordFrozen(linkedEntity, parentRecord)),
   );
   const hostArtifactPending =
     Boolean(parentRecordId) &&
-    parentRecordValue.status !== "ready" &&
+    parentQuery.isLoading &&
     isLeadStageArtifactEntity(linkedEntity);
   const hostStageLocked =
     (hostLeadClosed || hostArtifactPending) &&
@@ -2643,9 +2643,45 @@ export function RecordEntityTabPanel({
   );
 
   const extraRecordIdsKey = extraRecordIds?.join("\0") ?? "";
-  const recordsValue = useAsyncValue(async () => {
+  /** Fields «child → parent» of the tab, the preferred one first. */
+  const linkFieldIds = useMemo(
+    () => resolveEntityTabParentLinkFieldIds(tab, linkedEntity, parentEntityId),
+    [linkedEntity, parentEntityId, tab],
+  );
+  /** Besides the link fields: reverse self-links of the tab, then the caller's extras. */
+  const extraIds = useMemo(() => {
+    void extraRecordIdsKey;
+    const preferred = linkFieldIds[0];
+    const outgoing =
+      isSelfRef && parentRecord && preferred
+        ? parseEntityRelationIds(parentRecord.values[preferred])
+        : [];
+    return [
+      ...new Set(
+        [...outgoing, ...(extraRecordIds ?? [])].filter(
+          (id) => id && id !== parentRecordId,
+        ),
+      ),
+    ];
+  }, [
+    extraRecordIds,
+    extraRecordIdsKey,
+    isSelfRef,
+    linkFieldIds,
+    parentRecord,
+    parentRecordId,
+  ]);
+
+  /**
+   * «Просмотреть вкладки» задачи (`revealDespiteScope`): связанные записи
+   * остаются на экране и вне области видимости роли, а сервер режет по
+   * видимости — такие вкладки читают детей по id, как раньше. Остальные
+   * вкладки — серверная страница `useEntityTabLinkedRecords`.
+   */
+  const storeRowsValue = useAsyncValue(async () => {
     void deptCalcReload;
     void extraRecordIdsKey;
+    if (!revealDespiteScope) return EMPTY_LINKED_RECORDS;
     let ids = await collectLinkedTabRecordIds({
       tab,
       linkedEntity,
@@ -2663,54 +2699,67 @@ export function RecordEntityTabPanel({
     if (extraRecordIds?.length) {
       ids = [...new Set([...ids, ...extraRecordIds])];
     }
-    if (ids.length === 0) return [] as EntityRecord[];
+    if (ids.length === 0) return EMPTY_LINKED_RECORDS;
     const fetched = await getEntityRecordsByIds(linkedEntity, ids);
     const byId = new Map(fetched.map((record) => [record.id, record]));
     // Preserve caller order (link collection, then extras).
-    const linked = ids
+    return ids
       .map((id) => byId.get(id))
-      .filter((record): record is EntityRecord => record != null)
-      .filter((record) =>
-        hostEntity
-          ? recordBelongsToTaskMeetingTab({
-              hostEntity,
-              tab,
-              linkedEntity,
-              record,
-            })
-          : true,
-      );
+      .filter((record): record is EntityRecord => record != null);
+  }, [
+    deptCalcReload,
+    extraRecordIds,
+    extraRecordIdsKey,
+    hostEntity,
+    linkedEntity,
+    parentEntityId,
+    parentRecordId,
+    revealDespiteScope,
+    tab,
+  ]);
+  const linked = useEntityTabLinkedRecords(
+    linkedEntity,
+    linkFieldIds,
+    parentRecordId,
+    extraIds,
+    { enabled: !revealDespiteScope },
+  );
+  const sourceRows = revealDespiteScope
+    ? storeRowsValue.status === "ready"
+      ? storeRowsValue.value
+      : EMPTY_LINKED_RECORDS
+    : linked.records;
+
+  // The rules that stay on the client, over the rows the server returned.
+  const recordsValue = useAsyncValue(async () => {
+    let rows = sourceRows.filter((record) =>
+      hostEntity
+        ? recordBelongsToTaskMeetingTab({
+            hostEntity,
+            tab,
+            linkedEntity,
+            record,
+          })
+        : true,
+    );
+    if (rows.length === 0) return rows;
     const sessionId = getSessionUser()?.id ?? null;
-    let rows = linked;
     if (restrictDeptToOwn && isDeptCalculationsEntity(linkedEntity)) {
-      const leadParent =
-        hostEntity && parentRecord
-          ? { entity: hostEntity, record: parentRecord }
-          : null;
       rows = await filterDeptCalculationRecordsForAssignee({
         entity: linkedEntity,
-        records: linked,
+        records: rows,
         entities,
         assigneeUserId: currentUserRecordId ?? sessionId,
         assigneeUserIds: [currentUserRecordId, sessionId].filter(
           (id): id is string => Boolean(id),
         ),
-        leadParent,
+        leadParent: softFillParent,
         restrictToOwnDepartments: true,
       });
     }
-    // Assigned task viewTabs already grant context — do not re-hide by scope.
-    const visibleRows = revealDespiteScope
-      ? rows
-      : await filterVisibleEntityRecords(role, linkedEntity, rows, {
-          entities,
-          authUserId: sessionId,
-          currentUserRecordId,
-          valueContext,
-        });
     const currentRows = await filterTkpRecalcCurrentRecords(
       linkedEntity,
-      visibleRows,
+      rows,
       hostEntity,
       parentRecord ?? null,
     );
@@ -2721,22 +2770,31 @@ export function RecordEntityTabPanel({
   }, [
     currentUserRecordId,
     entities,
-    extraRecordIds,
-    extraRecordIdsKey,
     hostEntity,
     linkedEntity,
-    parentEntityId,
     parentRecord,
-    parentRecordId,
     restrictDeptToOwn,
-    revealDespiteScope,
-    role,
-    valueContext,
+    softFillParent,
+    sourceRows,
     tab,
-    deptCalcReload,
   ]);
   const records: EntityRecord[] =
     recordsValue.status === "ready" ? recordsValue.value : EMPTY_LINKED_RECORDS;
+  /** First read of the tab: a skeleton instead of «Нет записей». */
+  const listPending =
+    (revealDespiteScope
+      ? storeRowsValue.status === "loading"
+      : linked.isPending) || recordsValue.status === "loading";
+  const listFailed =
+    linked.isError ||
+    storeRowsValue.status === "error" ||
+    recordsValue.status === "error";
+  /** Read the tab again: after a failed request or a department added on it. */
+  const reloadList = () => {
+    linked.refetch();
+    void parentQuery.refetch();
+    setDeptCalcReload((value) => value + 1);
+  };
 
   const linkedRecordIds = useMemo(
     () => new Set(records.map((record) => record.id)),
@@ -2837,7 +2895,12 @@ export function RecordEntityTabPanel({
       }),
     );
   const filterPrefs = useEntityBrowseFilterPrefs(linkedEntity.id);
-  const linkedValueContext = useDisplayValueContext(linkedEntity);
+  // Search, filters and titles of the list run on the list's own context:
+  // the server one; «Просмотреть вкладки» keeps the store context.
+  const storeValueContext = useDisplayValueContext(linkedEntity);
+  const listValueContext = revealDespiteScope
+    ? storeValueContext
+    : linked.valueContext;
 
   const browseFilterFields = useMemo(
     () =>
@@ -2863,9 +2926,9 @@ export function RecordEntityTabPanel({
   const filteredRecords = useMemo(() => {
     const filtered = records.filter(
       (record) =>
-        recordMatchesSearch(linkedValueContext, linkedEntity, record, search) &&
+        recordMatchesSearch(listValueContext, linkedEntity, record, search) &&
         recordMatchesFilters(
-          linkedValueContext,
+          listValueContext,
           linkedEntity,
           record,
           filterFields,
@@ -2874,19 +2937,12 @@ export function RecordEntityTabPanel({
     );
     if (isTaskOverdueSubjectEntity(linkedEntity)) {
       return sortTaskRecordsByOverdue(linkedEntity, filtered, {
-        entities: linkedValueContext.entities,
-        today: linkedValueContext.today,
+        entities: listValueContext.entities,
+        today: listValueContext.today,
       });
     }
     return filtered;
-  }, [
-    filterFields,
-    filters,
-    linkedEntity,
-    linkedValueContext,
-    records,
-    search,
-  ]);
+  }, [filterFields, filters, linkedEntity, listValueContext, records, search]);
 
   const showTableChrome =
     recordsDisplay === "table" &&
@@ -3103,11 +3159,13 @@ export function RecordEntityTabPanel({
           <div className="flex items-center gap-2">
             {filtersAction}
             {columnsAction}
-            <span className="text-sm text-muted-foreground">
-              {showFiltersBar
-                ? `${filteredRecords.length} из ${records.length}`
-                : `${records.length} записей`}
-            </span>
+            {listPending || listFailed ? null : (
+              <span className="text-sm text-muted-foreground">
+                {showFiltersBar
+                  ? `${filteredRecords.length} из ${records.length}`
+                  : `${records.length} записей`}
+              </span>
+            )}
             {!atSingleRecordLimit && canOpenAdd ? (
               <Button
                 type="button"
@@ -3123,10 +3181,20 @@ export function RecordEntityTabPanel({
         </header>
       ) : null}
 
-      {records.length === 0 &&
-      isDeptCalculationsEntity(linkedEntity) &&
-      hostEntity &&
-      parentRecord ? (
+      {linked.truncated ? (
+        <div className={cn("pt-2", viewOnlyChrome ? "px-1" : "px-4")}>
+          <ServerPageLimitPlate shown={records.length} />
+        </div>
+      ) : null}
+
+      {listFailed ? (
+        <ServerPageError onRetry={reloadList} />
+      ) : listPending ? (
+        <ServerPageSkeleton />
+      ) : records.length === 0 &&
+        isDeptCalculationsEntity(linkedEntity) &&
+        hostEntity &&
+        parentRecord ? (
         <div className="flex min-h-0 flex-1 flex-col gap-4 p-3">
           {tkpGipSummary}
           <DeptCalculationsView
@@ -3138,7 +3206,7 @@ export function RecordEntityTabPanel({
             }
             taskWriteParity={!hostBlocksLinkedEdit && deptCalcTaskWriteParity}
             canAddDepartment={canAddDeptCalcDepartment}
-            onDepartmentAdded={() => setDeptCalcReload((value) => value + 1)}
+            onDepartmentAdded={reloadList}
           />
         </div>
       ) : records.length === 0 ? (
@@ -3186,7 +3254,7 @@ export function RecordEntityTabPanel({
               }
               taskWriteParity={!hostBlocksLinkedEdit && deptCalcTaskWriteParity}
               canAddDepartment={canAddDeptCalcDepartment}
-              onDepartmentAdded={() => setDeptCalcReload((value) => value + 1)}
+              onDepartmentAdded={reloadList}
             />
           </div>
         ) : (
@@ -3216,6 +3284,7 @@ export function RecordEntityTabPanel({
               <RecordsTable
                 entity={linkedEntity}
                 records={filteredRecords}
+                valueContext={listValueContext}
                 parentLinkFieldId={parentLinkFieldId}
                 flat={tableFlat}
                 hiddenColumnIds={columnPrefs.hiddenColumnIds}
@@ -3270,6 +3339,7 @@ export function RecordEntityTabPanel({
               key={record.id}
               entity={linkedEntity}
               record={record}
+              valueContext={listValueContext}
               parentEntity={hostEntity}
               parentRecord={parentRecord}
               parentLinkFieldId={parentLinkFieldId}
@@ -3495,7 +3565,7 @@ export function RecordEntityTabPanel({
               title="Удалить запись?"
               description={
                 pendingDelete
-                  ? `Вы уверены, что хотите удалить «${getRecordTitle(valueContext, linkedEntity, pendingDelete)}»?`
+                  ? `Вы уверены, что хотите удалить «${getRecordTitle(listValueContext, linkedEntity, pendingDelete)}»?`
                   : "Вы уверены, что хотите удалить эту запись?"
               }
               confirmLabel="Удалить"
@@ -3513,7 +3583,7 @@ export function RecordEntityTabPanel({
               title="Убрать с вкладки?"
               description={
                 pendingDelete
-                  ? `Убрать «${getRecordTitle(valueContext, linkedEntity, pendingDelete)}» с этой вкладки? Запись останется в системе.`
+                  ? `Убрать «${getRecordTitle(listValueContext, linkedEntity, pendingDelete)}» с этой вкладки? Запись останется в системе.`
                   : "Убрать запись с этой вкладки? Она останется в системе."
               }
               confirmLabel="Убрать"
