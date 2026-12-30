@@ -143,6 +143,8 @@ export {
   type DeptCalcTabEditGrant,
 } from "./dept-calculations/lib/dept-calc-tab-edit-grant";
 export { addDepartmentToTkpStages } from "./dept-calculations/lib/add-department-to-stages";
+export { useDeptCalcRows } from "./dept-calculations/lib/use-deptcalc-rows";
+export { fetchDeptCalcRows } from "./dept-calculations/api/deptcalc-rows";
 export { AddDeptCalcDepartmentDialog } from "./dept-calculations/ui/AddDeptCalcDepartmentDialog";
 
 export { DdsRegisterView } from "./dds-registry/ui/DdsRegisterView";

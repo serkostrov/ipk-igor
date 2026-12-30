@@ -6,7 +6,6 @@
 import { registerBeforeAutomationTaskCompleteHook } from "@/entities/automation/lib/hardcode-hooks";
 import {
   childValuesSelectGipDepartment,
-  collectDeptCalculationRecordsForParent,
   collectTkpStageDepartmentPairs,
   fetchRecordsByIds,
   filterDeptCalculationRowsToSelectedGipStages,
@@ -21,6 +20,7 @@ import {
   type Entity,
   type EntityRecord,
 } from "@/entities/entity";
+import { fetchDeptCalcRows } from "../api/deptcalc-rows";
 import { isGipFillSubmitOutcome } from "./gip-calc-status";
 import { isTkpGipFillAutomationTask } from "@/features/hardcode/tkp-review/lib/assert-gip-execution-duration";
 import { tkpBelongsToRelatedLead } from "@/features/hardcode/related-leads/lib/related-tkp";
@@ -108,13 +108,11 @@ async function gipRowsForTkp(
   host: Entity,
   hostRecord: EntityRecord,
   entities: readonly Entity[],
+  taskId: string | null,
 ): Promise<EntityRecord[]> {
   const linked = await filterDeptCalculationRowsToSelectedGipStages({
     entity: dept,
-    records: await collectDeptCalculationRecordsForParent(dept, {
-      entity: host,
-      recordId: hostRecord.id,
-    }),
+    records: await fetchDeptCalcRows(hostRecord.id, taskId),
     entities,
     parentEntity: host,
     parentRecord: hostRecord,
@@ -138,6 +136,7 @@ export async function assertGipCalculationLinesForComplete(options: {
   entityId: string;
   recordId: string;
   triggerOptionId?: string | null;
+  taskId?: string | null;
   taskName?: string | null;
   outcomeLabel?: string | null;
 }): Promise<void> {
@@ -161,7 +160,13 @@ export async function assertGipCalculationLinesForComplete(options: {
   // Смежный лид не ведёт отдельный расчёт ГИПа: ГИ сам заполняет трудозатраты.
   if (await tkpBelongsToRelatedLead(entities, host.id, hostRecord.id)) return;
 
-  const rows = await gipRowsForTkp(dept, host, hostRecord, entities);
+  const rows = await gipRowsForTkp(
+    dept,
+    host,
+    hostRecord,
+    entities,
+    options.taskId ?? null,
+  );
   const gipSelected = await hostSelectedGipDepartment(
     host,
     hostRecord,
