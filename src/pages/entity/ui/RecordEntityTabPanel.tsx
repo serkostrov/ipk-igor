@@ -57,7 +57,6 @@ import {
   formatRecordFieldValue,
   ENTITY_FIELD_GROUP_COLUMNS,
   getEntityFieldDisplayName,
-  getEntityRecordById,
   getEntityRecordsByIds,
   getEntityRecordTitle,
   getEntityTableDisplayColumnNumber,
@@ -78,6 +77,7 @@ import {
   normalizeEntityRecordColumns,
   normalizeEntityRecordsDisplay,
   parseEntityRelationIds,
+  patchErRelation,
   removeEntityRecord,
   resolveEntityListFieldOptions,
   resolveEntityListFieldPresentation,
@@ -160,6 +160,7 @@ import {
   useEntityBrowseFilterPrefs,
 } from "@/features/entity-browse-filter-prefs";
 import { cn } from "@/shared/lib/cn";
+import { notifyError } from "@/shared/lib/notify";
 import {
   ENTITY_TABLE_ACTIONS_WIDTH,
   getEntityTableHeaderMinWidth,
@@ -3409,27 +3410,20 @@ export function RecordEntityTabPanel({
             }}
             onSubmit={async (recordIds) => {
               if (!parentLinkFieldId || atSingleRecordLimit) return;
-              const parentLinkField = linkedEntity.fields.find(
-                (field) => field.id === parentLinkFieldId,
-              );
               const ids = singleRecord ? recordIds.slice(0, 1) : recordIds;
-              for (const recordId of ids) {
-                const record = await getEntityRecordById(
-                  linkedEntity,
-                  recordId,
-                );
-                if (!record) continue;
-                const nextLink = parentLinkField?.relationMultiple
-                  ? serializeEntityRelationIds([
-                      ...parseEntityRelationIds(
-                        record.values[parentLinkFieldId],
-                      ),
-                      parentRecordId,
-                    ])
-                  : parentRecordId;
-                await updateEntityRecord(linkedEntity.id, recordId, {
-                  [parentLinkFieldId]: nextLink,
-                });
+              try {
+                for (const recordId of ids) {
+                  // The server adds the parent to the stored link itself:
+                  // no record read, no stale values written back.
+                  await patchErRelation({
+                    recordId,
+                    fieldId: parentLinkFieldId,
+                    addIds: [parentRecordId],
+                  });
+                }
+              } catch (error) {
+                notifyError("Не удалось привязать запись", error);
+                return;
               }
               setAddFlow("closed");
             }}
@@ -3590,37 +3584,38 @@ export function RecordEntityTabPanel({
               onConfirm={async () => {
                 if (!pendingDelete || !parentLinkFieldId) return;
 
-                // Direct link: related → current. Reverse self-link: current → related.
-                if (
-                  entityRelationIncludesId(
-                    pendingDelete.values[parentLinkFieldId],
-                    parentRecordId,
-                  )
-                ) {
-                  await updateEntityRecord(linkedEntity.id, pendingDelete.id, {
-                    ...pendingDelete.values,
-                    [parentLinkFieldId]: serializeEntityRelationIds(
-                      parseEntityRelationIds(
-                        pendingDelete.values[parentLinkFieldId],
-                      ).filter((id) => id !== parentRecordId),
-                    ),
-                  });
-                } else if (
-                  isSelfRef &&
-                  parentRecord &&
-                  entityRelationIncludesId(
-                    parentRecord.values[parentLinkFieldId],
-                    pendingDelete.id,
-                  )
-                ) {
-                  await updateEntityRecord(linkedEntity.id, parentRecord.id, {
-                    ...parentRecord.values,
-                    [parentLinkFieldId]: serializeEntityRelationIds(
-                      parseEntityRelationIds(
-                        parentRecord.values[parentLinkFieldId],
-                      ).filter((id) => id !== pendingDelete.id),
-                    ),
-                  });
+                try {
+                  // Direct link: related → current. Reverse self-link:
+                  // current → related. The server removes the one id from
+                  // the stored link; the other fields stay as they are.
+                  if (
+                    entityRelationIncludesId(
+                      pendingDelete.values[parentLinkFieldId],
+                      parentRecordId,
+                    )
+                  ) {
+                    await patchErRelation({
+                      recordId: pendingDelete.id,
+                      fieldId: parentLinkFieldId,
+                      removeIds: [parentRecordId],
+                    });
+                  } else if (
+                    isSelfRef &&
+                    parentRecord &&
+                    entityRelationIncludesId(
+                      parentRecord.values[parentLinkFieldId],
+                      pendingDelete.id,
+                    )
+                  ) {
+                    await patchErRelation({
+                      recordId: parentRecord.id,
+                      fieldId: parentLinkFieldId,
+                      removeIds: [pendingDelete.id],
+                    });
+                  }
+                } catch (error) {
+                  notifyError("Не удалось убрать запись с вкладки", error);
+                  return;
                 }
 
                 setPendingDelete(null);
