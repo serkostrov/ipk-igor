@@ -35,6 +35,10 @@ import { RecordFilesTabPanel } from "./RecordFilesTabPanel";
 import { RecordHistoryTabPanel } from "./RecordHistoryTabPanel";
 import { RecordNotesTabPanel } from "./RecordNotesTabPanel";
 import { RecordTimeSessionsTabPanel } from "./RecordTimeSessionsTabPanel";
+import {
+  isLeadStageArtifactEntity,
+  useLeadStageViewOnly,
+} from "@/features/hardcode";
 
 type RecordMirrorTabPanelProps = {
   hostEntity: Entity;
@@ -136,6 +140,10 @@ export function RecordMirrorTabPanel({
     hostRecord,
     entities,
   );
+  const sourceViewOnly = useLeadStageViewOnly(
+    resolved?.sourceEntity,
+    resolved?.sourceRecord,
+  );
 
   if (!resolved) {
     return (
@@ -205,6 +213,7 @@ export function RecordMirrorTabPanel({
           parentRecordId={sourceRecord.id}
           entities={entities}
           onOpenRelation={onOpenRelation}
+          readOnly={sourceViewOnly && isLeadStageArtifactEntity(linkedEntity)}
         />
       ) : (
         <MirrorEmpty>Связанная сущность не найдена.</MirrorEmpty>
@@ -216,6 +225,7 @@ export function RecordMirrorTabPanel({
           entity={sourceEntity}
           record={sourceRecord}
           tab={sourceTab}
+          readOnly={sourceViewOnly}
         />
       );
     }
@@ -225,6 +235,7 @@ export function RecordMirrorTabPanel({
           entity={sourceEntity}
           record={sourceRecord}
           tab={sourceTab}
+          readOnly={sourceViewOnly}
         />
       );
     }
@@ -234,6 +245,7 @@ export function RecordMirrorTabPanel({
           entity={sourceEntity}
           record={sourceRecord}
           tab={sourceTab}
+          readOnly={sourceViewOnly}
         />
       );
     }

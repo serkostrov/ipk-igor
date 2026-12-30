@@ -2012,7 +2012,8 @@ function EntityTableViewInner({
                                             entity.id,
                                             field.id,
                                             "edit",
-                                          )
+                                          ) ||
+                                          !(canMutateRecord?.(record) ?? true)
                                         }
                                         aria-label={getEntityFieldDisplayName(
                                           field,
@@ -2052,7 +2053,8 @@ function EntityTableViewInner({
                                       entity.id,
                                       field.id,
                                       "edit",
-                                    ) ? (
+                                    ) &&
+                                    (canMutateRecord?.(record) ?? true) ? (
                                     <div
                                       className="w-full min-w-0"
                                       onClick={(event) =>

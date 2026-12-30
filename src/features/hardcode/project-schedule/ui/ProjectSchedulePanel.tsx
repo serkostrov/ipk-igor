@@ -1,5 +1,10 @@
 import { useCallback, useState } from "react";
 import { toast } from "sonner";
+import {
+  invalidateErEntityRecords,
+  refreshEntityRecordsByIds,
+} from "@/entities/entity";
+import { notifyAutomationTasksChanged } from "@/entities/automation";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { Button } from "@/shared/ui/button";
 import {
@@ -13,10 +18,17 @@ import { Loader } from "@/shared/ui/loader";
 import type { ProjectGanttComparison } from "../../project-gantt/model/contracts";
 import { ProjectGanttView } from "../../project-gantt/ui/ProjectGanttView";
 import {
+  fetchProjectScheduleApprovalSlice,
+  resubmitProjectScheduleApproval,
+  submitProjectScheduleApproval,
+  type ScheduleApprovalSlice,
+} from "../api/approval-api";
+import {
   fetchProjectScheduleSlice,
   reorderProjectScheduleWorkItem,
 } from "../api/schedule-api";
 import { DependencyMatrix } from "./DependencyMatrix";
+import { ScheduleApprovalBar } from "./ScheduleApprovalBar";
 import { ScheduleBuildWizard } from "./ScheduleBuildWizard";
 import { ScheduleTaskEditDialog } from "./ScheduleTaskEditDialog";
 import { ScheduleToolbar, type ScheduleViewMode } from "./ScheduleToolbar";
@@ -39,10 +51,18 @@ export function ProjectSchedulePanel({
   const [editingWorkItemId, setEditingWorkItemId] = useState<string | null>(
     null,
   );
+  const [approvalBusy, setApprovalBusy] = useState(false);
 
   const reload = useCallback(() => {
     setReloadToken((value) => value + 1);
   }, []);
+
+  const refreshProject = useCallback(async () => {
+    await refreshEntityRecordsByIds([projectRecordId]);
+    invalidateErEntityRecords(projectEntityId, [projectRecordId]);
+    notifyAutomationTasksChanged();
+    reload();
+  }, [projectEntityId, projectRecordId, reload]);
 
   const openWizard = () => {
     setWizardKey((value) => value + 1);
@@ -52,12 +72,19 @@ export function ProjectSchedulePanel({
   const sliceValue = useAsyncValue(async () => {
     void reloadToken;
     try {
-      return await fetchProjectScheduleSlice({
-        projectEntityId,
-        projectRecordId,
-        scopeDepartmentId,
-        canEditSchedule: canEdit,
-      });
+      const [comparison, approval] = await Promise.all([
+        fetchProjectScheduleSlice({
+          projectEntityId,
+          projectRecordId,
+          scopeDepartmentId,
+          canEditSchedule: canEdit,
+        }),
+        fetchProjectScheduleApprovalSlice({
+          projectEntityId,
+          projectRecordId,
+        }).catch(() => null),
+      ]);
+      return { comparison, approval };
     } catch (error) {
       console.error(error);
       toast.error(
@@ -74,9 +101,27 @@ export function ProjectSchedulePanel({
   ]);
 
   const comparison: ProjectGanttComparison | null =
-    sliceValue.status === "ready" ? sliceValue.value : null;
+    sliceValue.status === "ready" ? (sliceValue.value?.comparison ?? null) : null;
+  const approval: ScheduleApprovalSlice | null =
+    sliceValue.status === "ready" ? (sliceValue.value?.approval ?? null) : null;
+  const scheduleEditable =
+    canEdit && (approval == null || approval.canEditSchedule);
   const workItems = comparison?.fact.workItems ?? [];
   const hasWorkItems = workItems.length > 0;
+
+  const runApproval = async (action: () => Promise<unknown>) => {
+    setApprovalBusy(true);
+    try {
+      await action();
+      await refreshProject();
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Не удалось обновить согласование",
+      );
+    } finally {
+      setApprovalBusy(false);
+    }
+  };
   const editingWorkItem =
     editingWorkItemId == null
       ? null
@@ -98,8 +143,41 @@ export function ProjectSchedulePanel({
     <div className="flex min-h-0 flex-1 flex-col">
       {hasWorkItems ? (
         <div className="flex flex-col gap-3 p-3">
+          {approval ? (
+            <ScheduleApprovalBar
+              slice={approval}
+              busy={approvalBusy}
+              onSubmit={() =>
+                void runApproval(() =>
+                  submitProjectScheduleApproval({
+                    projectEntityId,
+                    projectRecordId,
+                  }),
+                )
+              }
+              onResubmitTargeted={() =>
+                void runApproval(() =>
+                  resubmitProjectScheduleApproval({
+                    projectEntityId,
+                    projectRecordId,
+                    mode: "targeted",
+                    targetDepartmentId: approval.rejectedDepartmentId,
+                  }),
+                )
+              }
+              onResubmitAll={() =>
+                void runApproval(() =>
+                  resubmitProjectScheduleApproval({
+                    projectEntityId,
+                    projectRecordId,
+                    mode: "all",
+                  }),
+                )
+              }
+            />
+          ) : null}
           <ScheduleToolbar
-            canEdit={canEdit}
+            canEdit={scheduleEditable}
             mode={mode}
             onModeChange={setMode}
             hasWorkItems={hasWorkItems}
@@ -110,7 +188,7 @@ export function ProjectSchedulePanel({
               projectEntityId={projectEntityId}
               projectRecordId={projectRecordId}
               snapshot={comparison.fact}
-              canEdit={canEdit}
+              canEdit={scheduleEditable}
               onChanged={reload}
             />
           ) : (
@@ -118,12 +196,12 @@ export function ProjectSchedulePanel({
               comparison={comparison}
               canEdit={false}
               onWorkItemActivate={
-                canEdit
+                scheduleEditable
                   ? (workItemId) => setEditingWorkItemId(workItemId)
                   : undefined
               }
               onWorkItemReorder={
-                canEdit
+                scheduleEditable
                   ? async (workItemId, direction) => {
                       try {
                         await reorderProjectScheduleWorkItem({
@@ -158,7 +236,18 @@ export function ProjectSchedulePanel({
               длительности и связи. Затем укажите дату начала проекта.
             </p>
           </div>
-          {canEdit ? (
+          {approval ? (
+            <div className="w-full max-w-xl px-3">
+              <ScheduleApprovalBar
+                slice={approval}
+                busy={approvalBusy}
+                onSubmit={() => undefined}
+                onResubmitTargeted={() => undefined}
+                onResubmitAll={() => undefined}
+              />
+            </div>
+          ) : null}
+          {scheduleEditable ? (
             <Button type="button" size="sm" onClick={openWizard}>
               Создать график
             </Button>

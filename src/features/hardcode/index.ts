@@ -6,12 +6,18 @@ export {
   PayrollPage,
   PayrollSettings,
 } from "./payroll";
-export { isEmployeePaymentRequest, isUsersPayrollTab } from "./payroll/model/tabs";
+export {
+  isEmployeePaymentRequest,
+  isUsersPayrollTab,
+} from "./payroll/model/tabs";
 export {
   isPaymentDistributionSplitTask,
   isPaymentRegistryEntity,
+  isPaymentRequestDistributionToPayMove,
   isPaymentRequestEntity,
 } from "./payment-requests/model/match";
+export { maybeSendPaymentRequestToPayOnStageChange } from "./payment-requests/lib/maybe-send-payment-to-pay";
+export { PaymentSendToPayDialogHost } from "./payment-requests/ui/PaymentSendToPayDialogHost";
 export {
   isPaymentRegistryActionsHardcodeTab,
   withPaymentRegistryActionsHardcodeTab,
@@ -320,6 +326,8 @@ export {
   commitProjectScheduleImport,
   generateProjectSchedule,
   generateProjectScheduleLinks,
+  fetchProjectScheduleApprovalSlice,
+  registerScheduleApprovalHooks,
   fetchProjectScheduleSlice,
   parseDepartmentTasksXlsx,
   classifyScheduleTaskName,
@@ -432,6 +440,13 @@ export {
   syncTkpDepartmentsToLead,
 } from "./tkp-gip/sync-lead-tkp-departments";
 export {
+  CompletedLeadBanner,
+  isLeadClosed,
+  isLeadStageArtifactEntity,
+  useHostLeadClosed,
+  useLeadStageViewOnly,
+} from "./completed-lead";
+export {
   filterTkpRecalcCurrentRecords,
   isRecordFrozen,
   isTkpRecalcHistoryHardcodeTab,
@@ -461,6 +476,7 @@ import { registerGipCalcStatusHooks as __registerGipCalcStatus } from "./dept-ca
 import { registerRelatedLeadsAfterCompleteHook as __registerRelatedLeads } from "./related-leads/lib/register-related-leads-hook";
 import "./related-leads/lib/assert-related-labor-duration";
 import { registerTkpRecalcHooks as __registerTkpRecalc } from "./tkp-recalc/lib/register-tkp-recalc-hooks";
+import { registerScheduleApprovalHooks as __registerScheduleApproval } from "./project-schedule/lib/register-schedule-approval-hooks";
 __registerTkpNoVolume();
 __registerTkpApproval();
 __registerLeadTkpDepartments();
@@ -468,3 +484,4 @@ __registerDeptCalcApproval();
 __registerGipCalcStatus();
 __registerRelatedLeads();
 __registerTkpRecalc();
+__registerScheduleApproval();

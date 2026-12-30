@@ -1118,5 +1118,110 @@ assert(
   "distribution rows with a desired date before today enter the overdue column",
 );
 
+const SEND_REMAINDER = loadMigration(
+  "20261231160000_payment_request_send_remainder_to_pay.sql",
+);
+await db.exec(SEND_REMAINDER);
+await db.exec(SEND_REMAINDER);
+
+await db.query(
+  `insert into public.entity_records (id, entity_id, field_values)
+   values (
+     'req-send-pay',
+     'entity-request',
+     '{"f-name":"В оплату с датой","f-stage":"opt-draft","f-net":"80","f-desired":"2027-01-15"}'::jsonb
+   )`,
+);
+await db.query(
+  `update public.entity_records
+   set field_values = field_values || '{"f-stage":"opt-dist"}'::jsonb
+   where id = 'req-send-pay'`,
+);
+await db.query(
+  `insert into public.automation_tasks (
+     id, process_id, scenario_id, template_id, entity_id, record_id,
+     trigger_field_id, trigger_option_id, status, is_blocking, name, config
+   ) values (
+     'task-send-pay',
+     'proc-1',
+     'scen-1',
+     'atpl-prp-distribution-split',
+     'entity-request',
+     'req-send-pay',
+     'f-stage',
+     'opt-dist',
+     'pending',
+     true,
+     'Дробление платежа по заявке В оплату с датой',
+     '{"outcomes":[{"id":"out-remain","label":"Остаток в оплату"}]}'::jsonb
+   )`,
+);
+
+let missingDateBlocked = false;
+try {
+  await db.query(
+    `select public.prp_send_payment_request_to_pay('req-send-pay', '')`,
+  );
+} catch (error) {
+  missingDateBlocked = String(error).includes("дату");
+}
+assert(missingDateBlocked, "send to pay requires a payment date");
+
+const sent = await db.query<{ result: { paymentDate?: string } }>(
+  `select public.prp_send_payment_request_to_pay('req-send-pay', '2027-01-20') as result`,
+);
+assert(
+  sent.rows[0]?.result?.paymentDate === "2027-01-20",
+  "send to pay returns the agreed date",
+);
+
+const sentState = await db.query<{
+  stage: string | null;
+  request_date: string | null;
+  registry_date: string | null;
+  registry_status: string | null;
+  task_status: string | null;
+}>(
+  `select
+     (select field_values ->> 'f-stage' from public.entity_records where id = 'req-send-pay') as stage,
+     (select field_values ->> 'f-date' from public.entity_records where id = 'req-send-pay') as request_date,
+     (
+       select nullif(btrim(field_values ->> $2), '')
+       from public.entity_records
+       where entity_id = $1
+         and public.prp_first_id(field_values ->> $3) = 'req-send-pay'
+     ) as registry_date,
+     (
+       select field_values ->> (
+         select f ->> 'id'
+         from public.entities e,
+           jsonb_array_elements(e.definition -> 'fields') f
+         where e.id = $1 and f ->> 'name' = 'Статус'
+         limit 1
+       )
+       from public.entity_records
+       where entity_id = $1
+         and public.prp_first_id(field_values ->> $3) = 'req-send-pay'
+     ) as registry_status,
+     (select status from public.automation_tasks where id = 'task-send-pay') as task_status`,
+  [paymentId, payDate, link],
+);
+assert(
+  sentState.rows[0]?.stage === "opt-pay",
+  "remainder request moves to «В оплате»",
+);
+assert(
+  sentState.rows[0]?.request_date === "2027-01-20",
+  "remainder request keeps the agreed date",
+);
+assert(
+  sentState.rows[0]?.registry_date === "2027-01-20",
+  "registry row receives the agreed date",
+);
+assert(
+  sentState.rows[0]?.task_status === "completed",
+  "the blocking split task is completed",
+);
+
 console.log("payment-split.sql.test.ts: ok");
 await db.close();

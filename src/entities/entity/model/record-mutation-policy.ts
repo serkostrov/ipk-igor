@@ -108,6 +108,19 @@ export function matchesTaskFormMutationAllowance(
  * Deletes stay ACL-bound except fan-out prune of «Расчёты отделов»: the same
  * task that creates stage×department rows must be able to drop unchecked ones.
  */
+async function isCompletedLeadStageWriteBlocked(
+  entityId: string,
+  record: EntityRecord,
+): Promise<boolean> {
+  const { getEntityConfig } = await import("../store/entity-store");
+  const { isLeadStageDataViewOnly } =
+    await import("../lib/completed-lead-lock");
+  const entities = getEntityConfig().entities;
+  const entity = entities.find((item) => item.id === entityId) ?? null;
+  if (!entity) return false;
+  return isLeadStageDataViewOnly(entity, record, entities);
+}
+
 async function isDeptCalcFanOutPruneDelete(entityId: string): Promise<boolean> {
   if (readWriteDepth() <= 0) return false;
   const { getEntityConfig } = await import("../store/entity-store");
@@ -124,6 +137,13 @@ export async function canMutateEntityRecord(
   record?: EntityRecord | null,
   context?: EntityRecordMutationContext,
 ): Promise<boolean> {
+  if (
+    (action === "update" || action === "delete") &&
+    record &&
+    (await isCompletedLeadStageWriteBlocked(entityId, record))
+  ) {
+    return false;
+  }
   if (action !== "delete" && readWriteDepth() > 0) return true;
   if (action === "delete" && (await isDeptCalcFanOutPruneDelete(entityId))) {
     return true;

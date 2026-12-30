@@ -36,6 +36,7 @@ import {
   resolveEntityTableSubgroupField,
   useEntityConfig,
   usePageRecordScope,
+  isLeadClosed,
   viewerMayEditProjectTaskRecord,
   type Entity,
   type EntityBrowseView,
@@ -285,6 +286,7 @@ export function EntityListPage({
   const canMutateRecord = useMemo(() => {
     if (!entity) return undefined;
     return (record: EntityRecord) =>
+      !isLeadClosed(entity, record) &&
       viewerMayEditProjectTaskRecord(entity, record, {
         authUserId,
         currentUserRecordId,

@@ -58,6 +58,7 @@ type RecordNotesEditorProps = {
   /** Compact chrome for embedding in task dialogs. */
   compact?: boolean;
   className?: string;
+  readOnly?: boolean;
 };
 
 type PendingFile = {
@@ -435,6 +436,7 @@ function NoteItem({
   recordId,
   tabId,
   canManage,
+  readOnly = false,
   highlighted,
   replyQuote,
   onReply,
@@ -450,6 +452,7 @@ function NoteItem({
   tabId: string;
   /** Author (or moderator) may edit / delete this note. */
   canManage: boolean;
+  readOnly?: boolean;
   highlighted: boolean;
   replyQuote: {
     authorLabel: string;
@@ -570,7 +573,7 @@ function NoteItem({
                 {entry.editedAt ? " · изменено" : ""}
               </span>
             </p>
-            {editing ? null : (
+            {editing || readOnly ? null : (
               <div className="flex shrink-0 items-center opacity-0 transition-opacity group-hover/note:opacity-100 focus-within:opacity-100">
                 <Button
                   type="button"
@@ -776,6 +779,7 @@ export function RecordNotesEditor({
   limit,
   compact = false,
   className,
+  readOnly = false,
 }: RecordNotesEditorProps) {
   const { entities } = useEntityConfig();
   const currentUserRecordId = useCurrentUserRecordId();
@@ -924,6 +928,7 @@ export function RecordNotesEditor({
   }
 
   function canManageEntry(entry: EntityTabRecordEntry) {
+    if (readOnly) return false;
     const viewerId = currentUserRecordId?.trim() ?? "";
     if (!viewerId) return false;
     return entry.authorId === viewerId;
@@ -1048,6 +1053,7 @@ export function RecordNotesEditor({
                 tabId={tab.id}
                 authorName={getSystemUserName(entities, entry.authorId)}
                 canManage={canManageEntry(entry)}
+                readOnly={readOnly}
                 highlighted={
                   highlightedId === entry.id || focusedCommentId === entry.id
                 }
@@ -1081,130 +1087,132 @@ export function RecordNotesEditor({
         </ul>
       )}
 
-      <div
-        ref={composerRef}
-        className={cn(
-          "flex flex-col gap-2.5",
-          !compact && "border-t border-border/70 pt-4",
-          compact && "rounded-lg border border-border/70 bg-background p-3",
-        )}
-      >
-        {replyTarget ? (
-          <div className="flex items-center gap-2 rounded-md bg-muted/60 px-2 py-1.5 text-xs">
-            <Reply className="size-3.5 shrink-0 text-primary" />
-            <button
-              type="button"
-              className="min-w-0 flex-1 text-left"
-              onClick={() => scrollToNote(replyTarget.id)}
-            >
-              <p className="font-medium text-primary">
-                Ответ · {replyAuthorLabel(replyTarget)}
+      {readOnly ? null : (
+        <div
+          ref={composerRef}
+          className={cn(
+            "flex flex-col gap-2.5",
+            !compact && "border-t border-border/70 pt-4",
+            compact && "rounded-lg border border-border/70 bg-background p-3",
+          )}
+        >
+          {replyTarget ? (
+            <div className="flex items-center gap-2 rounded-md bg-muted/60 px-2 py-1.5 text-xs">
+              <Reply className="size-3.5 shrink-0 text-primary" />
+              <button
+                type="button"
+                className="min-w-0 flex-1 text-left"
+                onClick={() => scrollToNote(replyTarget.id)}
+              >
+                <p className="font-medium text-primary">
+                  Ответ · {replyAuthorLabel(replyTarget)}
+                </p>
+                <p className="truncate text-foreground">
+                  {notePreviewText(replyTarget)}
+                </p>
+              </button>
+              <Button
+                type="button"
+                size="icon-sm"
+                variant="ghost"
+                className="size-6"
+                onClick={() => setReplyToId(null)}
+                aria-label="Отменить ответ"
+              >
+                <X className="size-3.5" />
+              </Button>
+            </div>
+          ) : null}
+          <RecordMentionTextarea
+            key={composerKey}
+            value={draft}
+            entities={entities}
+            placeholder={
+              replyTarget
+                ? "Написать ответ… @имя · файлы · ссылки"
+                : "Добавить запись… @имя · файлы · ссылки"
+            }
+            editorClassName={compact ? "min-h-20" : "min-h-24"}
+            hint={null}
+            disabled={busy}
+            onChange={setDraft}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && replyToId) {
+                event.preventDefault();
+                setReplyToId(null);
+                return;
+              }
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
+                event.preventDefault();
+                void handleSave();
+              }
+            }}
+          />
+          <NoteAttachmentsBar
+            attachments={[]}
+            links={links}
+            pending={pending}
+            onRemovePending={(id) =>
+              setPending((current) => current.filter((item) => item.id !== id))
+            }
+            onRemoveLink={(id) =>
+              setLinks((current) => current.filter((item) => item.id !== id))
+            }
+          />
+          {error ? <p className="text-xs text-destructive">{error}</p> : null}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                className="size-8 text-muted-foreground"
+                disabled={busy}
+                aria-label="Прикрепить файл"
+                title="Прикрепить файл"
+                onClick={() => fileInputRef.current?.click()}
+              >
+                <Paperclip className="size-4" />
+              </Button>
+              <NoteLinkComposer
+                disabled={busy}
+                onAdd={(link) => setLinks((current) => [...current, link])}
+              />
+              <p className="truncate text-xs text-muted-foreground">
+                Enter — новая строка · ⌘/Ctrl+Enter — сохранить
               </p>
-              <p className="truncate text-foreground">
-                {notePreviewText(replyTarget)}
-              </p>
-            </button>
+            </div>
             <Button
               type="button"
-              size="icon-sm"
-              variant="ghost"
-              className="size-6"
-              onClick={() => setReplyToId(null)}
-              aria-label="Отменить ответ"
+              size={compact ? "sm" : "default"}
+              disabled={!canSave}
+              className={cn(!canSave && "opacity-60")}
+              onClick={() => void handleSave()}
             >
-              <X className="size-3.5" />
+              Сохранить
             </Button>
           </div>
-        ) : null}
-        <RecordMentionTextarea
-          key={composerKey}
-          value={draft}
-          entities={entities}
-          placeholder={
-            replyTarget
-              ? "Написать ответ… @имя · файлы · ссылки"
-              : "Добавить запись… @имя · файлы · ссылки"
-          }
-          editorClassName={compact ? "min-h-20" : "min-h-24"}
-          hint={null}
-          disabled={busy}
-          onChange={setDraft}
-          onKeyDown={(event) => {
-            if (event.key === "Escape" && replyToId) {
-              event.preventDefault();
-              setReplyToId(null);
-              return;
-            }
-            if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
-              event.preventDefault();
-              void handleSave();
-            }
-          }}
-        />
-        <NoteAttachmentsBar
-          attachments={[]}
-          links={links}
-          pending={pending}
-          onRemovePending={(id) =>
-            setPending((current) => current.filter((item) => item.id !== id))
-          }
-          onRemoveLink={(id) =>
-            setLinks((current) => current.filter((item) => item.id !== id))
-          }
-        />
-        {error ? <p className="text-xs text-destructive">{error}</p> : null}
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-sm"
-              className="size-8 text-muted-foreground"
-              disabled={busy}
-              aria-label="Прикрепить файл"
-              title="Прикрепить файл"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <Paperclip className="size-4" />
-            </Button>
-            <NoteLinkComposer
-              disabled={busy}
-              onAdd={(link) => setLinks((current) => [...current, link])}
-            />
-            <p className="truncate text-xs text-muted-foreground">
-              Enter — новая строка · ⌘/Ctrl+Enter — сохранить
-            </p>
-          </div>
-          <Button
-            type="button"
-            size={compact ? "sm" : "default"}
-            disabled={!canSave}
-            className={cn(!canSave && "opacity-60")}
-            onClick={() => void handleSave()}
-          >
-            Сохранить
-          </Button>
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            className="hidden"
+            disabled={busy}
+            onChange={(event) => {
+              const files = Array.from(event.target.files ?? []);
+              event.target.value = "";
+              if (files.length === 0) return;
+              setPending((current) => [
+                ...current,
+                ...files.map((file) => ({
+                  id: crypto.randomUUID(),
+                  file,
+                })),
+              ]);
+            }}
+          />
         </div>
-        <input
-          ref={fileInputRef}
-          type="file"
-          multiple
-          className="hidden"
-          disabled={busy}
-          onChange={(event) => {
-            const files = Array.from(event.target.files ?? []);
-            event.target.value = "";
-            if (files.length === 0) return;
-            setPending((current) => [
-              ...current,
-              ...files.map((file) => ({
-                id: crypto.randomUUID(),
-                file,
-              })),
-            ]);
-          }}
-        />
-      </div>
+      )}
     </div>
   );
 }

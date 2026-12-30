@@ -50,6 +50,7 @@ import {
 import {
   excludePaymentRegistryPaidStatusOptions,
   isPaymentRegistryDistributionRecord,
+  isLeadClosed,
   isPaymentRegistryEntity,
   PaymentRegistrySplitDialog,
 } from "@/features/hardcode";
@@ -594,7 +595,7 @@ function KanbanColumn({
             entities={entities}
             timers={timers}
             dragging={draggingId === record.id}
-            canDrag={canDrag}
+            canDrag={canDrag && !isLeadClosed(entity, record)}
             onOpen={onOpenRecord ? () => onOpenRecord(record) : undefined}
             onSplit={
               onSplitRecord &&

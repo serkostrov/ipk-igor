@@ -85,6 +85,26 @@ export function findPaymentRequestStageField(entity: Entity) {
   return findRequestStageField(entity);
 }
 
+function paymentRequestOptionName(entity: Entity, optionId: string): string {
+  const stage = findRequestStageField(entity);
+  if (!stage) return "";
+  const option = (stage.listOptions ?? []).find((item) => item.id === optionId);
+  return normalizeName(option?.name ?? "");
+}
+
+/** Kanban / stage move that sends the distribution remainder into payment. */
+export function isPaymentRequestDistributionToPayMove(
+  entity: Entity,
+  fromOptionId: string,
+  toOptionId: string,
+): boolean {
+  return (
+    paymentRequestOptionName(entity, fromOptionId) ===
+      "распределение платежей" &&
+    paymentRequestOptionName(entity, toOptionId) === "в оплате"
+  );
+}
+
 /** Request is on the single distribution stage where split is allowed. */
 export function isPaymentRequestOnDistributionStage(
   entity: Entity,

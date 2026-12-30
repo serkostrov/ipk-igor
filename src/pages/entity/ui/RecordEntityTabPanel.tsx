@@ -149,6 +149,8 @@ import {
   excludePaymentRegistryPaidStatusOptions,
   filterTkpRecalcCurrentRecords,
   isRecordFrozen,
+  isLeadStageArtifactEntity,
+  useHostLeadClosed,
   isPaymentRegistryEntity,
   isPaymentRegistryPaidRecord,
   useDetailsPostpayDate,
@@ -2464,20 +2466,25 @@ export function RecordEntityTabPanel({
       (await getEntityRecordById(liveEntity, parentRecordId)) ??
       null
     );
-  }, [
-    deptCalcReload,
-    hostEntity,
-    isSelfRef,
-    linkedEntity,
-    parentRecordId,
-  ]);
+  }, [deptCalcReload, hostEntity, isSelfRef, linkedEntity, parentRecordId]);
   const parentRecord =
     parentRecordValue.status === "ready" ? parentRecordValue.value : null;
+  const hostLeadClosed = useHostLeadClosed(
+    isSelfRef ? linkedEntity : hostEntity,
+    parentRecord,
+  );
   const hostFrozen = Boolean(
     (hostEntity && parentRecord && isRecordFrozen(hostEntity, parentRecord)) ||
     (isSelfRef && parentRecord && isRecordFrozen(linkedEntity, parentRecord)),
   );
-  const readOnly = readOnlyProp || hostFrozen;
+  const hostArtifactPending =
+    Boolean(parentRecordId) &&
+    parentRecordValue.status !== "ready" &&
+    isLeadStageArtifactEntity(linkedEntity);
+  const hostStageLocked =
+    (hostLeadClosed || hostArtifactPending) &&
+    isLeadStageArtifactEntity(linkedEntity);
+  const readOnly = readOnlyProp || hostFrozen || hostStageLocked;
   /**
    * Host TKP is often view-only for GIP/chief while «Расчёты отделов» may
    * still allow correction when Role Editor grants linked `update`.
@@ -2485,6 +2492,7 @@ export function RecordEntityTabPanel({
    */
   const hostBlocksLinkedEdit =
     hostFrozen ||
+    hostStageLocked ||
     (readOnly &&
       !(
         isDeptCalculationsEntity(linkedEntity) &&
@@ -2972,7 +2980,7 @@ export function RecordEntityTabPanel({
     isTkpAnalysisEntity(hostEntity) &&
     parentRecord != null &&
     !hostFrozen &&
-    !readOnlyProp &&
+    !readOnly &&
     (isAdminRole(role) ||
       isTkpLeadGipRole(role) ||
       (roleCanEditDeptCalculations(role, linkedEntity.id) &&

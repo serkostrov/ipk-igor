@@ -12,12 +12,14 @@ type RecordNotesTabPanelProps = {
   entity: Entity;
   record: EntityRecord;
   tab: EntityTab;
+  readOnly?: boolean;
 };
 
 export function RecordNotesTabPanel({
   entity,
   record,
   tab,
+  readOnly = false,
 }: RecordNotesTabPanelProps) {
   const valueKey = getEntityTabRecordsValueKey(tab.id);
   const count = useMemo(
@@ -38,7 +40,12 @@ export function RecordNotesTabPanel({
         </span>
       </header>
       <div className="p-4">
-        <RecordNotesEditor entity={entity} record={record} tab={tab} />
+        <RecordNotesEditor
+          entity={entity}
+          record={record}
+          tab={tab}
+          readOnly={readOnly}
+        />
       </div>
     </section>
   );

@@ -632,6 +632,19 @@ export {
 } from "./api/related-lead-foreign-departments";
 export { relatedLeadAllowedStageIds } from "./api/related-lead-allowed-stages";
 export {
+  findLeadRelationField,
+  findLeadStageField,
+  isDealOrContractEntity,
+  isLeadClosed,
+  isLeadStageArtifactEntity,
+  isLeadsEntity as isCompletedLeadEntity,
+  readLeadRelationId,
+} from "./lib/completed-lead";
+export {
+  isHostLeadClosed,
+  isLeadStageDataViewOnly,
+} from "./lib/completed-lead-lock";
+export {
   fetchEntityRecordCascadeDependents,
   fetchEntityRecordsByFieldContains,
   fetchEntityRecordsForEntity,

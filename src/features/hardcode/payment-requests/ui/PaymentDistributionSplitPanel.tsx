@@ -5,6 +5,7 @@ import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { RecordLink } from "@/shared/ui/app-location-link";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
+import { extractIsoDate } from "@/shared/lib/business-days";
 import {
   clearLinkedFieldLookupCache,
   getEntityRecordById,
@@ -18,6 +19,7 @@ import {
 } from "@/entities/entity";
 import { roundMoney } from "../../deal-card/model/calculations";
 import { splitPaymentRequestPart } from "../api/split-payment-api";
+import { sendPaymentRequestToPay } from "../api/send-payment-to-pay-api";
 
 function findField(
   entity: Entity,
@@ -192,6 +194,37 @@ export function PaymentDistributionSplitPanel({
 
   if (readOnly) return null;
 
+  async function handleSendRemainder() {
+    const paymentDate = extractIsoDate(dateText);
+    if (!paymentDate) {
+      toast.warning("Укажите дату платежа");
+      return;
+    }
+    if (remainder == null || remainder <= 0) {
+      toast.warning("Не удалось прочитать остаток заявки");
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await sendPaymentRequestToPay({
+        requestId: live.id,
+        paymentDate,
+      });
+      await refreshEntityRecordsByIds([result.requestId, result.paymentId]);
+      clearLinkedFieldLookupCache();
+      onSplit?.();
+      toast.success("Остаток переведён в оплату");
+    } catch (error: unknown) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Не удалось перевести остаток в оплату",
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleSplit() {
     const amount = parseAmount(amountText);
     if (amount == null || amount <= 0) {
@@ -357,6 +390,46 @@ export function PaymentDistributionSplitPanel({
           </ul>
         )}
       </div>
+
+      {context === "registry" ? (
+        <div className="flex flex-col gap-3 rounded-lg border border-border/70 bg-muted/20 p-3">
+          <div className="flex flex-col gap-1">
+            <p className="text-sm font-semibold text-foreground">
+              Остаток в оплату
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Весь остаток уходит в «В оплате». Нужна только согласованная дата.
+            </p>
+          </div>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <Label className="text-xs font-medium">Дата платежа</Label>
+              <Input
+                type="date"
+                value={dateText}
+                onChange={(event) => setDateOverride(event.target.value)}
+                disabled={busy || !dateField}
+                data-testid="payment-distribution-remainder-date"
+              />
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              className="h-9"
+              disabled={
+                busy ||
+                remainder == null ||
+                remainder <= 0 ||
+                !extractIsoDate(dateText)
+              }
+              onClick={() => void handleSendRemainder()}
+              data-testid="payment-distribution-remainder-submit"
+            >
+              {busy ? "Перевод…" : "В оплату"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

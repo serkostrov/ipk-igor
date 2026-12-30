@@ -147,6 +147,8 @@ import {
   PaymentRegistryActionsSlot,
   RelatedLeadParentBanner,
   RelatedLeadsTab,
+  CompletedLeadBanner,
+  useLeadStageViewOnly,
   TkpRecalcFrozenBanner,
   TkpRecalcHistoryTab,
   TkpRecalcProtocolChanges,
@@ -704,7 +706,8 @@ function RecordHeaderField({
         : display;
     const showColors = listPresentation.listUseColors;
     const accent = showColors ? primary?.color : null;
-    const interactive = !listPresentation.listFixed && !computedList;
+    const interactive =
+      Boolean(onListChange) && !listPresentation.listFixed && !computedList;
     const valueLabels = selected.map((item) => item.name);
     const fieldLabelNode = label ? (
       <span className="truncate text-[10px] leading-none font-medium tracking-wide text-muted-foreground uppercase">
@@ -1155,7 +1158,7 @@ function RecordFieldDisplay({
   }
 
   if (field.type === "list") {
-    if (listPresentation.listFixed || computedList) {
+    if (listPresentation.listFixed || computedList || !onListChange) {
       return (
         <div className="flex h-full min-h-0 w-full min-w-0 flex-col justify-center gap-1">
           {fieldLabel}
@@ -1481,12 +1484,14 @@ function EntityRecordContent({
   );
   /** Host «Расчёты отделов» — edit only via lines / inline срок, never card dialog. */
   const recordFrozen = isRecordFrozen(entity, record);
+  const leadStageViewOnly = useLeadStageViewOnly(entity, record);
+  const recordViewOnly = recordFrozen || leadStageViewOnly;
   const canEditRecord =
     canUpdate &&
     !isDeptCalculationsEntity(entity) &&
     mayEditAsSetter &&
     (hasEditableFields || allowAccountPasswordReset) &&
-    !recordFrozen;
+    !recordViewOnly;
   const canDeleteByRole = useCanEntity(entity.id, "delete");
   /** «Задачи»: the author deletes own task / subtask without the role's right. */
   const isTaskAuthor =
@@ -1495,7 +1500,7 @@ function EntityRecordContent({
       currentUserRecordId,
     }) === true;
   const canDelete =
-    !recordFrozen && (isTaskAuthor || (canDeleteByRole && mayEditAsSetter));
+    !recordViewOnly && (isTaskAuthor || (canDeleteByRole && mayEditAsSetter));
   const canCreate = useCanEntity(entity.id, "create");
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -1804,7 +1809,7 @@ function EntityRecordContent({
         onEdit={canEditRecord ? () => setEditOpen(true) : undefined}
         onDelete={canDelete ? () => setDeleteOpen(true) : undefined}
         onDuplicate={
-          isUsersEntity || !canCreate || recordFrozen
+          isUsersEntity || !canCreate || recordViewOnly
             ? undefined
             : handleDuplicate
         }
@@ -1829,6 +1834,7 @@ function EntityRecordContent({
         onOpenRelation={onOpenRelation}
       />
       <TkpRecalcFrozenBanner entity={entity} record={record} />
+      <CompletedLeadBanner visible={leadStageViewOnly} />
       <TkpRecalcProtocolChanges
         entity={entity}
         record={record}
@@ -1862,7 +1868,7 @@ function EntityRecordContent({
               groups={isUsersEntity ? otherPrimaryGroups : primaryGroups}
               entity={entity}
               entities={entities}
-              onListChange={handleListChange}
+              onListChange={canEditRecord ? handleListChange : undefined}
               onOpenRelation={onOpenRelation}
               emptyLabel=""
             />
@@ -1875,7 +1881,7 @@ function EntityRecordContent({
               groups={hiddenTabGroups}
               entity={entity}
               entities={entities}
-              onListChange={handleListChange}
+              onListChange={canEditRecord ? handleListChange : undefined}
               onOpenRelation={onOpenRelation}
               emptyLabel=""
             />
@@ -1932,7 +1938,7 @@ function EntityRecordContent({
                     <TkpReviewHardcodeSlot
                       entity={entity}
                       record={record}
-                      readOnly={!canUpdate || recordFrozen}
+                      readOnly={!canUpdate || recordViewOnly}
                       sections={["commercial"]}
                       forceShowCommercialPricing
                     />
@@ -2080,7 +2086,7 @@ function EntityRecordContent({
                         parentRecordId={record.id}
                         entities={entities}
                         onOpenRelation={onOpenRelation}
-                        readOnly={recordFrozen}
+                        readOnly={recordViewOnly}
                       />
                     ) : (
                       <div className="rounded-xl border border-dashed border-border px-4 py-10 text-center text-sm text-muted-foreground">
@@ -2098,6 +2104,7 @@ function EntityRecordContent({
                       entity={entity}
                       record={record}
                       tab={tab}
+                      readOnly={recordViewOnly}
                     />
                   </TabsContent>
                 );
@@ -2111,7 +2118,8 @@ function EntityRecordContent({
                       record={record}
                       tab={tab}
                       readOnly={
-                        recordFrozen || !canTab(role, entity.id, tab.id, "edit")
+                        recordViewOnly ||
+                        !canTab(role, entity.id, tab.id, "edit")
                       }
                     />
                   </TabsContent>
@@ -2126,7 +2134,8 @@ function EntityRecordContent({
                       record={record}
                       tab={tab}
                       readOnly={
-                        recordFrozen || !canTab(role, entity.id, tab.id, "edit")
+                        recordViewOnly ||
+                        !canTab(role, entity.id, tab.id, "edit")
                       }
                     />
                   </TabsContent>
@@ -2182,7 +2191,7 @@ function EntityRecordContent({
                     groups={groups}
                     entity={entity}
                     entities={entities}
-                    onListChange={handleListChange}
+                    onListChange={canEditRecord ? handleListChange : undefined}
                     onOpenRelation={onOpenRelation}
                     emptyLabel={
                       tab.id === ENTITY_OVERVIEW_TAB_ID && overviewPanels.length
@@ -2207,7 +2216,7 @@ function EntityRecordContent({
                             entities={entities}
                             onOpenRelation={onOpenRelation}
                             readOnly={
-                              recordFrozen ||
+                              recordViewOnly ||
                               !canEditRecord ||
                               !canTab(role, entity.id, panel.id, "edit")
                             }

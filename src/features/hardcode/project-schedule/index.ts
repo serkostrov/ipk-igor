@@ -9,6 +9,12 @@ export {
   validateScheduleSettings,
 } from "./api/schedule-settings-api";
 export {
+  fetchProjectScheduleApprovalSlice,
+  submitProjectScheduleApproval,
+  resubmitProjectScheduleApproval,
+} from "./api/approval-api";
+export { registerScheduleApprovalHooks } from "./lib/register-schedule-approval-hooks";
+export {
   fetchProjectScheduleSlice,
   commitProjectScheduleImport,
   generateProjectSchedule,
