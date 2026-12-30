@@ -17,6 +17,8 @@ import {
   getCurrentUserRecordId,
   getEntityConfig,
   getSystemUserName,
+  invalidateErEntityRecords,
+  isTkpAnalysisEntity,
   parseEntityListValueIds,
   serializeEntityListValueIds,
   setEntityRecordValuesLocal,
@@ -45,6 +47,10 @@ import {
   queuePendingRecordListChange,
   registerPendingRecordListChangeApplier,
 } from "../model/pending-list-change";
+import {
+  changeRecordStage,
+  type ChangeRecordStageResult,
+} from "./stage-change-command";
 
 /** Auth id + users-entity record id of the signed-in account. */
 function currentUserAssigneeIds() {
@@ -372,21 +378,201 @@ async function openDialogAfterStageChange(input: {
       knownTaskIds,
     });
     if (task) {
-      if (!isTaskForCurrentUser(task)) {
-        const who = assigneeLabel(task);
-        toast.message(task.name || "Задача назначена", {
-          description: who
-            ? `Исполнитель: ${who}. Задача появится у него в списке.`
-            : "Задача назначена другому исполнителю.",
-          duration: 6_000,
-        });
-        return true;
-      }
-      openTaskDialog(task);
+      showTaskAfterStageChange(task);
       return true;
     }
   }
   return false;
+}
+
+/** Open the picked task, or tell who it is assigned to. */
+function showTaskAfterStageChange(task: AutomationTask) {
+  if (!isTaskForCurrentUser(task)) {
+    const who = assigneeLabel(task);
+    toast.message(task.name || "Задача назначена", {
+      description: who
+        ? `Исполнитель: ${who}. Задача появится у него в списке.`
+        : "Задача назначена другому исполнителю.",
+      duration: 6_000,
+    });
+    return;
+  }
+  openTaskDialog(task);
+}
+
+/**
+ * After the server command: the spawned tasks are already in the database
+ * (same transaction), so one read is enough — no retry loop. Silent steps run
+ * first: autofill createRecord must finish before the interactive form opens.
+ */
+async function openDialogAfterServerStageChange(input: {
+  recordId: string;
+  fieldId: string;
+  toOptionId: string;
+  spawnedTaskIds: readonly string[];
+}) {
+  const { recordId, fieldId, toOptionId } = input;
+  const spawned = new Set(input.spawnedTaskIds);
+  let tasks = await fetchPendingTasksForRecord(recordId);
+  const knownTaskIds = new Set(
+    tasks.filter((task) => !spawned.has(task.id)).map((task) => task.id),
+  );
+  if (tasks.some((task) => isAutomationSilentTaskKind(task.config.kind))) {
+    await completePendingSilentAutomationTasks(
+      tasks,
+      getSessionUser()?.id ?? null,
+    );
+    tasks = await fetchPendingTasksForRecord(recordId);
+  }
+  const task = pickTaskAfterStageChange({
+    tasks,
+    fieldId,
+    toOptionId,
+    knownTaskIds,
+  });
+  if (task) showTaskAfterStageChange(task);
+}
+
+/**
+ * Process stage fields go through the server command (C-12). «Разбор ТКП»
+ * keeps the browser path: its GIP rows hook must run between the gateway and
+ * the stage write (moves to the server with C-10 stage 2 / C-05 п.2).
+ */
+function canChangeStageOnServer(entity: Entity, field: EntityField) {
+  if (!isSupabaseConfigured || isTkpAnalysisEntity(entity)) return false;
+  return getAutomationConfig().processes.some(
+    (process) =>
+      process.enabled &&
+      process.entityId === entity.id &&
+      process.triggerFieldId === field.id,
+  );
+}
+
+function showStageChangeRefusal(result: ChangeRecordStageResult) {
+  const message = result.error?.message ?? "";
+  if (result.error?.code === "automation_order") {
+    toast.warning("Переход недоступен", {
+      description: message,
+      duration: 7_000,
+    });
+    return;
+  }
+  if (
+    message.includes("AUTOMATION_ASSIGNEE_MISSING") ||
+    message.includes("Не найдены исполнители")
+  ) {
+    toast.warning("Задания не созданы", {
+      description:
+        message ||
+        "Сначала сохраните руководителей отделов, затем смените стадию",
+      duration: 8_000,
+    });
+    return;
+  }
+  toast.warning("Не удалось сменить стадию", {
+    description: message,
+    duration: 8_000,
+  });
+}
+
+async function applyStageChangeOnServer(
+  entity: Entity,
+  record: EntityRecord,
+  field: EntityField,
+  value: string,
+  entities: Entity[],
+): Promise<boolean> {
+  // Dependent list / relation clean-up of the move — the draft for the command.
+  const nextValues = applyEntityFieldValue(
+    entity,
+    record.values,
+    field.id,
+    value,
+    entities,
+  );
+  const draft = Object.fromEntries(
+    Object.entries(nextValues).filter(
+      ([fieldId, next]) =>
+        fieldId !== field.id && (record.values[fieldId] ?? "") !== next,
+    ),
+  );
+
+  let result: ChangeRecordStageResult;
+  try {
+    result = await changeRecordStage({
+      entityId: entity.id,
+      recordId: record.id,
+      stageFieldId: field.id,
+      nextOptionId: value,
+      values: draft,
+      requestId: crypto.randomUUID(),
+    });
+  } catch (error: unknown) {
+    console.error("[automation] stage change failed", error);
+    toast.warning("Не удалось сменить стадию", {
+      description: getAutomationErrorMessage(error, ""),
+      duration: 8_000,
+    });
+    return false;
+  }
+  // The command may have spawned tasks and touched related records.
+  invalidateErEntityRecords(null);
+
+  if (result.status === "blocked") {
+    if (result.error?.code !== "automation_blocked") {
+      showStageChangeRefusal(result);
+      return false;
+    }
+    queuePendingRecordListChange({
+      entityId: entity.id,
+      recordId: record.id,
+      fieldId: field.id,
+      value,
+    });
+    try {
+      const pending = await fetchPendingTasksForRecord(record.id);
+      const ids = new Set([
+        ...result.prepTaskIds,
+        ...result.blockedBy.map((item) => item.taskId),
+      ]);
+      const blocking = pending.filter((task) => ids.has(task.id));
+      await openBlockingTaskOrNotify(blocking.length > 0 ? blocking : pending);
+    } catch (error: unknown) {
+      console.error("[automation] load blocking tasks failed", error);
+      toast.warning("Переход заблокирован", {
+        description:
+          result.error.message ||
+          "Сначала выполните блокирующие задачи автоматизации",
+        duration: 8_000,
+      });
+    }
+    return false;
+  }
+
+  clearPendingRecordListChange({ recordId: record.id, fieldId: field.id });
+  const requested = listOptionId(value);
+  if (result.stageOptionId && requested && result.stageOptionId !== requested) {
+    const name =
+      field.listOptions.find((item) => item.id === result.stageOptionId)
+        ?.name ?? result.stageOptionId;
+    toast.message("Переход по условию", {
+      description: `Запись направлена на «${name}»`,
+      duration: 5_000,
+    });
+  }
+  if (result.stageOptionId) {
+    try {
+      await openDialogAfterServerStageChange({
+        recordId: record.id,
+        fieldId: field.id,
+        toOptionId: result.stageOptionId,
+        spawnedTaskIds: result.spawnedTaskIds,
+      });
+    } catch (error: unknown) {
+      console.error("[automation] open spawned task dialog failed", error);
+    }
+  }
+  return true;
 }
 
 function conditionsIncludeFolderGate(
@@ -467,6 +653,10 @@ export async function applyRecordListChange(
   });
   if (paymentSend === "handled") return true;
   if (paymentSend === "cancelled") return false;
+
+  if (canChangeStageOnServer(entity, field)) {
+    return applyStageChangeOnServer(entity, record, field, value, entities);
+  }
 
   // Prep / blocking tasks first — otherwise a stage-gateway toast fires and
   // the fill-fields dialog never opens (beforeEnter lives on the current stage).

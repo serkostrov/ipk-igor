@@ -11,6 +11,7 @@ import {
 import {
   isAutomationSilentTaskKind,
   type AutomationOutcomeFieldAccess,
+  type AutomationTaskTemplate,
 } from "../model/types";
 import { getAutomationConfig } from "../store/automation-store";
 import { resolveAskRelatedTarget } from "./ask-related";
@@ -36,6 +37,22 @@ function shouldClearHostField(
   return true;
 }
 
+/** Enabled interactive templates of the scenario on the destination stage. */
+export function findDestinationStageAskTemplates(
+  scenarioId: string,
+  destinationStageId: string,
+): AutomationTaskTemplate[] {
+  const destination = destinationStageId.trim();
+  if (!destination || !scenarioId.trim()) return [];
+  return getAutomationConfig().templates.filter(
+    (template) =>
+      template.scenarioId === scenarioId &&
+      template.enabled !== false &&
+      !isAutomationSilentTaskKind(template.kind) &&
+      processStageOptionIdsMatch(template.triggerOptionId, destination),
+  );
+}
+
 /**
  * Clear host + related ask fields for interactive templates on `destinationStageId`.
  * Preserves `preserveFieldIds` (e.g. return-reason comment).
@@ -50,23 +67,17 @@ export async function clearDestinationStageAskFields(options: {
   /** Current host values — used to resolve related asks. */
   hostValues: Record<string, string>;
 }): Promise<void> {
-  const destination = options.destinationStageId.trim();
-  if (!destination || !options.scenarioId.trim()) return;
+  const templates = findDestinationStageAskTemplates(
+    options.scenarioId,
+    options.destinationStageId,
+  );
+  if (templates.length === 0) return;
 
   const preserve = new Set(
     (options.preserveFieldIds ?? [])
       .map((id) => id.trim())
       .filter((id) => id.length > 0),
   );
-
-  const templates = getAutomationConfig().templates.filter(
-    (template) =>
-      template.scenarioId === options.scenarioId &&
-      template.enabled !== false &&
-      !isAutomationSilentTaskKind(template.kind) &&
-      processStageOptionIdsMatch(template.triggerOptionId, destination),
-  );
-  if (templates.length === 0) return;
 
   const hostPatch: Record<string, string> = {};
   const relatedByKey = new Map<

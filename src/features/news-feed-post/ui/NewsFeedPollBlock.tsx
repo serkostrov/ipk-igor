@@ -1,11 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
-import {
-  ensureEntityRecords,
-  findLegalEntitiesEntity,
-  getSystemUsersEntity,
-  useEntityConfig,
-} from "@/entities/entity";
+import { useEntityConfig } from "@/entities/entity";
 import {
   describeFeedPollAudience,
   resolveFeedAuthorName,
@@ -66,22 +61,13 @@ export function NewsFeedPollBlock({
     setEndsDraft(endsAtToDraft(poll.endsAt));
   }
 
-  useEffect(() => {
-    if (!revealVoters) return;
-    const users = getSystemUsersEntity(entities);
-    if (!users) return;
-    void ensureEntityRecords(users.id);
-  }, [revealVoters, entities]);
-
   const audience = useMemo(() => {
     if (!showAudience) return null;
-    const legal = findLegalEntitiesEntity(entities);
     return describeFeedPollAudience({
       entities,
       mode: poll.audienceMode,
       targets: poll.audienceTargets,
       eligibleCount: poll.eligibleCount,
-      legalEntitiesEntityId: legal?.id ?? null,
     });
   }, [showAudience, entities, poll]);
 

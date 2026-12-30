@@ -1,17 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { Plus, Search, X } from "lucide-react";
 import { useCanCreateNewsPosts } from "@/entities/access";
-import {
-  ensureEntityRecords,
-  findLegalEntitiesEntity,
-  useEntityConfig,
-} from "@/entities/entity";
+import { useEntityConfig } from "@/entities/entity";
 import {
   loadMoreNewsFeed,
   loadNewsFeed,
   resolveCityLabel,
   resolveFeedAuthorName,
-  resolveLegalEntityLabel,
   useNewsFeedError,
   useNewsFeedHasMore,
   useNewsFeedIsAdminViewer,
@@ -20,7 +15,6 @@ import {
   useNewsFeedStatus,
   type FeedPost,
 } from "@/entities/news-feed";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { NewsFeedComposeDialog } from "@/features/news-feed-compose";
 import { NewsFeedPostCard } from "@/features/news-feed-post";
 import { richTextToPlainText } from "@/shared/lib/rich-text";
@@ -103,36 +97,25 @@ export function NewsFeedPage() {
     void loadNewsFeed();
   }, []);
 
-  const legalEntitiesEntity = useMemo(
-    () => findLegalEntitiesEntity(entities),
-    [entities],
-  );
-  const catalogsReady = useAsyncValue(async () => {
-    if (!isAdminViewer) return true;
-    const ids = [legalEntitiesEntity?.id].filter((id): id is string =>
-      Boolean(id),
-    );
-    await Promise.all(ids.map((id) => ensureEntityRecords(id)));
-    return true;
-  }, [isAdminViewer, legalEntitiesEntity?.id]);
-  void catalogsReady;
-
+  // Filter options are the legal entities of the loaded posts, named by the
+  // server (B-13) — the first post that mentions the entity gives the label.
   const audienceOptions = useMemo(() => {
+    const labels = new Map<string, string>();
+    for (const post of posts) {
+      for (const legal of post.legalEntities) {
+        if (legal.label?.trim() && !labels.has(legal.id)) {
+          labels.set(legal.id, legal.label.trim());
+        }
+      }
+    }
     const ids = new Set<string>();
     for (const post of posts) {
       for (const id of post.legalEntityIds) ids.add(id);
     }
     return [...ids]
-      .map((id) => ({
-        id,
-        label: resolveLegalEntityLabel(
-          entities,
-          id,
-          legalEntitiesEntity?.id ?? null,
-        ),
-      }))
+      .map((id) => ({ id, label: labels.get(id) || id.slice(0, 8) }))
       .sort((a, b) => a.label.localeCompare(b.label, "ru"));
-  }, [posts, entities, legalEntitiesEntity?.id]);
+  }, [posts]);
 
   const cityOptions = useMemo(() => {
     const ids = new Set<string>();

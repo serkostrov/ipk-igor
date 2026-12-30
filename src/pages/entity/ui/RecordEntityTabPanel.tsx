@@ -70,7 +70,6 @@ import {
   isEntityInternal,
   isEntityTableDisplayColumnNumeric,
   isEntityTableRelationGroupsNestedSubgroup,
-  getRelationRecordOptions,
   groupEntityFields,
   isEntityNameField,
   isEntityParentLinkField,
@@ -95,6 +94,7 @@ import {
   useCurrentUserRecordId,
   useEntityConfig,
   useEntityValueContext,
+  useErOptions,
   canCreateFromTaskMeetingTab,
   finalizeTaskMeetingLinkedCreate,
   isMeetingEntity,
@@ -114,6 +114,7 @@ import {
   type EntityTableDisplayColumn,
   type EntityTableHierarchyRow,
   type EntityValueContext,
+  type ErRelationFilter,
 } from "@/entities/entity";
 import {
   collectLinkedTabRecordIds,
@@ -191,6 +192,11 @@ import {
 import { EntityTableColumnResizeHandle } from "./EntityTableColumnResizeHandle";
 import { DeptCalculationsView } from "./DeptCalculationsView";
 import { EntityRecordDialog } from "./EntityRecordDialog";
+import { ServerPageError } from "./ServerPageLimitPlate";
+import {
+  findPaymentRegistryStatusField,
+  isPaymentRegistryPaidStatusOption,
+} from "@/features/hardcode/payment-requests/model/registry-board";
 
 const dataTableHeadClass =
   "h-9 min-w-0 overflow-hidden border-b border-border bg-foreground/[0.045] px-3 text-[11px] font-semibold tracking-wide whitespace-nowrap text-foreground/65 uppercase";
@@ -233,6 +239,36 @@ type RecordEntityTabPanelProps = {
 };
 
 type AddFlow = "closed" | "choice" | "existing";
+
+/** One read of the «Выбрать существующие» list — the server caps a page here. */
+const LINK_EXISTING_PAGE_LIMIT = 100;
+/** The pause before the list is read for a typed search. */
+const LINK_EXISTING_SEARCH_DEBOUNCE_MS = 250;
+
+/**
+ * Candidates «Выбрать существующие» must satisfy. A paid registry row is not
+ * offered: it leaves the registry once paid, as in the tab's own list.
+ */
+function linkExistingConditions(linkedEntity: Entity): ErRelationFilter | null {
+  if (!isPaymentRegistryEntity(linkedEntity)) return null;
+  const statusField = findPaymentRegistryStatusField(linkedEntity);
+  if (!statusField) return null;
+  const paidOptionIds = statusField.listOptions
+    .filter((option) => isPaymentRegistryPaidStatusOption(option))
+    .map((option) => option.id);
+  if (paidOptionIds.length === 0) return null;
+  return {
+    matches: [],
+    conditions: [
+      {
+        id: "link-existing-not-paid",
+        fieldId: statusField.id,
+        operator: "notIn",
+        values: paidOptionIds,
+      },
+    ],
+  };
+}
 
 /** Stable identity for the loading fallback so downstream memos don't churn. */
 const EMPTY_HIERARCHY_GROUP_IDS: string[] = [];
@@ -2195,16 +2231,21 @@ function AddChoiceDialog({
 
 function LinkExistingDialog({
   open,
-  options,
-  optionsLoading,
+  entityId,
+  excludeIds,
+  relationFilter,
   entityLabel,
   multiple,
   onOpenChange,
   onSubmit,
 }: {
   open: boolean;
-  options: Array<{ id: string; label: string }>;
-  optionsLoading: boolean;
+  /** Entity of the records to link — its options are read from the server. */
+  entityId: string;
+  /** Records already on the tab and the host record itself. */
+  excludeIds: string[];
+  /** Extra conditions for the candidates, e.g. paid registry rows. */
+  relationFilter: ErRelationFilter | null;
   entityLabel: string;
   multiple: boolean;
   onOpenChange: (open: boolean) => void;
@@ -2212,6 +2253,7 @@ function LinkExistingDialog({
 }) {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [query, setQuery] = useState("");
+  const [search, setSearch] = useState("");
   const [saving, setSaving] = useState(false);
   const [wasOpen, setWasOpen] = useState(open);
 
@@ -2220,20 +2262,45 @@ function LinkExistingDialog({
     if (open) {
       setSelectedIds([]);
       setQuery("");
+      setSearch("");
       setSaving(false);
     }
   }
 
-  const normalizedQuery = query.trim().toLocaleLowerCase("ru");
-  const visibleOptions = normalizedQuery
-    ? options.filter((option) =>
-        option.label.toLocaleLowerCase("ru").includes(normalizedQuery),
-      )
-    : options;
+  // The search narrows the list where the records are (B-08): a page of the
+  // entity may hold nothing of what the user is looking for.
+  useEffect(() => {
+    const next = query.trim();
+    const timer = window.setTimeout(
+      () => setSearch(next),
+      next ? LINK_EXISTING_SEARCH_DEBOUNCE_MS : 0,
+    );
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const optionsQuery = useErOptions(
+    entityId,
+    open
+      ? {
+          search: search || null,
+          excludeIds,
+          relationFilter,
+          limit: LINK_EXISTING_PAGE_LIMIT,
+        }
+      : null,
+  );
+  const options = optionsQuery.data?.items ?? [];
+  const total = optionsQuery.data?.total ?? 0;
+  /** The list is being read and nothing is shown yet. */
+  const firstLoad = open && optionsQuery.isPending;
+  /** A read is in flight (the debounce counts too): the list shown is stale. */
+  const refreshing =
+    open && (search !== query.trim() || optionsQuery.isFetching);
+  const failed = open && optionsQuery.isError && optionsQuery.data == null;
+
   const selected = new Set(selectedIds);
   const allVisibleSelected =
-    visibleOptions.length > 0 &&
-    visibleOptions.every((option) => selected.has(option.id));
+    options.length > 0 && options.every((option) => selected.has(option.id));
 
   function toggle(recordId: string) {
     if (!multiple) {
@@ -2247,15 +2314,15 @@ function LinkExistingDialog({
     );
   }
 
-  function toggleVisible() {
+  function toggleAll() {
     if (!multiple) return;
-    const visibleIds = visibleOptions.map((option) => option.id);
+    const ids = options.map((option) => option.id);
     if (allVisibleSelected) {
-      const visible = new Set(visibleIds);
-      setSelectedIds((current) => current.filter((id) => !visible.has(id)));
+      const shown = new Set(ids);
+      setSelectedIds((current) => current.filter((id) => !shown.has(id)));
       return;
     }
-    setSelectedIds((current) => [...new Set([...current, ...visibleIds])]);
+    setSelectedIds((current) => [...new Set([...current, ...ids])]);
   }
 
   return (
@@ -2278,11 +2345,13 @@ function LinkExistingDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {optionsLoading ? (
+        {firstLoad ? (
           <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
             Загрузка…
           </p>
-        ) : options.length === 0 ? (
+        ) : failed ? (
+          <ServerPageError onRetry={() => void optionsQuery.refetch()} />
+        ) : options.length === 0 && !search ? (
           <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
             Нет доступных записей для привязки.
           </p>
@@ -2300,59 +2369,73 @@ function LinkExistingDialog({
                   type="button"
                   variant="outline"
                   className="shrink-0"
-                  disabled={visibleOptions.length === 0}
-                  onClick={toggleVisible}
+                  disabled={refreshing || options.length === 0}
+                  onClick={toggleAll}
                 >
                   {allVisibleSelected ? "Снять" : "Все"}
                 </Button>
               ) : null}
             </div>
             <Label className="sr-only">Записи</Label>
-            <div className="max-h-72 overflow-y-auto rounded-xl border border-border p-1">
-              {visibleOptions.length === 0 ? (
-                <p className="px-3 py-6 text-center text-sm text-muted-foreground">
-                  Ничего не найдено
-                </p>
-              ) : (
-                visibleOptions.map((option) => {
-                  const checked = selected.has(option.id);
-                  return (
-                    <button
-                      key={option.id}
-                      type="button"
-                      role={multiple ? "checkbox" : "radio"}
-                      aria-checked={checked}
-                      className={cn(
-                        "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
-                        checked
-                          ? "bg-primary/8 text-foreground"
-                          : "text-foreground hover:bg-muted/60",
-                      )}
-                      onClick={() => toggle(option.id)}
-                    >
-                      <span
+            {options.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-border px-4 py-6 text-center text-sm text-muted-foreground">
+                Ничего не найдено
+              </p>
+            ) : (
+              <>
+                <div
+                  aria-busy={refreshing}
+                  className={cn(
+                    "max-h-72 overflow-y-auto rounded-xl border border-border p-1 transition-opacity",
+                    refreshing && "opacity-60",
+                  )}
+                >
+                  {options.map((option) => {
+                    const checked = selected.has(option.id);
+                    return (
+                      <button
+                        key={option.id}
+                        type="button"
+                        role={multiple ? "checkbox" : "radio"}
+                        aria-checked={checked}
                         className={cn(
-                          "flex size-4 shrink-0 items-center justify-center border transition-colors",
-                          multiple ? "rounded" : "rounded-full",
+                          "flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors",
                           checked
-                            ? "border-primary bg-primary text-primary-foreground"
-                            : "border-border bg-background",
+                            ? "bg-primary/8 text-foreground"
+                            : "text-foreground hover:bg-muted/60",
                         )}
-                        aria-hidden
+                        onClick={() => toggle(option.id)}
                       >
-                        {checked ? <Check className="size-3" /> : null}
-                      </span>
-                      <span
-                        className="min-w-0 flex-1 truncate"
-                        title={option.label}
-                      >
-                        {option.label}
-                      </span>
-                    </button>
-                  );
-                })
-              )}
-            </div>
+                        <span
+                          className={cn(
+                            "flex size-4 shrink-0 items-center justify-center border transition-colors",
+                            multiple ? "rounded" : "rounded-full",
+                            checked
+                              ? "border-primary bg-primary text-primary-foreground"
+                              : "border-border bg-background",
+                          )}
+                          aria-hidden
+                        >
+                          {checked ? <Check className="size-3" /> : null}
+                        </span>
+                        <span
+                          className="min-w-0 flex-1 truncate"
+                          title={option.label}
+                        >
+                          {option.label}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {total > options.length ? (
+                  <p className="text-xs text-muted-foreground">
+                    Показаны первые {options.length} из{" "}
+                    {total.toLocaleString("ru-RU")}. Уточните поиск.
+                  </p>
+                ) : null}
+              </>
+            )}
             {selectedIds.length > 0 ? (
               <p className="text-xs text-muted-foreground">
                 Выбрано: {selectedIds.length}
@@ -2372,7 +2455,13 @@ function LinkExistingDialog({
           </Button>
           <Button
             type="button"
-            disabled={selectedIds.length === 0 || saving || optionsLoading}
+            disabled={
+              selectedIds.length === 0 ||
+              saving ||
+              firstLoad ||
+              failed ||
+              refreshing
+            }
             onClick={() => {
               if (selectedIds.length === 0 || saving) return;
               setSaving(true);
@@ -2654,27 +2743,16 @@ export function RecordEntityTabPanel({
     [records],
   );
 
-  const availableExistingOptionsValue = useAsyncValue(async () => {
-    if (!parentLinkFieldId || !role) {
-      return [] as Array<{ id: string; label: string }>;
-    }
-    const options = getRelationRecordOptions(linkedEntity).filter(
-      (option) =>
-        option.id !== parentRecordId && !linkedRecordIds.has(option.id),
-    );
-    const visible = await readVisibleEntityRecords(linkedEntity);
-    const visibleRows = isPaymentRegistryEntity(linkedEntity)
-      ? visible.filter(
-          (record) => !isPaymentRegistryPaidRecord(linkedEntity, record),
-        )
-      : visible;
-    const ids = new Set(visibleRows.map((record) => record.id));
-    return options.filter((option) => ids.has(option.id));
-  }, [linkedEntity, linkedRecordIds, parentLinkFieldId, parentRecordId, role]);
-  const availableExistingOptions =
-    availableExistingOptionsValue.status === "ready"
-      ? availableExistingOptionsValue.value
-      : [];
+  // «Выбрать существующие» reads its options from the server (B-08): the
+  // records on the tab and the host record itself are excluded there.
+  const linkExistingExcludeIds = useMemo(
+    () => [...linkedRecordIds, parentRecordId],
+    [linkedRecordIds, parentRecordId],
+  );
+  const linkExistingRelationFilter = useMemo(
+    () => linkExistingConditions(linkedEntity),
+    [linkedEntity],
+  );
 
   const recordsDisplay = normalizeEntityRecordsDisplay(
     linkedEntity.recordsDisplay,
@@ -3249,8 +3327,9 @@ export function RecordEntityTabPanel({
 
           <LinkExistingDialog
             open={addFlow === "existing"}
-            options={availableExistingOptions}
-            optionsLoading={availableExistingOptionsValue.status === "loading"}
+            entityId={linkedEntity.id}
+            excludeIds={linkExistingExcludeIds}
+            relationFilter={linkExistingRelationFilter}
             entityLabel={
               linkedEntity.namePlural.trim().toLowerCase() || entityLabel
             }

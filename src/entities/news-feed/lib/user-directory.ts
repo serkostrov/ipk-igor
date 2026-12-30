@@ -1,6 +1,5 @@
 import {
   SYSTEM_USERS_FIELD_NAME_ID,
-  findBranchesEntity,
   findCitiesEntity,
   findUserCityField,
   getEntityFieldListOptions,
@@ -12,6 +11,7 @@ import {
 import type {
   FeedPollAudienceMode,
   FeedPollAudienceTarget,
+  FeedPostLegalEntity,
 } from "../model/types";
 
 export function resolveFeedAuthorName(
@@ -27,37 +27,18 @@ export function resolveFeedAuthorName(
   return name || authUserId.slice(0, 8);
 }
 
-export function resolveLegalEntityLabel(
-  entities: readonly Entity[],
-  legalEntityId: string,
-  legalEntitiesEntityId: string | null,
-): string {
-  if (!legalEntitiesEntityId) return legalEntityId.slice(0, 8);
-  const entity = entities.find((item) => item.id === legalEntitiesEntityId);
-  return (
-    resolveRelationRecordLabel(
-      entity,
-      legalEntityId,
-      entities,
-      getEntityValueContext(entities),
-    )?.trim() || legalEntityId.slice(0, 8)
-  );
+/** Name of a legal entity / branch target as the server resolved it (B-13). */
+function targetLabel(target: FeedPollAudienceTarget): string {
+  return target.label?.trim() || target.id.slice(0, 8);
 }
 
-export function resolveBranchLabel(
-  entities: readonly Entity[],
-  branchId: string,
+/** Name of a legal entity the post is targeted at (B-13, from the server). */
+export function resolvePostLegalEntityLabel(
+  legalEntities: readonly FeedPostLegalEntity[],
+  legalEntityId: string,
 ): string {
-  const branches = findBranchesEntity(entities);
-  if (!branches) return branchId.slice(0, 8);
-  return (
-    resolveRelationRecordLabel(
-      branches,
-      branchId,
-      entities,
-      getEntityValueContext(entities),
-    )?.trim() || branchId.slice(0, 8)
-  );
+  const label = legalEntities.find((item) => item.id === legalEntityId)?.label;
+  return label?.trim() || legalEntityId.slice(0, 8);
 }
 
 export function resolveCityLabel(
@@ -90,7 +71,6 @@ export function describeFeedPollAudience(input: {
   mode: FeedPollAudienceMode;
   targets: readonly FeedPollAudienceTarget[];
   eligibleCount: number;
-  legalEntitiesEntityId: string | null;
 }): { modeLabel: string; targetLabels: string[]; countLabel: string } {
   const countLabel =
     input.eligibleCount > 0
@@ -98,34 +78,27 @@ export function describeFeedPollAudience(input: {
       : "участники не заданы";
 
   if (input.mode === "branches") {
-    const labels = input.targets
-      .filter((item) => item.kind === "branch")
-      .map((item) => resolveBranchLabel(input.entities, item.id));
     return {
       modeLabel: "Филиалы",
-      targetLabels: labels,
+      targetLabels: input.targets
+        .filter((item) => item.kind === "branch")
+        .map(targetLabel),
       countLabel,
     };
   }
   if (input.mode === "employees") {
-    const labels = input.targets
-      .filter((item) => item.kind === "employee")
-      .map((item) => resolveFeedAuthorName(input.entities, item.id));
+    // Employees are named from the «Пользователи» catalog (contract §11.1).
     return {
       modeLabel: "Сотрудники",
-      targetLabels: labels,
+      targetLabels: input.targets
+        .filter((item) => item.kind === "employee")
+        .map((item) => resolveFeedAuthorName(input.entities, item.id)),
       countLabel,
     };
   }
   const labels = input.targets
     .filter((item) => item.kind === "legal_entity")
-    .map((item) =>
-      resolveLegalEntityLabel(
-        input.entities,
-        item.id,
-        input.legalEntitiesEntityId,
-      ),
-    );
+    .map(targetLabel);
   return {
     modeLabel: labels.length === 0 ? "Все юрлица" : "Юрлица",
     targetLabels: labels,

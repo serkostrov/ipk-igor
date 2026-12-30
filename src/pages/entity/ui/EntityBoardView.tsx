@@ -15,6 +15,8 @@ import {
   type EntityPageFiltersPanel,
   type EntityPagePanel,
   type EntityRecord,
+  type EntityValueContext,
+  type ErLabels,
 } from "@/entities/entity";
 import { EntityKanbanView } from "./EntityKanbanView";
 import { cn } from "@/shared/lib/cn";
@@ -41,6 +43,7 @@ import {
   type EntityFiltersState,
 } from "./EntityBrowseFilters";
 import { EntityTableView } from "./EntityTableView";
+import { ServerPageLimitPlate } from "./ServerPageLimitPlate";
 
 function cashFlowPeriodFromFilters(
   filters: EntityFiltersState,
@@ -65,10 +68,24 @@ function formatCashFlowExpense(value: number) {
   return formatEntityDecimalTotal(-Math.abs(value));
 }
 
+/** Серверские данные доски (B-07): вместо чтения стора. */
+export type EntityBoardSource = {
+  /** Контекст значений по записям доски и их меткам. */
+  valueContext: EntityValueContext;
+  /** fieldId → distinct id над видимым множеством — опции фильтров доски. */
+  facets: Record<string, string[]>;
+  /** Метки опций фильтров-связей. */
+  labels: ErLabels;
+  /** Видимых записей до лимита страницы — для плашки «Показаны первые 1000». */
+  total: number;
+};
+
 type EntityBoardViewProps = {
   entity: Entity;
   records: EntityRecord[];
   title: string;
+  /** `records` пришли с сервера (`useEntityBoardPage`); без него — из стора. */
+  source?: EntityBoardSource;
   chromeCollapsed?: boolean;
   onChromeCollapsedChange?: (collapsed: boolean) => void;
   columnResizeMode?: boolean;
@@ -358,6 +375,7 @@ function FiltersPanelView({
   entity,
   panel,
   scopeRecords,
+  source,
   hiddenFilterFieldIds,
   search,
   onSearchChange,
@@ -367,6 +385,7 @@ function FiltersPanelView({
   entity: Entity;
   panel: EntityPageFiltersPanel;
   scopeRecords: readonly EntityRecord[];
+  source?: EntityBoardSource;
   hiddenFilterFieldIds?: ReadonlySet<string>;
   search: string;
   onSearchChange: (value: string) => void;
@@ -392,6 +411,8 @@ function FiltersPanelView({
       fields={fields}
       entities={entities}
       scopeRecords={scopeRecords}
+      facetValueIds={source?.facets}
+      pageLabels={source?.labels}
       search={search}
       onSearchChange={onSearchChange}
       filters={filters}
@@ -424,6 +445,7 @@ function BoardPanel({
   aggregateRows,
   drillKey,
   onDrill,
+  source,
   search,
   onSearchChange,
   filters,
@@ -448,6 +470,7 @@ function BoardPanel({
   aggregateRows: EntityAggregateRow[];
   drillKey: string | null;
   onDrill: (row: EntityAggregateRow) => void;
+  source?: EntityBoardSource;
   search: string;
   onSearchChange: (value: string) => void;
   filters: EntityFiltersState;
@@ -474,6 +497,7 @@ function BoardPanel({
           <EntityKanbanView
             entity={entity}
             records={filteredRecords}
+            valueContext={source?.valueContext}
             hiddenOptionIds={hiddenOptionIds ?? null}
             hiddenFilterFieldIds={hiddenFilterFieldIds}
             title={title}
@@ -484,6 +508,8 @@ function BoardPanel({
           <EntityTableView
             entity={entity}
             records={filteredRecords}
+            valueContext={source?.valueContext}
+            totalCount={scopeRecords.length}
             title={title}
             hideFilters
             columnResizeMode={columnResizeMode}
@@ -525,6 +551,7 @@ function BoardPanel({
         entity={entity}
         panel={panel}
         scopeRecords={scopeRecords}
+        source={source}
         hiddenFilterFieldIds={hiddenFilterFieldIds}
         search={search}
         onSearchChange={onSearchChange}
@@ -538,6 +565,7 @@ function BoardPanel({
 export function EntityBoardView({
   entity,
   records,
+  source,
   title,
   chromeCollapsed = false,
   onChromeCollapsedChange,
@@ -555,7 +583,8 @@ export function EntityBoardView({
 }: EntityBoardViewProps) {
   const role = useCurrentRole();
   const layout = entity.pageLayout;
-  const valueContext = useDisplayValueContext(entity);
+  const storeValueContext = useDisplayValueContext(entity);
+  const valueContext = source?.valueContext ?? storeValueContext;
   const { entities } = useEntityConfig();
   const { search, setSearch, filters, setFilters } =
     usePersistedEntityBrowseFilters(entityBrowseFilterStorageKeys(entity.id));
@@ -699,6 +728,8 @@ export function EntityBoardView({
       <EntityTableView
         entity={entity}
         records={records}
+        valueContext={source?.valueContext}
+        totalCount={records.length}
         title={title}
         columnResizeMode={columnResizeMode}
         hiddenColumnIds={hiddenColumnIds}
@@ -786,6 +817,7 @@ export function EntityBoardView({
               aggregateRows={aggregateByPanelId.get(panelId) ?? []}
               drillKey={drillRow?.key ?? null}
               onDrill={handleDrill}
+              source={source}
               search={search}
               onSearchChange={handleSearchChange}
               filters={filters}
@@ -859,6 +891,8 @@ export function EntityBoardView({
                 fields={filterFields}
                 entities={entities}
                 scopeRecords={records}
+                facetValueIds={source?.facets}
+                pageLabels={source?.labels}
                 search={search}
                 onSearchChange={handleSearchChange}
                 filters={filters}
@@ -886,6 +920,10 @@ export function EntityBoardView({
       ) : null}
 
       {fillRows.map((row) => renderRow(row, { fill: true }))}
+
+      {source && source.total > records.length ? (
+        <ServerPageLimitPlate shown={records.length} total={source.total} />
+      ) : null}
     </div>
   );
 }

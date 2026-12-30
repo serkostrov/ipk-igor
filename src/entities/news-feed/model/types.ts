@@ -36,6 +36,14 @@ export type FeedPollAudienceTargetKind = "legal_entity" | "branch" | "employee";
 export type FeedPollAudienceTarget = {
   kind: FeedPollAudienceTargetKind;
   id: string;
+  /** Name of a legal entity / branch target as the server resolved it (B-13); employees are named on the client. */
+  label?: string | null;
+};
+
+/** Legal entity the post is targeted at, with its server-resolved name. */
+export type FeedPostLegalEntity = {
+  id: string;
+  label: string | null;
 };
 
 export type FeedPoll = {
@@ -57,7 +65,6 @@ export type FeedPoll = {
   myOptionIds: string[];
   options: FeedPollOption[];
 };
-
 export type FeedComment = {
   id: string;
   authorId: string;
@@ -74,6 +81,8 @@ export type FeedPost = {
   body: string;
   targetsAll: boolean;
   legalEntityIds: string[];
+  /** The same legal entities with names from the server (B-13). */
+  legalEntities: FeedPostLegalEntity[];
   /** When true, post is not limited by employee city. */
   targetsAllCities: boolean;
   cityIds: string[];
@@ -101,7 +110,6 @@ export type FeedPollInput = {
   options: string[];
   audienceMode: FeedPollAudienceMode;
   audienceTargets: FeedPollAudienceTarget[];
-  eligibleUserIds: string[];
 };
 
 export type FeedPostInput = {
@@ -201,7 +209,20 @@ function normalizeAudienceTargets(value: unknown): FeedPollAudienceTarget[] {
     if (kind !== "legal_entity" && kind !== "branch" && kind !== "employee") {
       continue;
     }
-    out.push({ kind, id });
+    out.push({ kind, id, label: asNullableString(row.label) });
+  }
+  return out;
+}
+
+function normalizePostLegalEntities(value: unknown): FeedPostLegalEntity[] {
+  if (!Array.isArray(value)) return [];
+  const out: FeedPostLegalEntity[] = [];
+  for (const item of value) {
+    const row = asRecord(item);
+    if (!row) continue;
+    const id = asString(row.id).trim();
+    if (!id) continue;
+    out.push({ id, label: asNullableString(row.label) });
   }
   return out;
 }
@@ -307,6 +328,7 @@ export function normalizeFeedPost(value: unknown): FeedPost | null {
     body: asString(row.body),
     targetsAll: asBool(row.targets_all),
     legalEntityIds: asStringArray(row.legal_entity_ids),
+    legalEntities: normalizePostLegalEntities(row.legal_entities),
     // Legacy payloads without city audience → visible to all cities.
     targetsAllCities:
       typeof row.targets_all_cities === "boolean"

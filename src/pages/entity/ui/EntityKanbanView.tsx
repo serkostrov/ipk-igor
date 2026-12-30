@@ -183,6 +183,11 @@ type EntityKanbanViewProps = {
    * When omitted, the kanban reads the server page (B-06).
    */
   records?: EntityRecord[];
+  /**
+   * Серверский контекст значений по `records` (панель записей доски, B-07):
+   * без него доска форматирует записи сторовым контекстом.
+   */
+  valueContext?: EntityValueContext;
   hiddenOptionIds?: Map<string, Set<string>> | null;
   /** Операции, скрытые реестром ДДС для зрителя (исключаются до LIMIT). */
   ddsHiddenRecordIds?: ReadonlySet<string>;
@@ -627,6 +632,7 @@ function KanbanColumn({
 export function EntityKanbanView({
   entity,
   records: recordsProp,
+  valueContext: boardContextProp,
   hiddenOptionIds,
   ddsHiddenRecordIds,
   hiddenFilterFieldIds,
@@ -737,7 +743,9 @@ export function EntityKanbanView({
     page.data ? [{ kind: "page", entityId: entity.id, data: page.data }] : null,
     page.data?.labels ?? null,
   );
-  const valueContext = boardRecords ? boardValueContext : serverValueContext;
+  const valueContext = boardRecords
+    ? (boardContextProp ?? boardValueContext)
+    : serverValueContext;
 
   // Поле-связь: колонки из серверного пикера (useErOptions), не из стора.
   const relationTargetId =

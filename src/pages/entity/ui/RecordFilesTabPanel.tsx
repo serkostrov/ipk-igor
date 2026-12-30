@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useCurrentRole } from "@/entities/access";
 import {
   Check,
@@ -189,9 +189,17 @@ export function RecordFilesTabPanel({
   const role = useCurrentRole();
   const valueKey = getEntityTabFilesValueKey(tab.id);
   const recordFilesValue = record.values[valueKey] ?? "";
+  // Records that got the tab after they were created have no stored value:
+  // they show the default folders without a save — opening a card writes
+  // nothing. The first change on the tab stores the whole list, defaults
+  // included (B-08).
+  const hasStoredFiles = record.values[valueKey] !== undefined;
   const recordEntries = useMemo(
-    () => parseEntityTabFileEntries(recordFilesValue),
-    [recordFilesValue],
+    () =>
+      hasStoredFiles
+        ? parseEntityTabFileEntries(recordFilesValue)
+        : buildEntityTabDefaultFileEntries(tab.defaultFolders),
+    [hasStoredFiles, recordFilesValue, tab.defaultFolders],
   );
   // Card reads the server snapshot. Keep the just-saved list on screen until
   // that snapshot catches up, otherwise a successful upload looks like a no-op.
@@ -231,19 +239,6 @@ export function RecordFilesTabPanel({
   const [viewerId, setViewerId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const dragDepthRef = useRef(0);
-  const seededRef = useRef(false);
-
-  // Existing empty records: seed configured default folders once.
-  useEffect(() => {
-    if (seededRef.current) return;
-    if (record.values[valueKey] !== undefined) return;
-    if (tab.defaultFolders.length === 0) return;
-    seededRef.current = true;
-    const seeded = buildEntityTabDefaultFileEntries(tab.defaultFolders);
-    void updateEntityRecord(entity.id, record.id, {
-      [valueKey]: serializeEntityTabFileEntries(seeded),
-    });
-  }, [entity.id, record.id, record.values, tab.defaultFolders, valueKey]);
 
   const byId = useMemo(() => {
     const map = new Map<string, EntityTabFileEntry>();
