@@ -62,7 +62,10 @@ import {
   AutomationTasksPage,
 } from "@/pages/automation-tasks";
 import { EntityPage } from "@/pages/entity";
-import { TkpRecalcStartDialogHost } from "@/features/hardcode";
+import {
+  PaymentSendToPayDialogHost,
+  TkpRecalcStartDialogHost,
+} from "@/features/hardcode";
 import { HistoryPage } from "@/pages/history";
 import { NotificationsPage } from "@/pages/notifications";
 import { NewsFeedPage, NewsFeedPostPage } from "@/pages/news-feed";
@@ -440,6 +443,7 @@ export function AppShell() {
       <MessengerHost />
       <AutomationTasksHost />
       <TkpRecalcStartDialogHost />
+      <PaymentSendToPayDialogHost />
       <Sidebar
         activeId={activeId}
         onNavigate={handleNavigate}

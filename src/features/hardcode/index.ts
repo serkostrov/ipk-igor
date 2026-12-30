@@ -2,8 +2,11 @@ export { getPaymentRequestDraftSummary } from "./payment-requests/model/draft-su
 export {
   isPaymentDistributionSplitTask,
   isPaymentRegistryEntity,
+  isPaymentRequestDistributionToPayMove,
   isPaymentRequestEntity,
 } from "./payment-requests/model/match";
+export { maybeSendPaymentRequestToPayOnStageChange } from "./payment-requests/lib/maybe-send-payment-to-pay";
+export { PaymentSendToPayDialogHost } from "./payment-requests/ui/PaymentSendToPayDialogHost";
 export {
   isPaymentRegistryActionsHardcodeTab,
   withPaymentRegistryActionsHardcodeTab,
