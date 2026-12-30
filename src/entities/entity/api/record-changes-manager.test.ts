@@ -232,7 +232,8 @@ async function main() {
     unsub();
   }
 
-  // 4) SUBSCRIBED (initial + reconnect after CHANNEL_ERROR) invalidates scope every time.
+  // 4) Initial SUBSCRIBED does not refetch; reconnect SUBSCRIBED after a drop
+  // invalidates the scope once after the 150ms debounce window.
   {
     const mock = createMockClient();
     const recordInvalidations: Array<string | null> = [];
@@ -255,18 +256,25 @@ async function main() {
     assert(chRec !== null, "records channel created");
 
     chRec.emitStatus("SUBSCRIBED");
+    await delay(200);
     assertSame(
       recordInvalidations,
-      ["entity-tasks"],
-      "initial SUBSCRIBED invalidates records scope",
+      [],
+      "initial SUBSCRIBED does not trigger redundant invalidation",
     );
 
     chRec.emitStatus("CHANNEL_ERROR", new Error("network drop"));
     chRec.emitStatus("SUBSCRIBED");
     assertSame(
       recordInvalidations,
-      ["entity-tasks", "entity-tasks"],
-      "reconnect SUBSCRIBED invalidates records scope again",
+      [],
+      "reconnect invalidation waits for debounce window",
+    );
+    await delay(200);
+    assertSame(
+      recordInvalidations,
+      ["entity-tasks"],
+      "reconnect SUBSCRIBED invalidates records scope once",
     );
     unsubRec();
 
@@ -277,10 +285,19 @@ async function main() {
     const chTbl = mock.getChannel("er:tbl:payment_allocations");
     assert(chTbl !== null, "table channel created");
     chTbl.emitStatus("SUBSCRIBED");
+    await delay(200);
+    assertSame(
+      tableInvalidations,
+      [],
+      "initial table SUBSCRIBED does not trigger redundant invalidation",
+    );
+    chTbl.emitStatus("TIMED_OUT");
+    chTbl.emitStatus("SUBSCRIBED");
+    await delay(200);
     assertSame(
       tableInvalidations,
       ["payment_allocations"],
-      "SUBSCRIBED invalidates table scope",
+      "reconnect SUBSCRIBED invalidates table scope",
     );
     unsubTbl();
   }

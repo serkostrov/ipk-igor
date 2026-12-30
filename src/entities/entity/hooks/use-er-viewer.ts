@@ -9,7 +9,7 @@ export function useErViewer(): UseQueryResult<ErViewerContext> {
   return useQuery({
     queryKey: uid ? erKeys.viewer(uid) : ER_DISABLED_KEY,
     queryFn: erViewerContext,
-    staleTime: 60_000,
+    staleTime: 300_000,
     enabled: uid != null,
   });
 }
