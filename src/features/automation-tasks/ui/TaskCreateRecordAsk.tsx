@@ -11,7 +11,6 @@ import {
 } from "@/shared/ui/table";
 import { TreeBranchGuides } from "@/shared/ui/tree-branch-guides";
 import { cn } from "@/shared/lib/cn";
-import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import {
   resolveHostChildParentLinkField,
   resolveParentForwardChildField,
@@ -19,13 +18,14 @@ import {
 import {
   addEntityRecord,
   getEntityParentLinkField,
-  getEntityRecordsLinkedByField,
+  getEntityRecordById,
   getEntityRelationTargetId,
   parseEntityRelationIds,
   removeEntityRecord,
   serializeEntityRelationIds,
   runAsTaskFormWrite,
   updateEntityRecord,
+  invalidateErEntityRecords,
   buildEntityTableDisplayColumns,
   flattenEntityTableHierarchyRows,
   formatRecordFieldValue,
@@ -47,13 +47,14 @@ import {
   resolveEntityTableDisplayColumnField,
   resolveEntityTableParentField,
   resolveEntityTableSubgroupField,
+  toEntityRecord,
+  useErDisplayValueContext,
+  useErRecordsLinked,
   type Entity,
   type EntityRecord,
   type EntityTableDisplayColumn,
   type EntityValueContext,
 } from "@/entities/entity";
-import { filterVisibleEntityRecords, getCurrentRole } from "@/entities/access";
-import { getSessionUser } from "@/entities/session";
 import { EntityRecordDialog } from "@/pages/entity/ui/EntityRecordDialog";
 import {
   ENTITY_TABLE_ACTIONS_WIDTH,
@@ -74,6 +75,9 @@ const dataTableActionsHeadClass =
   "h-9 w-24 min-w-24 max-w-24 border-b border-border bg-foreground/[0.045] px-2 text-right text-[11px] font-semibold tracking-wide text-foreground/65 uppercase";
 
 const EMPTY_CREATE_ASK_RECORDS: EntityRecord[] = [];
+
+/** Rows of one list panel: the server page is capped at 1000. */
+const LINKED_LIST_LIMIT = 1000;
 
 type DialogState = { mode: "create" } | { mode: "edit"; record: EntityRecord };
 
@@ -102,6 +106,30 @@ function resolveChildParentLinkFieldId(
   );
 }
 
+/**
+ * Children of the parent record through `linkFieldId`, as the viewer's role
+ * sees them, newest first, with the display context of that page.
+ */
+function useCreateAskLinkedRecords(
+  entityId: string,
+  linkFieldId: string | null,
+  parentRecordId: string | null,
+  limit: number,
+): { records: EntityRecord[]; ctx: EntityValueContext } {
+  const query = useMemo(() => ({ limit }), [limit]);
+  const page = useErRecordsLinked(entityId, linkFieldId, parentRecordId, query);
+  const data = page.data;
+  const records = useMemo(
+    () => data?.items.map(toEntityRecord) ?? EMPTY_CREATE_ASK_RECORDS,
+    [data],
+  );
+  const ctx = useErDisplayValueContext(
+    data ? [{ kind: "page", entityId, data }] : null,
+    data?.labels ?? null,
+  );
+  return { records, ctx };
+}
+
 async function writeBackChildToParents(
   childEntityId: string,
   childRecordId: string,
@@ -114,11 +142,14 @@ async function writeBackChildToParents(
     if (!parentSchema) continue;
     const field = resolveParentForwardChildField(parentSchema, childEntityId);
     if (!field) continue;
-    const parentRecord = parentSchema.records.find(
-      (item) => item.id === link.parentRecordId,
+    const parentRecord = await getEntityRecordById(
+      parentSchema,
+      link.parentRecordId,
     );
+    // Unknown parent: writing only the new id would drop its other links.
+    if (!parentRecord) continue;
     const existing = parseEntityRelationIds(
-      parentRecord?.values[field.id] ?? "",
+      parentRecord.values[field.id] ?? "",
     );
     if (existing.includes(childRecordId)) continue;
     await runAsTaskFormWrite(() =>
@@ -1036,7 +1067,6 @@ function CreateAskNestedPanel({
   nested,
   entity,
   entities,
-  ctx,
   disabled,
   parentLinks,
   softFillParent = null,
@@ -1045,13 +1075,11 @@ function CreateAskNestedPanel({
   nested: AutomationCreateAskNestedSlot;
   entity: Entity;
   entities: Entity[];
-  ctx: EntityValueContext;
   disabled?: boolean;
   parentLinks: readonly AutomationCreateAskParentLink[];
   softFillParent?: { entity: Entity; record: EntityRecord } | null;
 }) {
   const [dialog, setDialog] = useState<DialogState | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
   const primaryParent = parentLinks[0] ?? null;
   const liveEntity = entities.find((item) => item.id === entity.id) ?? entity;
   const parentLinkFieldId = resolveChildParentLinkFieldId(
@@ -1060,40 +1088,12 @@ function CreateAskNestedPanel({
     entities,
   );
 
-  const primaryParentRecordId = primaryParent?.parentRecordId ?? null;
-  const linkedRecordsVersion = liveEntity.records.length + reloadToken;
-  const recordsValue = useAsyncValue(async () => {
-    void linkedRecordsVersion;
-    if (!primaryParentRecordId || !parentLinkFieldId) {
-      return EMPTY_CREATE_ASK_RECORDS;
-    }
-    return filterVisibleEntityRecords(
-      getCurrentRole(),
-      liveEntity,
-      await getEntityRecordsLinkedByField(
-        liveEntity,
-        parentLinkFieldId,
-        primaryParentRecordId,
-      ),
-      {
-        entities,
-        authUserId: getSessionUser()?.id ?? null,
-        currentUserRecordId: ctx.currentUserRecordId,
-        valueContext: ctx,
-      },
-    );
-  }, [
-    ctx,
-    entities,
-    liveEntity,
+  const { records, ctx: recordsCtx } = useCreateAskLinkedRecords(
+    liveEntity.id,
     parentLinkFieldId,
-    primaryParentRecordId,
-    linkedRecordsVersion,
-  ]);
-  const records =
-    recordsValue.status === "ready"
-      ? recordsValue.value
-      : EMPTY_CREATE_ASK_RECORDS;
+    primaryParent?.parentRecordId ?? null,
+    LINKED_LIST_LIMIT,
+  );
 
   const hideFieldIds = useMemo(() => {
     const ids = new Set<string>();
@@ -1177,12 +1177,12 @@ function CreateAskNestedPanel({
       );
     }
     setDialog(null);
-    setReloadToken((n) => n + 1);
+    invalidateErEntityRecords(liveEntity.id);
   }
 
   async function handleDelete(record: EntityRecord) {
     await removeEntityRecord(liveEntity.id, record.id);
-    setReloadToken((n) => n + 1);
+    invalidateErEntityRecords(liveEntity.id, [record.id]);
   }
 
   return (
@@ -1193,7 +1193,7 @@ function CreateAskNestedPanel({
       hideFieldIds={hideFieldIds}
       dialogHiddenFieldIds={hideFieldIds}
       entities={entities}
-      ctx={ctx}
+      ctx={recordsCtx}
       disabled={disabled}
       softFillParent={dialogSoftFill}
       presetValues={presetValues}
@@ -1216,7 +1216,6 @@ function CreateAskSinglePanel({
   slot,
   entity,
   entities,
-  ctx,
   disabled,
   parentLinks,
   nestedPanels,
@@ -1226,14 +1225,12 @@ function CreateAskSinglePanel({
   slot: AutomationCreateAskSlot;
   entity: Entity;
   entities: Entity[];
-  ctx: EntityValueContext;
   disabled?: boolean;
   parentLinks: readonly AutomationCreateAskParentLink[];
   nestedPanels: ReactNode;
   softFillParent?: { entity: Entity; record: EntityRecord } | null;
 }) {
   const [dialog, setDialog] = useState<DialogState | null>(null);
-  const [reloadToken, setReloadToken] = useState(0);
   const primaryParent = parentLinks[0] ?? null;
   const liveEntity = entities.find((item) => item.id === entity.id) ?? entity;
   const parentLinkFieldId = resolveChildParentLinkFieldId(
@@ -1242,41 +1239,12 @@ function CreateAskSinglePanel({
     entities,
   );
 
-  const primaryParentRecordId = primaryParent?.parentRecordId ?? null;
-  const linkedRecordsVersion = liveEntity.records.length + reloadToken;
-  const recordsValue = useAsyncValue(async () => {
-    void linkedRecordsVersion;
-    if (!primaryParentRecordId || !parentLinkFieldId) {
-      return EMPTY_CREATE_ASK_RECORDS;
-    }
-    const linked = await filterVisibleEntityRecords(
-      getCurrentRole(),
-      liveEntity,
-      await getEntityRecordsLinkedByField(
-        liveEntity,
-        parentLinkFieldId,
-        primaryParentRecordId,
-      ),
-      {
-        entities,
-        authUserId: getSessionUser()?.id ?? null,
-        currentUserRecordId: ctx.currentUserRecordId,
-        valueContext: ctx,
-      },
-    );
-    return linked.slice(0, 1);
-  }, [
-    ctx,
-    entities,
-    liveEntity,
+  const { records, ctx: recordsCtx } = useCreateAskLinkedRecords(
+    liveEntity.id,
     parentLinkFieldId,
-    primaryParentRecordId,
-    linkedRecordsVersion,
-  ]);
-  const records =
-    recordsValue.status === "ready"
-      ? recordsValue.value
-      : EMPTY_CREATE_ASK_RECORDS;
+    primaryParent?.parentRecordId ?? null,
+    1,
+  );
 
   const hideFieldIds = useMemo(() => {
     const ids = new Set<string>();
@@ -1330,12 +1298,12 @@ function CreateAskSinglePanel({
       );
     }
     setDialog(null);
-    setReloadToken((n) => n + 1);
+    invalidateErEntityRecords(liveEntity.id);
   }
 
   async function handleDelete(record: EntityRecord) {
     await removeEntityRecord(liveEntity.id, record.id);
-    setReloadToken((n) => n + 1);
+    invalidateErEntityRecords(liveEntity.id, [record.id]);
   }
 
   const hostRecord = records[0] ?? null;
@@ -1349,7 +1317,7 @@ function CreateAskSinglePanel({
         hideFieldIds={hideFieldIds}
         dialogHiddenFieldIds={hideFieldIds}
         entities={entities}
-        ctx={ctx}
+        ctx={recordsCtx}
         disabled={disabled}
         singleRecord
         softFillParent={softFillParent}
@@ -1376,7 +1344,6 @@ function CreateAskSinglePanel({
                 nested={nested}
                 entity={child}
                 entities={entities}
-                ctx={ctx}
                 disabled={disabled}
                 parentLinks={[
                   {
@@ -1400,7 +1367,6 @@ export function TaskCreateRecordAsk({
   slots,
   values: _values,
   entities,
-  ctx,
   disabled,
   softFillParent = null,
   onChange: _onChange,
@@ -1409,7 +1375,6 @@ export function TaskCreateRecordAsk({
   slots: AutomationCreateAskSlot[];
   values: Record<string, string>;
   entities: Entity[];
-  ctx: EntityValueContext;
   disabled?: boolean;
   softFillParent?: { entity: Entity; record: EntityRecord } | null;
   /** Kept for API compatibility; interactive creates persist immediately. */
@@ -1481,7 +1446,6 @@ export function TaskCreateRecordAsk({
                     }}
                     entity={entity}
                     entities={entities}
-                    ctx={ctx}
                     disabled={disabled}
                     parentLinks={[
                       {
@@ -1499,7 +1463,6 @@ export function TaskCreateRecordAsk({
                   nested={triggerMulti}
                   entity={entity}
                   entities={entities}
-                  ctx={ctx}
                   disabled={disabled}
                   parentLinks={fallbackTriggerLinks}
                   softFillParent={softFillParent}
@@ -1518,7 +1481,6 @@ export function TaskCreateRecordAsk({
               nested={multi}
               entity={entity}
               entities={entities}
-              ctx={ctx}
               disabled={disabled}
               parentLinks={fallbackTriggerLinks}
               softFillParent={softFillParent}
@@ -1533,7 +1495,6 @@ export function TaskCreateRecordAsk({
             slot={slot}
             entity={entity}
             entities={entities}
-            ctx={ctx}
             disabled={disabled}
             softFillParent={softFillParent}
             parentLinks={fallbackTriggerLinks}
