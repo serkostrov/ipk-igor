@@ -2,13 +2,43 @@ import { zipSync } from "fflate";
 import { downloadBlobAsFile } from "@/shared/lib/download-file";
 import { downloadEntityFileBytes } from "../api/entity-files-api";
 import { downloadEntityStoredFile } from "./file-preview";
-import { listFilesUnderFolder } from "./upload-to-files-tab";
+import {
+  listFilesUnderFolder,
+  type UploadTargetFileItem,
+} from "./upload-to-files-tab";
 import type { EntityTabFileEntry } from "../model/types";
 
 /** Safe single path segment for zip entries / download filenames. */
-function sanitizeFileName(name: string): string {
+export function sanitizeEntityTabFileName(name: string): string {
   const trimmed = name.trim().replace(/[\\/:*?"<>|]+/g, "_");
   return trimmed || "file";
+}
+
+/** Unique zip paths: keep folders, suffix duplicates as `name 2.ext`. */
+export function planEntityTabZipPaths(
+  files: readonly { relativePath: string; name?: string }[],
+): string[] {
+  const usedPaths = new Set<string>();
+  return files.map((item) => {
+    let path = item.relativePath
+      .split("/")
+      .map(sanitizeEntityTabFileName)
+      .join("/");
+    if (!path) path = sanitizeEntityTabFileName(item.name ?? "file");
+    if (usedPaths.has(path)) {
+      const slash = path.lastIndexOf("/");
+      const dir = slash >= 0 ? path.slice(0, slash + 1) : "";
+      const base = slash >= 0 ? path.slice(slash + 1) : path;
+      const dot = base.lastIndexOf(".");
+      const stem = dot > 0 ? base.slice(0, dot) : base;
+      const ext = dot > 0 ? base.slice(dot) : "";
+      let index = 2;
+      while (usedPaths.has(`${dir}${stem} ${index}${ext}`)) index += 1;
+      path = `${dir}${stem} ${index}${ext}`;
+    }
+    usedPaths.add(path);
+    return path;
+  });
 }
 
 function decodeDataUrl(href: string, fileName: string): Uint8Array {
@@ -49,6 +79,34 @@ async function fetchEntryBytes(entry: EntityTabFileEntry): Promise<Uint8Array> {
   throw new Error(`Файл «${entry.name}» недоступен`);
 }
 
+async function zipFilesAndDownload(
+  files: readonly UploadTargetFileItem[],
+  archiveName: string,
+  emptyMessage: string,
+): Promise<void> {
+  if (files.length === 0) {
+    throw new Error(emptyMessage);
+  }
+
+  const paths = planEntityTabZipPaths(
+    files.map((item) => ({
+      relativePath: item.relativePath,
+      name: item.entry.name,
+    })),
+  );
+  const zipEntries: Record<string, Uint8Array> = {};
+  for (let index = 0; index < files.length; index += 1) {
+    const item = files[index];
+    const path = paths[index];
+    if (!item || !path) continue;
+    zipEntries[path] = await fetchEntryBytes(item.entry);
+  }
+
+  const zipped = zipSync(zipEntries, { level: 1 });
+  const blob = new Blob([zipped], { type: "application/zip" });
+  downloadBlobAsFile(blob, `${sanitizeEntityTabFileName(archiveName)}.zip`);
+}
+
 /** Download one Files-tab file without opening the viewer. */
 export async function downloadEntityTabFile(
   entry: EntityTabFileEntry,
@@ -72,31 +130,21 @@ export async function downloadEntityTabFolder(
     (entry) => entry.id === folderId && entry.kind === "folder",
   );
   const files = listFilesUnderFolder([...entries], folderId);
-  if (files.length === 0) {
-    throw new Error(
-      folder ? `В папке «${folder.name}» нет файлов` : "В папке нет файлов",
-    );
-  }
+  await zipFilesAndDownload(
+    files,
+    folderName?.trim() || folder?.name || "folder",
+    folder ? `В папке «${folder.name}» нет файлов` : "В папке нет файлов",
+  );
+}
 
-  const zipEntries: Record<string, Uint8Array> = {};
-  const usedPaths = new Set<string>();
-  for (const item of files) {
-    let path = item.relativePath.split("/").map(sanitizeFileName).join("/");
-    if (!path) path = sanitizeFileName(item.entry.name);
-    if (usedPaths.has(path)) {
-      const dot = path.lastIndexOf(".");
-      const stem = dot > 0 ? path.slice(0, dot) : path;
-      const ext = dot > 0 ? path.slice(dot) : "";
-      let index = 2;
-      while (usedPaths.has(`${stem} ${index}${ext}`)) index += 1;
-      path = `${stem} ${index}${ext}`;
-    }
-    usedPaths.add(path);
-    zipEntries[path] = await fetchEntryBytes(item.entry);
-  }
-
-  const zipped = zipSync(zipEntries, { level: 1 });
-  const blob = new Blob([zipped], { type: "application/zip" });
-  const base = sanitizeFileName(folderName?.trim() || folder?.name || "folder");
-  downloadBlobAsFile(blob, `${base}.zip`);
+/**
+ * Zip every file in the given Files-tab entries (folder tree preserved)
+ * and trigger a browser download.
+ */
+export async function downloadEntityTabFiles(
+  entries: readonly EntityTabFileEntry[],
+  archiveName = "Файлы",
+): Promise<void> {
+  const files = listFilesUnderFolder([...entries], null);
+  await zipFilesAndDownload(files, archiveName, "Нет файлов для скачивания");
 }
