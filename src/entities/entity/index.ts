@@ -787,6 +787,7 @@ export {
 } from "./lib/file-preview";
 export {
   downloadEntityTabFile,
+  downloadEntityTabFiles,
   downloadEntityTabFolder,
 } from "./lib/download-tab-files";
 export {

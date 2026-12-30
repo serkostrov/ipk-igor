@@ -27,6 +27,7 @@ import { Button } from "@/shared/ui/button";
 import {
   countFilesUnderFolder,
   downloadEntityTabFile,
+  downloadEntityTabFiles,
   downloadEntityTabFolder,
   getEntityRecordById,
   filterEntityFieldGroupsForTab,
@@ -112,6 +113,7 @@ const PREVIEW_LIMIT = 12;
 /** Files tab in a task is meant for review — show a deeper tree. */
 const FILES_PREVIEW_LIMIT = 80;
 const FILL_TAB_ID = "__fill__";
+const ALL_FILES_DOWNLOAD_ID = "__all_files__";
 
 type TaskViewTabsPreviewProps = {
   entity: Entity;
@@ -527,6 +529,21 @@ function FilesPreview({
     }
   }
 
+  async function downloadAllFiles() {
+    if (fileCount === 0) return;
+    setActionError(null);
+    setDownloadingId(ALL_FILES_DOWNLOAD_ID);
+    try {
+      await downloadEntityTabFiles(filtered, tab.name.trim() || "Файлы");
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Не удалось скачать файлы",
+      );
+    } finally {
+      setDownloadingId(null);
+    }
+  }
+
   async function moveSelected() {
     if (!canChooseDestination || selectedCount === 0 || !destinationId) return;
 
@@ -778,6 +795,20 @@ function FilesPreview({
           {hasFilter ? " · выбранные папки" : ""}
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
+          {fileCount > 0 ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs"
+              disabled={downloadingId != null || moving || uploading}
+              loading={downloadingId === ALL_FILES_DOWNLOAD_ID}
+              onClick={() => downloadAllFiles()}
+            >
+              <Download className="size-3.5" />
+              Скачать все
+            </Button>
+          ) : null}
           {allowMove && fileCount > 0 && selectedCount === 0 ? (
             <Button
               type="button"
@@ -868,7 +899,7 @@ function FilesPreview({
             : null;
 
           if (isFile) {
-            const busy = downloadingId === entry.id || moving;
+            const busy = downloadingId != null || moving;
             return (
               <li key={entry.id} style={{ paddingLeft: indent }}>
                 <div
@@ -939,11 +970,12 @@ function FilesPreview({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      className="mt-0.5 size-7 shrink-0 text-muted-foreground opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/row:opacity-100 sm:focus-within:opacity-100"
+                      className="mt-0.5 size-7 shrink-0 text-muted-foreground"
                       aria-label="Скачать"
                       title="Скачать"
                       disabled={busy}
-                      onClick={() => void downloadFile(entry)}
+                      loading={downloadingId === entry.id}
+                      onClick={() => downloadFile(entry)}
                     >
                       <Download className="size-3.5" />
                     </Button>
@@ -954,7 +986,7 @@ function FilesPreview({
           }
 
           const folderFileCount = countFilesUnderFolder(entries, entry.id);
-          const folderBusy = downloadingId === entry.id || moving;
+          const folderBusy = downloadingId != null || moving;
           return (
             <li
               key={entry.id}
@@ -982,11 +1014,12 @@ function FilesPreview({
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  className="size-7 shrink-0 text-muted-foreground opacity-100 sm:opacity-0 sm:transition-opacity sm:group-hover/row:opacity-100 sm:focus-within:opacity-100"
+                  className="size-7 shrink-0 text-muted-foreground"
                   aria-label="Скачать папку"
                   title="Скачать папку"
                   disabled={folderBusy}
-                  onClick={() => void downloadFolder(entry)}
+                  loading={downloadingId === entry.id}
+                  onClick={() => downloadFolder(entry)}
                 >
                   <Download className="size-3.5" />
                 </Button>
