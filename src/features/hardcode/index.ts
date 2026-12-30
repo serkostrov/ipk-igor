@@ -370,9 +370,6 @@ export {
   TKP_APPROVAL_SUBMITTED_AT_KEY,
 } from "./tkp-review/lib/tkp-approval";
 export {
-  assertTkpSendToCustomer,
-  buildTkpSendClearedPatch,
-  buildTkpSendToCustomerPatch,
   isTkpSendToCustomerAutomationTask,
   TKP_SEND_AT_KEY,
   TKP_SEND_CALL_AT_KEY,

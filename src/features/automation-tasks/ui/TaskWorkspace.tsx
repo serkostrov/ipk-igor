@@ -1416,8 +1416,7 @@ function TaskWorkspaceBody({
           entity={entity}
           record={buildTkpGipSoftFillParentRecord(record, values)}
           readOnly={busy}
-          forceShow
-          fullyApproved
+          taskId={task.id}
           onCompleted={onCompleted}
         />
       ) : null}
