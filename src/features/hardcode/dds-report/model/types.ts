@@ -119,7 +119,7 @@ export type DdsReportData = {
   vat: { receiptArticleId: string; outflowArticleId: string };
   /**
    * Operations behind a figure that the report flipped into expense
-   * corrections — the details dialog shows them with a minus sign.
+   * corrections. They remain positive in the details dialog.
    */
   refundIds: string[];
 };

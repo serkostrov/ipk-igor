@@ -91,8 +91,7 @@ export type DdsReportCellRecords = {
   /** The row of the cell. */
   title: string;
   cellLabel: string;
-  /** The operations the cell counts with a minus. */
-  negativeIds: readonly string[];
+  operationSigns: ReadonlyMap<string, 1 | -1>;
 };
 
 type DdsReportViewProps = {
@@ -173,7 +172,7 @@ export function DdsReportView({ entity, onBrowseRecords }: DdsReportViewProps) {
       recordIds: ids,
       title,
       cellLabel: cellLabel ?? "",
-      negativeIds: report.negativeIds(ids),
+      operationSigns: report.operationSigns(ids),
     });
   }
 

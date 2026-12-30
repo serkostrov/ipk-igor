@@ -766,3 +766,20 @@ export function buildDdsReportRows(input: {
     return rows;
   }
 }
+
+/** Refunds belong to the expense total but still bring money in. */
+export function ddsOperationSigns(
+  { metrics, refundIds }: Pick<DdsReportData, "metrics" | "refundIds">,
+  recordIds: readonly string[],
+): Map<string, 1 | -1> {
+  const selected = new Set(recordIds);
+  const signs = new Map<string, 1 | -1>();
+  for (const ids of metrics.expenseIds) {
+    for (const id of ids) if (selected.has(id)) signs.set(id, -1);
+  }
+  for (const ids of metrics.incomeIds) {
+    for (const id of ids) if (selected.has(id)) signs.set(id, 1);
+  }
+  for (const id of refundIds) if (selected.has(id)) signs.set(id, 1);
+  return signs;
+}
