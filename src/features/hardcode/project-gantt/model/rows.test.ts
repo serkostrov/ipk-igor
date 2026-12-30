@@ -8,6 +8,7 @@ import {
   buildProjectGanttTimeline,
   defaultCollapsedProjectGanttGroupIds,
   filterProjectGanttRows,
+  fitProjectGanttTimeline,
 } from "./rows";
 import type { ProjectGanttSnapshot } from "./contracts";
 
@@ -123,6 +124,19 @@ assert(
 );
 
 const timeline = buildProjectGanttTimeline(rows, "week", "2026-12-22");
+const stretched = fitProjectGanttTimeline(timeline, timeline.width + 240);
+assert(
+  stretched.width === Math.floor(timeline.width + 240),
+  "short timeline stretches to leftover width",
+);
+assert(
+  stretched.pixelsPerDay > timeline.pixelsPerDay,
+  "stretched timeline widens day columns",
+);
+assert(
+  fitProjectGanttTimeline(timeline, timeline.width - 40) === timeline,
+  "wide timeline keeps its natural width",
+);
 const bands = buildProjectGanttMonthBands(timeline);
 assert(bands.length >= 2, "timeline covers several months");
 assert(

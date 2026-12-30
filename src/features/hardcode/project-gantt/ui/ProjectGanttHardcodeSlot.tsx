@@ -27,7 +27,7 @@ export function ProjectGanttHardcodeSlot({
   const canEditSchedule = visibility.canEditSchedule && !readOnly;
 
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card">
+    <section className="w-full min-w-0 overflow-hidden rounded-xl border border-border bg-card">
       <ProjectSchedulePanel
         projectEntityId={entity.id}
         projectRecordId={record.id}

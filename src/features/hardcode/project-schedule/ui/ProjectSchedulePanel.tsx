@@ -140,42 +140,9 @@ export function ProjectSchedulePanel({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
       {hasWorkItems ? (
-        <div className="flex flex-col gap-3 p-3">
-          {approval ? (
-            <ScheduleApprovalBar
-              slice={approval}
-              busy={approvalBusy}
-              onSubmit={() =>
-                void runApproval(() =>
-                  submitProjectScheduleApproval({
-                    projectEntityId,
-                    projectRecordId,
-                  }),
-                )
-              }
-              onResubmitTargeted={() =>
-                void runApproval(() =>
-                  resubmitProjectScheduleApproval({
-                    projectEntityId,
-                    projectRecordId,
-                    mode: "targeted",
-                    targetDepartmentId: approval.rejectedDepartmentId,
-                  }),
-                )
-              }
-              onResubmitAll={() =>
-                void runApproval(() =>
-                  resubmitProjectScheduleApproval({
-                    projectEntityId,
-                    projectRecordId,
-                    mode: "all",
-                  }),
-                )
-              }
-            />
-          ) : null}
+        <div className="flex w-full min-w-0 flex-col gap-3 p-3">
           <ScheduleToolbar
             canEdit={scheduleEditable}
             mode={mode}
@@ -224,6 +191,39 @@ export function ProjectSchedulePanel({
               onChanged={reload}
             />
           )}
+          {approval ? (
+            <ScheduleApprovalBar
+              slice={approval}
+              busy={approvalBusy}
+              onSubmit={() =>
+                void runApproval(() =>
+                  submitProjectScheduleApproval({
+                    projectEntityId,
+                    projectRecordId,
+                  }),
+                )
+              }
+              onResubmitTargeted={() =>
+                void runApproval(() =>
+                  resubmitProjectScheduleApproval({
+                    projectEntityId,
+                    projectRecordId,
+                    mode: "targeted",
+                    targetDepartmentId: approval.rejectedDepartmentId,
+                  }),
+                )
+              }
+              onResubmitAll={() =>
+                void runApproval(() =>
+                  resubmitProjectScheduleApproval({
+                    projectEntityId,
+                    projectRecordId,
+                    mode: "all",
+                  }),
+                )
+              }
+            />
+          ) : null}
         </div>
       ) : (
         <div className="flex flex-col items-center justify-center gap-3 px-6 py-12 text-center">

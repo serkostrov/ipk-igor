@@ -639,6 +639,23 @@ export function buildProjectGanttTimeline(
   };
 }
 
+/** Stretch the timeline so the chart fills leftover width; keep scroll when it is already wider. */
+export function fitProjectGanttTimeline(
+  timeline: ProjectGanttTimeline,
+  availableWidth: number,
+): ProjectGanttTimeline {
+  const width = Math.floor(availableWidth);
+  if (width <= 0 || width <= timeline.width || timeline.totalDays <= 0) {
+    return timeline;
+  }
+  const pixelsPerDay = width / timeline.totalDays;
+  return {
+    ...timeline,
+    pixelsPerDay,
+    width,
+  };
+}
+
 export function buildProjectGanttTicks(
   timeline: ProjectGanttTimeline,
   scale: ProjectGanttScale,

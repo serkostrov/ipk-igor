@@ -55,6 +55,7 @@ import {
   buildProjectGanttTimeline,
   defaultCollapsedProjectGanttGroupIds,
   filterProjectGanttRows,
+  fitProjectGanttTimeline,
   mergeProjectGanttSnapshots,
   PROJECT_GANTT_ROW_HEIGHT,
   projectGanttBarPosition,
@@ -304,9 +305,25 @@ export function ProjectGanttView({
     return counts;
   }, [allRows]);
 
+  const chartCardRef = useRef<HTMLDivElement | null>(null);
+  const [chartWidth, setChartWidth] = useState(0);
+  useEffect(() => {
+    const node = chartCardRef.current;
+    if (!node) return;
+    const update = () => setChartWidth(node.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [workRows.length]);
+
   const timeline = useMemo(
-    () => buildProjectGanttTimeline(visibleRows, scale, today),
-    [visibleRows, scale, today],
+    () =>
+      fitProjectGanttTimeline(
+        buildProjectGanttTimeline(visibleRows, scale, today),
+        Math.max(0, chartWidth - leftWidth),
+      ),
+    [visibleRows, scale, today, chartWidth, leftWidth],
   );
   const ticks = useMemo(
     () => buildProjectGanttTicks(timeline, scale),
@@ -417,7 +434,7 @@ export function ProjectGanttView({
   const showDependencyMarkers = dependencyPaths.length <= LINKS_ALL_SOFT_LIMIT;
 
   useEffect(() => {
-    if (focusedRef.current || !scrollRef.current) return;
+    if (focusedRef.current || !scrollRef.current || chartWidth <= 0) return;
     const focusDate = selectProjectGanttFocusDate(visibleRows, today);
     const offset = projectGanttBarPosition(
       { startDate: focusDate, endDate: focusDate },
@@ -432,7 +449,7 @@ export function ProjectGanttView({
       }
       focusedRef.current = true;
     }
-  }, [visibleRows, timeline, today]);
+  }, [visibleRows, timeline, today, chartWidth]);
 
   useEffect(() => {
     const body = scrollRef.current;
@@ -580,7 +597,7 @@ export function ProjectGanttView({
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2">
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col gap-2">
       <div className="flex flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
@@ -821,7 +838,10 @@ export function ProjectGanttView({
           ) : null}
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm">
+        <div
+          ref={chartCardRef}
+          className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card shadow-sm"
+        >
           <div className="flex border-b border-border bg-muted/35">
             <div
               className="flex shrink-0 items-end gap-1.5 border-r border-border px-2 py-2 text-[11px] font-medium text-muted-foreground"
