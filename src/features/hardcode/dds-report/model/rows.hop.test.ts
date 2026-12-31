@@ -10,6 +10,7 @@ import {
 } from "./periods";
 import {
   buildDdsReportRows,
+  ddsOperationSigns,
   visibleDdsReportRows,
   type DdsReportRow,
 } from "./rows";
@@ -560,5 +561,28 @@ assert(allOpen.length === ALL_ROWS.length, "nothing collapsed — every row");
     "VAT rows stay before next activity block",
   );
 }
+
+const signs = ddsOperationSigns(
+  {
+    metrics: {
+      income: [500],
+      expense: [10000, 2000],
+      incomeIds: [["income"]],
+      expenseIds: [["software"], ["refund", "expense"]],
+    },
+    refundIds: ["refund"],
+  },
+  ["income", "expense", "software", "refund", "unknown"],
+);
+assert(signs.get("income") === 1, "ordinary income stays positive");
+assert(signs.get("expense") === -1, "ordinary expense stays negative");
+assert(signs.get("software") === -1, "software expense is negative");
+assert(signs.get("refund") === 1, "income reducing expenses stays positive");
+assert(!signs.has("unknown"), "leave unclassified labels unchanged");
+approx(
+  10000 * signs.get("software")! + 1000 * signs.get("refund")!,
+  -9000,
+  "software expense and refund match the annual total",
+);
 
 console.log("rows.hop.test.ts: ok");

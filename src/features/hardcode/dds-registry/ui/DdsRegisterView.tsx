@@ -792,8 +792,7 @@ export function DdsRegisterView({
         if (canUndo(row.level)) actions.push(uncorrectAction);
       }
       if (splitAction) actions.push(splitAction);
-      // A correction is not copied: it goes only by cancelling it.
-      if (!row.isCorrection && onCopyRecord) {
+      if (onCopyRecord) {
         actions.push({
           icon: Copy,
           label: "Копировать",

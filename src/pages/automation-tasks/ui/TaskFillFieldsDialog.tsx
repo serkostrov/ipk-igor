@@ -1282,6 +1282,7 @@ function TaskFillFieldsDialogBody({
                         disabled={busy}
                         onChange={setRelatedValue}
                         onSeedChange={seedRelatedValue}
+                        taskId={task?.id ?? null}
                         assigneeUserId={task?.assigneeUserId}
                         softFillParent={
                           entity && record
@@ -1302,7 +1303,6 @@ function TaskFillFieldsDialogBody({
                         slots={createAskSlots}
                         values={values}
                         entities={entities}
-                        ctx={previewContext}
                         disabled={busy}
                         softFillParent={
                           entity && record
@@ -1327,6 +1327,7 @@ function TaskFillFieldsDialogBody({
 
           {task && isDeptCalcApprovalTask(task.name) && entity && record ? (
             <TaskDeptCalculationsReviewPanel
+              taskId={task.id}
               parentEntity={entity}
               parentRecord={buildTkpGipSoftFillParentRecord(record, values)}
               assigneeUserId={task.assigneeUserId}

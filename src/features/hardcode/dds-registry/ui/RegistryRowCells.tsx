@@ -248,12 +248,20 @@ export function RegistryRowCells({
       </TableCell>
     ),
     movement: (
-      <TableCell className={cn(CELL_CLASS, "whitespace-nowrap")}>
+      <TableCell
+        className={TEXT_CELL_CLASS}
+        title={transfer ? "Перевод" : (row.movement ?? undefined)}
+      >
         {transfer ? "Перевод" : (row.movement ?? "—")}
       </TableCell>
     ),
     activity: (
-      <TableCell className={CELL_CLASS}>{row.activityType ?? "—"}</TableCell>
+      <TableCell
+        className={TEXT_CELL_CLASS}
+        title={row.activityType ?? undefined}
+      >
+        {row.activityType ?? "—"}
+      </TableCell>
     ),
     verified: (
       <TableCell className={CELL_CLASS}>
@@ -261,7 +269,12 @@ export function RegistryRowCells({
       </TableCell>
     ),
     status: (
-      <TableCell className={CELL_CLASS}>{row.statusName ?? "—"}</TableCell>
+      <TableCell
+        className={TEXT_CELL_CLASS}
+        title={row.statusName ?? undefined}
+      >
+        {row.statusName ?? "—"}
+      </TableCell>
     ),
     actions: <RowActionsCell actions={actions} />,
   };

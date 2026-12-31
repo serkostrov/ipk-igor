@@ -31,6 +31,7 @@ import {
   resolveDeptCalculationsHostFields,
   resolveEditableDeptCalculationRecordIds,
   TkpGipExecutionDurationAsk,
+  useDeptCalcRows,
   TkpMissingSourceAsk,
   TkpReviewHardcodeSlot,
 } from "@/features/hardcode";
@@ -64,14 +65,38 @@ type DisplayAskGroup = RelatedAskGroup & {
 };
 
 /**
+ * Rows of the ask's «Расчёты отделов»: those of the «Разбор ТКП» read on the
+ * server (`tkpRows`, null while loading), else every fan-out sibling of the
+ * asked rows under the parent.
+ */
+async function loadDeptCalculationRows(
+  entity: Entity,
+  recordIds: readonly string[],
+  softFillParent: { entity: Entity; record: EntityRecord } | null,
+  tkpRows: EntityRecord[] | null | undefined,
+): Promise<EntityRecord[]> {
+  if (tkpRows !== undefined) return tkpRows ?? EMPTY_DEPT_RECORDS;
+  return collectDeptCalculationSiblingRecords(
+    entity,
+    recordIds,
+    softFillParent != null
+      ? { entity: softFillParent.entity, recordId: softFillParent.record.id }
+      : null,
+  );
+}
+
+/**
  * Related ask for «Расчёты отделов»: prefer the departments table (stage
  * groups). Flat field controls remain a fallback when the groups field is
  * the only ask (department selection step).
+ * `tkpRows`: rows of a «Разбор ТКП» parent (null while loading); undefined
+ * for any other parent.
  */
 async function collapseDeptCalculationGroups(
   groups: RelatedAskGroup[],
   entities: Entity[],
-  softFillParent?: { entity: Entity; record: EntityRecord } | null,
+  softFillParent: { entity: Entity; record: EntityRecord } | null,
+  tkpRows: EntityRecord[] | null | undefined,
 ): Promise<DisplayAskGroup[]> {
   const deptByEntity = new Map<string, RelatedAskGroup[]>();
   const other: DisplayAskGroup[] = [];
@@ -93,16 +118,13 @@ async function collapseDeptCalculationGroups(
     const live =
       entities.find((item) => item.id === entityId) ?? primary.relatedEntity;
     const recordIds = [...new Set(list.map((item) => item.relatedRecordId))];
-    const parent =
-      softFillParent != null
-        ? { entity: softFillParent.entity, recordId: softFillParent.record.id }
-        : null;
     // Ask layout may only list a subset — pull every fan-out sibling that
     // shares the same parent so stages do not lose departments on reload.
-    const records = await collectDeptCalculationSiblingRecords(
+    const records = await loadDeptCalculationRows(
       live,
       recordIds,
-      parent,
+      softFillParent,
+      tkpRows,
     );
     const groupsField = findDeptCalculationsGroupsField(live);
     const mergedGroupsValue = mergeDeptCalculationGroupsValue(live, records);
@@ -206,6 +228,7 @@ export function TaskRelatedAskFields({
   ctx,
   disabled,
   onChange,
+  taskId,
   softFillParent = null,
   assigneeUserId = null,
   onSeedChange,
@@ -219,6 +242,8 @@ export function TaskRelatedAskFields({
   ctx: EntityValueContext;
   disabled?: boolean;
   onChange: (valueKey: string, value: string) => void;
+  /** The task on screen: opens the rows when the role scope hides the TKP. */
+  taskId: string | null;
   /**
    * Sync draft from live fan-out siblings without marking the form dirty
    * (avoids re-persist of a partial merge right after save).
@@ -254,19 +279,31 @@ export function TaskRelatedAskFields({
     (pinGipExecutionDuration || pinExecutionDuration) &&
     softFillParent != null &&
     isTkpAnalysisEntity(softFillParent.entity);
+  const deptBundle = useMemo(
+    () => collectDeptCalcAskBundle(groups, entities),
+    [groups, entities],
+  );
+  const tkpParentId =
+    softFillParent != null && isTkpAnalysisEntity(softFillParent.entity)
+      ? softFillParent.record.id
+      : null;
+  const tkpRowsQuery = useDeptCalcRows(
+    tkpParentId ? (deptBundle?.entity ?? null) : null,
+    tkpParentId,
+    taskId,
+  );
+  const tkpRows = tkpParentId ? (tkpRowsQuery.data ?? null) : undefined;
+
   const displayGroupsValue = useAsyncValue(
-    () => collapseDeptCalculationGroups(groups, entities, softFillParent),
-    [groups, entities, softFillParent],
+    () =>
+      collapseDeptCalculationGroups(groups, entities, softFillParent, tkpRows),
+    [groups, entities, softFillParent, tkpRows],
   );
   const displayGroups =
     displayGroupsValue.status === "ready"
       ? displayGroupsValue.value
       : EMPTY_DISPLAY_GROUPS;
 
-  const deptBundle = useMemo(
-    () => collectDeptCalcAskBundle(groups, entities),
-    [groups, entities],
-  );
   const aclCanEditDeptCalcs =
     deptBundle != null &&
     roleCanEditDeptCalculations(role, deptBundle.entity.id);
@@ -284,17 +321,11 @@ export function TaskRelatedAskFields({
     const live =
       entities.find((item) => item.id === deptBundle.entity.id) ??
       deptBundle.entity;
-    const parent =
-      softFillParent != null
-        ? {
-            entity: softFillParent.entity,
-            recordId: softFillParent.record.id,
-          }
-        : null;
-    const linked = await collectDeptCalculationSiblingRecords(
+    const linked = await loadDeptCalculationRows(
       live,
       deptBundle.recordIds,
-      parent,
+      softFillParent,
+      tkpRows,
     );
     return filterDeptCalculationRecordsForAssignee({
       entity: live,
@@ -313,6 +344,7 @@ export function TaskRelatedAskFields({
     forceShowAllDepartments,
     restrictToOwnDepartments,
     softFillParent,
+    tkpRows,
     viewerUserIds,
   ]);
   const deptTableRecords =

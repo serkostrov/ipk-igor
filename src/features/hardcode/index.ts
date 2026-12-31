@@ -143,6 +143,8 @@ export {
   type DeptCalcTabEditGrant,
 } from "./dept-calculations/lib/dept-calc-tab-edit-grant";
 export { addDepartmentToTkpStages } from "./dept-calculations/lib/add-department-to-stages";
+export { useDeptCalcRows } from "./dept-calculations/lib/use-deptcalc-rows";
+export { fetchDeptCalcRows } from "./dept-calculations/api/deptcalc-rows";
 export { AddDeptCalcDepartmentDialog } from "./dept-calculations/ui/AddDeptCalcDepartmentDialog";
 
 export { DdsRegisterView } from "./dds-registry/ui/DdsRegisterView";
@@ -368,9 +370,6 @@ export {
   TKP_APPROVAL_SUBMITTED_AT_KEY,
 } from "./tkp-review/lib/tkp-approval";
 export {
-  assertTkpSendToCustomer,
-  buildTkpSendClearedPatch,
-  buildTkpSendToCustomerPatch,
   isTkpSendToCustomerAutomationTask,
   TKP_SEND_AT_KEY,
   TKP_SEND_CALL_AT_KEY,

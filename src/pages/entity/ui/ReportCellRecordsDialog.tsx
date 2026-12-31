@@ -72,8 +72,8 @@ export type ReportCellRecords = {
   title: string;
   cellLabel: string;
 } & (
-  | { negativeIds: readonly string[]; amounts?: never }
-  | { amounts: ReadonlyMap<string, number>; negativeIds?: never }
+  | { operationSigns: ReadonlyMap<string, 1 | -1>; amounts?: never }
+  | { amounts: ReadonlyMap<string, number>; operationSigns?: never }
 );
 
 /**
@@ -96,10 +96,7 @@ export function ReportCellRecordsDialog({
     () => getEntityTimelineSetup(entity)?.labelField ?? null,
     [entity],
   );
-  const negative = useMemo(
-    () => new Set(cell?.negativeIds ?? NO_IDS),
-    [cell?.negativeIds],
-  );
+  const signs = cell?.operationSigns;
 
   const cachedSettings = readLoadedDdsSettings();
   const ddsSettingsValue = useAsyncValue(
@@ -132,7 +129,7 @@ export function ReportCellRecordsDialog({
         return amount == null ? "" : formatEntityDecimalTotal(amount);
       };
     }
-    if (!labelField || negative.size === 0) return undefined;
+    if (!labelField || !signs?.size) return undefined;
     const unit = labelField.unitSuffix?.trim() ?? "";
     return (record: EntityRecord, ctx: EntityValueContext) => {
       const amountText = formatRecordFieldValue(
@@ -141,17 +138,17 @@ export function ReportCellRecordsDialog({
         record,
         labelField,
       );
-      if (!negative.has(record.id)) return amountText;
+      const sign = signs.get(record.id);
+      if (!sign) return amountText;
       const amount = getRecordFieldNumber(ctx, entity, record, labelField);
-      // A label that is not a number has no sign to turn over.
-      if (amount == null) return amountText;
+      if (amount == null || amount === 0) return amountText;
       const text = formatEntityDecimalTotal(
-        -amount,
+        sign * Math.abs(amount),
         getEntityFieldFractionDigits(labelField),
       );
-      return unit.length > 0 ? `${text} ${unit}` : text;
+      return `${sign > 0 ? "+" : ""}${text}${unit ? ` ${unit}` : ""}`;
     };
-  }, [amounts, entity, labelField, negative]);
+  }, [amounts, entity, labelField, signs]);
 
   const formatPeriod = useMemo(() => {
     if (!ddsOperationPaths || ddsOperationPaths.date.length === 0) {

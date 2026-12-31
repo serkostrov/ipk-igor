@@ -29,6 +29,7 @@ import {
 } from "../model/periods";
 import {
   buildDdsReportRows,
+  ddsOperationSigns,
   visibleDdsReportRows,
   type DdsReportMovementOptions,
   type DdsReportRow,
@@ -168,8 +169,7 @@ export type UseDdsReportResult = {
   reload: () => void;
   isCollapsed: (row: DdsReportRow) => boolean;
   toggleRow: (key: string) => void;
-  /** The operations among `recordIds` the report counts with a minus. */
-  negativeIds: (recordIds: readonly string[]) => string[];
+  operationSigns: (recordIds: readonly string[]) => ReadonlyMap<string, 1 | -1>;
 };
 
 /**
@@ -313,7 +313,6 @@ export function useDdsReport(): UseDdsReportResult {
           ? state.toggled.filter((item) => item !== key)
           : [...state.toggled, key],
       }),
-    negativeIds: (recordIds) =>
-      recordIds.filter((id) => report.refundIds.includes(id)),
+    operationSigns: (recordIds) => ddsOperationSigns(report, recordIds),
   };
 }

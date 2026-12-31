@@ -1369,6 +1369,7 @@ function TaskWorkspaceBody({
 
       {isDeptCalcApproval && entity && record ? (
         <TaskDeptCalculationsReviewPanel
+          taskId={task.id}
           parentEntity={entity}
           parentRecord={buildTkpGipSoftFillParentRecord(record, values)}
           assigneeUserId={task.assigneeUserId}
@@ -1390,6 +1391,7 @@ function TaskWorkspaceBody({
           />
           {/* Chief reviews above tabs (not «Заполнить») — full dept table. */}
           <TaskDeptCalculationsReviewPanel
+            taskId={task.id}
             parentEntity={entity}
             parentRecord={buildTkpGipSoftFillParentRecord(record, values)}
             assigneeUserId={task.assigneeUserId}
@@ -1414,8 +1416,7 @@ function TaskWorkspaceBody({
           entity={entity}
           record={buildTkpGipSoftFillParentRecord(record, values)}
           readOnly={busy}
-          forceShow
-          fullyApproved
+          taskId={task.id}
           onCompleted={onCompleted}
         />
       ) : null}
@@ -1613,6 +1614,7 @@ function TaskWorkspaceBody({
                     Chief table is rendered with the summary above the tabs. */}
                 {isGipFillTask && entity && record && !hasRelatedAsk ? (
                   <TaskDeptCalculationsReviewPanel
+                    taskId={task.id}
                     parentEntity={entity}
                     parentRecord={buildTkpGipSoftFillParentRecord(
                       record,
@@ -1649,6 +1651,7 @@ function TaskWorkspaceBody({
                     disabled={busy}
                     onChange={setRelatedValue}
                     onSeedChange={seedRelatedValue}
+                    taskId={task.id}
                     assigneeUserId={task.assigneeUserId}
                     pinGipExecutionDuration={isGipFillTask}
                     pinExecutionDuration={showRelatedLaborDuration}
@@ -1671,7 +1674,6 @@ function TaskWorkspaceBody({
                     slots={createAskSlots}
                     values={values}
                     entities={entities}
-                    ctx={previewContext}
                     disabled={busy}
                     softFillParent={
                       entity && record

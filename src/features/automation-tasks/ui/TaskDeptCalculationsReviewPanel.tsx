@@ -7,11 +7,7 @@ import { useMemo } from "react";
 import { useAsyncValue } from "@/shared/hooks/use-async-value";
 import { useCurrentRole } from "@/entities/access";
 import {
-  collectDeptCalculationRecordsForParent,
-  getEntityRecordsLinkedByField,
-  getEntityRelationTargetId,
   isDeptCalculationsEntity,
-  isEntityRelationLikeFieldType,
   useCurrentUserRecordId,
   useEntityConfig,
   type Entity,
@@ -27,38 +23,14 @@ import {
   isTkpGipRole,
   isTkpLeadGipRole,
   resolveEditableDeptCalculationRecordIds,
+  useDeptCalcRows,
 } from "@/features/hardcode";
 import { DeptCalculationsView } from "@/pages/entity/ui/DeptCalculationsView";
 
 const EMPTY_RECORDS: EntityRecord[] = [];
 
-async function loadDeptCalculationsForParent(
-  deptEntity: Entity,
-  parent: { entity: Entity; record: EntityRecord },
-): Promise<EntityRecord[]> {
-  // Prefer DB-backed belonging lookup — page scope often has no child entity.
-  const parentFields = deptEntity.fields.filter(
-    (field) =>
-      isEntityRelationLikeFieldType(field.type) &&
-      getEntityRelationTargetId(field) === parent.entity.id,
-  );
-  const byLink = new Map<string, EntityRecord>();
-  for (const field of parentFields) {
-    const rows = await getEntityRecordsLinkedByField(
-      deptEntity,
-      field.id,
-      parent.record.id,
-    );
-    for (const row of rows) byLink.set(row.id, row);
-  }
-  if (byLink.size > 0) return [...byLink.values()];
-  return collectDeptCalculationRecordsForParent(deptEntity, {
-    entity: parent.entity,
-    recordId: parent.record.id,
-  });
-}
-
 export function TaskDeptCalculationsReviewPanel({
+  taskId,
   parentEntity,
   parentRecord,
   assigneeUserId = null,
@@ -67,6 +39,8 @@ export function TaskDeptCalculationsReviewPanel({
   forceShowAll = false,
   onlyRecordIds = null,
 }: {
+  /** The task on screen: opens the rows when the role scope hides the TKP. */
+  taskId: string;
   parentEntity: Entity;
   parentRecord: EntityRecord;
   assigneeUserId?: string | null;
@@ -107,12 +81,15 @@ export function TaskDeptCalculationsReviewPanel({
     );
   }, [assigneeUserId, currentUserRecordId]);
 
+  const rowsQuery = useDeptCalcRows(
+    deptEntity,
+    softFillParent?.record.id ?? null,
+    taskId,
+  );
+  const loaded = rowsQuery.data;
+
   const recordsValue = useAsyncValue(async () => {
-    if (!deptEntity || !softFillParent) return EMPTY_RECORDS;
-    const loaded = await loadDeptCalculationsForParent(
-      deptEntity,
-      softFillParent,
-    );
+    if (!deptEntity || !softFillParent || !loaded) return EMPTY_RECORDS;
     const scoped = await filterDeptCalculationRecordsForAssignee({
       entity: deptEntity,
       records: loaded,
@@ -130,6 +107,7 @@ export function TaskDeptCalculationsReviewPanel({
     deptEntity,
     entities,
     forceShowAllDepartments,
+    loaded,
     onlyRecordIds,
     restrictToOwnDepartments,
     softFillParent,

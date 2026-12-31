@@ -1,6 +1,7 @@
 /**
- * C-05: `deptcalc_rows(p_tkp_record_id)` on an in-memory PGlite against the
- * rules of `collectDeptCalculationRecordsForParent` (hardcode-tkp-gip.ts).
+ * C-05: `deptcalc_rows(p_tkp_record_id, p_task_id)` on an in-memory PGlite
+ * against the rules of `collectDeptCalculationRecordsForParent`
+ * (hardcode-tkp-gip.ts), plus the task grant of the task screens.
  * That collector reads the database itself, so the reference below repeats
  * its two sources with the same client helpers, and the order is pinned.
  *
@@ -34,6 +35,7 @@ const MIGRATIONS = [
   "20261217203001_er_10_formula.sql",
   "20261218172001_er_20_viewer.sql",
   "20261218192001_er_30_visibility.sql",
+  "20261221140000_automation_tasks_queue_visibility.sql",
   "20261221140001_er_50_cells.sql",
   "20261221150001_er_40_conditions.sql",
   "20261221161001_er_60_labels.sql",
@@ -44,6 +46,7 @@ const MIGRATIONS = [
   "20261223172000_formula_date_parts.sql",
   "20261223190001_er_50b_cells.sql",
   "20261225100003_deptcalc_rows.sql",
+  "20261231235000_deptcalc_rows_task_grant.sql",
 ] as const;
 
 const UID_ADMIN = "11111111-1111-4111-8111-111111111111";
@@ -244,6 +247,8 @@ const ROLE_LIMITED: Role = {
   isSystem: false,
   permissions: {
     ...ROLE_EMPLOYEE.permissions,
+    canAccessAutomationTasks: true,
+    automationTasksScope: "own",
     entities: [
       {
         entityId: "ent-tkp",
@@ -268,6 +273,12 @@ const ROLE_LIMITED: Role = {
     ],
   },
 };
+
+/** Tasks: id, TKP record, assignee (Users record id). */
+const TASKS: readonly [string, string, string][] = [
+  ["t-limited-2", "tkp-2", "u-limited"],
+  ["t-admin-2", "tkp-2", "u-admin"],
+];
 
 /** The two sources of `collectDeptCalculationRecordsForParent`, store order. */
 function referenceIds(tkpRecordId: string): string[] {
@@ -326,6 +337,14 @@ async function seed(db: Awaited<ReturnType<typeof newPgLite>>) {
       );
     }
   }
+  for (const [id, recordId, assignee] of TASKS) {
+    await db.query(
+      `INSERT INTO public.automation_tasks
+         (id, process_id, scenario_id, template_id, entity_id, record_id, assignee_user_id)
+       VALUES ($1, 'p', 's', 'tpl', 'ent-tkp', $2, $3)`,
+      [id, recordId, assignee],
+    );
+  }
   await db.query(
     "INSERT INTO public.app_documents (key, value) VALUES ('roles', $1::jsonb)",
     [JSON.stringify({ roles: [ROLE_ADMIN, ROLE_EMPLOYEE, ROLE_LIMITED] })],
@@ -339,9 +358,11 @@ async function seed(db: Awaited<ReturnType<typeof newPgLite>>) {
 async function rows(
   db: Awaited<ReturnType<typeof newPgLite>>,
   tkpRecordId: string,
+  taskId: string | null = null,
 ): Promise<RowsResult> {
-  return runJson<RowsResult>(db, "SELECT public.deptcalc_rows($1)", [
+  return runJson<RowsResult>(db, "SELECT public.deptcalc_rows($1, $2)", [
     tkpRecordId,
+    taskId,
   ]);
 }
 
@@ -389,8 +410,40 @@ async function main() {
     );
     assertJsonEqual(ids(await rows(db, "tkp-2")), [], "limited: hidden TKP");
 
+    // Task screens: a task of the TKP in the viewer's queue opens the rows.
+    assertJsonEqual(
+      ids(await rows(db, "tkp-2", "t-limited-2")),
+      referenceIds("tkp-2"),
+      "limited: hidden TKP, own task of it",
+    );
+    assertJsonEqual(
+      ids(await rows(db, "tkp-2", "t-admin-2")),
+      [],
+      "limited: a task outside the queue",
+    );
+    assertJsonEqual(
+      ids(await rows(db, "tkp-10", "t-limited-2")),
+      [],
+      "limited: a task of another TKP",
+    );
+    assertJsonEqual(
+      ids(await rows(db, "tkp-2", "t-missing")),
+      [],
+      "limited: missing task",
+    );
+    assertJsonEqual(
+      ids(await rows(db, "tkp-1", "t-admin-2")),
+      referenceIds("tkp-1"),
+      "limited: visible TKP, any task id",
+    );
+
     await setTestAuthUid(db, null);
     assertJsonEqual(ids(await rows(db, "tkp-1")), [], "no session");
+    assertJsonEqual(
+      ids(await rows(db, "tkp-2", "t-limited-2")),
+      [],
+      "no session, with a task",
+    );
 
     console.log("deptcalc-rows.sql.test: ok");
   } finally {

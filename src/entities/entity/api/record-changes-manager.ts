@@ -44,6 +44,7 @@ type Entry = {
   listeners: Set<Listener>;
   subscribed: boolean;
   subscribing: boolean;
+  hasSubscribedOnce: boolean;
 };
 
 type PendingFlush = {
@@ -160,6 +161,20 @@ export function createRecordChangesManager(
     );
   }
 
+  function scheduleReconnectInvalidation(scope: ErChangeScope): void {
+    scheduleInvalidation({
+      scope,
+      event: "UPDATE",
+      recordId: null,
+      entityId:
+        scope.kind === "records"
+          ? scope.entityId === "*"
+            ? null
+            : scope.entityId
+          : null,
+    });
+  }
+
   function subscribeEntry(
     key: string,
     scope: ErChangeScope,
@@ -170,17 +185,15 @@ export function createRecordChangesManager(
     entry.channel.subscribe((status, error) => {
       if (entries.get(key) !== entry) return;
       if (status === "SUBSCRIBED") {
+        const isReconnect = entry.hasSubscribedOnce;
+        entry.hasSubscribedOnce = true;
         entry.subscribed = true;
         entry.subscribing = false;
-        // Realtime does not replay events missed while the socket was down:
-        // (re)join = refetch everything this scope feeds.
-        if (scope.kind === "records") {
-          invalidate.entityRecords(
-            scope.entityId === "*" ? null : scope.entityId,
-            [],
-          );
-        } else {
-          invalidate.table(scope.table, []);
+        // Skip invalidation on initial mount connect (active queries are already
+        // fetching fresh data). On reconnect after a drop, debounce-invalidate
+        // so missed events are refetched without a multi-channel request storm.
+        if (isReconnect) {
+          scheduleReconnectInvalidation(scope);
         }
         return;
       }
@@ -209,6 +222,7 @@ export function createRecordChangesManager(
         listeners: new Set<Listener>(),
         subscribed: false,
         subscribing: false,
+        hasSubscribedOnce: false,
       };
       entries.set(key, created);
       created.channel = createChannel(scope, (event) => {

@@ -6,7 +6,6 @@
 import { registerBeforeAutomationTaskCompleteHook } from "@/entities/automation/lib/hardcode-hooks";
 import type { Entity, EntityRecord } from "@/entities/entity";
 import {
-  collectDeptCalculationRecordsForParent,
   entityRelationIncludesId,
   filterDeptCalculationRecordsForAssignee,
   getEntityConfig,
@@ -20,6 +19,7 @@ import {
   resolveEditableDeptCalculationRecordIds,
 } from "@/entities/entity";
 import { fetchScheduleSettings } from "@/features/hardcode/project-schedule";
+import { fetchDeptCalcRows } from "../api/deptcalc-rows";
 import { scheduleKitsForDepartment } from "../model/department-kits";
 import { resolveDeptCalculationsSubtaskFields } from "../model/fields";
 import { resolveDeptCalculationsNestedTarget } from "../model/resolve-nested";
@@ -90,6 +90,7 @@ export async function assertDeptCalculationLinesForComplete(options: {
   entityId: string;
   recordId: string;
   triggerOptionId?: string | null;
+  taskId?: string | null;
   taskName?: string | null;
   outcomeLabel?: string | null;
   assigneeUserId?: string | null;
@@ -111,10 +112,7 @@ export async function assertDeptCalculationLinesForComplete(options: {
   const hostRecord = await getEntityRecordById(host, options.recordId);
   if (!host || !dept || !hostRecord) return;
 
-  const linked = await collectDeptCalculationRecordsForParent(dept, {
-    entity: host,
-    recordId: hostRecord.id,
-  });
+  const linked = await fetchDeptCalcRows(hostRecord.id, options.taskId ?? null);
   const leadParent = { entity: host, record: hostRecord };
   const visible = await filterDeptCalculationRecordsForAssignee({
     entity: dept,
