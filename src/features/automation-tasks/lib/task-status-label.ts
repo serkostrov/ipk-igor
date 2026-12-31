@@ -38,6 +38,12 @@ export function automationTaskStatusLabel(
   ) {
     return "Аннулировано в связи с пересчетом";
   }
+  if (
+    task.status === "cancelled" &&
+    description.includes("Снято с текущего цикла")
+  ) {
+    return "Снято с текущего цикла";
+  }
   if (!isRecalcTask(task)) return BASE_LABELS[task.status];
   if (task.status === "pending") return "Не начато";
   if (task.status === "returned") return "В работе";

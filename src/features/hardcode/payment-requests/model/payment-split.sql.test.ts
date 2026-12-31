@@ -1223,5 +1223,72 @@ assert(
   "the blocking split task is completed",
 );
 
+const SPLIT_EXPLICIT_DATE = loadMigration(
+  "20261231250000_payment_split_requires_explicit_date.sql",
+);
+await db.exec(SPLIT_EXPLICIT_DATE);
+await db.exec(SPLIT_EXPLICIT_DATE);
+
+await db.query(
+  `insert into public.entity_records (id, entity_id, field_values)
+   values (
+     'req-split-date-required',
+     'entity-request',
+     '{"f-name":"Дробление с датой","f-stage":"opt-draft","f-net":"90","f-desired":"2026-12-31"}'::jsonb
+   )`,
+);
+await db.query(
+  `update public.entity_records
+   set field_values = field_values || '{"f-stage":"opt-dist"}'::jsonb
+   where id = 'req-split-date-required'`,
+);
+
+let missingSplitDateBlocked = false;
+try {
+  await db.query(
+    `select public.prp_split_payment_request_part('req-split-date-required', 20, null)`,
+  );
+} catch (error) {
+  missingSplitDateBlocked = String(error).includes("дату");
+}
+assert(missingSplitDateBlocked, "split requires an explicit payment date");
+
+const explicitSplit = await db.query<{ result: { newRequestId?: string } }>(
+  `select public.prp_split_payment_request_part('req-split-date-required', 20, '2027-03-04') as result`,
+);
+const explicitSplitId = explicitSplit.rows[0]?.result?.newRequestId;
+assert(explicitSplitId, "split with an explicit date returns the new request");
+
+const explicitSplitDates = await db.query<{
+  child_request: string | null;
+  child_registry: string | null;
+  remainder_request: string | null;
+}>(
+  `select
+     (select nullif(btrim(field_values ->> 'f-date'), '')
+      from public.entity_records where id = $1) as child_request,
+     (
+       select nullif(btrim(field_values ->> $3), '')
+       from public.entity_records
+       where entity_id = $2
+         and public.prp_first_id(field_values ->> $4) = $1
+     ) as child_registry,
+     (select nullif(btrim(field_values ->> 'f-date'), '')
+      from public.entity_records where id = 'req-split-date-required') as remainder_request`,
+  [explicitSplitId, paymentId, payDate, link],
+);
+assert(
+  explicitSplitDates.rows[0]?.child_request === "2027-03-04",
+  "split writes only the date entered by the user",
+);
+assert(
+  explicitSplitDates.rows[0]?.child_registry === "2027-03-04",
+  "split registry row gets the date entered by the user",
+);
+assert(
+  explicitSplitDates.rows[0]?.remainder_request == null,
+  "split remainder does not inherit the desired date as an agreed date",
+);
+
 console.log("payment-split.sql.test.ts: ok");
 await db.close();

@@ -27,6 +27,9 @@ const MIGRATIONS = [
   "20261224152000_tkp_recalc_history_totals.sql",
   "20261225183000_tkp_recalc_commit_only_open_version.sql",
   "20261228190000_tkp_recalc_allow_frozen_delete.sql",
+  "20261231260000_tkp_recalc_tz_complete.sql",
+  "20261231270000_tkp_recalc_chief_and_selection_task.sql",
+  "20261231280000_tkp_recalc_started_task_status.sql",
 ] as const;
 
 const db = await newPgLite();
@@ -226,6 +229,9 @@ await db.exec(`
   ) values
   ('task-started', 'p', 's', 't', 'entity-calc', 'calc-a', 'pending', 'Заполнить А'),
   ('task-fresh', 'p', 's', 't', 'entity-calc', 'calc-b', 'pending', 'Заполнить Б');
+  update public.automation_tasks
+  set description = 'Версия расчета 1'
+  where id = 'task-started';
 `);
 
 await expectReject(
@@ -242,10 +248,67 @@ await expectReject(
   "отделы",
 );
 
+await db.exec(`
+  update public.entity_records
+  set field_values = field_values || '{"dept-head":""}'
+  where id = 'dept-a';
+`);
+await expectReject(
+  `select public.tkp_recalc_start('lead-main', 'причина', '')`,
+  "руководителей",
+);
+await db.exec(`
+  update public.entity_records
+  set field_values = field_values || '{"dept-head":"user-head-a"}'
+  where id = 'dept-a';
+`);
+
+await db.exec(`
+  insert into public.entities (id, definition) values
+  (
+    'entity-funnel',
+    '{"name":"Воронка","fields":[{"id":"funnel-chief","name":"Главный инженер","type":"relation"}]}'::jsonb
+  );
+  insert into public.entity_records (id, entity_id, field_values) values
+  ('funnel-1', 'entity-funnel', '{"funnel-chief":"user-admin"}');
+  update public.entities
+  set definition = jsonb_set(
+    definition,
+    '{fields}',
+    (
+      select jsonb_agg(
+        case
+          when f ->> 'id' = 'lead-chief' then
+            '{"id":"lead-chief","name":"Главный инженер","type":"lookup","lookup":{"relationFieldId":"lead-funnel","viaFieldId":"funnel-chief","targetFieldId":"field-user-name"}}'::jsonb
+          else f
+        end
+      ) || '[{"id":"lead-funnel","name":"Воронка","type":"relation"}]'::jsonb
+      from jsonb_array_elements(definition -> 'fields') as f
+    )
+  )
+  where id = 'entity-lead';
+  update public.entity_records
+  set field_values = (field_values - 'lead-chief') || '{"lead-funnel":"funnel-1"}'
+  where id = 'lead-main';
+`);
+const chiefFromFunnel = await scalar<string>(
+  `select public.tkp_recalc_lead_chief_id('lead-main')`,
+);
+assert(
+  chiefFromFunnel === "user-admin",
+  "chief engineer is resolved from the funnel lookup",
+);
+
 const started = await scalar<Record<string, unknown>>(
   `select public.tkp_recalc_start('lead-main', 'заказчик изменил объём', 'комментарий') as result`,
 );
 assert(started && started.versionNo === 2, "first recalc opens version 2");
+
+const giAssignee = await scalar<string>(
+  `select assignee_user_id from public.automation_tasks
+   where id = '${String(started.chiefTaskId ?? "")}'`,
+);
+assert(giAssignee === "user-admin", "GI task is assigned to the funnel chief");
 
 const frozen = await scalar<string>(
   `select field_values ->> (
@@ -280,6 +343,13 @@ const startedCalc = await scalar<string>(
   `select id from public.entity_records where id = 'calc-a'`,
 );
 assert(startedCalc === "calc-a", "started department calc stays on version 1");
+const startedText = await scalar<string>(
+  `select description from public.automation_tasks where id = 'task-started'`,
+);
+assert(
+  startedText.includes("Снято с текущего цикла"),
+  "started task is released from the cycle with a readable status",
+);
 
 await db.exec(`select public.tkp_recalc_assign_gip('lead-main', 'user-gip')`);
 const proto2 = await scalar<string>(
@@ -312,6 +382,18 @@ const review2 = await scalar<string>(
   `select review_id from public.tkp_calc_versions where lead_id = 'lead-main' and version_no = 2`,
 );
 assert(review2, "version 2 review is created");
+
+const selectionStatus = await scalar<string>(
+  `select status from public.automation_tasks
+   where record_id = '${review2}'
+     and public.tkp_recalc_is_dedicated_selection_task(name)
+   order by created_at desc
+   limit 1`,
+);
+assert(
+  selectionStatus === "pending",
+  "dedicated department selection task stays open",
+);
 
 const groupsField = await scalar<string>(
   `select f ->> 'id' from public.entities e,
@@ -497,10 +579,9 @@ assert(
   "ordinary department selection completes without an open recalc",
 );
 
-await db.exec(`delete from public.entity_records where id = 'tkp-1'`);
-const frozenDeleted = await scalar<number>(
-  `select count(*)::int from public.entity_records where id = 'tkp-1'`,
+await expectReject(
+  `delete from public.entity_records where id = 'tkp-1'`,
+  "нельзя удалить",
 );
-assert(frozenDeleted === 0, "frozen TKP version can be deleted");
 
 console.log("tkp-recalc.sql.test.ts: ok");

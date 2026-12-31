@@ -1,20 +1,18 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
+  Check,
   ChevronLeft,
   ChevronRight,
+  ClipboardCheck,
   Download,
+  FileSpreadsheet,
+  Lock,
   Printer,
   RefreshCw,
+  type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  getEntityValueContext,
-  getSystemUserName,
-  getSystemUsersEntity,
-  parseEntityRelationIds,
-  useEntityConfig,
-  useErRecordsByIds,
-} from "@/entities/entity";
+import { parseEntityRelationIds, useErRecordsByIds } from "@/entities/entity";
 import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { DatePicker } from "@/shared/ui/date-picker";
@@ -42,7 +40,7 @@ import {
   createPayrollPaymentRequests,
   decidePayrollCorrection,
   fetchPayrollBootstrap,
-  fetchPayrollControl,
+  fetchPayrollControlMonths,
   fetchPayrollPayouts,
   fetchPayrollRegister,
   fetchPayrollReports,
@@ -64,11 +62,32 @@ import {
   currentPayrollMonth,
   formatPayrollMoney,
   formatPayrollMonth,
-  payrollMonthEnd,
-  payrollMonthStart,
-  payrollWeekday,
+  payrollMonthOfDate,
+  payrollMonthsForView,
   shiftPayrollMonth,
 } from "../lib/month";
+import {
+  payrollProfileMap,
+  usePayrollEmployeeProfiles,
+} from "../lib/employee-profile";
+import {
+  EMPTY_PAYROLL_DAY_RANGE,
+  enrichPayrollTimesheetRow,
+  groupPayrollViewRows,
+  matchesPayrollEmployeeFilters,
+  matchesPayrollViewFilters,
+  PAYROLL_FILTER_ALL,
+  PAYROLL_FILTER_NONE,
+  mergePayrollTimesheetMonths,
+  normalizePayrollDayRange,
+  payrollDateMatchesRange,
+  payrollDayRangeActive,
+  payrollIntervalOverlapsRange,
+  uniqueFilterOptions,
+  type PayrollDayRange,
+  type PayrollGroupBy,
+  type PayrollViewFilters,
+} from "../lib/view";
 import {
   PAYROLL_ABSENCE_STATUSES,
   PAYROLL_ATTENDANCE_STATUSES,
@@ -76,11 +95,23 @@ import {
   PAYROLL_FOT_GROUPS,
   PAYROLL_PAYOUT_PERIODS,
   PAYROLL_PAYOUT_STATUSES,
-  PAYROLL_TIMESHEET_STATUSES,
   payrollStatusLabel,
 } from "../model/labels";
 import { PAYROLL_DAY_LABELS } from "../model/types";
+import { PayrollFilters, PayrollGroupBySwitch } from "./PayrollFilters";
 import { PayrollStatusBadge } from "./PayrollStatusBadge";
+import { PAYROLL_DAY_CODE_CLASS } from "../model/day-codes";
+import { TimesheetTable } from "./TimesheetTable";
+
+const EMPTY_FILTERS: PayrollViewFilters = {
+  search: "",
+  legalId: PAYROLL_FILTER_ALL,
+  departmentId: PAYROLL_FILTER_ALL,
+  roleId: PAYROLL_FILTER_ALL,
+  staffKind: PAYROLL_FILTER_ALL,
+  status: PAYROLL_FILTER_ALL,
+  deviationsOnly: false,
+};
 
 const ABSENCE_KINDS = [
   "Ежегодный оплачиваемый отпуск",
@@ -95,30 +126,15 @@ const ABSENCE_KINDS = [
   "Простой",
 ];
 
-const DAY_CODE_CLASS: Record<string, string> = {
-  Я: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200",
-  ОТ: "bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-200",
-  ДО: "bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-200",
-  Б: "bg-violet-50 text-violet-800 dark:bg-violet-950/40 dark:text-violet-200",
-  В: "bg-muted text-muted-foreground",
-  НТ: "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100",
-  НК: "bg-orange-50 text-orange-900 dark:bg-orange-950/40 dark:text-orange-100",
-  ПРВ: "bg-yellow-50 text-yellow-900 dark:bg-yellow-950/40 dark:text-yellow-100",
-  Р: "bg-pink-50 text-pink-800 dark:bg-pink-950/40 dark:text-pink-200",
-  ОЖ: "bg-pink-50 text-pink-800 dark:bg-pink-950/40 dark:text-pink-200",
-  НН: "bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-200",
-  ТКП: "bg-indigo-50 text-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200",
-  ПР: "bg-stone-100 text-stone-700 dark:bg-stone-900 dark:text-stone-200",
-};
-
 export function PayrollPage() {
   const [month, setMonth] = useState(currentPayrollMonth);
   const [tick, setTick] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [employeeFilter, setEmployeeFilter] = useState("all");
-  const [legalFilter, setLegalFilter] = useState("all");
-  const [departmentFilter, setDepartmentFilter] = useState("all");
-  const [dayFilter, setDayFilter] = useState("");
+  const [filters, setFilters] = useState<PayrollViewFilters>(EMPTY_FILTERS);
+  const [groupBy, setGroupBy] = useState<PayrollGroupBy>("none");
+  const [dayRange, setDayRange] = useState<PayrollDayRange>(
+    EMPTY_PAYROLL_DAY_RANGE,
+  );
   const [tab, setTab] = useState("timesheet");
   const showDayFilter =
     tab === "timesheet" || tab === "absences" || tab === "control";
@@ -126,10 +142,16 @@ export function PayrollPage() {
     void tick;
     return fetchPayrollBootstrap();
   }, [tick]);
+  const viewMonths = payrollMonthsForView(month, dayRange);
+  const viewMonthsKey = viewMonths.join(",");
   const timesheet = useAsyncValue(async () => {
     void tick;
-    return fetchPayrollTimesheet(month);
-  }, [month, tick]);
+    const months = viewMonthsKey.split(",").filter(Boolean);
+    const parts = await Promise.all(
+      months.map((item) => fetchPayrollTimesheet(item)),
+    );
+    return mergePayrollTimesheetMonths(parts);
+  }, [tick, viewMonthsKey]);
   const register = useAsyncValue(async () => {
     void tick;
     return fetchPayrollRegister(month);
@@ -144,56 +166,95 @@ export function PayrollPage() {
   }, [month, tick]);
   const control = useAsyncValue(async () => {
     void tick;
-    return fetchPayrollControl(month);
-  }, [month, tick]);
+    return fetchPayrollControlMonths(viewMonthsKey.split(",").filter(Boolean));
+  }, [tick, viewMonthsKey]);
   const canEdit = boot.status === "ready" && boot.value.canEditHr;
   const canSeeMoney = boot.status === "ready" && boot.value.canSeeMoney;
-  const employees = usePayrollEmployees();
+  const employees = usePayrollEmployeeProfiles();
+  const profiles = useMemo(() => payrollProfileMap(employees), [employees]);
 
   const rows = timesheet.status === "ready" ? timesheet.value.rows : [];
   const catalogIds = [
     ...new Set(
-      rows.flatMap((row) => [
-        ...parseEntityRelationIds(row.legalEntityId ?? ""),
-        ...parseEntityRelationIds(row.departmentId ?? ""),
-      ]),
+      [
+        ...rows.flatMap((row) => [
+          ...parseEntityRelationIds(row.legalEntityId ?? ""),
+          ...parseEntityRelationIds(row.departmentId ?? ""),
+        ]),
+        ...employees.flatMap((employee) => [
+          employee.legalId ?? "",
+          employee.departmentId ?? "",
+        ]),
+      ].filter(Boolean),
     ),
   ];
   const catalog = useErRecordsByIds(catalogIds);
-  const catalogLabel = (id: string | null) =>
-    (id && catalog.data?.labels[id]?.label) || id || "—";
-  const legalOptions = [
-    ...new Set(
-      rows.flatMap((row) => parseEntityRelationIds(row.legalEntityId ?? "")),
-    ),
-  ];
-  const departmentOptions = [
-    ...new Set(
-      rows.flatMap((row) => parseEntityRelationIds(row.departmentId ?? "")),
-    ),
-  ];
-  const visibleRows = rows.filter((row) =>
-    matchesPayrollFilters(row, {
-      employeeFilter,
-      legalFilter,
-      departmentFilter,
-    }),
-  );
-  const visibleEmployeeIds = new Set(visibleRows.map((row) => row.employeeId));
-  const matchesVisibleEmployee = (employeeId: string) => {
-    if (employeeFilter !== "all") return employeeId === employeeFilter;
-    if (legalFilter === "all" && departmentFilter === "all") return true;
-    if (rows.length === 0) return true;
-    return visibleEmployeeIds.has(employeeId);
+  const catalogLabel = (id: string | null, fallback: string) => {
+    if (!id) return fallback;
+    const label = catalog.data?.labels[id]?.label?.trim();
+    if (label) return label;
+    if (catalog.isLoading || catalog.isFetching) return "…";
+    return fallback;
   };
+  const labels = {
+    legalName: (id: string | null) =>
+      id ? catalogLabel(id, "Юрлицо не найдено") : "Без юрлица",
+    departmentName: (id: string | null) =>
+      id ? catalogLabel(id, "Отдел не найден") : "Без отдела",
+  };
+  const viewRows = rows.map((row) =>
+    enrichPayrollTimesheetRow(row, profiles.get(row.employeeId), labels),
+  );
+  const scopedRows = viewRows.filter((row) =>
+    matchesPayrollViewFilters(row, { ...filters, deviationsOnly: false }),
+  );
+  const visibleRows = scopedRows.filter(
+    (row) => !filters.deviationsOnly || row.deviations > 0,
+  );
+  const groupedRows = groupPayrollViewRows(visibleRows, groupBy);
+  const matchesVisibleEmployee = (employeeId: string) =>
+    matchesPayrollEmployeeFilters(
+      employeeId,
+      profiles.get(employeeId),
+      filters,
+      labels,
+    );
+  const legalOptions = uniqueFilterOptions(
+    viewRows.map((row) => ({
+      id: row.legalId ?? PAYROLL_FILTER_NONE,
+      name: row.legalName,
+    })),
+  );
+  const departmentOptions = uniqueFilterOptions(
+    viewRows
+      .filter(
+        (row) =>
+          filters.legalId === PAYROLL_FILTER_ALL ||
+          (row.legalId ?? PAYROLL_FILTER_NONE) === filters.legalId,
+      )
+      .map((row) => ({
+        id: row.departmentKey ?? PAYROLL_FILTER_NONE,
+        name: row.departmentName,
+      })),
+  );
+  const roleOptions = uniqueFilterOptions(
+    employees.map((employee) => ({
+      id: employee.roleId || PAYROLL_FILTER_NONE,
+      name: employee.roleName,
+    })),
+  );
+  const staffOptions = uniqueFilterOptions(
+    employees.map((employee) => ({
+      id: employee.staffKind,
+      name: employee.staffKind,
+    })),
+  );
   const accrualRows = (
     register.status === "ready" ? register.value.rows : []
   ).filter((row) => matchesVisibleEmployee(row.employeeId));
   const payoutRows = (
     payouts.status === "ready" ? payouts.value.rows : []
   ).filter((row) => matchesVisibleEmployee(row.employeeId));
-  const monthStart = payrollMonthStart(month);
-  const monthEnd = payrollMonthEnd(month);
   const timesheetStats = {
     employees: visibleRows.length,
     normHours: visibleRows.reduce((sum, row) => sum + row.normHours, 0),
@@ -248,13 +309,15 @@ export function PayrollPage() {
             aria-label="Предыдущий месяц"
             onClick={() => {
               setMonth(shiftPayrollMonth(month, -1));
-              setDayFilter("");
+              setDayRange(EMPTY_PAYROLL_DAY_RANGE);
             }}
           >
             <ChevronLeft className="h-4 w-4" />
           </Button>
           <div className="flex h-9 min-w-40 items-center justify-center border-y border-input bg-background px-3 text-sm font-medium">
-            {formatPayrollMonth(month)}
+            {viewMonths.length > 1
+              ? `${formatDateDisplay(dayRange.from)} — ${formatDateDisplay(dayRange.to)}`
+              : formatPayrollMonth(month)}
           </div>
           <Button
             type="button"
@@ -264,7 +327,7 @@ export function PayrollPage() {
             aria-label="Следующий месяц"
             onClick={() => {
               setMonth(shiftPayrollMonth(month, 1));
-              setDayFilter("");
+              setDayRange(EMPTY_PAYROLL_DAY_RANGE);
             }}
           >
             <ChevronRight className="h-4 w-4" />
@@ -280,93 +343,26 @@ export function PayrollPage() {
         </Alert>
       ) : null}
 
-      <div
-        className={cn(
-          "grid shrink-0 gap-3 sm:grid-cols-2",
-          showDayFilter ? "xl:grid-cols-4" : "xl:grid-cols-3",
-        )}
-      >
-        <FilterField label="Юрлицо">
-          <Select
-            value={legalFilter}
-            onValueChange={(value) => setLegalFilter(value ?? "all")}
-          >
-            <SelectTrigger className="h-9 w-full">
-              <SelectValue placeholder="Все юрлица">
-                {legalFilter === "all"
-                  ? "Все юрлица"
-                  : catalogLabel(legalFilter)}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Все юрлица</SelectItem>
-              {legalOptions.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {catalogLabel(id)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FilterField>
-        <FilterField label="Отдел">
-          <Select
-            value={departmentFilter}
-            onValueChange={(value) => setDepartmentFilter(value ?? "all")}
-          >
-            <SelectTrigger className="h-9 w-full">
-              <SelectValue placeholder="Все отделы">
-                {departmentFilter === "all"
-                  ? "Все отделы"
-                  : catalogLabel(departmentFilter)}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Все отделы</SelectItem>
-              {departmentOptions.map((id) => (
-                <SelectItem key={id} value={id}>
-                  {catalogLabel(id)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FilterField>
-        <FilterField label="Сотрудник">
-          <Select
-            value={employeeFilter}
-            onValueChange={(value) => setEmployeeFilter(value ?? "all")}
-          >
-            <SelectTrigger className="h-9 w-full">
-              <SelectValue placeholder="Все сотрудники">
-                {employeeFilter === "all"
-                  ? "Все сотрудники"
-                  : (employees.find((item) => item.id === employeeFilter)
-                      ?.name ?? "Все сотрудники")}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">Все сотрудники</SelectItem>
-              {employees.map((employee) => (
-                <SelectItem key={employee.id} value={employee.id}>
-                  {employee.name}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </FilterField>
-        {showDayFilter ? (
-          <FilterField label="День">
-            <DatePicker
-              value={dayFilter}
-              aria-label="День табеля"
-              placeholder="Все дни"
-              className="w-full"
-              min={monthStart}
-              max={monthEnd}
-              onChange={setDayFilter}
-            />
-          </FilterField>
-        ) : null}
-      </div>
+      <PayrollFilters
+        filters={filters}
+        showDayFilter={showDayFilter}
+        showDeviationPills={tab === "timesheet"}
+        showStatusFilter={tab === "timesheet"}
+        dayRange={dayRange}
+        legalOptions={legalOptions}
+        departmentOptions={departmentOptions}
+        roleOptions={roleOptions}
+        staffOptions={staffOptions}
+        deviationCount={scopedRows.filter((row) => row.deviations > 0).length}
+        totalCount={scopedRows.length}
+        onFiltersChange={setFilters}
+        onDayRangeChange={(next) => {
+          const range = normalizePayrollDayRange(next);
+          setDayRange(range);
+          const anchor = range.from || range.to;
+          if (anchor) setMonth(payrollMonthOfDate(anchor));
+        }}
+      />
 
       <Tabs
         value={tab}
@@ -378,277 +374,101 @@ export function PayrollPage() {
             value !== "absences" &&
             value !== "control"
           ) {
-            setDayFilter("");
+            setDayRange(EMPTY_PAYROLL_DAY_RANGE);
           }
         }}
       >
-        <TabsList className="h-auto max-w-full flex-wrap">
-          <TabsTrigger value="timesheet">Табель</TabsTrigger>
-          <TabsTrigger value="absences">Отсутствия</TabsTrigger>
-          <TabsTrigger value="control">Контроль</TabsTrigger>
-          <TabsTrigger value="payroll">Зарплата</TabsTrigger>
-          <TabsTrigger value="payouts">Выплаты</TabsTrigger>
-          <TabsTrigger value="reports">Отчёты</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="timesheet" className="mt-4 grid gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {canEdit ? (
-              <Button
-                type="button"
-                disabled={busy}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <TabsList className="h-auto max-w-full flex-wrap">
+            <TabsTrigger value="timesheet">Табель</TabsTrigger>
+            <TabsTrigger value="absences">Отсутствия</TabsTrigger>
+            <TabsTrigger value="control">Контроль</TabsTrigger>
+            <TabsTrigger value="payroll">Зарплата</TabsTrigger>
+            <TabsTrigger value="payouts">Выплаты</TabsTrigger>
+            <TabsTrigger value="reports">Отчёты</TabsTrigger>
+          </TabsList>
+          {tab === "timesheet" ? (
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {canEdit ? (
+                <Button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    void run("Табель сформирован", async () => {
+                      for (const item of viewMonths) {
+                        await rebuildPayrollTimesheet(item);
+                      }
+                    })
+                  }
+                >
+                  <RefreshCw className="size-4" />
+                  Сформировать
+                </Button>
+              ) : null}
+              {canEdit
+                ? (
+                    [
+                      ["review", "На проверку", ClipboardCheck],
+                      ["approved", "Согласовать", Check],
+                      ["closed", "Закрыть", Lock],
+                    ] as const
+                  ).map(([status, label, Icon]) => (
+                    <TimesheetActionButton
+                      key={status}
+                      label={label}
+                      icon={Icon}
+                      disabled={busy || visibleRows.length === 0}
+                      onClick={() =>
+                        void run(label, async () => {
+                          for (const item of viewMonths) {
+                            for (const row of visibleRows) {
+                              await setPayrollTimesheetStatus(
+                                item,
+                                row.employeeId,
+                                status,
+                              );
+                            }
+                          }
+                        })
+                      }
+                    />
+                  ))
+                : null}
+              <TimesheetActionButton
+                label="Excel"
+                icon={FileSpreadsheet}
+                disabled={visibleRows.length === 0}
                 onClick={() =>
-                  void run("Табель сформирован", () =>
-                    rebuildPayrollTimesheet(month),
+                  exportPayrollTimesheet(
+                    payrollDayRangeActive(dayRange)
+                      ? `${dayRange.from}_${dayRange.to}`
+                      : month,
+                    visibleRows.map((row) => ({
+                      ...row,
+                      days: row.days.filter((day) =>
+                        payrollDateMatchesRange(day.date, dayRange),
+                      ),
+                    })),
                   )
                 }
-              >
-                <RefreshCw className="size-4" />
-                Сформировать табель
-              </Button>
-            ) : null}
-            {canEdit
-              ? (
-                  [
-                    ["review", "На проверку"],
-                    ["approved", "Согласовать"],
-                    ["closed", "Закрыть"],
-                  ] as const
-                ).map(([status, label]) => (
-                  <Button
-                    key={status}
-                    type="button"
-                    variant="outline"
-                    disabled={busy || visibleRows.length === 0}
-                    onClick={() =>
-                      void run(label, async () => {
-                        for (const row of visibleRows) {
-                          await setPayrollTimesheetStatus(
-                            month,
-                            row.employeeId,
-                            status,
-                          );
-                        }
-                      })
-                    }
-                  >
-                    {label}
-                  </Button>
-                ))
-              : null}
-            <Button
-              type="button"
-              variant="outline"
-              disabled={visibleRows.length === 0}
-              onClick={() => exportPayrollTimesheet(month, visibleRows)}
-            >
-              <Download className="size-4" />
-              Excel
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={visibleRows.length === 0}
-              onClick={() => printPayrollTimesheet(month, visibleRows)}
-            >
-              <Printer className="size-4" />
-              Печать
-            </Button>
-          </div>
-          {timesheet.status === "ready" && visibleRows.length > 0 ? (
-            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-              <Metric
-                label="Сотрудники"
-                value={String(timesheetStats.employees)}
               />
-              <Metric
-                label="Норма, ч"
-                value={formatHours(timesheetStats.normHours)}
-              />
-              <Metric
-                label="Факт, ч"
-                value={formatHours(timesheetStats.factHours)}
-              />
-              <Metric
-                label="Отклонения"
-                value={String(timesheetStats.deviations)}
+              <TimesheetActionButton
+                label="Печать"
+                icon={Printer}
+                disabled={visibleRows.length === 0}
+                onClick={() =>
+                  printPayrollTimesheet(
+                    viewMonths.length > 1
+                      ? `${dayRange.from}_${dayRange.to}`
+                      : month,
+                    visibleRows,
+                  )
+                }
               />
             </div>
           ) : null}
-          <DayLegend />
-          {timesheet.status === "loading" ? (
-            <Loader block label="Загрузка табеля…" />
-          ) : timesheet.status === "error" ? (
-            <Alert title="Не удалось загрузить табель за месяц" />
-          ) : (
-            <TimesheetTable rows={visibleRows} dayFilter={dayFilter} />
-          )}
-        </TabsContent>
-
-        <TabsContent value="absences" className="mt-4 grid gap-4">
-          <AbsenceForm
-            canEdit={canEdit}
-            employees={employees}
-            viewerId={boot.status === "ready" ? boot.value.viewerId : null}
-            busy={busy}
-            onSaved={() => setTick((value) => value + 1)}
-          />
-          {control.status === "loading" ? (
-            <Loader block label="Загрузка отсутствий…" />
-          ) : control.status === "ready" ? (
-            <DataTable
-              headers={["Сотрудник", "Вид", "С", "По", "Статус"]}
-              empty="Отсутствий за выбранный период нет."
-              rows={control.value.absences
-                .filter(
-                  (row) =>
-                    matchesVisibleEmployee(row.employeeId) &&
-                    (!dayFilter ||
-                      (row.from <= dayFilter && row.to >= dayFilter)),
-                )
-                .map((row) => [
-                  row.name,
-                  row.kind,
-                  formatDateDisplay(row.from),
-                  formatDateDisplay(row.to),
-                  <PayrollStatusBadge
-                    key={`${row.id}-status`}
-                    status={row.status}
-                    labels={PAYROLL_ABSENCE_STATUSES}
-                  />,
-                ])}
-            />
-          ) : (
-            <Alert title="Не удалось загрузить отсутствия" />
-          )}
-        </TabsContent>
-
-        <TabsContent value="control" className="mt-4 grid gap-4">
-          <CorrectionForm
-            attendance={
-              control.status === "ready"
-                ? control.value.attendance.filter(
-                    (row) =>
-                      matchesVisibleEmployee(row.employeeId) &&
-                      (!dayFilter || row.date === dayFilter),
-                  )
-                : []
-            }
-            busy={busy}
-            onSaved={() => setTick((value) => value + 1)}
-          />
-          {control.status === "loading" ? (
-            <Loader block label="Загрузка отметок…" />
-          ) : control.status === "ready" ? (
-            <>
-              <DataTable
-                headers={["Сотрудник", "Дата", "Начало", "Окончание", "Статус"]}
-                empty="Отметок за выбранный период нет."
-                rows={control.value.attendance
-                  .filter(
-                    (row) =>
-                      matchesVisibleEmployee(row.employeeId) &&
-                      (!dayFilter || row.date === dayFilter),
-                  )
-                  .map((row) => [
-                    row.name,
-                    formatDateDisplay(row.date),
-                    formatStamp(row.startedAt),
-                    formatStamp(row.endedAt),
-                    <PayrollStatusBadge
-                      key={`${row.id}-status`}
-                      status={row.status}
-                      labels={PAYROLL_ATTENDANCE_STATUSES}
-                    />,
-                  ])}
-              />
-              <section className="overflow-hidden rounded-xl border border-border bg-card">
-                <div className="border-b border-border px-4 py-3">
-                  <div className="text-sm font-medium">
-                    Запросы корректировки
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Согласование меняет время отметки рабочего дня.
-                  </p>
-                </div>
-                {control.value.corrections.filter(
-                  (row) =>
-                    matchesVisibleEmployee(row.employeeId) &&
-                    (!dayFilter || row.date === dayFilter),
-                ).length === 0 ? (
-                  <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-                    Запросов нет.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-border">
-                    {control.value.corrections
-                      .filter(
-                        (row) =>
-                          matchesVisibleEmployee(row.employeeId) &&
-                          (!dayFilter || row.date === dayFilter),
-                      )
-                      .map((row) => (
-                        <div
-                          key={row.id}
-                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                        >
-                          <div className="min-w-0">
-                            <div className="text-sm font-medium">
-                              {row.name}
-                            </div>
-                            <div className="text-xs text-muted-foreground">
-                              {formatDateDisplay(row.date)} · {row.reason}
-                            </div>
-                          </div>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <PayrollStatusBadge
-                              status={row.status}
-                              labels={PAYROLL_CORRECTION_STATUSES}
-                            />
-                            {canEdit && row.status === "requested" ? (
-                              <>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void run("Корректировка согласована", () =>
-                                      decidePayrollCorrection(row.id, true),
-                                    )
-                                  }
-                                >
-                                  Согласовать
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="outline"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    void run("Корректировка отклонена", () =>
-                                      decidePayrollCorrection(row.id, false),
-                                    )
-                                  }
-                                >
-                                  Отклонить
-                                </Button>
-                              </>
-                            ) : null}
-                          </div>
-                        </div>
-                      ))}
-                  </div>
-                )}
-              </section>
-            </>
-          ) : (
-            <Alert title="Не удалось загрузить контроль" />
-          )}
-        </TabsContent>
-
-        <TabsContent value="payroll" className="mt-4 grid gap-4">
-          {canEdit ? (
-            <div className="flex flex-wrap gap-2">
+          {tab === "payroll" && canEdit ? (
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
               <Button
                 type="button"
                 disabled={busy}
@@ -669,52 +489,8 @@ export function PayrollPage() {
               </Button>
             </div>
           ) : null}
-          {canSeeMoney ? (
-            register.status === "loading" ? (
-              <Loader block label="Загрузка начислений…" />
-            ) : register.status === "error" ? (
-              <Alert title="Не удалось загрузить начисления" />
-            ) : (
-              <>
-                {accrualRows.length > 0 ? (
-                  <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
-                    <Metric
-                      label="Сотрудники"
-                      value={String(payrollStats.employees)}
-                    />
-                    <Metric
-                      label="Начислено"
-                      value={formatPayrollMoney(payrollStats.accrued)}
-                    />
-                    <Metric
-                      label="К выплате"
-                      value={formatPayrollMoney(payrollStats.payable)}
-                    />
-                    <Metric
-                      label="Долг"
-                      value={formatPayrollMoney(payrollStats.debt)}
-                    />
-                  </div>
-                ) : null}
-                <RegisterTable rows={accrualRows} />
-              </>
-            )
-          ) : (
-            <p className="text-sm text-muted-foreground">
-              Недостаточно прав для сумм зарплаты.
-            </p>
-          )}
-          {canEdit ? (
-            <HistoryImport
-              employees={employees}
-              onDone={() => setTick((value) => value + 1)}
-            />
-          ) : null}
-        </TabsContent>
-
-        <TabsContent value="payouts" className="mt-4 grid gap-4">
-          {canEdit ? (
-            <div className="flex flex-wrap gap-2">
+          {tab === "payouts" && canEdit ? (
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
               <Button
                 type="button"
                 disabled={busy}
@@ -740,39 +516,331 @@ export function PayrollPage() {
               </Button>
             </div>
           ) : null}
-          {payouts.status === "loading" ? (
-            <Loader block label="Загрузка выплат…" />
-          ) : payouts.status === "error" ? (
-            <Alert title="Не удалось загрузить выплаты" />
-          ) : (
-            <>
-              {payoutRows.length > 0 ? (
-                <div className="grid gap-2 sm:grid-cols-3">
-                  <Metric label="Строк" value={String(payoutStats.rows)} />
+        </div>
+
+        <TabsContent value="timesheet" className="mt-4">
+          <div className="grid gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <PayrollGroupBySwitch
+                groupBy={groupBy}
+                onGroupByChange={setGroupBy}
+              />
+              {timesheet.status === "ready" && visibleRows.length > 0 ? (
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <Metric
-                    label="Сумма"
-                    value={formatPayrollMoney(payoutStats.amount)}
+                    label="Сотрудники"
+                    value={String(timesheetStats.employees)}
                   />
-                  <Metric label="Выплачено" value={String(payoutStats.paid)} />
+                  <Metric
+                    label="Норма, ч"
+                    value={formatHours(timesheetStats.normHours)}
+                  />
+                  <Metric
+                    label="Факт, ч"
+                    value={formatHours(timesheetStats.factHours)}
+                  />
+                  <Metric
+                    label="Отклонения"
+                    value={String(timesheetStats.deviations)}
+                  />
                 </div>
               ) : null}
-              <DataTable
-                headers={["Сотрудник", "Период", "Сумма", "Статус"]}
-                empty="Реестр выплат ещё не сформирован."
-                alignRight={[2]}
-                rows={payoutRows.map((row) => [
-                  row.name,
-                  payrollStatusLabel(PAYROLL_PAYOUT_PERIODS, row.period),
-                  formatPayrollMoney(row.amount),
-                  <PayrollStatusBadge
-                    key={`${row.id}-status`}
-                    status={row.status}
-                    labels={PAYROLL_PAYOUT_STATUSES}
-                  />,
-                ])}
+            </div>
+            {timesheet.status === "loading" ? (
+              <Loader block label="Загрузка табеля…" />
+            ) : timesheet.status === "error" ? (
+              <Alert title="Не удалось загрузить табель за месяц" />
+            ) : (
+              <TimesheetTable
+                groups={groupedRows}
+                dayRange={dayRange}
+                expandAll={
+                  Boolean(filters.search.trim()) ||
+                  filters.legalId !== PAYROLL_FILTER_ALL ||
+                  filters.departmentId !== PAYROLL_FILTER_ALL ||
+                  filters.roleId !== PAYROLL_FILTER_ALL ||
+                  filters.staffKind !== PAYROLL_FILTER_ALL ||
+                  filters.status !== PAYROLL_FILTER_ALL ||
+                  filters.deviationsOnly
+                }
+                emptyLabel={
+                  viewRows.length === 0
+                    ? "Нажмите «Сформировать», чтобы посчитать норму и факт за месяц."
+                    : "По выбранным фильтрам сотрудников нет."
+                }
               />
-            </>
-          )}
+            )}
+            <DayLegend />
+          </div>
+        </TabsContent>
+
+        <TabsContent value="absences" className="mt-4">
+          <div className="grid gap-4">
+            <AbsenceForm
+              canEdit={canEdit}
+              employees={employees}
+              viewerId={boot.status === "ready" ? boot.value.viewerId : null}
+              busy={busy}
+              onSaved={() => setTick((value) => value + 1)}
+            />
+            {control.status === "loading" ? (
+              <Loader block label="Загрузка отсутствий…" />
+            ) : control.status === "ready" ? (
+              <DataTable
+                headers={["Сотрудник", "Вид", "С", "По", "Статус"]}
+                empty="Отсутствий за выбранный период нет."
+                rows={control.value.absences
+                  .filter(
+                    (row) =>
+                      matchesVisibleEmployee(row.employeeId) &&
+                      payrollIntervalOverlapsRange(row.from, row.to, dayRange),
+                  )
+                  .map((row) => [
+                    row.name,
+                    row.kind,
+                    formatDateDisplay(row.from),
+                    formatDateDisplay(row.to),
+                    <PayrollStatusBadge
+                      key={`${row.id}-status`}
+                      status={row.status}
+                      labels={PAYROLL_ABSENCE_STATUSES}
+                    />,
+                  ])}
+              />
+            ) : (
+              <Alert title="Не удалось загрузить отсутствия" />
+            )}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="control" className="mt-4">
+          <div className="grid gap-4">
+            <CorrectionForm
+              attendance={
+                control.status === "ready"
+                  ? control.value.attendance.filter(
+                      (row) =>
+                        matchesVisibleEmployee(row.employeeId) &&
+                        payrollDateMatchesRange(row.date, dayRange),
+                    )
+                  : []
+              }
+              busy={busy}
+              onSaved={() => setTick((value) => value + 1)}
+            />
+            {control.status === "loading" ? (
+              <Loader block label="Загрузка отметок…" />
+            ) : control.status === "ready" ? (
+              <>
+                <DataTable
+                  headers={[
+                    "Сотрудник",
+                    "Дата",
+                    "Начало",
+                    "Окончание",
+                    "Статус",
+                  ]}
+                  empty="Отметок за выбранный период нет."
+                  rows={control.value.attendance
+                    .filter(
+                      (row) =>
+                        matchesVisibleEmployee(row.employeeId) &&
+                        payrollDateMatchesRange(row.date, dayRange),
+                    )
+                    .map((row) => [
+                      row.name,
+                      formatDateDisplay(row.date),
+                      formatStamp(row.startedAt),
+                      formatStamp(row.endedAt),
+                      <PayrollStatusBadge
+                        key={`${row.id}-status`}
+                        status={row.status}
+                        labels={PAYROLL_ATTENDANCE_STATUSES}
+                      />,
+                    ])}
+                />
+                <section className="overflow-hidden rounded-xl border border-border bg-card">
+                  <div className="border-b border-border px-4 py-3">
+                    <div className="text-sm font-medium">
+                      Запросы корректировки
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Согласование меняет время отметки рабочего дня.
+                    </p>
+                  </div>
+                  {control.value.corrections.filter(
+                    (row) =>
+                      matchesVisibleEmployee(row.employeeId) &&
+                      payrollDateMatchesRange(row.date, dayRange),
+                  ).length === 0 ? (
+                    <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                      Запросов нет.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-border">
+                      {control.value.corrections
+                        .filter(
+                          (row) =>
+                            matchesVisibleEmployee(row.employeeId) &&
+                            payrollDateMatchesRange(row.date, dayRange),
+                        )
+                        .map((row) => (
+                          <div
+                            key={row.id}
+                            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                          >
+                            <div className="min-w-0">
+                              <div className="text-sm font-medium">
+                                {row.name}
+                              </div>
+                              <div className="text-xs text-muted-foreground">
+                                {formatDateDisplay(row.date)} · {row.reason}
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap items-center gap-2">
+                              <PayrollStatusBadge
+                                status={row.status}
+                                labels={PAYROLL_CORRECTION_STATUSES}
+                              />
+                              {canEdit && row.status === "requested" ? (
+                                <>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void run(
+                                        "Корректировка согласована",
+                                        () =>
+                                          decidePayrollCorrection(row.id, true),
+                                      )
+                                    }
+                                  >
+                                    Согласовать
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="outline"
+                                    disabled={busy}
+                                    onClick={() =>
+                                      void run("Корректировка отклонена", () =>
+                                        decidePayrollCorrection(row.id, false),
+                                      )
+                                    }
+                                  >
+                                    Отклонить
+                                  </Button>
+                                </>
+                              ) : null}
+                            </div>
+                          </div>
+                        ))}
+                    </div>
+                  )}
+                </section>
+              </>
+            ) : (
+              <Alert title="Не удалось загрузить контроль" />
+            )}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="payroll" className="mt-4">
+          <div className="grid gap-4">
+            {canSeeMoney ? (
+              register.status === "loading" ? (
+                <Loader block label="Загрузка начислений…" />
+              ) : register.status === "error" ? (
+                <Alert title="Не удалось загрузить начисления" />
+              ) : (
+                <>
+                  {accrualRows.length > 0 ? (
+                    <MetricStrip>
+                      <Metric
+                        wide
+                        label="Сотрудники"
+                        value={String(payrollStats.employees)}
+                      />
+                      <Metric
+                        wide
+                        label="Начислено"
+                        value={formatPayrollMoney(payrollStats.accrued)}
+                      />
+                      <Metric
+                        wide
+                        label="К выплате"
+                        value={formatPayrollMoney(payrollStats.payable)}
+                      />
+                      <Metric
+                        wide
+                        label="Долг"
+                        value={formatPayrollMoney(payrollStats.debt)}
+                      />
+                    </MetricStrip>
+                  ) : null}
+                  <RegisterTable rows={accrualRows} />
+                </>
+              )
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Недостаточно прав для сумм зарплаты.
+              </p>
+            )}
+            {canEdit ? (
+              <HistoryImport
+                employees={employees}
+                onDone={() => setTick((value) => value + 1)}
+              />
+            ) : null}
+          </div>
+        </TabsContent>
+
+        <TabsContent value="payouts" className="mt-4">
+          <div className="grid gap-4">
+            {payouts.status === "loading" ? (
+              <Loader block label="Загрузка выплат…" />
+            ) : payouts.status === "error" ? (
+              <Alert title="Не удалось загрузить выплаты" />
+            ) : (
+              <>
+                {payoutRows.length > 0 ? (
+                  <MetricStrip>
+                    <Metric
+                      wide
+                      label="Строк"
+                      value={String(payoutStats.rows)}
+                    />
+                    <Metric
+                      wide
+                      label="Сумма"
+                      value={formatPayrollMoney(payoutStats.amount)}
+                    />
+                    <Metric
+                      wide
+                      label="Выплачено"
+                      value={String(payoutStats.paid)}
+                    />
+                  </MetricStrip>
+                ) : null}
+                <DataTable
+                  headers={["Сотрудник", "Период", "Сумма", "Статус"]}
+                  empty="Реестр выплат ещё не сформирован."
+                  alignRight={[2]}
+                  rows={payoutRows.map((row) => [
+                    row.name,
+                    payrollStatusLabel(PAYROLL_PAYOUT_PERIODS, row.period),
+                    formatPayrollMoney(row.amount),
+                    <PayrollStatusBadge
+                      key={`${row.id}-status`}
+                      status={row.status}
+                      labels={PAYROLL_PAYOUT_STATUSES}
+                    />,
+                  ])}
+                />
+              </>
+            )}
+          </div>
         </TabsContent>
 
         <TabsContent value="reports" className="mt-4">
@@ -783,43 +851,13 @@ export function PayrollPage() {
               data={reports.value}
               canSeeMoney={canSeeMoney}
               matchesEmployee={matchesVisibleEmployee}
-              dayFilter={dayFilter}
+              dayRange={dayRange}
             />
           ) : (
             <Alert title="Не удалось загрузить отчёты" />
           )}
         </TabsContent>
       </Tabs>
-    </div>
-  );
-}
-
-function usePayrollEmployees() {
-  const { entities } = useEntityConfig();
-  return useMemo(() => {
-    const users = getSystemUsersEntity(entities);
-    if (!users) return [];
-    return getEntityValueContext(entities)
-      .getRecords(users.id)
-      .map((record) => ({
-        id: record.id,
-        name: getSystemUserName(entities, record.id) ?? record.id,
-      }))
-      .sort((left, right) => left.name.localeCompare(right.name, "ru"));
-  }, [entities]);
-}
-
-function FilterField({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  return (
-    <div className="grid gap-1 text-xs text-muted-foreground">
-      <span>{label}</span>
-      {children}
     </div>
   );
 }
@@ -841,125 +879,13 @@ function DayLegend() {
           key={code}
           className={cn(
             "inline-flex items-center gap-1 rounded-md border border-border px-1.5 py-0.5 text-[11px]",
-            DAY_CODE_CLASS[code],
+            PAYROLL_DAY_CODE_CLASS[code],
           )}
         >
           <span className="font-semibold">{code}</span>
           <span>{label}</span>
         </span>
       ))}
-    </div>
-  );
-}
-
-function TimesheetTable({
-  rows,
-  dayFilter,
-}: {
-  rows: Array<{
-    employeeId: string;
-    name: string;
-    status: string;
-    normHours: number;
-    factHours: number;
-    deviations: number;
-    days: Array<{
-      date: string;
-      code: string;
-      factHours: number;
-      working: boolean;
-    }>;
-  }>;
-  dayFilter: string;
-}) {
-  const days = (rows[0]?.days ?? []).filter(
-    (day) => !dayFilter || day.date === dayFilter,
-  );
-  if (rows.length === 0) {
-    return (
-      <div className="rounded-xl border border-border bg-card px-4 py-10 text-center text-sm text-muted-foreground">
-        Нажмите «Сформировать табель», чтобы посчитать норму и факт за месяц.
-      </div>
-    );
-  }
-  return (
-    <div className="max-h-[calc(100vh-320px)] overflow-auto rounded-md border border-border bg-card">
-      <table className="w-max min-w-full border-separate border-spacing-0 text-xs">
-        <thead className="sticky top-0 z-20">
-          <tr>
-            <th className="sticky left-0 z-30 min-w-56 border-b border-r border-border bg-muted px-3 py-2 text-left font-medium">
-              Сотрудник
-            </th>
-            <th className="border-b border-r border-border bg-muted px-2 py-2 font-medium">
-              Статус
-            </th>
-            <th className="border-b border-r border-border bg-muted px-2 py-2 font-medium">
-              Норма
-            </th>
-            <th className="border-b border-r border-border bg-muted px-2 py-2 font-medium">
-              Факт
-            </th>
-            <th className="border-b border-r border-border bg-muted px-2 py-2 font-medium">
-              Откл.
-            </th>
-            {days.map((day) => (
-              <th
-                key={day.date}
-                className={cn(
-                  "min-w-12 border-b border-r border-border bg-muted px-1 py-1.5 text-center font-medium",
-                  !day.working && "bg-muted-foreground/15",
-                )}
-              >
-                <span className="block tabular-nums">{day.date.slice(8)}</span>
-                <span className="block text-[10px] font-normal text-muted-foreground">
-                  {payrollWeekday(day.date)}
-                </span>
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={row.employeeId} className="hover:bg-muted/20">
-              <td className="sticky left-0 z-10 border-b border-r border-border bg-card px-3 py-1.5 text-sm">
-                {row.name}
-              </td>
-              <td className="border-b border-r border-border px-2 py-1.5 text-center">
-                <PayrollStatusBadge
-                  status={row.status}
-                  labels={PAYROLL_TIMESHEET_STATUSES}
-                />
-              </td>
-              <td className="border-b border-r border-border px-2 py-1.5 text-center tabular-nums">
-                {row.normHours}
-              </td>
-              <td className="border-b border-r border-border px-2 py-1.5 text-center tabular-nums">
-                {row.factHours}
-              </td>
-              <td className="border-b border-r border-border px-2 py-1.5 text-center tabular-nums">
-                {row.deviations}
-              </td>
-              {row.days
-                .filter((day) => !dayFilter || day.date === dayFilter)
-                .map((day) => (
-                  <td
-                    key={day.date}
-                    className={cn(
-                      "border-b border-r border-border px-1 py-1.5 text-center font-medium",
-                      DAY_CODE_CLASS[day.code],
-                      !day.working &&
-                        !DAY_CODE_CLASS[day.code] &&
-                        "bg-muted/40",
-                    )}
-                    title={`${formatDateDisplay(day.date)} · ${PAYROLL_DAY_LABELS[day.code] ?? day.code}${day.factHours ? ` · ${day.factHours} ч` : ""}`}
-                  >
-                    {day.code}
-                  </td>
-                ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
     </div>
   );
 }
@@ -1011,20 +937,20 @@ function RegisterTable({
   return (
     <div className="overflow-auto rounded-xl border border-border bg-card">
       <table className="w-max min-w-full border-separate border-spacing-0 text-sm">
-        <thead className="sticky top-0 z-20">
+        <thead className="sticky top-0 z-20 bg-muted">
           <tr>
-            <th className="sticky left-0 z-30 min-w-56 border-b border-r border-border bg-muted px-3 py-2 text-left font-medium">
+            <th className="sticky top-0 left-0 z-30 min-w-56 border-b border-r border-border bg-muted px-3 py-2 text-left font-medium">
               Сотрудник
             </th>
             {money.map(([label]) => (
               <th
                 key={label}
-                className="border-b border-r border-border bg-muted px-3 py-2 text-right font-medium whitespace-nowrap"
+                className="sticky top-0 z-20 border-b border-r border-border bg-muted px-3 py-2 text-right font-medium whitespace-nowrap"
               >
                 {label}
               </th>
             ))}
-            <th className="border-b border-border bg-muted px-3 py-2 text-left font-medium">
+            <th className="sticky top-0 z-20 border-b border-border bg-muted px-3 py-2 text-left font-medium">
               Группа
             </th>
           </tr>
@@ -1090,7 +1016,7 @@ function AbsenceForm({
   return (
     <div className="grid gap-4 xl:grid-cols-2">
       <form
-        className="grid gap-3 rounded-xl border border-border bg-card p-4"
+        className="flex h-full flex-col gap-3 rounded-xl border border-border bg-card p-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (!employeeId || !dateFrom || !dateTo) {
@@ -1165,13 +1091,15 @@ function AbsenceForm({
             onChange={(event) => setHours(event.target.value)}
           />
         </Field>
-        <Button type="submit" disabled={busy}>
-          Сохранить отсутствие
-        </Button>
+        <div className="mt-auto pt-1">
+          <Button type="submit" className="w-full" disabled={busy}>
+            Сохранить отсутствие
+          </Button>
+        </div>
       </form>
 
       <form
-        className="grid content-start gap-3 rounded-xl border border-border bg-card p-4"
+        className="flex h-full flex-col gap-3 rounded-xl border border-border bg-card p-4"
         onSubmit={(event) => {
           event.preventDefault();
           if (!scheduleEmployee || !scheduleFrom) {
@@ -1219,9 +1147,11 @@ function AbsenceForm({
             onChange={setScheduleFrom}
           />
         </Field>
-        <Button type="submit" variant="outline" disabled={busy}>
-          Сохранить график
-        </Button>
+        <div className="mt-auto pt-1">
+          <Button type="submit" className="w-full" disabled={busy}>
+            Сохранить график
+          </Button>
+        </div>
       </form>
     </div>
   );
@@ -1354,11 +1284,9 @@ function CorrectionForm({
           </div>
         </Field>
       </div>
-      <div>
-        <Button type="submit" variant="outline" disabled={busy}>
-          Сохранить корректировку
-        </Button>
-      </div>
+      <Button type="submit" className="w-full" disabled={busy}>
+        Сохранить корректировку
+      </Button>
     </form>
   );
 }
@@ -1513,12 +1441,12 @@ function ReportsBlock({
   data,
   canSeeMoney,
   matchesEmployee,
-  dayFilter,
+  dayRange,
 }: {
   data: Record<string, unknown>;
   canSeeMoney: boolean;
   matchesEmployee: (employeeId: string) => boolean;
-  dayFilter: string;
+  dayRange: PayrollDayRange;
 }) {
   const incomplete = filterReportRows(
     Array.isArray(data.incomplete) ? data.incomplete : [],
@@ -1532,10 +1460,10 @@ function ReportsBlock({
     Array.isArray(data.absences) ? data.absences : [],
     matchesEmployee,
   ).filter((row) => {
-    if (!dayFilter || !isRecord(row)) return true;
+    if (!isRecord(row)) return true;
     const from = String(row.from ?? "");
     const to = String(row.to ?? "");
-    return from <= dayFilter && to >= dayFilter;
+    return payrollIntervalOverlapsRange(from, to, dayRange);
   });
   const dynamics = Array.isArray(data.dynamics) ? data.dynamics : [];
   const register = filterReportRows(
@@ -1560,19 +1488,25 @@ function ReportsBlock({
   );
   return (
     <div className="grid gap-4 text-sm">
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-        <Metric label="Отклонения" value={String(deviations.length)} />
-        <Metric label="Неполные данные" value={String(incomplete.length)} />
-        <Metric label="Отсутствия" value={String(absences.length)} />
+      <MetricStrip>
+        <Metric wide label="Отклонения" value={String(deviations.length)} />
         <Metric
+          wide
+          label="Неполные данные"
+          value={String(incomplete.length)}
+        />
+        <Metric wide label="Отсутствия" value={String(absences.length)} />
+        <Metric
+          wide
           label="ФОТ"
           value={canSeeMoney ? formatPayrollMoney(fot) : "—"}
         />
         <Metric
+          wide
           label="Задолженность"
           value={canSeeMoney ? formatPayrollMoney(debt) : "—"}
         />
-      </div>
+      </MetricStrip>
       {canSeeMoney ? (
         <ReportSection title="Динамика начислений">
           <DataTable
@@ -1733,50 +1667,58 @@ function ReportSection({
   );
 }
 
-function Metric({ label, value }: { label: string; value: string }) {
+function TimesheetActionButton({
+  label,
+  icon: Icon,
+  disabled,
+  onClick,
+}: {
+  label: string;
+  icon: LucideIcon;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
   return (
-    <div className="rounded-md border border-border bg-card px-3 py-2">
-      <div className="text-[11px] text-muted-foreground">{label}</div>
-      <div className="mt-0.5 text-lg font-semibold tabular-nums">{value}</div>
-    </div>
+    <Button
+      type="button"
+      variant="outline"
+      size="icon"
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <Icon className="size-4" />
+    </Button>
   );
 }
 
-function matchesPayrollFilters(
-  row: {
-    employeeId: string;
-    legalEntityId: string | null;
-    departmentId: string | null;
-  },
-  filters: {
-    employeeFilter: string;
-    legalFilter: string;
-    departmentFilter: string;
-  },
-) {
-  if (
-    filters.employeeFilter !== "all" &&
-    row.employeeId !== filters.employeeFilter
-  ) {
-    return false;
-  }
-  if (
-    filters.legalFilter !== "all" &&
-    !parseEntityRelationIds(row.legalEntityId ?? "").includes(
-      filters.legalFilter,
-    )
-  ) {
-    return false;
-  }
-  if (
-    filters.departmentFilter !== "all" &&
-    !parseEntityRelationIds(row.departmentId ?? "").includes(
-      filters.departmentFilter,
-    )
-  ) {
-    return false;
-  }
-  return true;
+function MetricStrip({ children }: { children: ReactNode }) {
+  return <div className="flex w-full flex-wrap gap-1.5">{children}</div>;
+}
+
+function Metric({
+  label,
+  value,
+  wide = false,
+}: {
+  label: string;
+  value: string;
+  wide?: boolean;
+}) {
+  return (
+    <div
+      className={cn(
+        "rounded-md border border-border bg-card",
+        wide
+          ? "flex min-w-36 flex-1 items-baseline justify-between gap-2 px-3 py-1.5"
+          : "inline-flex items-baseline gap-1.5 px-2 py-1",
+      )}
+    >
+      <span className="text-[11px] text-muted-foreground">{label}</span>
+      <span className="text-sm font-semibold tabular-nums">{value}</span>
+    </div>
+  );
 }
 
 function filterReportRows(

@@ -17,6 +17,7 @@ import {
   compareTkpRecalcProtocols,
   fetchTkpRecalcHistory,
 } from "../api/tkp-recalc-api";
+import { tkpRecalcCompareValue } from "../lib/compare-value";
 import { findFieldByName, isLaunchProtocolEntity } from "../model/fields";
 
 export function TkpRecalcProtocolChanges({
@@ -88,10 +89,10 @@ export function TkpRecalcProtocolChanges({
               <TableRow key={row.fieldId}>
                 <TableCell>{row.fieldName}</TableCell>
                 <TableCell className="max-w-64 truncate">
-                  {row.oldValue || "—"}
+                  {tkpRecalcCompareValue(row.oldValue)}
                 </TableCell>
                 <TableCell className="max-w-64 truncate">
-                  {row.newValue || "—"}
+                  {tkpRecalcCompareValue(row.newValue)}
                 </TableCell>
                 <TableCell>
                   {row.changedAt ? formatTimestampDisplay(row.changedAt) : "—"}

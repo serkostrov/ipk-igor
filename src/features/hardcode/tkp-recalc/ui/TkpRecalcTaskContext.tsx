@@ -10,6 +10,7 @@ import {
   compareTkpRecalcProtocols,
   fetchTkpRecalcTaskContext,
 } from "../api/tkp-recalc-api";
+import { tkpRecalcCompareValue } from "../lib/compare-value";
 import { isLaunchProtocolEntity } from "../model/fields";
 import { isLeadsEntity } from "../../tkp-review/model/lead-match";
 
@@ -126,7 +127,8 @@ export function TkpRecalcTaskContext({
         <ul className="mt-2 grid gap-1 text-muted-foreground">
           {compare.value.slice(0, 8).map((row) => (
             <li key={row.fieldId}>
-              {row.fieldName}: {row.oldValue || "—"} → {row.newValue || "—"}
+              {row.fieldName}: {tkpRecalcCompareValue(row.oldValue)} →{" "}
+              {tkpRecalcCompareValue(row.newValue)}
               {row.actorName ? ` · ${row.actorName}` : ""}
             </li>
           ))}

@@ -98,6 +98,7 @@ export function FilterValueLabel({
 function formatDateRangeFilterLabel(from: string, to: string) {
   const fromLabel = formatDateDisplay(from.trim());
   const toLabel = formatDateDisplay(to.trim());
+  if (fromLabel && toLabel && from.trim() === to.trim()) return fromLabel;
   if (fromLabel && toLabel) return `${fromLabel} — ${toLabel}`;
   if (fromLabel) return `от ${fromLabel}`;
   if (toLabel) return `до ${toLabel}`;
@@ -110,12 +111,16 @@ export function DateRangeFilterControl({
   label,
   from,
   to,
+  min,
+  max,
   onChange,
 }: {
   id: string;
   label: string;
   from: string;
   to: string;
+  min?: string;
+  max?: string;
   onChange: (from: string, to: string) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -153,7 +158,12 @@ export function DateRangeFilterControl({
           className="w-[16.5rem] gap-3 p-3"
           sideOffset={6}
         >
-          <p className="text-xs font-medium text-foreground">{label}</p>
+          <div>
+            <p className="text-xs font-medium text-foreground">{label}</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              Один день или период от — до
+            </p>
+          </div>
           <div className="flex flex-col gap-2.5">
             <div className="flex flex-col gap-1">
               <span className="text-[11px] text-muted-foreground">От</span>
@@ -163,6 +173,8 @@ export function DateRangeFilterControl({
                 placeholder="Не задано"
                 aria-label={`${label}: от`}
                 className="h-8"
+                min={min}
+                max={to || max}
                 onChange={(next) => onChange(next, to)}
               />
             </div>
@@ -174,6 +186,8 @@ export function DateRangeFilterControl({
                 placeholder="Не задано"
                 aria-label={`${label}: до`}
                 className="h-8"
+                min={from || min}
+                max={max}
                 onChange={(next) => onChange(from, next)}
               />
             </div>

@@ -24,6 +24,7 @@ import {
   type TkpRecalcEvent,
   type TkpRecalcVersion,
 } from "../api/tkp-recalc-api";
+import { tkpRecalcCompareValue } from "../lib/compare-value";
 import { findFieldByName } from "../model/fields";
 
 function statusLabel(status: string): string {
@@ -58,6 +59,68 @@ function eventLabel(event: TkpRecalcEvent): string {
   if (event.kind === "spawn_task") return "Создано задание";
   if (event.kind === "calc_completed") return "Расчёт отдела выполнен";
   return event.kind;
+}
+
+function payloadCount(value: unknown): number {
+  return Array.isArray(value) ? value.length : 0;
+}
+
+function eventDetail(event: TkpRecalcEvent): string {
+  const payload = event.payload;
+  if (event.kind === "start") {
+    const parts = [
+      typeof payload.reason === "string" && payload.reason
+        ? `причина: ${payload.reason}`
+        : "",
+      typeof payload.comment === "string" && payload.comment
+        ? `комментарий: ${payload.comment}`
+        : "",
+      payloadCount(payload.annulledTaskIds) > 0
+        ? `аннулировано заданий: ${payloadCount(payload.annulledTaskIds)}`
+        : "",
+      payloadCount(payload.releasedTaskIds) > 0
+        ? `снято заданий: ${payloadCount(payload.releasedTaskIds)}`
+        : "",
+    ].filter(Boolean);
+    return parts.join(" · ") || "—";
+  }
+  if (event.kind === "commit_departments") {
+    const parts = [
+      payloadCount(payload.added) > 0
+        ? `добавлено отделов: ${payloadCount(payload.added)}`
+        : "",
+      payloadCount(payload.excluded) > 0
+        ? `исключено отделов: ${payloadCount(payload.excluded)}`
+        : "",
+      payloadCount(payload.spawnedTaskIds) > 0
+        ? `создано заданий: ${payloadCount(payload.spawnedTaskIds)}`
+        : "",
+    ].filter(Boolean);
+    return parts.join(" · ") || "—";
+  }
+  if (event.kind === "spawn_task" && typeof payload.name === "string") {
+    return payload.name;
+  }
+  if (event.kind === "assign_gip") return "Создан протокол новой версии";
+  if (event.kind === "create_review") return "Создан разбор новой версии";
+  if (event.kind === "freeze") return "Результаты версии сохранены без изменений";
+  return "—";
+}
+
+function matrixStatus(
+  versions: TkpRecalcVersion[],
+  departmentId: string,
+): string {
+  const last = versions[versions.length - 1];
+  const row = last?.departments.find(
+    (item) => item.departmentId === departmentId,
+  );
+  if (!row) return "—";
+  if (row.participation === "исключен") return "Исключен";
+  if (row.participation === "добавлен") return "Добавлен";
+  if (row.participation === "пересчет") return "Пересчет";
+  if (row.participation === "участвует") return "Участвует";
+  return row.participation || "—";
 }
 
 export function TkpRecalcHistoryTab({
@@ -141,6 +204,20 @@ export function TkpRecalcHistoryTab({
   const events = versions.flatMap((version) =>
     version.events.map((event) => ({ versionNo: version.versionNo, event })),
   );
+  const matrixDepartments = useMemo(() => {
+    const rows = new Map<string, string>();
+    for (const version of versions) {
+      for (const department of version.departments) {
+        if (!rows.has(department.departmentId)) {
+          rows.set(
+            department.departmentId,
+            department.departmentName || department.departmentId,
+          );
+        }
+      }
+    }
+    return [...rows.entries()].map(([id, name]) => ({ id, name }));
+  }, [versions]);
 
   return (
     <div className="grid gap-5">
@@ -248,53 +325,69 @@ export function TkpRecalcHistoryTab({
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Версия</TableHead>
-                <TableHead>Отдел</TableHead>
-                <TableHead>Руководитель</TableHead>
-                <TableHead>Участие</TableHead>
-                <TableHead />
+                <TableHead>Подразделение</TableHead>
+                {versions.map((version) => (
+                  <TableHead key={version.id}>
+                    Версия {version.versionNo}
+                  </TableHead>
+                ))}
+                <TableHead>Статус</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {versions.flatMap((version) =>
-                version.departments.map((row) => (
-                  <TableRow key={`${version.id}:${row.departmentId}`}>
-                    <TableCell>{version.versionNo}</TableCell>
-                    <TableCell>
-                      {row.departmentName || (
-                        <DepartmentName
-                          entity={departmentsEntity}
-                          recordId={row.departmentId}
-                        />
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      {row.managerName ||
-                        (row.managerUserId
-                          ? getSystemUserName(entities, row.managerUserId) ||
-                            row.managerUserId
-                          : "—")}
-                    </TableCell>
-                    <TableCell>
-                      {participationLabel(row.participation, version.versionNo)}
-                    </TableCell>
-                    <TableCell className="text-right">
-                      {calcEntity && row.calcRecordId ? (
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          onClick={() =>
-                            onOpenRelation?.(calcEntity.id, row.calcRecordId!)
-                          }
-                        >
-                          Расчет
-                        </Button>
-                      ) : null}
-                    </TableCell>
-                  </TableRow>
-                )),
-              )}
+              {matrixDepartments.map((department) => (
+                <TableRow key={department.id}>
+                  <TableCell>
+                    {department.name || (
+                      <DepartmentName
+                        entity={departmentsEntity}
+                        recordId={department.id}
+                      />
+                    )}
+                  </TableCell>
+                  {versions.map((version) => {
+                    const row = version.departments.find(
+                      (item) => item.departmentId === department.id,
+                    );
+                    if (!row) {
+                      return (
+                        <TableCell key={`${version.id}:${department.id}`}>
+                          Не участвует
+                        </TableCell>
+                      );
+                    }
+                    return (
+                      <TableCell key={`${version.id}:${department.id}`}>
+                        <div className="grid gap-1">
+                          <span>
+                            {row.participation === "исключен"
+                              ? "Не участвует"
+                              : "Участвует"}
+                          </span>
+                          {calcEntity && row.calcRecordId ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                onOpenRelation?.(
+                                  calcEntity.id,
+                                  row.calcRecordId!,
+                                )
+                              }
+                            >
+                              Расчет
+                            </Button>
+                          ) : null}
+                        </div>
+                      </TableCell>
+                    );
+                  })}
+                  <TableCell>
+                    {matrixStatus(versions, department.id)}
+                  </TableCell>
+                </TableRow>
+              ))}
             </TableBody>
           </Table>
         </section>
@@ -309,6 +402,7 @@ export function TkpRecalcHistoryTab({
                 <TableHead>Когда</TableHead>
                 <TableHead>Версия</TableHead>
                 <TableHead>Событие</TableHead>
+                <TableHead>Детали</TableHead>
                 <TableHead>Кто</TableHead>
               </TableRow>
             </TableHeader>
@@ -322,6 +416,9 @@ export function TkpRecalcHistoryTab({
                   </TableCell>
                   <TableCell>{versionNo}</TableCell>
                   <TableCell>{eventLabel(event)}</TableCell>
+                  <TableCell className="max-w-80 truncate">
+                    {eventDetail(event)}
+                  </TableCell>
                   <TableCell>{event.actorName || "—"}</TableCell>
                 </TableRow>
               ))}
@@ -375,10 +472,10 @@ export function TkpRecalcHistoryTab({
                   <TableRow key={row.fieldId}>
                     <TableCell>{row.fieldName}</TableCell>
                     <TableCell className="max-w-64 truncate">
-                      {row.oldValue || "—"}
+                      {tkpRecalcCompareValue(row.oldValue)}
                     </TableCell>
                     <TableCell className="max-w-64 truncate">
-                      {row.newValue || "—"}
+                      {tkpRecalcCompareValue(row.newValue)}
                     </TableCell>
                     <TableCell>
                       {row.changedAt

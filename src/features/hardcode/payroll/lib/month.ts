@@ -45,6 +45,40 @@ export function formatPayrollMonth(month: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+export function payrollMonthOfDate(date: string): string {
+  return date.slice(0, 7);
+}
+
+export function payrollMonthsBetween(
+  fromMonth: string,
+  toMonth: string,
+): string[] {
+  const start = fromMonth <= toMonth ? fromMonth : toMonth;
+  const end = fromMonth <= toMonth ? toMonth : fromMonth;
+  const months: string[] = [];
+  let cursor = start;
+  while (cursor && cursor <= end) {
+    months.push(cursor);
+    cursor = shiftPayrollMonth(cursor, 1);
+  }
+  return months;
+}
+
+export function payrollMonthsForView(
+  month: string,
+  range: { from: string; to: string },
+): string[] {
+  const from = range.from.trim();
+  const to = range.to.trim();
+  const start = from || to;
+  const end = to || from;
+  if (!start || !end) return [month];
+  return payrollMonthsBetween(
+    payrollMonthOfDate(start),
+    payrollMonthOfDate(end),
+  );
+}
+
 export function payrollWeekday(date: string): string {
   const [year, month, day] = date.split("-").map(Number);
   if (!year || !month || !day) return "";

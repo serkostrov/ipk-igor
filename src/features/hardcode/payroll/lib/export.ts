@@ -10,6 +10,11 @@ export function exportPayrollTimesheet(
   month: string,
   rows: PayrollTimesheetRow[],
 ) {
+  const showMonth = rows.some((row) =>
+    row.days.some(
+      (day) => day.date.slice(0, 7) !== row.days[0]?.date.slice(0, 7),
+    ),
+  );
   const sheetRows = rows.map((row) => ({
     Сотрудник: row.name,
     Статус: payrollStatusLabel(PAYROLL_TIMESHEET_STATUSES, row.status),
@@ -23,7 +28,7 @@ export function exportPayrollTimesheet(
     Отклонения: row.deviations,
     ...Object.fromEntries(
       row.days.map((day) => [
-        day.date.slice(8),
+        showMonth ? day.date : day.date.slice(8),
         `${day.code} ${day.factHours || ""}`.trim(),
       ]),
     ),

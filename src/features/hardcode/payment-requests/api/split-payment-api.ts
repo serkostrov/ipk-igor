@@ -38,21 +38,23 @@ function parseResult(raw: unknown): PaymentRequestSplitResult {
 export async function splitPaymentRequestPart(options: {
   requestId: string;
   splitAmount: number;
-  paymentDate?: string | null;
+  paymentDate: string;
 }): Promise<PaymentRequestSplitResult> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase не настроен");
   }
   const requestId = options.requestId.trim();
+  const paymentDate = options.paymentDate.trim();
   if (!requestId) throw new Error("Не указана заявка");
   if (!(options.splitAmount > 0)) {
     throw new Error("Сумма отделения должна быть больше 0");
   }
+  if (!paymentDate) throw new Error("Укажите дату части");
 
   const { data, error } = await supabase.rpc("prp_split_payment_request_part", {
     p_request_id: requestId,
     p_split_amount: options.splitAmount,
-    p_payment_date: options.paymentDate?.trim() || null,
+    p_payment_date: paymentDate,
   });
   if (error) {
     throw new Error(error.message || "Не удалось отделить сумму");

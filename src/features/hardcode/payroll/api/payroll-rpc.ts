@@ -8,7 +8,10 @@ import type {
   PayrollTimesheetMonth,
 } from "../model/types";
 
-async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+async function rpc<T>(
+  name: string,
+  args: Record<string, unknown> = {},
+): Promise<T> {
   if (!isSupabaseConfigured || !supabase) {
     throw new Error("Supabase is not configured");
   }
@@ -22,14 +25,19 @@ export function fetchPayrollBootstrap() {
 }
 
 export function fetchPayrollClock() {
-  return rpc<PayrollClockStatus>("payroll_clock_status", { p_employee_id: null });
+  return rpc<PayrollClockStatus>("payroll_clock_status", {
+    p_employee_id: null,
+  });
 }
 
 export function payrollClock(action: "start" | "stop") {
   return rpc<PayrollClockStatus>("payroll_clock", { p_action: action });
 }
 
-export function fetchPayrollTimesheet(month: string, employeeId?: string | null) {
+export function fetchPayrollTimesheet(
+  month: string,
+  employeeId?: string | null,
+) {
   return rpc<PayrollTimesheetMonth>("payroll_timesheet_month", {
     p_month: month,
     p_legal_entity_id: null,
@@ -38,7 +46,10 @@ export function fetchPayrollTimesheet(month: string, employeeId?: string | null)
   });
 }
 
-export function rebuildPayrollTimesheet(month: string, employeeId?: string | null) {
+export function rebuildPayrollTimesheet(
+  month: string,
+  employeeId?: string | null,
+) {
   return rpc<PayrollTimesheetMonth>("payroll_rebuild_timesheet", {
     p_month: month,
     p_employee_id: employeeId ?? null,
@@ -58,19 +69,28 @@ export function setPayrollTimesheetStatus(
 }
 
 export function calcPayrollMonth(month: string, employeeId?: string | null) {
-  return rpc<{ month: string; rows: PayrollRegisterRow[] }>("payroll_calc_month", {
-    p_month: month,
-    p_employee_id: employeeId ?? null,
-  });
+  return rpc<{ month: string; rows: PayrollRegisterRow[] }>(
+    "payroll_calc_month",
+    {
+      p_month: month,
+      p_employee_id: employeeId ?? null,
+    },
+  );
 }
 
-export function fetchPayrollRegister(month: string, employeeId?: string | null) {
-  return rpc<{ month: string; rows: PayrollRegisterRow[] }>("payroll_register", {
-    p_month: month,
-    p_legal_entity_id: null,
-    p_department_id: null,
-    p_employee_id: employeeId ?? null,
-  });
+export function fetchPayrollRegister(
+  month: string,
+  employeeId?: string | null,
+) {
+  return rpc<{ month: string; rows: PayrollRegisterRow[] }>(
+    "payroll_register",
+    {
+      p_month: month,
+      p_legal_entity_id: null,
+      p_department_id: null,
+      p_employee_id: employeeId ?? null,
+    },
+  );
 }
 
 export function fetchPayrollPayouts(month: string) {
@@ -87,7 +107,10 @@ export function buildPayrollPayouts(month: string) {
   );
 }
 
-export function createPayrollPaymentRequests(month: string, period: string | null) {
+export function createPayrollPaymentRequests(
+  month: string,
+  period: string | null,
+) {
   return rpc<{ created: number }>("payroll_create_payment_requests", {
     p_month: month,
     p_period: period,
@@ -112,9 +135,12 @@ export function fillPayrollPaymentRequest(
 }
 
 export function markPayrollPaidFromRequest(requestId: string) {
-  return rpc<{ ok: boolean; reason?: string }>("payroll_mark_paid_from_request", {
-    p_request_id: requestId,
-  });
+  return rpc<{ ok: boolean; reason?: string }>(
+    "payroll_mark_paid_from_request",
+    {
+      p_request_id: requestId,
+    },
+  );
 }
 
 export function fetchPayrollEmployeeCard(employeeId: string, month: string) {
@@ -146,10 +172,13 @@ export function importPayrollHistory(
   rows: Array<Record<string, unknown>>,
   source: string,
 ) {
-  return rpc<{ imported: number; errors: unknown[] }>("payroll_import_history", {
-    p_rows: rows,
-    p_source: source,
-  });
+  return rpc<{ imported: number; errors: unknown[] }>(
+    "payroll_import_history",
+    {
+      p_rows: rows,
+      p_source: source,
+    },
+  );
 }
 
 export function savePayrollSfr(payload: Record<string, unknown>) {
@@ -183,36 +212,61 @@ export function decidePayrollCorrection(id: string, approve: boolean) {
   });
 }
 
+export type PayrollControlPayload = {
+  attendance: Array<{
+    id: string;
+    employeeId: string;
+    name: string;
+    date: string;
+    startedAt: string | null;
+    endedAt: string | null;
+    status: string;
+    source: string;
+  }>;
+  corrections: Array<{
+    id: string;
+    attendanceId: string;
+    employeeId: string;
+    name: string;
+    date: string;
+    reason: string;
+    status: string;
+  }>;
+  absences: Array<{
+    id: string;
+    employeeId: string;
+    name: string;
+    kind: string;
+    from: string;
+    to: string;
+    hours: number | null;
+    status: string;
+  }>;
+};
+
 export function fetchPayrollControl(month: string) {
-  return rpc<{
-    attendance: Array<{
-      id: string;
-      employeeId: string;
-      name: string;
-      date: string;
-      startedAt: string | null;
-      endedAt: string | null;
-      status: string;
-      source: string;
-    }>;
-    corrections: Array<{
-      id: string;
-      attendanceId: string;
-      employeeId: string;
-      name: string;
-      date: string;
-      reason: string;
-      status: string;
-    }>;
-    absences: Array<{
-      id: string;
-      employeeId: string;
-      name: string;
-      kind: string;
-      from: string;
-      to: string;
-      hours: number | null;
-      status: string;
-    }>;
-  }>("payroll_control_payload", { p_month: month });
+  return rpc<PayrollControlPayload>("payroll_control_payload", {
+    p_month: month,
+  });
+}
+
+function uniqueById<T extends { id: string }>(rows: T[]): T[] {
+  const map = new Map<string, T>();
+  for (const row of rows) {
+    if (!map.has(row.id)) map.set(row.id, row);
+  }
+  return [...map.values()];
+}
+
+export async function fetchPayrollControlMonths(
+  months: string[],
+): Promise<PayrollControlPayload> {
+  const parts = await Promise.all(
+    months.map((month) => fetchPayrollControl(month)),
+  );
+  return {
+    attendance: uniqueById(parts.flatMap((part) => part.attendance)),
+    corrections: uniqueById(parts.flatMap((part) => part.corrections)),
+    absences: uniqueById(parts.flatMap((part) => part.absences)),
+  };
 }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/shared/ui/button";
+import { DatePicker } from "@/shared/ui/date-picker";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { RecordLink } from "@/shared/ui/app-location-link";
@@ -109,15 +110,6 @@ export function PaymentDistributionSplitPanel({
       ),
     [entity],
   );
-  const desiredDateField = useMemo(
-    () =>
-      findField(
-        entity,
-        ["Желаемая дата платежа", "Дата платежа"],
-        ["datetime"],
-      ),
-    [entity],
-  );
   const sourceField = useMemo(
     () => findField(entity, ["Исходная заявка"], ["relation"]),
     [entity],
@@ -132,7 +124,8 @@ export function PaymentDistributionSplitPanel({
   );
 
   const [amountText, setAmountText] = useState("");
-  const [dateOverride, setDateOverride] = useState<string | null>(null);
+  const [splitDate, setSplitDate] = useState("");
+  const [remainderDate, setRemainderDate] = useState("");
   const [busy, setBusy] = useState(false);
   const [reloadTick, setReloadTick] = useState(0);
 
@@ -150,14 +143,8 @@ export function PaymentDistributionSplitPanel({
   const remainder = parseAmount(
     netField ? live.values[netField.id] : undefined,
   );
-  const liveAgreedDate = dateField
-    ? (live.values[dateField.id] ?? "").trim().slice(0, 10)
-    : "";
-  const liveDesiredDate = desiredDateField
-    ? (live.values[desiredDateField.id] ?? "").trim().slice(0, 10)
-    : "";
-  const liveDate = liveAgreedDate || liveDesiredDate;
-  const dateText = dateOverride ?? liveDate;
+  const splitPaymentDate = extractIsoDate(splitDate);
+  const remainderPaymentDate = extractIsoDate(remainderDate);
 
   const partsValue = useAsyncValue(async () => {
     if (!sourceField) return [] as EntityRecord[];
@@ -195,7 +182,7 @@ export function PaymentDistributionSplitPanel({
   if (readOnly) return null;
 
   async function handleSendRemainder() {
-    const paymentDate = extractIsoDate(dateText);
+    const paymentDate = extractIsoDate(remainderDate);
     if (!paymentDate) {
       toast.warning("Укажите дату платежа");
       return;
@@ -244,12 +231,17 @@ export function PaymentDistributionSplitPanel({
       );
       return;
     }
+    const paymentDate = extractIsoDate(splitDate);
+    if (!paymentDate) {
+      toast.warning("Укажите дату части");
+      return;
+    }
     setBusy(true);
     try {
       const result = await splitPaymentRequestPart({
         requestId: live.id,
         splitAmount: rounded,
-        paymentDate: dateText.trim() || null,
+        paymentDate,
       });
       await refreshEntityRecordsByIds([
         result.requestId,
@@ -259,6 +251,7 @@ export function PaymentDistributionSplitPanel({
       ]);
       clearLinkedFieldLookupCache();
       setAmountText("");
+      setSplitDate("");
       setReloadTick((tick) => tick + 1);
       onSplit?.();
       toast.success(
@@ -333,21 +326,23 @@ export function PaymentDistributionSplitPanel({
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label className="text-xs font-medium">
-            Дата части (опционально)
-          </Label>
-          <Input
-            type="date"
-            value={dateText}
-            onChange={(event) => setDateOverride(event.target.value)}
-            disabled={busy || !dateField}
-          />
+          <Label className="text-xs font-medium">Дата части</Label>
+          <div data-testid="payment-distribution-split-date">
+            <DatePicker
+              value={splitDate}
+              onChange={setSplitDate}
+              disabled={busy || !dateField}
+              aria-label="Дата части"
+            />
+          </div>
         </div>
         <Button
           type="button"
           size="sm"
           className="h-9"
-          disabled={busy || remainder == null || remainder <= 0}
+          disabled={
+            busy || remainder == null || remainder <= 0 || !splitPaymentDate
+          }
           onClick={() => void handleSplit()}
           data-testid="payment-distribution-split-submit"
         >
@@ -404,13 +399,14 @@ export function PaymentDistributionSplitPanel({
           <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
               <Label className="text-xs font-medium">Дата платежа</Label>
-              <Input
-                type="date"
-                value={dateText}
-                onChange={(event) => setDateOverride(event.target.value)}
-                disabled={busy || !dateField}
-                data-testid="payment-distribution-remainder-date"
-              />
+              <div data-testid="payment-distribution-remainder-date">
+                <DatePicker
+                  value={remainderDate}
+                  onChange={setRemainderDate}
+                  disabled={busy || !dateField}
+                  aria-label="Дата платежа"
+                />
+              </div>
             </div>
             <Button
               type="button"
@@ -420,7 +416,7 @@ export function PaymentDistributionSplitPanel({
                 busy ||
                 remainder == null ||
                 remainder <= 0 ||
-                !extractIsoDate(dateText)
+                !remainderPaymentDate
               }
               onClick={() => void handleSendRemainder()}
               data-testid="payment-distribution-remainder-submit"
