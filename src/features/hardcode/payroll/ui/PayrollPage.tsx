@@ -7,8 +7,11 @@ import {
   Download,
   FileSpreadsheet,
   Lock,
+  Pencil,
+  Plus,
   Printer,
   RefreshCw,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -17,6 +20,14 @@ import { Alert } from "@/shared/ui/alert";
 import { Button } from "@/shared/ui/button";
 import { DatePicker } from "@/shared/ui/date-picker";
 import { DateRangePicker } from "@/shared/ui/date-range-picker";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
 import { Label } from "@/shared/ui/label";
 import { Loader } from "@/shared/ui/loader";
@@ -49,7 +60,6 @@ import {
   rebuildPayrollTimesheet,
   requestPayrollCorrection,
   savePayrollAbsence,
-  savePayrollSchedule,
   savePayrollSfr,
   setPayrollTimesheetStatus,
 } from "../api/payroll-rpc";
@@ -136,6 +146,7 @@ export function PayrollPage() {
     EMPTY_PAYROLL_DAY_RANGE,
   );
   const [tab, setTab] = useState("timesheet");
+  const [absenceDialogOpen, setAbsenceDialogOpen] = useState(false);
   const showDayFilter =
     tab === "timesheet" || tab === "absences" || tab === "control";
   const boot = useAsyncValue(async () => {
@@ -489,6 +500,16 @@ export function PayrollPage() {
               </Button>
             </div>
           ) : null}
+          {tab === "absences" && canEdit ? (
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => setAbsenceDialogOpen(true)}
+            >
+              <Plus className="size-4" />
+              Добавить отсутствие
+            </Button>
+          ) : null}
           {tab === "payouts" && canEdit ? (
             <div className="flex flex-wrap items-center justify-end gap-1.5">
               <Button
@@ -575,89 +596,52 @@ export function PayrollPage() {
         </TabsContent>
 
         <TabsContent value="absences" className="mt-4">
-          <div className="grid gap-4">
-            <AbsenceForm
+          {control.status === "loading" ? (
+            <Loader block label="Загрузка отсутствий…" />
+          ) : control.status === "ready" ? (
+            <AbsenceTable
+              rows={sortAbsencesNewestFirst(
+                control.value.absences.filter(
+                  (row) =>
+                    matchesVisibleEmployee(row.employeeId) &&
+                    payrollIntervalOverlapsRange(row.from, row.to, dayRange),
+                ),
+              )}
               canEdit={canEdit}
-              employees={employees}
-              viewerId={boot.status === "ready" ? boot.value.viewerId : null}
               busy={busy}
+              employees={employees}
               onSaved={() => setTick((value) => value + 1)}
             />
-            {control.status === "loading" ? (
-              <Loader block label="Загрузка отсутствий…" />
-            ) : control.status === "ready" ? (
-              <DataTable
-                headers={["Сотрудник", "Вид", "С", "По", "Статус"]}
-                empty="Отсутствий за выбранный период нет."
-                rows={control.value.absences
-                  .filter(
-                    (row) =>
-                      matchesVisibleEmployee(row.employeeId) &&
-                      payrollIntervalOverlapsRange(row.from, row.to, dayRange),
-                  )
-                  .map((row) => [
-                    row.name,
-                    row.kind,
-                    formatDateDisplay(row.from),
-                    formatDateDisplay(row.to),
-                    <PayrollStatusBadge
-                      key={`${row.id}-status`}
-                      status={row.status}
-                      labels={PAYROLL_ABSENCE_STATUSES}
-                    />,
-                  ])}
-              />
-            ) : (
-              <Alert title="Не удалось загрузить отсутствия" />
-            )}
-          </div>
+          ) : (
+            <Alert title="Не удалось загрузить отсутствия" />
+          )}
+          <AbsenceDialog
+            open={absenceDialogOpen}
+            employees={employees}
+            viewerId={boot.status === "ready" ? boot.value.viewerId : null}
+            busy={busy}
+            onOpenChange={setAbsenceDialogOpen}
+            onSaved={() => setTick((value) => value + 1)}
+          />
         </TabsContent>
 
         <TabsContent value="control" className="mt-4">
           <div className="grid gap-4">
-            <CorrectionForm
-              attendance={
-                control.status === "ready"
-                  ? control.value.attendance.filter(
-                      (row) =>
-                        matchesVisibleEmployee(row.employeeId) &&
-                        payrollDateMatchesRange(row.date, dayRange),
-                    )
-                  : []
-              }
-              busy={busy}
-              onSaved={() => setTick((value) => value + 1)}
-            />
             {control.status === "loading" ? (
               <Loader block label="Загрузка отметок…" />
             ) : control.status === "ready" ? (
               <>
-                <DataTable
-                  headers={[
-                    "Сотрудник",
-                    "Дата",
-                    "Начало",
-                    "Окончание",
-                    "Статус",
-                  ]}
-                  empty="Отметок за выбранный период нет."
-                  rows={control.value.attendance
-                    .filter(
+                <AttendanceControlTable
+                  rows={sortAttendanceNewestFirst(
+                    control.value.attendance.filter(
                       (row) =>
                         matchesVisibleEmployee(row.employeeId) &&
                         payrollDateMatchesRange(row.date, dayRange),
-                    )
-                    .map((row) => [
-                      row.name,
-                      formatDateDisplay(row.date),
-                      formatStamp(row.startedAt),
-                      formatStamp(row.endedAt),
-                      <PayrollStatusBadge
-                        key={`${row.id}-status`}
-                        status={row.status}
-                        labels={PAYROLL_ATTENDANCE_STATUSES}
-                      />,
-                    ])}
+                    ),
+                  )}
+                  canApply={canEdit}
+                  busy={busy}
+                  onSaved={() => setTick((value) => value + 1)}
                 />
                 <section className="overflow-hidden rounded-xl border border-border bg-card">
                   <div className="border-b border-border px-4 py-3">
@@ -678,64 +662,62 @@ export function PayrollPage() {
                     </p>
                   ) : (
                     <div className="divide-y divide-border">
-                      {control.value.corrections
-                        .filter(
+                      {sortAttendanceNewestFirst(
+                        control.value.corrections.filter(
                           (row) =>
                             matchesVisibleEmployee(row.employeeId) &&
                             payrollDateMatchesRange(row.date, dayRange),
-                        )
-                        .map((row) => (
-                          <div
-                            key={row.id}
-                            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                          >
-                            <div className="min-w-0">
-                              <div className="text-sm font-medium">
-                                {row.name}
-                              </div>
-                              <div className="text-xs text-muted-foreground">
-                                {formatDateDisplay(row.date)} · {row.reason}
-                              </div>
+                        ),
+                      ).map((row) => (
+                        <div
+                          key={row.id}
+                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-sm font-medium">
+                              {row.name}
                             </div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <PayrollStatusBadge
-                                status={row.status}
-                                labels={PAYROLL_CORRECTION_STATUSES}
-                              />
-                              {canEdit && row.status === "requested" ? (
-                                <>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    disabled={busy}
-                                    onClick={() =>
-                                      void run(
-                                        "Корректировка согласована",
-                                        () =>
-                                          decidePayrollCorrection(row.id, true),
-                                      )
-                                    }
-                                  >
-                                    Согласовать
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="outline"
-                                    disabled={busy}
-                                    onClick={() =>
-                                      void run("Корректировка отклонена", () =>
-                                        decidePayrollCorrection(row.id, false),
-                                      )
-                                    }
-                                  >
-                                    Отклонить
-                                  </Button>
-                                </>
-                              ) : null}
+                            <div className="text-xs text-muted-foreground">
+                              {formatDateDisplay(row.date)} · {row.reason}
                             </div>
                           </div>
-                        ))}
+                          <div className="flex flex-wrap items-center gap-2">
+                            <PayrollStatusBadge
+                              status={row.status}
+                              labels={PAYROLL_CORRECTION_STATUSES}
+                            />
+                            {canEdit && row.status === "requested" ? (
+                              <>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void run("Корректировка согласована", () =>
+                                      decidePayrollCorrection(row.id, true),
+                                    )
+                                  }
+                                >
+                                  Согласовать
+                                </Button>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  variant="outline"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    void run("Корректировка отклонена", () =>
+                                      decidePayrollCorrection(row.id, false),
+                                    )
+                                  }
+                                >
+                                  Отклонить
+                                </Button>
+                              </>
+                            ) : null}
+                          </div>
+                        </div>
+                      ))}
                     </div>
                   )}
                 </section>
@@ -983,17 +965,30 @@ function RegisterTable({
   );
 }
 
-function AbsenceForm({
-  canEdit,
+type AbsenceRow = {
+  id: string;
+  employeeId: string;
+  name: string;
+  kind: string;
+  from: string;
+  to: string;
+  hours: number | null;
+  status: string;
+};
+
+function AbsenceDialog({
+  open,
   employees,
   viewerId,
   busy,
+  onOpenChange,
   onSaved,
 }: {
-  canEdit: boolean;
+  open: boolean;
   employees: Array<{ id: string; name: string }>;
   viewerId: string | null;
   busy: boolean;
+  onOpenChange: (open: boolean) => void;
   onSaved: () => void;
 }) {
   const today = todayIsoDate();
@@ -1002,292 +997,585 @@ function AbsenceForm({
   const [dateFrom, setDateFrom] = useState(today);
   const [dateTo, setDateTo] = useState(today);
   const [hours, setHours] = useState("");
-  const [scheduleEmployee, setScheduleEmployee] = useState(viewerId ?? "");
-  const [scheduleFrom, setScheduleFrom] = useState(today);
+  const [saving, setSaving] = useState(false);
 
-  if (!canEdit) {
-    return (
-      <p className="text-sm text-muted-foreground">
-        Отсутствия и графики ведёт специалист КДП.
-      </p>
-    );
-  }
+  const reset = () => {
+    setEmployeeId(viewerId ?? employees[0]?.id ?? "");
+    setKind(ABSENCE_KINDS[0]);
+    setDateFrom(todayIsoDate());
+    setDateTo(todayIsoDate());
+    setHours("");
+  };
 
   return (
-    <div className="grid gap-4 xl:grid-cols-2">
-      <form
-        className="flex h-full flex-col gap-3 rounded-xl border border-border bg-card p-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!employeeId || !dateFrom || !dateTo) {
-            toast.error("Укажите сотрудника и период отсутствия");
-            return;
-          }
-          void savePayrollAbsence({
-            employeeId,
-            kind,
-            dateFrom,
-            dateTo,
-            hours,
-            status: "approved",
-          })
-            .then(() => {
-              toast.success("Отсутствие сохранено");
-              onSaved();
-            })
-            .catch((error: unknown) => {
-              toast.error(
-                error instanceof Error
-                  ? error.message
-                  : "Не удалось сохранить отсутствие",
-              );
-            });
-        }}
-      >
-        <div>
-          <div className="text-sm font-medium">Кадровое отсутствие</div>
-          <p className="text-xs text-muted-foreground">
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (next) reset();
+        onOpenChange(next);
+      }}
+    >
+      <DialogContent className="w-full sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Новое отсутствие</DialogTitle>
+          <DialogDescription>
             Отпуск, больничный и другие отсутствия попадут в табель месяца.
-          </p>
-        </div>
-        <Field label="Сотрудник">
-          <EmployeeSelect
-            employees={employees}
-            value={employeeId}
-            onChange={setEmployeeId}
-          />
-        </Field>
-        <Field label="Вид отсутствия">
-          <Select
-            value={kind}
-            onValueChange={(value) => setKind(value ?? ABSENCE_KINDS[0])}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue>{kind}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {ABSENCE_KINDS.map((item) => (
-                <SelectItem key={item} value={item}>
-                  {item}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label="Период">
-          <DateRangePicker
-            value={{ start: dateFrom, end: dateTo }}
-            aria-label="Период отсутствия"
-            onChange={(value) => {
-              setDateFrom(value?.start ?? "");
-              setDateTo(value?.end ?? "");
-            }}
-          />
-        </Field>
-        <Field label="Часы частичного отсутствия">
-          <Input
-            value={hours}
-            placeholder="Необязательно"
-            onChange={(event) => setHours(event.target.value)}
-          />
-        </Field>
-        <div className="mt-auto pt-1">
-          <Button type="submit" className="w-full" disabled={busy}>
-            Сохранить отсутствие
-          </Button>
-        </div>
-      </form>
-
-      <form
-        className="flex h-full flex-col gap-3 rounded-xl border border-border bg-card p-4"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (!scheduleEmployee || !scheduleFrom) {
-            toast.error("Укажите сотрудника и дату начала графика");
-            return;
-          }
-          void savePayrollSchedule({
-            employeeId: scheduleEmployee,
-            effectiveFrom: scheduleFrom,
-            startTime: "09:00",
-            endTime: "18:00",
-            breakStart: "13:00",
-            breakEnd: "14:00",
-          })
-            .then(() => {
-              toast.success("График сохранён, норма дня 8 часов");
-              onSaved();
+          </DialogDescription>
+        </DialogHeader>
+        <form
+          className="grid gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!employeeId || !dateFrom || !dateTo) {
+              toast.error("Укажите сотрудника и период отсутствия");
+              return;
+            }
+            if (dateTo < dateFrom) {
+              toast.error("Дата окончания раньше даты начала");
+              return;
+            }
+            if (hours.trim() && Number.isNaN(Number(hours.replace(",", ".")))) {
+              toast.error("Часы отсутствия должны быть числом");
+              return;
+            }
+            setSaving(true);
+            void savePayrollAbsence({
+              employeeId,
+              kind,
+              dateFrom,
+              dateTo,
+              hours: hours.trim().replace(",", "."),
+              status: "approved",
             })
-            .catch((error: unknown) => {
-              toast.error(
-                error instanceof Error
-                  ? error.message
-                  : "Не удалось сохранить график",
-              );
-            });
-        }}
-      >
-        <div>
-          <div className="text-sm font-medium">Рабочий график</div>
-          <p className="text-xs text-muted-foreground">
-            09:00–18:00, перерыв 13:00–14:00. Норма рабочего дня — 8 часов.
-          </p>
-        </div>
-        <Field label="Сотрудник">
-          <EmployeeSelect
-            employees={employees}
-            value={scheduleEmployee}
-            onChange={setScheduleEmployee}
-          />
-        </Field>
-        <Field label="Действует с">
-          <DatePicker
-            value={scheduleFrom}
-            aria-label="Дата начала графика"
-            onChange={setScheduleFrom}
-          />
-        </Field>
-        <div className="mt-auto pt-1">
-          <Button type="submit" className="w-full" disabled={busy}>
-            Сохранить график
-          </Button>
-        </div>
-      </form>
+              .then(() => {
+                toast.success("Отсутствие сохранено");
+                onOpenChange(false);
+                onSaved();
+              })
+              .catch((error: unknown) => {
+                toast.error(
+                  error instanceof Error
+                    ? error.message
+                    : "Не удалось сохранить отсутствие",
+                );
+              })
+              .finally(() => setSaving(false));
+          }}
+        >
+          <Field label="Сотрудник">
+            <EmployeeSelect
+              employees={employees}
+              value={employeeId}
+              onChange={setEmployeeId}
+            />
+          </Field>
+          <Field label="Вид отсутствия">
+            <AbsenceKindSelect value={kind} onChange={setKind} />
+          </Field>
+          <Field label="Период">
+            <DateRangePicker
+              value={{ start: dateFrom, end: dateTo }}
+              aria-label="Период отсутствия"
+              onChange={(value) => {
+                setDateFrom(value?.start ?? "");
+                setDateTo(value?.end ?? "");
+              }}
+            />
+          </Field>
+          <Field label="Часы частичного отсутствия">
+            <Input
+              value={hours}
+              placeholder="Необязательно"
+              onChange={(event) => setHours(event.target.value)}
+            />
+          </Field>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => onOpenChange(false)}
+            >
+              Отмена
+            </Button>
+            <Button type="submit" disabled={busy || saving}>
+              Сохранить
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function AbsenceTable({
+  rows,
+  canEdit,
+  busy,
+  employees,
+  onSaved,
+}: {
+  rows: AbsenceRow[];
+  canEdit: boolean;
+  busy: boolean;
+  employees: Array<{ id: string; name: string }>;
+  onSaved: () => void;
+}) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [employeeId, setEmployeeId] = useState("");
+  const [kind, setKind] = useState(ABSENCE_KINDS[0]);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [hours, setHours] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  const startEdit = (row: AbsenceRow) => {
+    setEditingId(row.id);
+    setEmployeeId(row.employeeId);
+    setKind(row.kind);
+    setDateFrom(row.from);
+    setDateTo(row.to);
+    setHours(row.hours == null ? "" : String(row.hours));
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+  };
+
+  const saveEdit = (row: AbsenceRow) => {
+    if (!employeeId || !dateFrom || !dateTo) {
+      toast.error("Укажите сотрудника и период отсутствия");
+      return;
+    }
+    if (dateTo < dateFrom) {
+      toast.error("Дата окончания раньше даты начала");
+      return;
+    }
+    if (hours.trim() && Number.isNaN(Number(hours.replace(",", ".")))) {
+      toast.error("Часы отсутствия должны быть числом");
+      return;
+    }
+    setSaving(true);
+    void savePayrollAbsence({
+      id: row.id,
+      employeeId,
+      kind,
+      dateFrom,
+      dateTo,
+      hours: hours.trim().replace(",", "."),
+      status: row.status,
+    })
+      .then(() => {
+        toast.success("Отсутствие сохранено");
+        cancelEdit();
+        onSaved();
+      })
+      .catch((error: unknown) => {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Не удалось сохранить отсутствие",
+        );
+      })
+      .finally(() => setSaving(false));
+  };
+
+  return (
+    <div className="overflow-auto rounded-xl border border-border bg-card">
+      <table className="w-full text-sm">
+        <thead className="bg-muted/60 text-left">
+          <tr>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">
+              Сотрудник
+            </th>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">Вид</th>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">Период</th>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">Часы</th>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">Статус</th>
+            {canEdit ? (
+              <th className="px-3 py-2 font-medium whitespace-nowrap"> </th>
+            ) : null}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const editing = editingId === row.id;
+            return (
+              <tr
+                key={row.id}
+                className="border-t border-border align-middle hover:bg-muted/20"
+              >
+                <td className="px-3 py-2">
+                  {editing ? (
+                    <EmployeeSelect
+                      employees={employees}
+                      value={employeeId}
+                      compact
+                      onChange={setEmployeeId}
+                    />
+                  ) : (
+                    <span className="whitespace-nowrap">{row.name}</span>
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {editing ? (
+                    <AbsenceKindSelect value={kind} onChange={setKind} />
+                  ) : (
+                    row.kind
+                  )}
+                </td>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  {editing ? (
+                    <DateRangePicker
+                      value={{ start: dateFrom, end: dateTo }}
+                      aria-label="Период отсутствия"
+                      className="h-8"
+                      onChange={(value) => {
+                        setDateFrom(value?.start ?? "");
+                        setDateTo(value?.end ?? "");
+                      }}
+                    />
+                  ) : row.from === row.to ? (
+                    formatDateDisplay(row.from)
+                  ) : (
+                    `${formatDateDisplay(row.from)} — ${formatDateDisplay(row.to)}`
+                  )}
+                </td>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  {editing ? (
+                    <Input
+                      value={hours}
+                      placeholder="—"
+                      aria-label="Часы отсутствия"
+                      className="h-8 w-20"
+                      onChange={(event) => setHours(event.target.value)}
+                    />
+                  ) : row.hours == null ? (
+                    "—"
+                  ) : (
+                    formatHours(Number(row.hours))
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  <PayrollStatusBadge
+                    status={row.status}
+                    labels={PAYROLL_ABSENCE_STATUSES}
+                  />
+                </td>
+                {canEdit ? (
+                  <td className="px-3 py-2">
+                    {editing ? (
+                      <div className="flex items-center gap-1">
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          aria-label="Сохранить отсутствие"
+                          disabled={busy || saving}
+                          onClick={() => saveEdit(row)}
+                        >
+                          <Check className="size-4" />
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon-sm"
+                          variant="outline"
+                          aria-label="Отменить правку отсутствия"
+                          disabled={saving}
+                          onClick={cancelEdit}
+                        >
+                          <X className="size-4" />
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="ghost"
+                        aria-label={`Изменить отсутствие ${row.name}`}
+                        disabled={busy || editingId !== null}
+                        onClick={() => startEdit(row)}
+                      >
+                        <Pencil className="size-4" />
+                      </Button>
+                    )}
+                  </td>
+                ) : null}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {rows.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+          Отсутствий за выбранный период нет.
+        </p>
+      ) : null}
     </div>
   );
 }
 
-function CorrectionForm({
-  attendance,
+function AbsenceKindSelect({
+  value,
+  onChange,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <Select
+      value={value}
+      onValueChange={(next) => onChange(next ?? ABSENCE_KINDS[0])}
+    >
+      <SelectTrigger size="sm" className="w-full min-w-52">
+        <SelectValue>{value}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        {ABSENCE_KINDS.map((item) => (
+          <SelectItem key={item} value={item}>
+            {item}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+type AttendanceControlRow = {
+  id: string;
+  name: string;
+  date: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  status: string;
+};
+
+function AttendanceControlTable({
+  rows,
+  canApply,
   busy,
   onSaved,
 }: {
-  attendance: Array<{
-    id: string;
-    name: string;
-    date: string;
-    startedAt: string | null;
-    endedAt: string | null;
-  }>;
+  rows: AttendanceControlRow[];
+  canApply: boolean;
   busy: boolean;
   onSaved: () => void;
 }) {
-  const [attendanceId, setAttendanceId] = useState("");
-  const [startDate, setStartDate] = useState(todayIsoDate());
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [startDate, setStartDate] = useState("");
   const [startTime, setStartTime] = useState("09:00");
-  const [endDate, setEndDate] = useState(todayIsoDate());
-  const [endTime, setEndTime] = useState("18:00");
+  const [endDate, setEndDate] = useState("");
+  const [endTime, setEndTime] = useState("");
   const [reason, setReason] = useState("");
-  const selected = attendance.find((row) => row.id === attendanceId);
+  const [saving, setSaving] = useState(false);
+
+  const startEdit = (row: AttendanceControlRow) => {
+    const start = stampParts(row.startedAt, row.date, "09:00");
+    const end = stampParts(row.endedAt, row.date, "");
+    setEditingId(row.id);
+    setStartDate(start.date);
+    setStartTime(start.time);
+    setEndDate(row.endedAt ? end.date : "");
+    setEndTime(row.endedAt ? end.time : "");
+    setReason("");
+  };
+
+  const cancelEdit = () => {
+    setEditingId(null);
+    setReason("");
+  };
+
+  const saveEdit = (row: AttendanceControlRow) => {
+    if (!startDate || !startTime) {
+      toast.error("Укажите начало рабочего дня");
+      return;
+    }
+    if ((endDate && !endTime) || (!endDate && endTime)) {
+      toast.error("Укажите дату и время окончания");
+      return;
+    }
+    if (!reason.trim()) {
+      toast.error("Укажите причину корректировки");
+      return;
+    }
+    setSaving(true);
+    void requestPayrollCorrection({
+      attendanceId: row.id,
+      startedAt: toIsoStamp(startDate, startTime),
+      endedAt: endDate && endTime ? toIsoStamp(endDate, endTime) : null,
+      reason: reason.trim(),
+    })
+      .then(() => {
+        toast.success(
+          canApply
+            ? "Корректировка сохранена"
+            : "Запрос отправлен на согласование",
+        );
+        cancelEdit();
+        onSaved();
+      })
+      .catch((error: unknown) => {
+        toast.error(
+          error instanceof Error
+            ? error.message
+            : "Не удалось сохранить корректировку",
+        );
+      })
+      .finally(() => setSaving(false));
+  };
 
   return (
-    <form
-      className="grid gap-3 rounded-xl border border-border bg-card p-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (!attendanceId || !reason.trim()) {
-          toast.error("Выберите отметку и укажите причину");
-          return;
-        }
-        void requestPayrollCorrection({
-          attendanceId,
-          startedAt: toIsoStamp(startDate, startTime),
-          endedAt: toIsoStamp(endDate, endTime),
-          reason: reason.trim(),
-        })
-          .then(() => {
-            toast.success("Корректировка сохранена");
-            onSaved();
-          })
-          .catch((error: unknown) => {
-            toast.error(
-              error instanceof Error
-                ? error.message
-                : "Не удалось сохранить корректировку",
+    <div className="overflow-auto rounded-xl border border-border bg-card">
+      <table className="w-full text-sm">
+        <thead className="bg-muted/60 text-left">
+          <tr>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">
+              Сотрудник
+            </th>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">Дата</th>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">Начало</th>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">
+              Окончание
+            </th>
+            <th className="px-3 py-2 font-medium whitespace-nowrap">Статус</th>
+            <th className="px-3 py-2 font-medium whitespace-nowrap"> </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((row) => {
+            const editing = editingId === row.id;
+            return (
+              <tr
+                key={row.id}
+                className="border-t border-border align-top hover:bg-muted/20"
+              >
+                <td className="px-3 py-2 whitespace-nowrap">{row.name}</td>
+                <td className="px-3 py-2 whitespace-nowrap">
+                  {formatDateDisplay(row.date)}
+                </td>
+                <td className="px-3 py-2">
+                  {editing ? (
+                    <StampFields
+                      date={startDate}
+                      time={startTime}
+                      dateLabel="Дата начала"
+                      timeLabel="Время начала"
+                      onDateChange={setStartDate}
+                      onTimeChange={setStartTime}
+                    />
+                  ) : (
+                    formatStamp(row.startedAt)
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {editing ? (
+                    <StampFields
+                      date={endDate}
+                      time={endTime}
+                      dateLabel="Дата окончания"
+                      timeLabel="Время окончания"
+                      onDateChange={setEndDate}
+                      onTimeChange={setEndTime}
+                    />
+                  ) : (
+                    formatStamp(row.endedAt)
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {editing ? (
+                    <Input
+                      value={reason}
+                      placeholder="Причина корректировки"
+                      aria-label="Причина корректировки"
+                      className="h-8 min-w-52"
+                      onChange={(event) => setReason(event.target.value)}
+                    />
+                  ) : (
+                    <PayrollStatusBadge
+                      status={row.status}
+                      labels={PAYROLL_ATTENDANCE_STATUSES}
+                    />
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {editing ? (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        aria-label="Сохранить корректировку"
+                        disabled={busy || saving}
+                        onClick={() => saveEdit(row)}
+                      >
+                        <Check className="size-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon-sm"
+                        variant="outline"
+                        aria-label="Отменить корректировку"
+                        disabled={saving}
+                        onClick={cancelEdit}
+                      >
+                        <X className="size-4" />
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="icon-sm"
+                      variant="ghost"
+                      aria-label={`Изменить отметку ${row.name} ${formatDateDisplay(row.date)}`}
+                      disabled={busy || editingId !== null}
+                      onClick={() => startEdit(row)}
+                    >
+                      <Pencil className="size-4" />
+                    </Button>
+                  )}
+                </td>
+              </tr>
             );
-          });
-      }}
-    >
-      <div>
-        <div className="text-sm font-medium">Корректировка отметки</div>
-        <p className="text-xs text-muted-foreground">
-          Исправьте время начала или окончания рабочего дня и укажите причину.
+          })}
+        </tbody>
+      </table>
+      {rows.length === 0 ? (
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+          Отметок за выбранный период нет.
         </p>
-      </div>
-      <div className="grid gap-3 md:grid-cols-2">
-        <Field label="Отметка">
-          <Select
-            value={attendanceId}
-            onValueChange={(value) => {
-              const next = value ?? "";
-              setAttendanceId(next);
-              const row = attendance.find((item) => item.id === next);
-              if (row) {
-                const start = stampParts(row.startedAt, row.date, "09:00");
-                const end = stampParts(row.endedAt, row.date, "18:00");
-                setStartDate(start.date);
-                setStartTime(start.time);
-                setEndDate(end.date);
-                setEndTime(end.time);
-              }
-            }}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue placeholder="Выберите отметку">
-                {selected
-                  ? `${selected.name} · ${formatDateDisplay(selected.date)}`
-                  : "Выберите отметку"}
-              </SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {attendance.map((row) => (
-                <SelectItem key={row.id} value={row.id}>
-                  {row.name} · {formatDateDisplay(row.date)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label="Причина">
-          <Input
-            value={reason}
-            placeholder="Почему нужно исправить отметку"
-            onChange={(event) => setReason(event.target.value)}
-          />
-        </Field>
-        <Field label="Начало">
-          <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2">
-            <DatePicker
-              value={startDate}
-              aria-label="Дата начала"
-              onChange={setStartDate}
-            />
-            <TimePicker
-              value={startTime}
-              aria-label="Время начала"
-              onChange={setStartTime}
-            />
-          </div>
-        </Field>
-        <Field label="Окончание">
-          <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-2">
-            <DatePicker
-              value={endDate}
-              aria-label="Дата окончания"
-              onChange={setEndDate}
-            />
-            <TimePicker
-              value={endTime}
-              aria-label="Время окончания"
-              onChange={setEndTime}
-            />
-          </div>
-        </Field>
-      </div>
-      <Button type="submit" className="w-full" disabled={busy}>
-        Сохранить корректировку
-      </Button>
-    </form>
+      ) : null}
+    </div>
+  );
+}
+
+function StampFields({
+  date,
+  time,
+  dateLabel,
+  timeLabel,
+  onDateChange,
+  onTimeChange,
+}: {
+  date: string;
+  time: string;
+  dateLabel: string;
+  timeLabel: string;
+  onDateChange: (value: string) => void;
+  onTimeChange: (value: string) => void;
+}) {
+  return (
+    <div className="flex min-w-56 items-center gap-1.5">
+      <DatePicker
+        value={date}
+        aria-label={dateLabel}
+        className="h-8 min-w-32"
+        onChange={onDateChange}
+      />
+      <TimePicker
+        value={time}
+        aria-label={timeLabel}
+        className="h-8 w-24"
+        onChange={onTimeChange}
+      />
+    </div>
   );
 }
 
@@ -1570,14 +1858,19 @@ function EmployeeSelect({
   employees,
   value,
   onChange,
+  compact = false,
 }: {
   employees: Array<{ id: string; name: string }>;
   value: string;
   onChange: (value: string) => void;
+  compact?: boolean;
 }) {
   return (
     <Select value={value} onValueChange={(next) => onChange(next ?? "")}>
-      <SelectTrigger className="w-full">
+      <SelectTrigger
+        size={compact ? "sm" : "default"}
+        className="w-full min-w-44"
+      >
         <SelectValue placeholder="Сотрудник">
           {employees.find((item) => item.id === value)?.name ?? "Сотрудник"}
         </SelectValue>
@@ -1736,6 +2029,24 @@ function formatHours(value: number) {
   return new Intl.NumberFormat("ru-RU", {
     maximumFractionDigits: 1,
   }).format(value);
+}
+
+function sortAttendanceNewestFirst<
+  T extends { date: string; startedAt?: string | null },
+>(rows: T[]): T[] {
+  return [...rows].sort((left, right) => {
+    if (left.date !== right.date) return right.date.localeCompare(left.date);
+    return (right.startedAt ?? "").localeCompare(left.startedAt ?? "");
+  });
+}
+
+function sortAbsencesNewestFirst<T extends { from: string; to: string }>(
+  rows: T[],
+): T[] {
+  return [...rows].sort((left, right) => {
+    if (left.from !== right.from) return right.from.localeCompare(left.from);
+    return right.to.localeCompare(left.to);
+  });
 }
 
 function stampParts(
