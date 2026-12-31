@@ -12,6 +12,8 @@ import { useLocalStorageState } from "@/shared/hooks/use-local-storage-state";
 import { isWeekendDayNumber, toDayNumber } from "@/shared/lib/business-days";
 import { cn } from "@/shared/lib/cn";
 import {
+  collectDistinctBrowseFilterValueIds,
+  entityBrowseFacetFieldIds,
   formatEntityDecimalTotal,
   getEntityFieldValueKind,
   getEntityListOption,
@@ -21,10 +23,10 @@ import {
   resolveEntityListFieldOptions,
   resolveRelationRecordLabel,
   useEntityConfig,
-  useEntityValueContext,
   type Entity,
   type EntityRecord,
 } from "@/entities/entity";
+import { Loader } from "@/shared/ui/loader";
 import {
   buildTimelineGroups,
   TIMELINE_COLUMN_WIDTH,
@@ -44,6 +46,10 @@ import { loadDdsSettings } from "../../finance-dashboards/api/dds-settings-api";
 import { moneyOrDash } from "../../deal-card/model/format";
 import { useDdsWalletTimelineBalances } from "../../dds-registry/lib/use-dds-balances";
 import { useDdsRegisterBound } from "../../dds-registry/lib/use-dds-register";
+import {
+  PAYMENT_GRAPH_LIMIT,
+  usePaymentGraphRecords,
+} from "../lib/use-payment-graph-records";
 import { DdsWalletTimelinePeriodBalances } from "../../dds/wallet-summary/timeline-period-balances";
 import { DdsWalletTimelineSection } from "../../dds/wallet-summary/timeline-section";
 import {
@@ -169,7 +175,6 @@ function CellValue({
 export function PaymentGraph({
   entity,
   sources,
-  records,
   effectiveDdsIds = null,
   hasStatusField = false,
   rows,
@@ -186,8 +191,6 @@ export function PaymentGraph({
   /** The ДДС operations entity. */
   entity: Entity;
   sources: PaymentCalendarSources;
-  /** ДДС operations visible to the user. */
-  records: readonly EntityRecord[];
   /** Effective visible non-archived DDS record IDs from `dds_registry_rows`. */
   effectiveDdsIds?: ReadonlySet<string> | null;
   /** True when `dds_settings.operations.status` defines conducted fact on the server. */
@@ -204,8 +207,19 @@ export function PaymentGraph({
   onReceive?: (row: PaymentRow) => void;
 }) {
   const { entities } = useEntityConfig();
-  const valueContext = useEntityValueContext();
   const setup = useMemo(() => getEntityTimelineSetup(entity), [entity]);
+  const planRecordOf = useMemo(
+    () => createPlanRecordFactory(entity, sources, setup),
+    [entity, sources, setup],
+  );
+  const graph = usePaymentGraphRecords(
+    entity,
+    sources,
+    setup,
+    rows,
+    planRecordOf,
+  );
+  const { records, rowRecords, valueContext } = graph;
   const [collapsedKeys, setCollapsedKeys] = useState(() => new Set<string>());
   /** Cluster / split collapse by default open; «Строки» hierarchy default closed. */
   const [expandedRowKeys, setExpandedRowKeys] = useState(
@@ -248,6 +262,24 @@ export function PaymentGraph({
     [effectiveDdsIds, records],
   );
 
+  // Filter options come from the loaded operations (server mode of the bar).
+  const facetValueIds = useMemo(() => {
+    const facetIds = new Set(entityBrowseFacetFieldIds(filterFields));
+    const out: Record<string, string[]> = {};
+    for (const field of filterFields) {
+      if (!facetIds.has(field.id)) continue;
+      out[field.id] = [
+        ...collectDistinctBrowseFilterValueIds(
+          valueContext,
+          entity,
+          field,
+          effectiveRecords,
+        ),
+      ];
+    }
+    return out;
+  }, [effectiveRecords, entity, filterFields, valueContext]);
+
   const filteredRecords = useMemo(
     () =>
       effectiveRecords.filter(
@@ -264,10 +296,6 @@ export function PaymentGraph({
     [effectiveRecords, entity, filterFields, filters, search, valueContext],
   );
 
-  const planRecordOf = useMemo(
-    () => createPlanRecordFactory(entity, sources, setup),
-    [entity, sources, setup],
-  );
   const articleGroupField = getCalendarArticleGroupField(
     entity,
     sources.article,
@@ -367,7 +395,7 @@ export function PaymentGraph({
             setup,
             [...factRecords, ...planRecords],
             planArticleIds,
-            { rowSortFieldId: articleSortFieldId },
+            { rowSortFieldId: articleSortFieldId, rowRecords },
           )
         : Promise.resolve<TimelineGroup[]>([]),
     [
@@ -376,6 +404,7 @@ export function PaymentGraph({
       factRecords,
       planArticleIds,
       planRecords,
+      rowRecords,
       setup,
       valueContext,
     ],
@@ -453,7 +482,10 @@ export function PaymentGraph({
   }
 
   function recordTitle(record: EntityRecord) {
-    return resolveRelationRecordLabel(entity, record.id) ?? "Без названия";
+    return (
+      resolveRelationRecordLabel(entity, record.id, entities, valueContext) ??
+      "Без названия"
+    );
   }
 
   function renderPaymentCell(
@@ -641,7 +673,8 @@ export function PaymentGraph({
           entity={entity}
           fields={filterFields}
           entities={entities}
-          scopeRecords={effectiveRecords}
+          facetValueIds={facetValueIds}
+          pageLabels={graph.labels}
           search={search}
           onSearchChange={setSearch}
           filters={filters}
@@ -671,6 +704,9 @@ export function PaymentGraph({
           />
           Факт — операции ДДС
         </span>
+        {graph.truncated ? (
+          <span>Показаны первые {PAYMENT_GRAPH_LIMIT} операций ДДС.</span>
+        ) : null}
         {!setup ? (
           <span className="inline-flex items-center gap-1.5">
             <ChartGantt className="size-3" aria-hidden />
@@ -690,14 +726,15 @@ export function PaymentGraph({
         ref={scrollRef}
         className="min-h-0 flex-1 overflow-auto rounded-xl border border-border bg-card shadow-xs"
       >
-        {columns.length === 0 ? (
+        {!graph.ready ? <Loader block label="Загрузка…" /> : null}
+        {graph.ready && columns.length === 0 ? (
           <p className="p-4 text-sm text-muted-foreground">
             Дата начала периода должна быть раньше даты окончания или совпадать
             с ней.
           </p>
         ) : null}
         <div
-          hidden={columns.length === 0}
+          hidden={!graph.ready || columns.length === 0}
           className="relative"
           style={{ width: LIST_WIDTH + chartWidth }}
         >
@@ -900,6 +937,7 @@ export function PaymentGraph({
           entity={entity}
           stageEntityId={sources.stage?.id}
           planRecordOf={planRecordOf}
+          valueContext={valueContext}
           onOpenRecord={onOpenRecord}
           onReceive={onReceive}
         />
@@ -912,6 +950,7 @@ export function PaymentGraph({
         entity={entity}
         recordIds={browse?.recordIds ?? EMPTY_RECORD_IDS}
         visibleRecords={factRecords}
+        valueContext={valueContext}
         groupLabel={browse?.title ?? ""}
         cellLabel={browse?.cellLabel}
         formatAmount={formatFactAmount}

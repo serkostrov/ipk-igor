@@ -11,7 +11,6 @@ import { Alert } from "@/shared/ui/alert";
 import { Loader } from "@/shared/ui/loader";
 import { TablePagination } from "@/shared/ui/table-pagination";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
-import { useEntityRecordScope } from "@/pages/entity/ui/use-entity-record-scope";
 import {
   DEFAULT_ENTITY_TABLE_PAGE_SIZE,
   ENTITY_TABLE_PAGE_SIZES,
@@ -198,9 +197,6 @@ export function PaymentCalendarPage({
     effectiveDdsIds,
     hasStatusField,
   } = usePaymentCalendar({ includeEffectiveIds: true });
-  const { records: ddsRecords } = useEntityRecordScope(
-    view === "graph" ? (sources?.dds ?? null) : null,
-  );
   const [calendarState, setCalendarState] = useLocalStorageState(
     PAYMENT_CALENDAR_STATE_KEY,
     parsePaymentCalendarState,
@@ -430,7 +426,6 @@ export function PaymentCalendarPage({
                 <PaymentGraph
                   entity={sources.dds}
                   sources={sources}
-                  records={ddsRecords}
                   effectiveDdsIds={effectiveDdsIds}
                   hasStatusField={hasStatusField}
                   rows={calendar!.rows}

@@ -15,6 +15,7 @@ import {
   getEntityKanbanColumns,
   getEntityRecordById,
   getEntityRecords,
+  getEntityRelationTargetId,
   getEntityTimelineDates,
   getRecordFieldIds,
   getRecordFieldNumber,
@@ -24,6 +25,7 @@ import {
   resolveRelationRecordLabel,
   type Entity,
   type EntityField,
+  type EntityKanbanColumn,
   type EntityRecord,
   type EntityTimelineSetup,
   type EntityValueContext,
@@ -67,14 +69,73 @@ const MONTHS = [
   "Декабрь",
 ];
 
+/** Records of the «Строки» entity (the group field's target) the layout reads. */
+type RowReader = {
+  /** One row record by id; `null` when it is not available. */
+  get(id: string): Promise<EntityRecord | null>;
+  /** Every row record available to the viewer. */
+  all(): Promise<readonly EntityRecord[]>;
+  /** Whether a parent row (not met in the items) may be shown. */
+  canShow(record: EntityRecord): Promise<boolean>;
+  /** Seed columns of a group level («показывать все варианты»). */
+  options(field: EntityField): Promise<readonly EntityKanbanColumn[]>;
+};
+
+/** Row records from the record store (the entity timeline view). */
+function storeRowReader(ctx: EntityValueContext, target: Entity): RowReader {
+  return {
+    get: async (id) => (await getEntityRecordById(target, id)) ?? null,
+    all: () => getEntityRecords(target),
+    canShow: (record) =>
+      canViewRecordForDataScope(getCurrentRole(), target, record, {
+        entities: ctx.entities,
+        authUserId: getSessionUser()?.id ?? null,
+        currentUserRecordId: ctx.currentUserRecordId,
+        valueContext: ctx,
+      }),
+    options: async (field) => getEntityKanbanColumns(field, ctx.entities),
+  };
+}
+
+/**
+ * Row records read on the server by the caller: the visible records of the
+ * row entity, so every listed record may be shown. Relation options come
+ * from these records only (other entities are not loaded).
+ */
+function listRowReader(
+  ctx: EntityValueContext,
+  target: Entity,
+  records: readonly EntityRecord[],
+): RowReader {
+  const byId = new Map(records.map((record) => [record.id, record]));
+  return {
+    get: async (id) => byId.get(id) ?? null,
+    all: async () => records,
+    canShow: async (record) => byId.has(record.id),
+    options: async (field) => {
+      if (field.type === "list") {
+        return getEntityKanbanColumns(field, ctx.entities);
+      }
+      if (field.type !== "relation") return [];
+      if (getEntityRelationTargetId(field) !== target.id) return [];
+      return records.map((record) => ({
+        id: record.id,
+        label:
+          resolveRelationRecordLabel(target, record.id, ctx.entities, ctx) ??
+          "Без названия",
+      }));
+    },
+  };
+}
+
 async function relatedRowRecord(
   record: EntityRecord,
   readRowIds: (record: EntityRecord) => string[],
-  target: Entity,
+  rows: RowReader,
 ): Promise<EntityRecord | null> {
   const id = readRowIds(record)[0];
   if (!id) return null;
-  return (await getEntityRecordById(target, id)) ?? null;
+  return rows.get(id);
 }
 
 type NestLevel = {
@@ -166,12 +227,13 @@ async function levelValueIds(
   level: NestLevel,
   readRowIds: (record: EntityRecord) => string[],
   target: Entity | null,
+  rows: RowReader | null,
 ): Promise<string[]> {
   if (!level.fromRelated) {
     return readRowIds(item.record);
   }
-  if (!target) return [];
-  const related = await relatedRowRecord(item.record, readRowIds, target);
+  if (!target || !rows) return [];
+  const related = await relatedRowRecord(item.record, readRowIds, rows);
   if (!related) return [];
   return getRecordFieldIds(ctx, target, related, level.field);
 }
@@ -204,6 +266,7 @@ async function nestItems(
   depth: number,
   path: string,
   target: Entity | null,
+  rows: RowReader | null,
   readRowIds: (record: EntityRecord) => string[],
   ancestors: AncestorConstraint[],
   rowSortById: ReadonlyMap<string, number> | null,
@@ -216,11 +279,14 @@ async function nestItems(
   const groups = new Map<string, TimelineGroup>();
 
   if (setup.config.showAllGroupOptions) {
-    for (const column of getEntityKanbanColumns(level.field, ctx.entities)) {
+    const columns = rows
+      ? await rows.options(level.field)
+      : getEntityKanbanColumns(level.field, ctx.entities);
+    for (const column of columns) {
       if (column.id === ENTITY_KANBAN_EMPTY_COLUMN_ID) continue;
       // Leaf «Строки»: only seed articles that match parent split/cluster.
-      if (!level.fromRelated && target && ancestors.length > 0) {
-        const related = await getEntityRecordById(target, column.id);
+      if (!level.fromRelated && target && rows && ancestors.length > 0) {
+        const related = await rows.get(column.id);
         if (
           !related ||
           !relatedMatchesAncestors(ctx, related, target, ancestors)
@@ -243,7 +309,7 @@ async function nestItems(
   }
 
   for (const item of items) {
-    const ids = await levelValueIds(ctx, item, level, readRowIds, target);
+    const ids = await levelValueIds(ctx, item, level, readRowIds, target, rows);
     const buckets =
       ids.length === 0
         ? ["__none__"]
@@ -282,6 +348,7 @@ async function nestItems(
           ctx,
           ordered,
           target,
+          rows,
           depth,
           path,
           ancestors,
@@ -312,6 +379,7 @@ async function nestItems(
           depth + 1,
           `${group.key}/`,
           target,
+          rows,
           readRowIds,
           nextAncestors,
           rowSortById,
@@ -329,12 +397,13 @@ async function nestTimelineRowGroupsByTableParent(
   ctx: EntityValueContext,
   groups: TimelineGroup[],
   target: Entity | null,
+  rows: RowReader | null,
   depth: number,
   path: string,
   ancestors: AncestorConstraint[],
   rowSortById: ReadonlyMap<string, number> | null,
 ): Promise<TimelineGroup[]> {
-  if (!target) return groups;
+  if (!target || !rows) return groups;
   const parentField = resolveEntityTableParentField(target);
   if (!parentField) return groups;
 
@@ -349,7 +418,7 @@ async function nestTimelineRowGroupsByTableParent(
     ]),
   );
   const parentIdOf = new Map<string, string>();
-  for (const record of await getEntityRecords(target)) {
+  for (const record of await rows.all()) {
     parentIdOf.set(
       record.id,
       parseEntityTableParentId(record.values[parentField.id]),
@@ -362,18 +431,8 @@ async function nestTimelineRowGroupsByTableParent(
     for (const id of [...byId.keys()]) {
       const parentId = parentIdOf.get(id) ?? "";
       if (!parentId || byId.has(parentId)) continue;
-      const record = await getEntityRecordById(target, parentId);
-      if (!record) continue;
-      if (
-        !(await canViewRecordForDataScope(getCurrentRole(), target, record, {
-          entities: ctx.entities,
-          authUserId: getSessionUser()?.id ?? null,
-          currentUserRecordId: ctx.currentUserRecordId,
-          valueContext: ctx,
-        }))
-      ) {
-        continue;
-      }
+      const record = await rows.get(parentId);
+      if (!record || !(await rows.canShow(record))) continue;
       if (
         ancestors.length > 0 &&
         !relatedMatchesAncestors(ctx, record, target, ancestors)
@@ -382,7 +441,9 @@ async function nestTimelineRowGroupsByTableParent(
       }
       byId.set(parentId, {
         key: `${path}row:${parentId}`,
-        label: resolveRelationRecordLabel(target, parentId) ?? "Без названия",
+        label:
+          resolveRelationRecordLabel(target, parentId, ctx.entities, ctx) ??
+          "Без названия",
         color: null,
         kind: "row",
         optionId: parentId,
@@ -457,7 +518,14 @@ export async function buildTimelineGroups(
   setup: EntityTimelineSetup,
   records: readonly EntityRecord[],
   rowIdsByRecord?: ReadonlyMap<string, string[]>,
-  options?: { rowSortFieldId?: string | null },
+  options?: {
+    rowSortFieldId?: string | null;
+    /**
+     * Visible records of the row entity, read on the server by the caller.
+     * Absent — rows are read from the record store (entity timeline view).
+     */
+    rowRecords?: readonly EntityRecord[];
+  },
 ): Promise<TimelineGroup[]> {
   const items = records
     .map((record) => {
@@ -491,14 +559,19 @@ export async function buildTimelineGroups(
   }
 
   const target = getTimelineRowTargetEntity(entity, groupField, ctx.entities);
+  const rows = target
+    ? options?.rowRecords
+      ? listRowReader(ctx, target, options.rowRecords)
+      : storeRowReader(ctx, target)
+    : null;
   let rowSortById: Map<string, number> | null = null;
-  if (target && options?.rowSortFieldId) {
+  if (target && rows && options?.rowSortFieldId) {
     const sortField = target.fields.find(
       (field) => field.id === options.rowSortFieldId,
     );
     if (sortField) {
       rowSortById = new Map();
-      for (const record of await getEntityRecords(target)) {
+      for (const record of await rows.all()) {
         const value = getRecordFieldNumber(ctx, target, record, sortField);
         if (value != null && Number.isFinite(value)) {
           rowSortById.set(record.id, value);
@@ -515,6 +588,7 @@ export async function buildTimelineGroups(
     0,
     "",
     target,
+    rows,
     (record) =>
       rowIdsByRecord?.get(record.id) ??
       getRecordFieldIds(ctx, entity, record, groupField),
