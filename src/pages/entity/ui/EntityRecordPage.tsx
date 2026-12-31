@@ -155,7 +155,6 @@ import {
   StagePaymentsHardcodeSlot,
   TkpReviewHardcodeSlot,
   useEnsureLeadTkpDepartments,
-  useEnsureTkpFinanceIndicators,
   withDealCardHardcodeTabs,
   withProjectGanttHardcodeTab,
   excludePaymentRegistryPaidStatusOptions,
@@ -1450,7 +1449,6 @@ function EntityRecordContent({
   );
   useEnsureRecordsByIds(serverValueContext ? [] : ensureRelationIds);
   useEnsureAutomationTimeHours(entity, [record.id]);
-  useEnsureTkpFinanceIndicators(entity, record);
   useEnsureLeadTkpDepartments(entity, record);
   const pendingTasksResult = useAsyncValue(
     () =>
