@@ -26,7 +26,6 @@ import {
   getEntityTimelineSetup,
   resolveRelationRecordLabel,
   useEntityConfig,
-  useEntityValueContext,
   type Entity,
   type EntityRecord,
   type EntityTimelineSetup,
@@ -73,12 +72,20 @@ type TimelineGroupRecordsDialogProps = {
   | {
       /** Ids of the cell — the dialog loads the records by them from the server (B-07). */
       recordIds: readonly string[];
-      /**
-       * Records already prepared by the caller instead of loading by ids.
-       * Legacy path of the payment calendar (it still reads the store, C-02);
-       * the dialog then formats them with the store context, as before.
-       */
-      visibleRecords?: readonly EntityRecord[];
+      visibleRecords?: never;
+      valueContext?: never;
+      formatAmount?: CellFormatter;
+      formatPeriod?: CellTextSource;
+      formatSubtitle?: CellTextSource;
+      cellRows?: never;
+    }
+  | {
+      /** Ids of the cell among `visibleRecords`. */
+      recordIds: readonly string[];
+      /** Records the caller already holds (payment calendar graph, C-02). */
+      visibleRecords: readonly EntityRecord[];
+      /** Context the caller formats `visibleRecords` with. */
+      valueContext: EntityValueContext;
       formatAmount?: CellFormatter;
       formatPeriod?: CellTextSource;
       formatSubtitle?: CellTextSource;
@@ -86,6 +93,8 @@ type TimelineGroupRecordsDialogProps = {
     }
   | {
       cellRows: readonly TimelineCellRow[];
+      /** Context the caller built `cellRows` with (search and filters). */
+      valueContext: EntityValueContext;
       recordIds?: never;
       visibleRecords?: never;
       formatAmount?: never;
@@ -146,6 +155,7 @@ export function TimelineGroupRecordsDialog({
   entity,
   recordIds: sourceIds,
   visibleRecords,
+  valueContext: suppliedValueContext,
   formatAmount,
   formatPeriod,
   formatSubtitle,
@@ -176,15 +186,12 @@ export function TimelineGroupRecordsDialog({
     [sourceIds, cellRows],
   );
 
-  // Records the caller prepared itself (payment calendar, C-02) are formatted
-  // with the store context, as before. Otherwise the dialog loads the records
-  // behind `recordIds` from the server and formats them with its context.
-  const storeValueContext = useEntityValueContext();
+  // Records or rows the caller prepared itself (payment calendar, C-02) come
+  // with the caller's context. Otherwise the dialog loads the records behind
+  // `recordIds` from the server and formats them with its context.
   const serverIds = sourceIds?.length && !visibleRecords ? sourceIds : null;
   const serverRecords = useEntityRecordsContext(entity, serverIds);
-  const valueContext = serverIds
-    ? serverRecords.valueContext
-    : storeValueContext;
+  const valueContext = suppliedValueContext ?? serverRecords.valueContext;
 
   const [editing, setEditing] = useState<EntityRecord | null>(null);
   const [search, setSearch] = useState("");

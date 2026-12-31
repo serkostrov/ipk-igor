@@ -1,5 +1,9 @@
 import { useMemo } from "react";
-import type { Entity, EntityRecord } from "@/entities/entity";
+import type {
+  Entity,
+  EntityRecord,
+  EntityValueContext,
+} from "@/entities/entity";
 import {
   TimelineGroupRecordsDialog,
   type TimelineCellRow,
@@ -24,6 +28,7 @@ export function GraphCellDetails({
   entity,
   stageEntityId,
   planRecordOf,
+  valueContext,
   onOpenRecord,
   onReceive,
 }: {
@@ -33,6 +38,8 @@ export function GraphCellDetails({
   entity: Entity;
   stageEntityId?: string;
   planRecordOf: (row: PaymentRow) => EntityRecord;
+  /** Context of the graph (filters and search over the rows). */
+  valueContext: EntityValueContext;
   onOpenRecord?: OpenRecord;
   onReceive?: (row: PaymentRow) => void;
 }) {
@@ -90,6 +97,7 @@ export function GraphCellDetails({
       }}
       entity={entity}
       cellRows={rows}
+      valueContext={valueContext}
       groupLabel={selection.label}
       cellLabel={`План · ${selection.period}`}
     />
