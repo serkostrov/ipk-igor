@@ -42,10 +42,6 @@ import {
   type CommercialPricingPanelSaveInput,
 } from "../../tkp-commercial/ui/CommercialPricingPanel";
 import {
-  extractTkpFinanceIndicators,
-  syncTkpFinanceIndicatorsToHosts,
-} from "../lib/sync-tkp-finance-indicators";
-import {
   findDeptCalculationsLinkedEntity,
   readTkpGipExecutionDurationDays,
   writeTkpGipExecutionDurationPatch,
@@ -358,25 +354,6 @@ export function TkpReviewHardcodeSlot({
     await updateEntityRecord(liveEntity.id, liveRecord.id, patch);
   }
 
-  async function pushFinanceToHosts(
-    calculation: CommercialPricingPanelSaveInput["calculation"],
-  ) {
-    try {
-      await syncTkpFinanceIndicatorsToHosts({
-        tkpEntity: liveEntity,
-        tkpRecord: liveRecord,
-        entities,
-        indicators: extractTkpFinanceIndicators({
-          gipCalculation,
-          commercial: calculation,
-        }),
-        mode: "overwrite",
-      });
-    } catch (error) {
-      console.error("[tkp] sync finance indicators failed", error);
-    }
-  }
-
   async function handleSaveRevision(input: CommercialPricingPanelSaveInput) {
     const authorName = currentUserId
       ? (getSystemUserName(entities, currentUserId) ?? null)
@@ -402,7 +379,6 @@ export function TkpReviewHardcodeSlot({
         [BIND_PRICE_REVISION_KEY]: saved.id,
       });
     }
-    await pushFinanceToHosts(input.calculation);
     const revisionLabel =
       saved.revisionNumber != null ? `#${saved.revisionNumber}` : "";
     toast.success(
@@ -433,7 +409,6 @@ export function TkpReviewHardcodeSlot({
       gipCalculation,
       createdByName: authorName,
     });
-    await pushFinanceToHosts(input.calculation);
     await reloadHistory();
   }
 
