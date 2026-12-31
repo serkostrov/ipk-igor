@@ -1,4 +1,4 @@
-export { getPaymentRequestDraftSummary } from "./payment-requests/model/draft-summary";
+export { usePaymentRequestDraftSummary } from "./payment-requests/lib/use-draft-summary";
 export {
   AttendanceClockCard,
   EmployeePayrollPanel,

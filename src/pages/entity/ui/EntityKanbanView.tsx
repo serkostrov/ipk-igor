@@ -40,6 +40,7 @@ import {
   type EntityKanbanColumn,
   type EntityRecord,
   type EntityValueContext,
+  type ErPageQuery,
 } from "@/entities/entity";
 import {
   canField,
@@ -483,6 +484,7 @@ function KanbanColumn({
   column,
   groupFieldId,
   records,
+  pageQuery,
   entity,
   previewFields,
   entities,
@@ -503,6 +505,8 @@ function KanbanColumn({
   column: EntityKanbanColumn;
   groupFieldId: string;
   records: EntityRecord[];
+  /** Server page query of the board; `null` when records come from props. */
+  pageQuery: ErPageQuery | null;
   entity: Entity;
   previewFields: EntityField[];
   entities: Entity[];
@@ -521,11 +525,11 @@ function KanbanColumn({
   onDrop: (event: DragEvent) => void;
 }) {
   const summary = useKanbanColumnSummary(
-    ctx,
     entity,
     groupFieldId,
     column.id,
-    records,
+    records.length,
+    pageQuery,
   );
   const fieldSum = useKanbanColumnFieldSum(ctx, entity, records);
   const color = column.color;
@@ -705,26 +709,36 @@ export function EntityKanbanView({
     return out;
   }, [entity, entities]);
 
-  const page = useErRecordsPage(
-    boardRecords ? null : entity.id,
-    boardRecords
-      ? null
-      : {
-          search: debouncedSearch || null,
-          filters: erFilters.length > 0 ? erFilters : undefined,
-          limit: 1000,
-          showHidden: showHidden || undefined,
-          hiddenOptionIds:
-            Object.keys(hiddenListOptionIds).length > 0
-              ? hiddenListOptionIds
-              : undefined,
-          facets: facetFieldIds.length > 0 ? facetFieldIds : undefined,
-          excludeRecordIds:
-            ddsHiddenRecordIds && ddsHiddenRecordIds.size > 0
-              ? [...ddsHiddenRecordIds]
-              : undefined,
-        },
+  const pageQuery = useMemo<ErPageQuery | null>(
+    () =>
+      boardRecords
+        ? null
+        : {
+            search: debouncedSearch || null,
+            filters: erFilters.length > 0 ? erFilters : undefined,
+            limit: 1000,
+            showHidden: showHidden || undefined,
+            hiddenOptionIds:
+              Object.keys(hiddenListOptionIds).length > 0
+                ? hiddenListOptionIds
+                : undefined,
+            facets: facetFieldIds.length > 0 ? facetFieldIds : undefined,
+            excludeRecordIds:
+              ddsHiddenRecordIds && ddsHiddenRecordIds.size > 0
+                ? [...ddsHiddenRecordIds]
+                : undefined,
+          },
+    [
+      boardRecords,
+      debouncedSearch,
+      ddsHiddenRecordIds,
+      erFilters,
+      facetFieldIds,
+      hiddenListOptionIds,
+      showHidden,
+    ],
   );
+  const page = useErRecordsPage(boardRecords ? null : entity.id, pageQuery);
 
   const records = useMemo(() => {
     if (recordsProp) {
@@ -905,6 +919,7 @@ export function EntityKanbanView({
             column={column}
             groupFieldId={groupField.id}
             records={recordsByColumn.get(column.id) ?? []}
+            pageQuery={pageQuery}
             entity={entity}
             previewFields={previewFields}
             entities={entities}
