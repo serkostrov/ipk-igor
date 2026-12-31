@@ -1,0 +1,15 @@
+export const PAYROLL_DAY_CODE_CLASS: Record<string, string> = {
+  Я: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200",
+  ОТ: "bg-sky-50 text-sky-800 dark:bg-sky-950/40 dark:text-sky-200",
+  ДО: "bg-slate-100 text-slate-700 dark:bg-slate-900 dark:text-slate-200",
+  Б: "bg-violet-50 text-violet-800 dark:bg-violet-950/40 dark:text-violet-200",
+  В: "bg-muted text-muted-foreground",
+  НТ: "bg-amber-50 text-amber-900 dark:bg-amber-950/40 dark:text-amber-100",
+  НК: "bg-orange-50 text-orange-900 dark:bg-orange-950/40 dark:text-orange-100",
+  ПРВ: "bg-yellow-50 text-yellow-900 dark:bg-yellow-950/40 dark:text-yellow-100",
+  Р: "bg-pink-50 text-pink-800 dark:bg-pink-950/40 dark:text-pink-200",
+  ОЖ: "bg-pink-50 text-pink-800 dark:bg-pink-950/40 dark:text-pink-200",
+  НН: "bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-200",
+  ТКП: "bg-indigo-50 text-indigo-800 dark:bg-indigo-950/40 dark:text-indigo-200",
+  ПР: "bg-stone-100 text-stone-700 dark:bg-stone-900 dark:text-stone-200",
+};
