@@ -1,6 +1,8 @@
 /**
- * Push planned finance indicators from a TKP calculation into linked Deal and Lead.
- * Source of truth for plan cost/hours is the GIP (and commercial) snapshot.
+ * Planned finance indicators of a TKP on its Deal and Lead.
+ * The sync itself runs on the server (`tkp_sync_finance_to_hosts`, C-06): on a saved
+ * price revision and on TKP ↔ Deal/Lead link changes. What is left here is the
+ * fill-on-open of `useEnsureTkpFinanceIndicators`, until its call is removed (08: 12-15).
  */
 
 import {
@@ -169,81 +171,6 @@ async function applyFinancePatch(
   if (!patch) return false;
   await updateEntityRecord(entity.id, recordId, patch);
   return true;
-}
-
-/**
- * Write planned indicators onto Deal and Lead linked from a TKP record.
- */
-export async function syncTkpFinanceIndicatorsToHosts(input: {
-  tkpEntity: Entity;
-  tkpRecord: EntityRecord;
-  entities: readonly Entity[];
-  indicators: TkpFinanceIndicators;
-  mode?: TkpFinanceSyncMode;
-}): Promise<void> {
-  const mode = input.mode ?? "overwrite";
-  if (
-    !isTkpAnalysisEntity(input.tkpEntity) ||
-    !hasAnyIndicator(input.indicators)
-  ) {
-    return;
-  }
-
-  const leadField = findTkpLeadRelationField(input.tkpEntity, input.entities);
-  const dealField = findTkpDealRelationField(input.tkpEntity, input.entities);
-
-  const leadId = leadField
-    ? (parseEntityRelationIds(input.tkpRecord.values[leadField.id])[0] ?? null)
-    : null;
-  const dealId = dealField
-    ? (parseEntityRelationIds(input.tkpRecord.values[dealField.id])[0] ?? null)
-    : null;
-
-  const leadEntityId = leadField ? getEntityRelationTargetId(leadField) : null;
-  const dealEntityId = dealField ? getEntityRelationTargetId(dealField) : null;
-
-  const leadEntity = leadEntityId
-    ? (input.entities.find((item) => item.id === leadEntityId) ?? null)
-    : null;
-  const dealEntity = dealEntityId
-    ? (input.entities.find((item) => item.id === dealEntityId) ?? null)
-    : (input.entities.find((item) => isDealsEntity(item)) ?? null);
-
-  const tasks: Array<Promise<boolean>> = [];
-
-  if (leadEntity && leadId) {
-    tasks.push(applyFinancePatch(leadEntity, leadId, input.indicators, mode));
-  }
-
-  const dealIds = new Set<string>();
-  if (dealId) dealIds.add(dealId);
-
-  // TKP often links only to the lead; deals hang off the lead relation.
-  if (dealEntity && leadId) {
-    const leadOnDeal =
-      findNamedField(dealEntity, ["Лид", "Лиды"]) ??
-      dealEntity.fields.find(
-        (field) =>
-          field.type === "relation" &&
-          getEntityRelationTargetId(field) === leadEntity?.id,
-      );
-    if (leadOnDeal) {
-      const linked = await getEntityRecordsLinkedByField(
-        dealEntity,
-        leadOnDeal.id,
-        leadId,
-      );
-      for (const row of linked) dealIds.add(row.id);
-    }
-  }
-
-  if (dealEntity) {
-    for (const id of dealIds) {
-      tasks.push(applyFinancePatch(dealEntity, id, input.indicators, mode));
-    }
-  }
-
-  await Promise.all(tasks);
 }
 
 /**
