@@ -1,11 +1,12 @@
 import {
   applyEntityFieldValue,
   applyRelationAutofill,
-  getEntityRecordById,
-  getEntityRecordsLinkedByField,
+  erRecordsByIds,
+  erRecordsLinked,
   getEntityRelationTargetId,
   parseEntityRelationIds,
   serializeEntityRelationIds,
+  toEntityRecord,
   type Entity,
   type EntityField,
   type EntityRecord,
@@ -32,6 +33,32 @@ const PROJECT_COUNTERPARTY = "field-b5afd04d-238d-4a26-9659-446e237618dc";
 
 function findEntity(entities: readonly Entity[], id: string): Entity | null {
   return entities.find((item) => item.id === id) ?? null;
+}
+
+/** One record of `entity` with all its stored fields, read on the server. */
+async function readRecord(
+  entity: Entity,
+  recordId: string,
+): Promise<EntityRecord | null> {
+  const { records } = await erRecordsByIds([recordId], {
+    fieldIds: entity.fields.map((field) => field.id),
+  });
+  const view = records.find(
+    (item) => item.id === recordId && item.entityId === entity.id,
+  );
+  return view ? toEntityRecord(view) : null;
+}
+
+/** The only record of `entity` whose `fieldId` links `parentId`, else null. */
+async function readSingleLinked(
+  entity: Entity,
+  fieldId: string,
+  parentId: string,
+): Promise<EntityRecord | null> {
+  const { items } = await erRecordsLinked(entity.id, fieldId, parentId, {
+    limit: 2,
+  });
+  return items.length === 1 ? toEntityRecord(items[0]!) : null;
 }
 
 /** Deal link on the payment request: canonical id, else any relation → deal. */
@@ -119,7 +146,7 @@ async function applyContractBridgeAutofill(
     contractId,
     entities,
   );
-  const contractRecord = await getEntityRecordById(contractEntity, contractId);
+  const contractRecord = await readRecord(contractEntity, contractId);
   if (!contractRecord) return next;
   return applyRelationAutofill({
     entity,
@@ -149,9 +176,7 @@ async function cascadeFromDeal(options: {
   const contractEntity = findEntity(entities, settings.contractEntityId);
   const projectEntity = findEntity(entities, PROJECT_ENTITY_ID);
 
-  const dealRecord = dealEntity
-    ? await getEntityRecordById(dealEntity, dealId)
-    : null;
+  const dealRecord = dealEntity ? await readRecord(dealEntity, dealId) : null;
   if (dealRecord && dealEntity) {
     next = copyRelationIfEmpty(
       entity,
@@ -172,18 +197,18 @@ async function cascadeFromDeal(options: {
   }
 
   if (contractEntity && settings.contract.deal.trim()) {
-    const contracts = await getEntityRecordsLinkedByField(
+    const contract = await readSingleLinked(
       contractEntity,
       settings.contract.deal,
       dealId,
     );
-    if (contracts.length === 1) {
+    if (contract) {
       return applyContractBridgeAutofill(
         entity,
         next,
         entities,
         contractEntity,
-        contracts[0]!.id,
+        contract.id,
       );
     }
   }
@@ -194,24 +219,24 @@ async function cascadeFromDeal(options: {
       "Сделка",
     ]);
     if (projectDealField) {
-      const projects = await getEntityRecordsLinkedByField(
+      const project = await readSingleLinked(
         projectEntity,
         projectDealField.id,
         dealId,
       );
-      if (projects.length === 1) {
+      if (project) {
         next = setRelationValue(
           entity,
           next,
           REQ_PROJECT,
-          projects[0]!.id,
+          project.id,
           entities,
         );
         next = copyRelationIfEmpty(
           entity,
           next,
           REQ_COUNTERPARTY,
-          projects[0]!,
+          project,
           configuredField(projectEntity, PROJECT_COUNTERPARTY),
           entities,
         );
@@ -236,7 +261,7 @@ async function cascadeFromProject(options: {
   const projectEntity = findEntity(entities, PROJECT_ENTITY_ID);
   if (!projectEntity) return next;
 
-  const projectRecord = await getEntityRecordById(projectEntity, projectId);
+  const projectRecord = await readRecord(projectEntity, projectId);
   if (!projectRecord) return next;
 
   const dealEntity = settings
@@ -281,7 +306,7 @@ async function cascadeFromProject(options: {
 
   // Project has deal but no contract — fill counterparty/legal from the deal.
   if (dealId && dealEntity && settings) {
-    const dealRecord = await getEntityRecordById(dealEntity, dealId);
+    const dealRecord = await readRecord(dealEntity, dealId);
     if (dealRecord) {
       next = copyRelationIfEmpty(
         entity,
