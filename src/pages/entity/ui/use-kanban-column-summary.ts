@@ -8,26 +8,21 @@ import {
   type Entity,
   type EntityRecord,
   type EntityValueContext,
+  type ErPageQuery,
 } from "@/entities/entity";
-import { getPaymentRequestDraftSummary } from "@/features/hardcode";
+import { usePaymentRequestDraftSummary } from "@/features/hardcode";
 
+/** Column header: the payment-request draft summary, else the card count. */
 export function useKanbanColumnSummary(
-  ctx: EntityValueContext,
   entity: Entity,
   groupFieldId: string,
   columnId: string,
-  records: readonly EntityRecord[],
+  count: number,
+  pageQuery: ErPageQuery | null,
 ): string | number {
-  return useMemo(
-    () =>
-      getPaymentRequestDraftSummary(
-        ctx,
-        entity,
-        groupFieldId,
-        columnId,
-        records,
-      ) ?? records.length,
-    [ctx, entity, groupFieldId, columnId, records],
+  return (
+    usePaymentRequestDraftSummary(entity, groupFieldId, columnId, pageQuery) ??
+    count
   );
 }
 
