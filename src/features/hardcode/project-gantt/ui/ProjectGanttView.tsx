@@ -4,25 +4,12 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  ExternalLink,
   FoldVertical,
-  Link2,
-  Pencil,
-  Plus,
-  Trash2,
   UnfoldVertical,
 } from "lucide-react";
-import { toast } from "sonner";
 import { todayIsoDate } from "@/shared/lib/business-days";
 import { cn } from "@/shared/lib/cn";
 import { Button } from "@/shared/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/shared/ui/dialog";
 import { Input } from "@/shared/ui/input";
 import {
   Select,
@@ -33,20 +20,9 @@ import {
 } from "@/shared/ui/select";
 import { Tabs, TabsList, TabsTrigger } from "@/shared/ui/tabs";
 import {
-  createProjectGanttTaskDependency,
-  deleteProjectGanttTaskDependency,
-  rescheduleProjectGanttTaskRecord,
-} from "../api/tasks-gantt-api";
-import {
-  FINISH_TO_START_DEPENDENCY_TYPE,
   WORK_ITEM_DEPENDENCY_TYPE_CODES,
-  WORK_ITEM_DEPENDENCY_TYPE_LABELS,
-  WORK_ITEM_DEPENDENCY_TYPES,
   type ProjectGanttComparison,
-  type ProjectGanttWorkItem,
-  type WorkItemDependencyType,
 } from "../model/contracts";
-import { wouldCreateDependencyCycle } from "../model/dependency-graph";
 import {
   applyProjectGanttCollapse,
   buildProjectGanttMonthBands,
@@ -65,8 +41,6 @@ import {
   type ProjectGanttRow,
   type ProjectGanttScale,
 } from "../model/rows";
-import type { ProjectGanttTasksBinding } from "../model/tasks-snapshot";
-import { WorkItemFormDialog } from "./WorkItemFormDialog";
 
 const LEFT_WIDTH = 476;
 const LEFT_WIDTH_REORDER = 496;
@@ -169,19 +143,11 @@ function formatDeadline(
 }
 
 export function ProjectGanttView({
-  binding = null,
   comparison,
-  canEdit,
-  onOpenRecord,
   onWorkItemActivate,
   onWorkItemReorder,
-  onChanged,
 }: {
-  /** When null, schedule is driven by project_work_items RPC (no entity «Задачи»). */
-  binding?: ProjectGanttTasksBinding | null;
   comparison: ProjectGanttComparison;
-  canEdit: boolean;
-  onOpenRecord?: (taskId: string) => void;
   /** Schedule chart: click a task to edit it. */
   onWorkItemActivate?: (workItemId: string) => void;
   /** Schedule chart: move a task within its stage. */
@@ -189,9 +155,7 @@ export function ProjectGanttView({
     workItemId: string,
     direction: "up" | "down",
   ) => void | Promise<void>;
-  onChanged?: () => void;
 }) {
-  const entityEditable = Boolean(binding) && canEdit;
   const today = todayIsoDate();
   const scrollRef = useRef<HTMLDivElement>(null);
   const headerScrollRef = useRef<HTMLDivElement>(null);
@@ -201,16 +165,6 @@ export function ProjectGanttView({
   const [assignee, setAssignee] = useState("all");
   const [state, setState] = useState<ProjectGanttFilterState>("all");
   const [collapsed, setCollapsed] = useState<Set<string> | null>(null);
-  const [depOpen, setDepOpen] = useState(false);
-  const [depSuccessorId, setDepSuccessorId] = useState<string | null>(null);
-  const [depPredecessorId, setDepPredecessorId] = useState("");
-  const [depType, setDepType] = useState<WorkItemDependencyType>(
-    FINISH_TO_START_DEPENDENCY_TYPE,
-  );
-  const [formOpen, setFormOpen] = useState(false);
-  const [editingItem, setEditingItem] = useState<ProjectGanttWorkItem | null>(
-    null,
-  );
   const [linksMode, setLinksMode] = useState<ProjectGanttLinksMode>("selected");
   const [pinnedWorkItemId, setPinnedWorkItemId] = useState<string | null>(null);
   const [hoveredWorkItemId, setHoveredWorkItemId] = useState<string | null>(
@@ -458,15 +412,6 @@ export function ProjectGanttView({
     pinGanttMonthLabels(header, body.scrollLeft);
   }, [monthBands, timeline.width]);
 
-  const canCreateDep =
-    Boolean(binding) &&
-    snapshot.availableActions.includes("project_gantt.dependency.create") &&
-    binding!.fields.dependenciesField != null;
-  const canDeleteDep =
-    Boolean(binding) &&
-    snapshot.availableActions.includes("project_gantt.dependency.delete") &&
-    binding!.fields.dependenciesField != null;
-
   function toggleCollapse(rowId: string) {
     setCollapsed((prev) => {
       const next = new Set(prev ?? defaultCollapsed);
@@ -487,80 +432,6 @@ export function ProjectGanttView({
 
   function expandAllGroups() {
     setCollapsed(new Set());
-  }
-
-  function openCreateWorkItem() {
-    setEditingItem(null);
-    setFormOpen(true);
-  }
-
-  function openEditWorkItem(row: ProjectGanttRow) {
-    if (row.kind !== "work_item" || !row.sourceId) return;
-    const item = snapshot.workItems.find((value) => value.id === row.sourceId);
-    if (!item) return;
-    setEditingItem(item);
-    setFormOpen(true);
-  }
-
-  function openTask(row: ProjectGanttRow) {
-    if (row.kind !== "work_item" || !row.sourceId) return;
-    onOpenRecord?.(row.sourceId);
-  }
-
-  async function handleCreateDependency() {
-    if (!binding || !depSuccessorId || !depPredecessorId) return;
-    if (
-      wouldCreateDependencyCycle(snapshot.dependencies, {
-        predecessorWorkItemId: depPredecessorId,
-        successorWorkItemId: depSuccessorId,
-      })
-    ) {
-      toast.error("Зависимости образуют цикл");
-      return;
-    }
-    try {
-      await createProjectGanttTaskDependency({
-        binding,
-        predecessorWorkItemId: depPredecessorId,
-        successorWorkItemId: depSuccessorId,
-        dependencyType: depType,
-      });
-      const successor = snapshot.workItems.find(
-        (item) => item.id === depSuccessorId,
-      );
-      if (successor?.startDate && successor.endDate) {
-        await rescheduleProjectGanttTaskRecord({
-          binding,
-          workItemId: successor.id,
-          newStartDate: successor.startDate,
-          newEndDate: successor.endDate,
-        });
-      }
-      toast.success("Зависимость добавлена");
-      setDepOpen(false);
-      onChanged?.();
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Не удалось создать зависимость",
-      );
-    }
-  }
-
-  async function handleDeleteDependency(dependencyId: string) {
-    if (!binding) return;
-    try {
-      await deleteProjectGanttTaskDependency({ binding, dependencyId });
-      toast.success("Зависимость удалена");
-      onChanged?.();
-    } catch (error) {
-      toast.error(
-        error instanceof Error
-          ? error.message
-          : "Не удалось удалить зависимость",
-      );
-    }
   }
 
   function syncHeaderScroll() {
@@ -607,7 +478,7 @@ export function ProjectGanttView({
             <p className="text-xs text-muted-foreground">
               {taskCount === 0
                 ? "Пока нет задач на проекте"
-                : `${taskCountLabel(taskCount)}${binding ? " с вкладки «Задачи»" : ""}`}
+                : taskCountLabel(taskCount)}
               {undatedCount > 0 ? ` · ${undatedCount} без дат` : null}
               {dependencyCount > 0 ? ` · связей ${dependencyCount}` : null}
               {onWorkItemActivate
@@ -793,49 +664,15 @@ export function ProjectGanttView({
               </SelectItem>
             </SelectContent>
           </Select>
-
-          {entityEditable ? (
-            <Button
-              type="button"
-              size="sm"
-              className="h-8"
-              onClick={openCreateWorkItem}
-            >
-              <Plus className="mr-1 h-3.5 w-3.5" />
-              Задача
-            </Button>
-          ) : null}
         </div>
       </div>
-
-      {binding && !binding.hasScheduleDates ? (
-        <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 text-xs text-amber-900 dark:text-amber-100">
-          <CalendarOff className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <p>
-            У «Задач» нет полей дат начала/окончания — полоски на шкале не
-            появятся. Настройте график сущности или добавьте поля дат.
-          </p>
-        </div>
-      ) : null}
 
       {taskCount === 0 ? (
         <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border bg-card px-6 py-14 text-center">
           <ChartEmptyIcon />
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-foreground">
-              На графике пока пусто
-            </p>
-            <p className="max-w-sm text-sm text-muted-foreground">
-              Создайте задачу здесь или на вкладке «Задачи» — она сразу появится
-              в графике.
-            </p>
-          </div>
-          {entityEditable ? (
-            <Button type="button" size="sm" onClick={openCreateWorkItem}>
-              <Plus className="mr-1 h-3.5 w-3.5" />
-              Добавить задачу
-            </Button>
-          ) : null}
+          <p className="text-sm font-medium text-foreground">
+            На графике пока пусто
+          </p>
         </div>
       ) : (
         <div
@@ -1030,29 +867,19 @@ export function ProjectGanttView({
                           className={cn(
                             "min-w-0 flex-1 text-left disabled:cursor-default disabled:opacity-100",
                             row.kind === "work_item" &&
-                              (onOpenRecord || onWorkItemActivate) &&
+                              onWorkItemActivate &&
                               "hover:underline",
                           )}
                           onClick={(event) => {
                             if (row.kind !== "work_item" || !row.sourceId)
                               return;
-                            if (onWorkItemActivate) {
-                              event.stopPropagation();
-                              setPinnedWorkItemId(row.sourceId);
-                              onWorkItemActivate(row.sourceId);
-                              return;
-                            }
-                            if (onOpenRecord) {
-                              openTask(row);
-                              return;
-                            }
-                            if (entityEditable) {
-                              openEditWorkItem(row);
-                            }
+                            if (!onWorkItemActivate) return;
+                            event.stopPropagation();
+                            setPinnedWorkItemId(row.sourceId);
+                            onWorkItemActivate(row.sourceId);
                           }}
                           disabled={
-                            row.kind !== "work_item" ||
-                            (!onOpenRecord && !canEdit && !onWorkItemActivate)
+                            row.kind !== "work_item" || !onWorkItemActivate
                           }
                           title={[row.name, row.departmentName]
                             .filter(Boolean)
@@ -1073,46 +900,6 @@ export function ProjectGanttView({
                             ) : null}
                           </span>
                         </button>
-
-                        {row.kind === "work_item" && row.sourceId ? (
-                          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100">
-                            {onOpenRecord ? (
-                              <button
-                                type="button"
-                                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                title="Открыть задачу"
-                                onClick={() => openTask(row)}
-                              >
-                                <ExternalLink className="h-3 w-3" />
-                              </button>
-                            ) : null}
-                            {entityEditable ? (
-                              <button
-                                type="button"
-                                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                title="Редактировать"
-                                onClick={() => openEditWorkItem(row)}
-                              >
-                                <Pencil className="h-3 w-3" />
-                              </button>
-                            ) : null}
-                            {canCreateDep ? (
-                              <button
-                                type="button"
-                                className="rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
-                                title="Зависимость"
-                                onClick={() => {
-                                  setDepSuccessorId(row.sourceId);
-                                  setDepPredecessorId("");
-                                  setDepType(FINISH_TO_START_DEPENDENCY_TYPE);
-                                  setDepOpen(true);
-                                }}
-                              >
-                                <Link2 className="h-3 w-3" />
-                              </button>
-                            ) : null}
-                          </div>
-                        ) : null}
                       </div>
 
                       <span
@@ -1236,8 +1023,6 @@ export function ProjectGanttView({
                             setPinnedWorkItemId((prev) =>
                               prev === row.sourceId ? null : row.sourceId,
                             );
-                            if (onOpenRecord) openTask(row);
-                            else if (entityEditable) openEditWorkItem(row);
                           }}
                           disabled={!clickable}
                         />
@@ -1310,110 +1095,6 @@ export function ProjectGanttView({
           </div>
         </div>
       )}
-
-      {canDeleteDep && snapshot.dependencies.length > 0 ? (
-        <div className="flex flex-wrap gap-2">
-          {snapshot.dependencies.slice(0, 12).map((dependency) => {
-            const pred = snapshot.workItems.find(
-              (item) => item.id === dependency.predecessorWorkItemId,
-            );
-            const succ = snapshot.workItems.find(
-              (item) => item.id === dependency.successorWorkItemId,
-            );
-            return (
-              <button
-                key={dependency.id}
-                type="button"
-                className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[11px] text-muted-foreground hover:bg-muted"
-                onClick={() => void handleDeleteDependency(dependency.id)}
-                title="Удалить зависимость"
-              >
-                {pred?.name ?? "?"} → {succ?.name ?? "?"}
-                <Trash2 className="h-3 w-3" />
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
-
-      <Dialog open={depOpen} onOpenChange={setDepOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Добавить зависимость</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-3 py-2">
-            <Select
-              value={depPredecessorId}
-              onValueChange={(value) => setDepPredecessorId(value ?? "")}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder="Предшественник" />
-              </SelectTrigger>
-              <SelectContent>
-                {snapshot.workItems
-                  .filter((item) => item.id !== depSuccessorId)
-                  .map((item) => (
-                    <SelectItem key={item.id} value={item.id}>
-                      {item.name}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
-            <Select
-              value={depType}
-              onValueChange={(value) =>
-                setDepType(value as WorkItemDependencyType)
-              }
-            >
-              <SelectTrigger>
-                <SelectValue>
-                  {WORK_ITEM_DEPENDENCY_TYPE_LABELS[depType]}
-                </SelectValue>
-              </SelectTrigger>
-              <SelectContent>
-                {WORK_ITEM_DEPENDENCY_TYPES.map((type) => (
-                  <SelectItem
-                    key={type}
-                    value={type}
-                    label={WORK_ITEM_DEPENDENCY_TYPE_LABELS[type]}
-                  >
-                    {WORK_ITEM_DEPENDENCY_TYPE_LABELS[type]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setDepOpen(false)}
-            >
-              Отмена
-            </Button>
-            <Button
-              type="button"
-              disabled={!depPredecessorId}
-              onClick={() => void handleCreateDependency()}
-            >
-              Добавить
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {formOpen && binding ? (
-        <WorkItemFormDialog
-          key={editingItem?.id ?? "new"}
-          open={formOpen}
-          onOpenChange={setFormOpen}
-          binding={binding}
-          workItem={editingItem}
-          onSaved={() => {
-            onChanged?.();
-          }}
-        />
-      ) : null}
     </div>
   );
 }
