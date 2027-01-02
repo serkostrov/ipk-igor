@@ -17,14 +17,9 @@ export {
   resolveProjectGanttVisibility,
   type ProjectGanttVisibility,
 } from "./model/visibility";
-export {
-  findProjectLeadingDepartmentField,
-  resolveProjectLeadingDepartmentFromRecord,
-} from "./model/leading-department";
 export { ProjectGanttHardcodeSlot } from "./ui/ProjectGanttHardcodeSlot";
 export { ProjectGanttView } from "./ui/ProjectGanttView";
 export { ProjectGanttLifecyclePanel } from "./ui/ProjectGanttLifecyclePanel";
-export { WorkItemFormDialog } from "./ui/WorkItemFormDialog";
 export {
   calculateProjectGanttIncomingSchedule,
   calculateProjectGanttScheduleCascade,

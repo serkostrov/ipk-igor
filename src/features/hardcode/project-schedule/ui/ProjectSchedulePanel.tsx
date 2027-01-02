@@ -161,7 +161,6 @@ export function ProjectSchedulePanel({
           ) : (
             <ProjectGanttView
               comparison={comparison}
-              canEdit={false}
               onWorkItemActivate={
                 scheduleEditable
                   ? (workItemId) => setEditingWorkItemId(workItemId)
@@ -188,7 +187,6 @@ export function ProjectSchedulePanel({
                     }
                   : undefined
               }
-              onChanged={reload}
             />
           )}
           {approval ? (
